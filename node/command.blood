@@ -72,7 +72,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "handover" => (2, 2, false, "handover init|sign")
         "handover init" => (2, 2, false, "handover init")
         "handover sign" => (4, 4, false, "handover sign handover.json REQUEST")
-        "net" => (2, 2, false, "net new|list|log|invite|members|allow|deny|expect|ignore|name|owner|until|replace|bridge|about|subnet|groups|group|rules|test|route|dns|broadcast|links|quantum|strangers|rush|handover|take")
+        "net" => (2, 2, false, "net new|list|log|invite|members|allow|deny|expect|ignore|name|owner|until|replace|bridge|about|subnet|groups|group|rules|test|route|dns|broadcast|links|strangers|rush|handover|take")
         "net handover" => (3, 4, false, "net handover NETWORK [KEY]")
         "net rival" => (3, 4, false, "net rival NETWORK [theirs|ours]")
         "copy" => (1, 1, true, "copy [init|key|every|now|restore]")
@@ -106,7 +106,6 @@ priv fn form_of(name: str) -> Option<Form> {
         "net dns" => (4, 8, false, "net dns NETWORK DOMAIN [IP]... (or: net dns NETWORK off)")
         "net broadcast" => (4, 4, false, "net broadcast NETWORK on|off")
         "net links" => (3, 4, true, "net links NETWORK [on|off]")
-        "net quantum" => (4, 4, false, "net quantum NETWORK on|off")
         "net limit" => (3, 4, false, "net limit NETWORK [30d|12h|never]")
         "net strangers" => (3, 4, false, "net strangers NETWORK [30d|12h|forever]")
         "net rush" => (3, 4, false, "net rush NETWORK [on|off|over]")
@@ -134,7 +133,7 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
     let .Some(f) = form_of(name) else { fail Usage { message: "unknown command \"${shown(name)}\": try vein help" } }
     let odd = match name {
         "console user add" => words.len() == 5 && words[4] != "viewer"
-        "net broadcast" | "net links" | "net quantum" => words.len() == 4 && words[3] != "on" && words[3] != "off"
+        "net broadcast" | "net links" => words.len() == 4 && words[3] != "on" && words[3] != "off"
         "net new" => words.len() == 5 && words[4] != "open"
         "net strangers" => words.len() == 4 && read_hours(words[3]) is .None
         "net limit" => words.len() == 4 && read_limit(words[3]) is .None
@@ -226,14 +225,9 @@ priv fn status_text(s: StatusView) -> str {
     "200 info ${s.address} ${s.version} ${if s.online { "ONLINE" } else { "OFFLINE" }}, hearts ${s.hearts_online} of ${s.hearts}${if s.own_hearts_only { " (only its own)" } else { "" }}, peers ${s.direct} direct and ${s.relayed} relayed, networks ${s.networks}${if s.tcp_fallback_active { ", over TCP because UDP is blocked" } else { "" }}\n${heart_text(s)}${cards_text(s.cards)}${std.text.join(["opening: ${shown_line(o)}\n" for o in s.kept_openings], "")}${std.text.join(["problem: ${shown_line(p)}\n" for p in s.problems], "")}"
 }
 
-/// What [[PeerView]] says about it, for people.
-priv fn quantum_words(safe: str) -> str {
-    match safe { "" => "-", "waiting" => "not yet", "lost" => "no longer: older Vein", "no" => "no: older Vein", _ => shown(safe) }
-}
-
 priv fn peers_text(peers: Vec<PeerView>) -> str {
-    table(["ADDRESS", "ROLE", "LATENCY", "RECEIVED", "SENT", "QUANTUM-SAFE", "PATH"], [
-        [or_dash(p.address), p.role.clone(), if p.latency < 0.0 { "-" } else { "${p.latency}" }, "${p.rx_bytes}", "${p.tx_bytes}", quantum_words(p.quantum_safe),
+    table(["ADDRESS", "ROLE", "LATENCY", "RECEIVED", "SENT", "PATH"], [
+        [or_dash(p.address), p.role.clone(), if p.latency < 0.0 { "-" } else { "${p.latency}" }, "${p.rx_bytes}", "${p.tx_bytes}",
             if p.outdated == "peer" { "none: its Vein is too old" } else if p.outdated == "self" { "none: this Vein is too old" } else if !p.paths.is_empty() { "${if p.paths[0].tcp { "tcp" } else { "direct" }} ${p.paths[0].address}${if p.paths[0].card.is_empty() { "" } else { " over ${shown(p.paths[0].card)}" }}" } else if p.relayed { "relayed" } else { "-" }] for p in peers
     ])
 }
@@ -610,9 +604,6 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str need
                 return if json { "${std.json.encode(v.links)}\n" } else { links_text(v) }
             }
             let _ = fetch(dir, "POST", path, std.json.encode(HostBody { ask_links: .Some(words[3] == "on"), ..empty }))?
-        }
-        "quantum" => {
-            let _ = fetch(dir, "POST", path, std.json.encode(HostBody { require_quantum_safe: .Some(words[3] == "on"), ..empty }))?
         }
         "route" => {
             let target = parse_cidr(words[4])?

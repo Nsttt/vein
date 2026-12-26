@@ -70,18 +70,38 @@ pub fn Node.recall(mut n: Node, id: NetId, heard_at: u64, now: Now, mut out: Out
     tick_limit(mut n, k, now, mut out)
 }
 
-/// A head that says the same as the one in force, whose signature is good. If its date is later, it takes the place of that, and whoever asked us hears of it.
-/// One of the present also takes the place of one that is ahead of our clock, and not the other way round, or two members could keep each other on with that.
-priv fn take_date(mut n: Node, k: u64, head: Head, signed: [u8], now: Now, mut out: Outbox) {
-    let .Some(h) = n.networks[k].head else { return }
-    if n.networks[k].config.is_empty() || n.networks[k].config[0].limit == 0 || head.revision != h.revision || !h.agrees(head) { return }
+/// Whether `head` says the same as the one in force and has a later date that counts. One of the present also takes the place of one that is ahead of our
+/// clock, and not the other way round, or two members could keep each other on with that.
+priv fn is_later(w: Network, head: Head, wall: u64) -> bool {
+    let .Some(h) = w.head else { return false }
+    if w.config.is_empty() || w.config[0].limit == 0 || head.revision != h.revision || !h.agrees(head) { return false }
     let date = head.issued_at.saturating_mul(SECOND)
-    if if date > now.wall { head.issued_at <= h.issued_at } else { date <= date_of(n.networks[k], now.wall) } { return }
-    if n.networks[k].signed.len() <= HEAD_LEN || signed.len() != HEAD_LEN { return }
-    for b in 0..HEAD_LEN { n.networks[k].signed[b] = signed[b] }
+    if date > wall { head.issued_at > h.issued_at } else { date > date_of(w, wall) }
+}
+
+/// Peer `giver`, or the controller if that is `NONE`, has a head with a later date. The date counts only with the lasting signature, so we fetch that. There
+/// is nothing else to fetch: what we have is what the head stands for.
+priv fn seek_date(mut n: Node, k: u64, head: Head, signed: [u8], giver: u32, now: Now, mut out: Outbox) {
+    if !is_later(n.networks[k], head, now.wall) { return }
+    if !n.networks[k].fetch.is_empty() {
+        // Something newer than a date is on its way, or this one is. What has fallen silent makes room.
+        let f = n.networks[k].fetch[0]
+        if f.heard + FETCH_SILENCE > now.mono && (f.head.revision > head.revision || f.head.issued_at >= head.issued_at) { return }
+        if f.head.revision > head.revision && giver != NONE { return }
+    }
+    if giver == NONE { n.networks[k].asked = now.mono }
+    start_fetch(mut n, k, head, signed, n.networks[k].revision, giver, now, mut out)
+}
+
+/// The config in force has come with a later date, and both signatures are good. It takes the place of ours, and whoever asked us hears of it.
+priv fn take_date(mut n: Node, k: u64, head: Head, signed: [u8], now: Now, mut out: Outbox) {
+    if !is_later(n.networks[k], head, now.wall) { return }
+    n.networks[k].signed = signed.to_vec()
     n.networks[k].head = .Some(head)
     n.networks[k].heard_at = now.wall
     n.networks[k].gossip.holders.clear()
+    let revision = head.revision
+    n.networks[k].gossip.past.transfers.retain({ t => t.to != revision })
     out.events.push(Event.Dated(n.networks[k].id))
     tick_limit(mut n, k, now, mut out)
     for i in n.networks[k].gossip.askers.clone() { if may_pass(n, i, now.mono) && is_mate(n, k, i) { send_news(mut n, k, i, .None, now, mut out) } }
@@ -124,13 +144,18 @@ priv fn redate_at(h: Hosted, wall: u64) -> u64 {
 /// Signs the present revision with the date of now. Nothing that a member would have to fetch changes.
 fn Hosted.redate(mut h: Hosted, by: Identity, wall: u64) {
     if h.signed.len() <= HEAD_LEN { return }
-    let out = std.bytes.Bytes.with_capacity(HEAD_LEN)
+    let out = std.bytes.Bytes.with_capacity(HEAD_LEN + LASTING_LEN)
     out.push_bytes(h.signed[..START_LEN + 8])
     out.push_u64_be(wall / SECOND)
     out.push_bytes(h.signed[START_LEN + 16..HEAD_LEN - SIGNATURE_LEN])
     let signature = by.sign(HEAD_CONTEXT, out)
     out.push_bytes(signature)
-    for b in 0..HEAD_LEN { h.signed[b] = out.view_of()[b] }
+    let lasting = by.sign_lasting(HEAD_CONTEXT, out)
+    out.push_bytes(lasting)
+    for b in 0..HEAD_LEN + LASTING_LEN { h.signed[b] = out.view_of()[b] }
+    // What we have cut for somebody has the signature of before.
+    let revision = h.revision
+    h.past.transfers.retain({ t => t.to != revision })
 }
 
 /// Members hear the new date when they next ask, which is within a minute.

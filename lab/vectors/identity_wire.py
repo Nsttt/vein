@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Fixed vectors for core/identity, core/wire and core/netconf, written from docs/SPEC.md alone.
 
-Hashes come from hashlib and curve operations from OpenSSL 3, so none of this shares code with
+Hashes come from hashlib, and curve operations, ML-KEM and SLH-DSA from OpenSSL 3.5 or later, so none of this shares code with
 Blood. Prints core/sim/vectors_tests.blood:
 
-    docker exec -i vein-lab python3 - < lab/vectors/identity_wire.py > core/sim/vectors_tests.blood
+    python3 lab/vectors/identity_wire.py > core/sim/vectors_tests.blood
+
+The lasting signature of a config has 17,152 bytes, so configs are written down without it, and the SHA-256 of one of them beside it.
 """
 
 import hashlib
@@ -45,14 +47,49 @@ def base32(data):
     return "".join("0123456789abcdefghjkmnpqrstvwxyz"[int(bits[i:i + 5], 2)] for i in range(0, len(bits), 5))
 
 
+def derived(what, secret):
+    return blake(b"vein derive v1", what, secret)
+
+
+def generated(algorithm, seed, size):
+    # The private key in DER, and the public one, which is the end of its DER.
+    key = openssl("genpkey", "-algorithm", algorithm, "-pkeyopt", f"hexseed:{seed.hex()}", "-outform", "DER", files={})
+    return key, openssl("pkey", "-inform", "DER", "-in", "k", "-pubout", "-outform", "DER", files={"k": key})[-size:]
+
+
+def slh_sign(key, context, message):
+    # The random bytes are zeros.
+    return openssl("pkeyutl", "-sign", "-inkey", "k", "-keyform", "DER", "-in", "m", "-pkeyopt", f"hextest-entropy:{bytes(16).hex()}",
+                   "-pkeyopt", f"hexcontext-string:{context.hex()}", files={"k": key, "m": message})
+
+
 class Node:
     def __init__(self, secret):
-        self.seed = secret[32:]
+        self.seed, lasting = secret[32:64], secret[64:]
         self.x = public(X25519, secret[:32])
         self.ed = public(ED25519, self.seed)
-        self.keys = self.x + self.ed
-        self.addr = blake(b"vein addr v1", self.keys)[:10]
-        self.card = self.keys + ed_sign(self.seed, b"vein card v1" + self.keys)
+        self.slh_key, self.slh = generated("SLH-DSA-SHA2-128f", (derived(b"node slh-dsa 1", lasting) + derived(b"node slh-dsa 2", lasting))[:48], 32)
+        kem = generated("ML-KEM-768", derived(b"node ml-kem 1", lasting) + derived(b"node ml-kem 2", lasting), 1184)[1]
+        self.kem = blake(b"vein kem v1", kem)
+        self.keys = self.x + self.ed + blake(b"vein lasting v1", self.slh, self.kem)
+        self.addr = blake(b"vein addr v2", self.keys)[:10]
+        shown = self.x + self.ed + self.slh + self.kem
+        self.card = shown + ed_sign(self.seed, b"vein card v2" + shown)
+
+    def lasting(self, context, message):
+        return self.slh + self.kem + slh_sign(self.slh_key, context, message)
+
+
+class HandKey:
+    # A key in a file, such as handover.json.
+    def __init__(self, secret):
+        self.seed = derived(b"hand ed25519", secret)
+        self.ed = public(ED25519, self.seed)
+        self.slh_key, self.slh = generated("SLH-DSA-SHA2-128s", (derived(b"hand slh-dsa 1", secret) + derived(b"hand slh-dsa 2", secret))[:48], 32)
+        self.public = blake(b"vein signer v1", self.ed, self.slh)
+
+    def sign(self, context, message):
+        return self.ed + self.slh + ed_sign(self.seed, context + message) + slh_sign(self.slh_key, context, message)
 
 
 def mac(net, addr):
@@ -85,25 +122,25 @@ def rule3(action, *fields):
 
 
 class Network:
-    """Config version 3: docs/SPEC.md, section 4."""
+    """Config version 4: docs/SPEC.md, section 4."""
 
     def __init__(self, by, net):
         self.by = by
-        self.start = b"\x03\x01" + net
+        self.start = b"\x04\x01" + net
 
     def charter(self, date, *fields):
         body = self.start + struct.pack(">Q", date) + b"".join(fields)
-        return body + ed_sign(self.by.seed, b"vein charter v3" + body)
+        return body + ed_sign(self.by.seed, b"vein charter v4" + body)
 
     def certificate(self, date, addr, *fields):
         body = self.start + addr + struct.pack(">Q", date) + b"".join(fields)
-        return body + ed_sign(self.by.seed, b"vein member v3" + body)
+        return body + ed_sign(self.by.seed, b"vein member v4" + body)
 
     def head(self, revision, date, charter, certificates):
         certificates = sorted(certificates, key=lambda c: c[14:24])
         body = (self.start + struct.pack(">QQI", revision, date, len(certificates)) + blake(charter)
                 + blake(*[blake(c) for c in certificates]))
-        return body + ed_sign(self.by.seed, b"vein head v3" + body)
+        return body + ed_sign(self.by.seed, b"vein head v4" + body)
 
     def config(self, revision, date, charter, certificates):
         return self.head(revision, date, charter, certificates) + pieces(charter, certificates)
@@ -115,8 +152,13 @@ def pieces(charter, certificates, gone=()):
             + b"".join(e for _, e in sorted(entries)))
 
 
-def rule(action, flags, ethertype=0, proto=0, src=bytes(17), dst=bytes(17), ports=(0, 65535, 0, 65535)):
-    return struct.pack(">BBHB", action, flags, ethertype, proto) + src + dst + struct.pack(">4H", *ports)
+def vessel_of(by, after):
+    # An artery with two hearts, the first at two places.
+    places = [endpoint(bytes(10) + b"\xff\xff" + bytes([198, 51, 100, 1]), 9797), endpoint(bytes.fromhex("20010db8000000000000000000000007"), 443)]
+    hearts = [(b"\x11" * 32 + b"\x12" * 32 + b"\x13" * 32, places), (b"\x21" * 32 + b"\x22" * 32 + b"\x23" * 32, [endpoint(bytes(10) + b"\xff\xff\x7f\0\0\1", 1)])]
+    body = (b"\x02\x7f" + bytes(range(1, 11)) + struct.pack(">Q", 1_797_897_600_000) + by.public + after.public + bytes([len(hearts)])
+            + b"".join(key + bytes([len(at)]) + b"".join(at) for key, at in hearts))
+    return body + by.sign(b"vein vessel v2", body)
 
 
 def name(text):
@@ -125,8 +167,8 @@ def name(text):
 
 
 def main():
-    heart = Node(bytes(range(64)))
-    peer = Node(bytes(255 - i for i in range(64)))
+    heart = Node(bytes(range(96)))
+    peer = Node(bytes(254 - i for i in range(96)))
     net = heart.addr + struct.pack(">H", 0x1234)
     mapped = bytes(10) + b"\xff\xff"
     v4 = endpoint(mapped + bytes([203, 0, 113, 7]), 51820)
@@ -134,27 +176,11 @@ def main():
     txid = struct.pack(">Q", 0x0102030405060708)
     rev = struct.pack(">Q", 9)
 
-    rules = [
-        rule(1, 4 | 16, proto=6, dst=mapped + bytes([10, 7, 0, 0, 96 + 24]), ports=(0, 65535, 22, 80)),
-        rule(0, 1 | 4 | 8, proto=6, src=bytes.fromhex("fd000000000000000000000000000000") + bytes([8])),
-        rule(0, 2, ethertype=0x88CC),
-        rule(1, 0),
-    ]
-    members = [
-        heart.keys + struct.pack(">IB", 0x0A070001, 0) + name("controller"),
-        peer.keys + struct.pack(">IB", 0x0A0700FE, 1) + name("caf\u00e9"),
-    ]
     routes = [
         mapped + bytes([192, 168, 40, 0, 96 + 24, 1]) + mapped + bytes([10, 7, 0, 0xFE]),
         bytes.fromhex("fd42") + bytes(14) + bytes([32]) + bytes(17),
     ]
     dns = name("lab.example") + b"\x02" + mapped + bytes([10, 7, 0, 1]) + bytes.fromhex("fd42") + bytes(13) + b"\x35"
-    body = (b"\x02" + net + rev + struct.pack(">QHIB", 1_700_000_000, 1320, 0x0A070000, 24) + name("lab net")
-            + struct.pack(">H", len(rules)) + b"".join(rules) + struct.pack(">H", len(members)) + b"".join(members)
-            + struct.pack(">H", len(routes)) + b"".join(routes) + dns + b"\x01")
-    signed = body + ed_sign(heart.seed, b"vein net v1" + body)
-
-    # The same network in version 3.
     date = 1_700_000_000
     tcp = field(3, b"\x06")
     rules3 = (rule3(1, tcp, field(5, mapped + bytes([10, 7, 0, 0, 96 + 24])), field(7, struct.pack(">HH", 22, 80)))
@@ -166,7 +192,7 @@ def main():
 
     def member(who, called, v4, bridge=False, more=b""):
         return [field(1, called.encode()), field(0x8002, who.x), field(0x8003, who.ed), field(0x8004, struct.pack(">I", v4)),
-                field(0x8005, b"") if bridge else b"", more]
+                field(0x8005, b"") if bridge else b"", more, field(0x8008, who.keys[64:])]
 
     three = Network(heart, net)
     charter = three.charter(date, *settings)
@@ -179,7 +205,7 @@ def main():
     without = three.config(11, date + 120, charter, [boss])
     # The peer is a member for a day more, and somebody wrote that down after its bridge.
     until = three.config(10, date + 60, charter,
-                         [boss, three.certificate(date + 60, peer.addr, *member(peer, "caf\u00e9", 0x0A0700FE, True), field(0x8007, struct.pack(">Q", date + 86_400)))])
+                         [boss, three.certificate(date + 60, peer.addr, *member(peer, "caf\u00e9", 0x0A0700FE, True, field(0x8007, struct.pack(">Q", date + 86_400))))])
     # What a later version could write. 0x7fff is a field that may be skipped, and 0xffff one that may not.
     skip, must = field(0x7FFF, b"later"), field(0xFFFF, b"")
     plain = settings[:3] + [skip] + settings[3:]
@@ -187,17 +213,18 @@ def main():
     skippable = three.config(9, date, three.charter(date, *plain),
                              [boss, three.certificate(date, peer.addr, named[0], skip, *named[1:])])
     new_charter = three.config(9, date, three.charter(date, *settings, must), [boss, cafe])
-    sealed = three.config(9, date, three.charter(date, *settings, field(0x8008, b"")), [boss, cafe])
     new_member = three.config(9, date, charter, [boss, three.certificate(date, peer.addr, *named, must)])
     # Its keys are of a kind that nobody knows, so only the address says who it is.
     other_keys = three.config(9, date, charter, [boss, three.certificate(date, peer.addr, field(0x8004, struct.pack(">I", 0x0A0700FE)), must)])
     new_rule = three.config(9, date, three.charter(date, *settings[:-1], field(0x8007, rule3(0, field(99, b"\x00\x01")) + rules3)), [boss, cafe])
     new_action = three.config(9, date, three.charter(date, *settings[:-1], field(0x8007, rule3(2, tcp) + rules3)), [boss, cafe])
     # One seed names the handover key, and another one that of the handover after it.
-    owner, later = bytes([7] * 32), bytes([8] * 32)
-    keyed = three.config(9, date, three.charter(date, *settings[:3], field(10, struct.pack(">I", 1) + public(ED25519, owner)), *settings[3:]), [boss, cafe])
-    said = b"\x01" + net + struct.pack(">I", 3) + public(ED25519, owner) + heart.keys + public(ED25519, later)
-    handover = said + ed_sign(owner, b"vein handover v1" + said)
+    owner, later = HandKey(bytes([7] * 32)), HandKey(bytes([8] * 32))
+    keyed = three.config(9, date, three.charter(date, *settings[:3], field(10, struct.pack(">I", 1) + owner.public), *settings[3:]), [boss, cafe])
+    said = b"\x02" + net + struct.pack(">I", 3) + owner.public + heart.keys + later.public
+    handover = said + owner.sign(b"vein handover v2", said)
+    vessel = vessel_of(HandKey(bytes([3] * 32)), HandKey(bytes([4] * 32)))
+    whole = message(0x17, net, struct.pack(">I", 3), handover)[:4 + 16 + len(handover)]
 
     asking = three.config(9, date, three.charter(date, *settings[:3], field(11, b""), *settings[3:]), [boss, cafe])
     limited = three.config(9, date, three.charter(date, *settings, field(0x800C, struct.pack(">I", 48))), [boss, cafe])
@@ -209,10 +236,10 @@ def main():
     grouped = three.config(9, date, three.charter(date, *settings[:3], groups, *settings[3:-1], field(0x8007, rule3(1, tcp, field(8, b"\x01\x2c"), field(9, b"\x00\x00")))),
                            [boss, three.certificate(date, peer.addr, *member(peer, "caf\u00e9", 0x0A0700FE, True, field(0x8006, struct.pack(">HH", 1, 300))))])
 
-    knows = known([0x8004, 0x8005, 0x8006, 0x8007, 0x8008, 0x800C], [0x8002, 0x8003, 0x8004, 0x8005, 0x8006, 0x8007], range(1, 10), [0, 1])
-    # The second key exchange, with bytes in place of a real public key and ciphertext: here only what is done with them counts.
-    ek, ct = bytes(i % 251 for i in range(1184)), bytes(i % 241 for i in range(1088))
-    seal = blake(b"vein exchange v1", b"\x01", txid, bytes(range(32)), heart.x, peer.x, blake(ek, ct))
+    knows = known([0x8004, 0x8005, 0x8006, 0x8007, 0x800C], [0x8002, 0x8003, 0x8004, 0x8005, 0x8006, 0x8007, 0x8008], range(1, 10), [0, 1])
+    # The second key exchange, with bytes in place of real public keys and ciphertexts: here only what is done with them counts.
+    offer, answer = bytes(i % 251 for i in range(1184 + 1088)), bytes(i % 241 for i in range(2 * 1088))
+    seal = blake(b"vein exchange v2", b"\x01", txid, bytes(range(96)), heart.keys, peer.keys, blake(offer, answer))
     vectors = [
         ("X", heart.x), ("ED", heart.ed), ("ADDR", heart.addr), ("CARD", heart.card),
         ("PEER_KEYS", peer.keys), ("PEER_ADDR", peer.addr), ("PEER_CARD", peer.card),
@@ -220,7 +247,7 @@ def main():
         ("MAC", mac(net, heart.addr)), ("PEER_MAC", mac(net, peer.addr)),
         ("V6", b"\xfd" + blake(b"vein v6 v1", net)[:5] + heart.addr),
         ("TAG", blake(b"vein tag v1", net)[:4]),
-        ("HELLO", message(0x01, b"\x02\x02\x01", field(1, heart.card), field(2, txid), field(3, b""), field(9, b""), field(10, b""), field(11, b""), field(12, b""),
+        ("HELLO", message(0x01, b"\x03\x03\x01", field(1, heart.card), field(2, txid), field(3, b""), field(9, b""), field(10, b""), field(11, b""), field(12, b""),
                           field(14, b"\x01"), field(15, b""), field(17, b""))),
         ("PROBE", message(0x02, txid)),
         ("PROBE_ACK", message(0x03, txid, v4)),
@@ -230,8 +257,10 @@ def main():
         ("RELAYED", message(0x07, heart.addr, b"packet")),
         ("ENDPOINTS", message(0x08, b"\x02", v4, v6)),
         ("UNREACHABLE", message(0x09, peer.addr)),
-        ("OFFER", message(0x0D, b"\x01", txid, ek)),
-        ("ANSWER", message(0x0E, b"\x01", txid, ct)),
+        ("OFFER", message(0x0D, b"\x01", txid, offer)),
+        ("ANSWER", message(0x0E, b"\x01", txid, answer)),
+        ("KEY", message(0x0F, offer[:1184])), ("KEY_ASK", message(0x0F)),
+        ("LONG", message(0x12, blake(whole)[:4], struct.pack(">HB", len(whole), 7), whole[7 * 1144:])),
         ("SEAL_KEY", seal), ("SEAL_ID", struct.pack(">H", 1 + struct.unpack(">H", blake(b"vein exchange id v1", seal)[:2])[0] % 1023)),
         ("NET_HELLO", message(0x10, net, rev)),
         ("NET_HELLO_WITH", message(0x10, net, rev, field(4, b"anna-laptop"), field(5, b"macOS"), field(6, b"0.1.0"),
@@ -256,11 +285,11 @@ def main():
         ("GROUPS", message(0x22, blake(b"vein tag v1", net)[:4], txid, struct.pack(">IB", 7, 0), bytes.fromhex("01005e0000fb3333000000fb"))),
         ("GROUPS_ALL", message(0x22, blake(b"vein tag v1", net)[:4], txid, struct.pack(">IB", 8, 1))),
         ("GROUPS_HEARD", message(0x22, blake(b"vein tag v1", net)[:4], txid, struct.pack(">IB", 7, 2))),
-        ("OLD_CONFIG", signed), ("CONFIG", config),
+        ("CONFIG", config), ("CONFIG_LASTING", hashlib.sha256(heart.lasting(b"vein head v4", config[:162])).digest()),
         ("RENAMED", renamed), ("RENAMED_NEWS", pieces(b"", [nas])), ("WITHOUT", without), ("WITHOUT_NEWS", pieces(b"", [], [peer.addr])),
-        ("SKIPPABLE", skippable), ("NEW_CHARTER", new_charter), ("NEW_MEMBER", new_member), ("OTHER_KEYS", other_keys), ("ASKING", asking), ("SEALED", sealed), ("LIMITED", limited),
+        ("SKIPPABLE", skippable), ("NEW_CHARTER", new_charter), ("NEW_MEMBER", new_member), ("OTHER_KEYS", other_keys), ("ASKING", asking), ("LIMITED", limited),
         ("NEW_RULE", new_rule), ("NEW_ACTION", new_action), ("GROUPED", grouped),
-        ("KEYED", keyed), ("HANDOVER", handover), ("UNTIL", until),
+        ("KEYED", keyed), ("HANDOVER", handover), ("VESSEL", vessel), ("UNTIL", until),
     ]
     print("/// Generated by lab/vectors/identity_wire.py with hashlib and OpenSSL. Do not edit.")
     print("namespace vein\n")

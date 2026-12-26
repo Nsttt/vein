@@ -334,7 +334,7 @@ namespace vein
 test "another port of the same machine is no second path" {
     let a = Endpoint.v4(192, 0, 2, 1, 5)
     let now = Now { mono: SECOND, wall: SECOND }
-    let n = Node.new(Identity.from_secret(mut [7; 64]), Drbg.new(mut [7; 32]), false, now)
+    let n = Node.new(Identity.from_secret(mut [7; 96]), Drbg.new(mut [7; 32]), false, now)
     assert !is_elsewhere(n, .Some(a), Endpoint { port: 6, ..a }) && !is_elsewhere(n, .None, a)
     assert is_elsewhere(n, .Some(a), Endpoint.v4(192, 0, 2, 2, 5))
     // Nor is another lane on the same card. One on another card is.

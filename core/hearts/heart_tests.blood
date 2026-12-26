@@ -140,10 +140,10 @@ test "a heart learns keys, addresses, whom somebody looks for and how much passe
         for k in [77u64, 78] { assert !has_bytes(o.plain, stranger(k).public.addr().b) }
     }
     assert count > 100
-    // HELLO, PROBE, WHOIS, RELAY, VESSELS, and OFFER, which is random numbers. docs/HEARTS.md says what is in each.
+    // HELLO, PROBE, WHOIS, RELAY, VESSELS, KEY, and OFFER in pieces, which is random numbers. docs/HEARTS.md says what is in each.
     let list = kinds.items_view().to_vec()
     list.sort()
-    assert list == [0x01, 0x02, 0x04, 0x06, 0x0a, 0x0d]
+    assert list == [0x01, 0x02, 0x04, 0x06, 0x0a, 0x0f, 0x12]
     // CARD, BOOT, and seven that say what the sender can do. None is about the person or the machine.
     let list = fields_seen.items_view().to_vec()
     list.sort()
@@ -173,8 +173,8 @@ test "a heart never tells one client where another one is" {
     }
     let list = kinds.items_view().to_vec()
     list.sort()
-    // HELLO, PROBE_ACK, WHOIS_OK, RELAYED, UNREACHABLE and ANSWER. It had nothing newer to send as VESSEL.
-    assert list == [0x01, 0x03, 0x05, 0x07, 0x09, 0x0e] && cards > 0
+    // HELLO, PROBE_ACK, WHOIS_OK, RELAYED, UNREACHABLE, KEY, and ANSWER in pieces. It had nothing newer to send as VESSEL.
+    assert list == [0x01, 0x03, 0x05, 0x07, 0x09, 0x0f, 0x12] && cards > 0
 }
 
 test "a heart forgets a client five minutes after it last heard of it" {
@@ -221,7 +221,7 @@ fn forget_places_of_members(mut n: Node) { for i in 0..n.peers.len() { n.peers[i
 
 /// Version `t` of a list with the heart as its only one, signed with a key made of `seed`.
 priv fn signed_list(key: Public, t: u64, seed: u8, kind: VesselType) -> Vec<u8> {
-    let next = std.crypto.ed25519_public([6; 32])
+    let next = hand_public([6; 32])
     (Vessel { kind, id: key.addr(), timestamp: t, next, hearts: [VesselHeart { key, endpoints: [rig_endpoint(0)] }] }).sign([seed; 32]) ?? []
 }
 

@@ -4,7 +4,7 @@ namespace veind
 priv fn signed_artery(heart: vein.Public, timestamp: u64) -> Vec<u8> fails { vein.BadInput } {
     let seed: [u8; 32] = [7; 32]
     vein.Vessel {
-        kind: .Artery, id: heart.addr(), timestamp, next: std.crypto.ed25519_public_slice(seed),
+        kind: .Artery, id: heart.addr(), timestamp, next: vein.hand_public(seed),
         hearts: [vein.VesselHeart { key: heart, endpoints: [vein.Endpoint.v4(192, 0, 2, 1, 9797)] }],
     }.sign(seed)?
 }
@@ -12,7 +12,7 @@ priv fn signed_artery(heart: vein.Public, timestamp: u64) -> Vec<u8> fails { vei
 priv fn signed_aorta(heart: vein.Public) -> Vec<u8> fails { vein.BadInput } {
     let seed: [u8; 32] = [8; 32]
     vein.Vessel {
-        kind: .Aorta, id: heart.addr(), timestamp: 1, next: std.crypto.ed25519_public_slice(seed),
+        kind: .Aorta, id: heart.addr(), timestamp: 1, next: vein.hand_public(seed),
         hearts: [vein.VesselHeart { key: heart, endpoints: [vein.Endpoint.v4(192, 0, 2, 2, 9797)] }],
     }.sign(seed)?
 }
@@ -136,7 +136,7 @@ test "store_vessel saves what is in force and removes what is gone" {
 priv fn version_by(at: u64, by: u8, next: u8) -> Vec<u8> fails { vein.BadInput } {
     let heart = identity(4).public
     vein.Vessel {
-        kind: .Artery, id: heart.addr(), timestamp: at, next: std.crypto.ed25519_public_slice([next; 32]),
+        kind: .Artery, id: heart.addr(), timestamp: at, next: vein.hand_public([next; 32]),
         hearts: [vein.VesselHeart { key: heart, endpoints: [vein.Endpoint.v4(192, 0, 2, 1, 9797)] }],
     }.sign([by; 32])?
 }

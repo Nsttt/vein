@@ -22,10 +22,10 @@ ALL_NODES = bytes.fromhex("ff020000000000000000000000000001")
 
 
 class Member:
-    """Member n: X25519 key [n; 32], Ed25519 key [128 + n; 32], IPv4 address 10.0.0.n."""
+    """Member n: X25519 key [n; 32], Ed25519 key [128 + n; 32], zeros for the lasting keys, IPv4 address 10.0.0.n."""
 
     def __init__(self, n):
-        addr = blake(b"vein addr v1", bytes([n] * 32), bytes([128 + n] * 32))[:10]
+        addr = blake(b"vein addr v2", bytes([n] * 32), bytes([128 + n] * 32), bytes(32))[:10]
         mac = bytearray(blake(b"vein mac v1", NET, addr)[:6])
         mac[0] = mac[0] & 0xFE | 0x02
         self.mac = bytes(mac)

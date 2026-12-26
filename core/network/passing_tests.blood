@@ -292,7 +292,7 @@ test "nobody can say that the pieces are longer than the members in the head all
     let l = adrift_lab(809, 2)
     let next = next_config(l, LAB_A, FUTURE, "next")
     let _ = hear(mut l.w, LAB_A, LAB_B, news_message(0, next))
-    let most = 6 + 65_535 + 1026 * 2 * config_at(l.w, LAB_A).members.len()
+    let most = LASTING_LEN + 6 + 65_535 + 1026 * 2 * config_at(l.w, LAB_A).members.len()
     for (size, fits) in [(most + 1, false), (most, true)] {
         let m = std.bytes.Bytes.new()
         put_net_part(mut m, l.net, net_of(l, LAB_A).fetch[0].from, FUTURE, size.to_u32(), 0, Vec.filled(1024, 1u8))

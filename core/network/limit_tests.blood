@@ -27,6 +27,16 @@ priv fn redated(l: vein.sim.Lab, signed: [u8], date: u64) -> Vec<u8> needs { std
     vouched_by(boss, head, signed[HEAD_LEN..])
 }
 
+/// What a member says and sends of a config with another date: its head, and then the lasting signature, which is all that is new.
+priv fn dated_news(l: vein.sim.Lab, signed: [u8]) -> std.bytes.Bytes {
+    let m = news_message(0, signed)
+    let pieces = signed[HEAD_LEN..HEAD_LEN + LASTING_LEN].to_vec()
+    for _ in 0..6u64 { pieces.push(0) }
+    let revision = std.bytes.load_u64_be(signed, START_LEN)
+    for k in 0..(pieces.len() + CHUNK - 1) / CHUNK { put_net_part(mut m, l.net, revision, revision, pieces.len().to_u32(), k.to_u16(), pieces.view_of()[k * CHUNK..std.num.min((k + 1) * CHUNK, pieces.len())]) }
+    m
+}
+
 test "a member that hears nothing for longer than the limit stops, says so, and comes back when it does" {
     let l = limited_lab(1001, 2)
     for other in [LAB_HEART, LAB_CONTROLLER, LAB_B] { l.w.cut(LAB_A, other, 1000); l.w.cut(other, LAB_A, 1000) }
@@ -51,7 +61,10 @@ test "a member that hears nothing for longer than the limit stops, says so, and 
     l.w.hosts[LAB_CONTROLLER.to_u64()].online = true
     l.w.events.clear()
     l.w.run(70 * SECOND)
-    assert state_at(l, LAB_A) == .Ok && l.w.events.any({ e => e.1 == LAB_A && e.2 == Event.NetworkUp(l.net) }) && gets_through(mut l, 0, 1, 5)
+    assert state_at(l, LAB_A) == .Ok && l.w.events.any({ e => e.1 == LAB_A && e.2 == Event.NetworkUp(l.net) })
+    // They meet again first.
+    let _ = gets_through(mut l, 0, 1, 4)
+    assert gets_through(mut l, 0, 1, 5)
 }
 
 test "one that reaches another member stays, though it never reaches the controller, and talks to nobody" {
@@ -100,7 +113,7 @@ test "a member that sleeps is awake when its time ends" {
     }
 }
 
-test "a new date is signed ten times in a limit, is no new revision, and gives nobody anything to fetch" {
+test "a new date is signed ten times in a limit, is no new revision, and gives nobody more to fetch than the signature" {
     let l = limited_lab(1004, 2)
     let h = LAB_CONTROLLER.to_u64()
     let (revision, before) = (l.w.hosts[h].node.hosted[0].revision, l.w.hosts[h].node.hosted[0].signed.clone())
@@ -109,10 +122,9 @@ test "a new date is signed ten times in a limit, is no new revision, and gives n
         l.w.run(61 * SECOND)
         let d = date_at(l, LAB_A)
         if !dates.contains(d) { dates.push(d) }
-        assert fetches(l) == 0
     }
     assert dates.len() >= 9 && dates.len() <= 12 && l.w.hosts[h].node.hosted[0].revision == revision && config_at(l.w, LAB_A).revision == revision
-    assert std.bytes.eq(l.w.hosts[h].node.hosted[0].signed[HEAD_LEN..], before[HEAD_LEN..]) && open_config(l.w.hosts[h].node.hosted[0].signed, l.w.hosts[h].node.identity.public)?.revision == revision
+    assert std.bytes.eq(l.w.hosts[h].node.hosted[0].signed[HEAD_LEN + LASTING_LEN..], before[HEAD_LEN + LASTING_LEN..]) && open_config(l.w.hosts[h].node.hosted[0].signed, l.w.hosts[h].node.identity.public)?.revision == revision
     // The date is saved, and without a limit nothing is signed anew.
     assert l.w.events.any({ e => e.1 == LAB_A && e.2 == Event.Dated(l.net) })
     l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out => let _ = try n.hosted[0].set_limit(0, n.identity, now.wall); n.announce(0, now, mut out) }
@@ -135,9 +147,14 @@ test "nobody but the controller can make a date, and an older one changes nothin
         bent[at] ^= 1
         assert hear(mut l.w, LAB_A, LAB_B, news_message(0, bent)).events.is_empty() && date_at(l, LAB_A) == now
     }
-    assert hear(mut l.w, LAB_A, LAB_B, news_message(0, redated(l, signed, now - 500))).events.is_empty() && date_at(l, LAB_A) == now
-    assert hear(mut l.w, LAB_A, LAB_B, news_message(0, later)).events == [Event.Dated(l.net)] && date_at(l, LAB_A) == now + 500
-    assert hear(mut l.w, LAB_A, LAB_B, news_message(0, later)).events.is_empty()
+    assert hear(mut l.w, LAB_A, LAB_B, dated_news(l, redated(l, signed, now - 500))).events.is_empty() && date_at(l, LAB_A) == now
+    // Somebody who can forge Ed25519 has the head, and not the lasting signature.
+    let forged = later.clone()
+    forged[HEAD_LEN + LASTING_LEN - 1] ^= 1
+    assert hear(mut l.w, LAB_A, LAB_B, dated_news(l, forged)).events.is_empty() && date_at(l, LAB_A) == now
+    l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch.clear()
+    assert hear(mut l.w, LAB_A, LAB_B, dated_news(l, later)).events == [Event.Dated(l.net)] && date_at(l, LAB_A) == now + 500
+    assert hear(mut l.w, LAB_A, LAB_B, dated_news(l, later)).events.is_empty()
     // What is saved is still whole.
     assert open_config(net_of(l, LAB_A).signed, l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity.public)?.issued_at == now + 500
 }
@@ -225,19 +242,19 @@ test "two members cannot keep each other on with a date that is years ahead" {
     let signed = net_of(l, LAB_A).signed.clone()
     let now = l.w.clock().wall / SECOND
     let years = redated(l, signed, now + AHEAD / SECOND)
-    assert hear(mut l.w, LAB_A, LAB_B, news_message(0, years)).events == [Event.Dated(l.net)]
+    assert hear(mut l.w, LAB_A, LAB_B, dated_news(l, years)).events == [Event.Dated(l.net)]
     let end = counts_until(net_of(l, LAB_A), l.w.clock().wall)
     assert end == l.w.clock().wall + 3600 * SECOND
     a_rests(mut l, 70 * SECOND)
     // The same again, one that is less far ahead, and one from before all that.
     for date in [now + AHEAD / SECOND, now + AHEAD / SECOND - 1, now - 1] {
-        assert hear(mut l.w, LAB_A, LAB_B, news_message(0, redated(l, signed, date))).events.is_empty()
+        assert hear(mut l.w, LAB_A, LAB_B, dated_news(l, redated(l, signed, date))).events.is_empty()
         assert counts_until(net_of(l, LAB_A), l.w.clock().wall) == end
         a_rests(mut l, 11 * SECOND)
     }
     // One from after that counts, though its date is lower.
     let fresh = l.w.clock().wall / SECOND
-    assert hear(mut l.w, LAB_A, LAB_B, news_message(0, redated(l, signed, fresh))).events == [Event.Dated(l.net)] && date_at(l, LAB_A) == fresh
+    assert hear(mut l.w, LAB_A, LAB_B, dated_news(l, redated(l, signed, fresh))).events == [Event.Dated(l.net)] && date_at(l, LAB_A) == fresh
 }
 
 test "a machine that starts with an old clock is not cut off for that once its clock is right" {
@@ -299,8 +316,8 @@ test "with a limit and an end date, whoever is stale stays off when the time of 
 
 test "the field for the limit, against another program, and the values that it may have" {
     let me = vector_identity()
-    let c = open_config(unhex(VEC_LIMITED), me.public)?
-    assert c.limit == 48 && open_config(unhex(VEC_CONFIG), me.public)?.limit == 0 && c.sign(me) == unhex(VEC_LIMITED)
+    let c = open_config(config_vec(VEC_LIMITED), me.public)?
+    assert c.limit == 48 && open_config(config_vec(VEC_CONFIG), me.public)?.limit == 0 && c.sign(me) == config_vec(VEC_LIMITED)
     c.limit = MAX_LIMIT + 1
     assert c.sign(me).is_empty()
     let (h, by) = (Hosted.new(vector_net(), "x", 0x0a4d_0000, 24, true)?, lone_node(3, false, Now { mono: 1, wall: 1 }).identity)

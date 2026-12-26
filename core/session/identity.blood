@@ -1,53 +1,104 @@
-/// Node identities: the two key pairs, the self-signed card, and every value derived from them.
+/// Node identities: the key pairs, the self-signed card, and every value derived from them.
 namespace vein
 
-/// Length of an identity card: both public keys and a signature.
-pub const CARD_LEN: u64 = 128
+/// Length of an identity card: x[32], ed[32], slh[32], kem[32] and a signature by `ed`.
+pub const CARD_LEN: u64 = 192
+/// Bytes of the secret that a node keeps.
+pub const SECRET_LEN: u64 = 96
+/// Bytes of a node's lasting signature: both hashes of [[LastingKeys]], and one of SLH-DSA-SHA2-128f.
+pub const LASTING_LEN: u64 = 17_152
 
-priv const CARD_CONTEXT: [u8; 12] = b"vein card v1"
+priv const CARD_CONTEXT: [u8; 12] = b"vein card v2"
+
+/// The keys of a node that a quantum computer is not known to break: the one that signs what a controller says (SLH-DSA-SHA2-128f), and the hash of
+/// the one that shows in each key exchange who is there (ML-KEM-768). [[Public]] has the hash of both.
+@derive(Copy, Eq)
+pub struct LastingKeys {
+    pub slh: [u8; 32]
+    pub kem: [u8; 32]
+}
+
+pub fn LastingKeys.hash(k: LastingKeys) -> [u8; 32] { labelled_hash(b"vein lasting v1", k.slh, k.kem) }
+
+/// What [[LastingKeys]] has of a public key of ML-KEM.
+pub fn kem_hash(key: [u8]) -> [u8; 32] { labelled_hash(b"vein kem v1", key, []) }
 
 /// A node's secrets. Not `Copy`: call `wipe` when it retires.
 pub struct Identity {
     pub noise: vein.noise.Keypair
     priv seed: [u8; 32]
+    priv slh: vein.slhdsa.SlhKey
+    priv kem: vein.mlkem.Mlkem768DecapsKey
+    pub keys: LastingKeys
     pub public: Public
 }
 
-/// Splits `secret` into an X25519 secret and an Ed25519 seed, then wipes it.
-pub fn Identity.from_secret(mut secret: [u8; 64]) -> Identity {
+/// Makes an identity of an X25519 secret, an Ed25519 seed, and 32 bytes that the lasting keys follow from. Wipes `secret`.
+pub fn Identity.from_secret(mut secret: [u8; 96]) -> Identity {
     let x: [u8; 32] = [0; 32]
     let seed: [u8; 32] = [0; 32]
     std.slice.copy_from(mut x, secret[0..32])
     std.slice.copy_from(mut seed, secret[32..64])
+    let slh = lasting_signer(vein.slhdsa.SLH_128F, b"node slh-dsa 1", b"node slh-dsa 2", secret[64..96])
+    let a = derived(b"node ml-kem 1", secret[64..96])
+    let b = derived(b"node ml-kem 2", secret[64..96])
+    let both: [u8; 64] = [0; 64]
+    let _ = std.slice.copy_bytes(mut both[0..32], a)
+    let _ = std.slice.copy_bytes(mut both[32..64], b)
+    let kem = vein.mlkem.Mlkem768DecapsKey.from_seed(both)
     std.mem.volatile_zero(mut secret)
+    std.mem.volatile_zero(mut a)
+    std.mem.volatile_zero(mut b)
+    std.mem.volatile_zero(mut both)
     let noise = vein.noise.Keypair.from_secret(mut x)
-    let public = Public { x: noise.public, ed: std.crypto.ed25519_public_slice(seed) }
-    let id = Identity { noise, seed, public }
+    let keys = LastingKeys { slh: slh.public_key(), kem: kem_hash(kem.encaps_key().to_bytes()) }
+    let public = Public { x: noise.public, ed: std.crypto.ed25519_public_slice(seed), lasting: keys.hash() }
+    let id = Identity { noise, seed, slh: move slh, kem: move kem, keys, public }
     std.mem.volatile_zero(mut seed)
     id
 }
 
-/// Erases both secrets. The public keys stay readable.
+/// Erases the secrets. The public keys stay readable.
 pub fn Identity.wipe(mut i: Identity) {
     i.noise.wipe()
+    i.slh.wipe()
+    i.kem.wipe()
     std.mem.volatile_zero(mut i.seed)
 }
 
-/// The public card: `x || ed || signature`.
-pub fn Identity.card(i: Identity) -> [u8; 128] {
-    let out: [u8; 128] = [0; 128]
-    let keys = i.public.octets()
-    let signature = i.sign(CARD_CONTEXT, keys)
-    for k in 0..64u64 {
-        out[k] = keys[k]
-        out[64 + k] = signature[k]
-    }
+/// The public card: `x || ed || slh || kem || signature`.
+pub fn Identity.card(i: Identity) -> [u8; 192] {
+    let out: [u8; 192] = [0; 192]
+    let _ = std.slice.copy_bytes(mut out[0..32], i.public.x)
+    let _ = std.slice.copy_bytes(mut out[32..64], i.public.ed)
+    let _ = std.slice.copy_bytes(mut out[64..96], i.keys.slh)
+    let _ = std.slice.copy_bytes(mut out[96..128], i.keys.kem)
+    let signature = i.sign(CARD_CONTEXT, out[0..128])
+    let _ = std.slice.copy_bytes(mut out[128..192], signature)
     out
 }
 
-/// Ed25519 signature over `context || message`.
+/// Ed25519 signature over `context || message`. A quantum computer could forge it: see [[Identity.sign_lasting]].
 pub fn Identity.sign(i: Identity, context: [u8], message: [u8]) -> [u8; 64] {
     std.crypto.ed25519_sign_slice(i.seed, signed_bytes(context, message))
+}
+
+/// A signature of [[LASTING_LEN]] bytes over `context || message` that a quantum computer is not known to forge.
+pub fn Identity.sign_lasting(i: Identity, context: [u8], message: [u8]) -> Vec<u8> {
+    let out = Vec.filled(LASTING_LEN, 0u8)
+    let _ = std.slice.copy_bytes(mut out.items.slice_mut(0, 32), i.keys.slh)
+    let _ = std.slice.copy_bytes(mut out.items.slice_mut(32, 64), i.keys.kem)
+    i.slh.sign_into(context, message, [0; 16], mut out.items.slice_mut(64, LASTING_LEN))
+    out
+}
+
+/// Whether `signature` is one that [[Identity.sign_lasting]] of this node made. Takes any bytes.
+pub fn Public.verify_lasting(p: Public, context: [u8], message: [u8], signature: [u8]) -> bool {
+    if signature.len() != LASTING_LEN { return false }
+    let k = LastingKeys { slh: [0; 32], kem: [0; 32] }
+    std.slice.copy_from(mut k.slh, signature[0..32])
+    std.slice.copy_from(mut k.kem, signature[32..64])
+    k.hash() == p.lasting && vein.slhdsa.slh_verify(vein.slhdsa.SLH_128F, k.slh, context, message, signature[64..])
 }
 
 /// Eight bytes that only this node can make of `about` and `ip`, always the same ones.
@@ -63,27 +114,29 @@ fn Identity.tag(i: Identity, about: Addr, ip: [u8; 16]) -> [u8; 8] {
     out
 }
 
-/// Both keys back to back: `x || ed`.
-pub fn Public.octets(p: Public) -> [u8; 64] {
-    let out: [u8; 64] = [0; 64]
+/// The keys back to back: `x || ed || lasting`.
+pub fn Public.octets(p: Public) -> [u8; 96] {
+    let out: [u8; 96] = [0; 96]
     for k in 0..32u64 {
         out[k] = p.x[k]
         out[32 + k] = p.ed[k]
+        out[64 + k] = p.lasting[k]
     }
     out
 }
 
 /// The inverse of `octets`.
-pub fn Public.from_octets(b: [u8; 64]) -> Public {
-    let p = Public { x: [0; 32], ed: [0; 32] }
+pub fn Public.from_octets(b: [u8; 96]) -> Public {
+    let p = Public { x: [0; 32], ed: [0; 32], lasting: [0; 32] }
     std.slice.copy_from(mut p.x, b[0..32])
     std.slice.copy_from(mut p.ed, b[32..64])
+    std.slice.copy_from(mut p.lasting, b[64..96])
     p
 }
 
 /// The node address these keys hash to.
 pub fn Public.addr(p: Public) -> Addr {
-    let h = labelled_hash(b"vein addr v1", p.x, p.ed)
+    let h = labelled_hash(b"vein addr v2", p.octets(), [])
     let a = Addr { b: [0; 10] }
     std.slice.copy_from(mut a.b, h[0..10])
     a
@@ -97,11 +150,19 @@ pub fn Public.verify(p: Public, context: [u8], message: [u8], signature: [u8]) -
 /// The keys in a card, once its length, the encoding of `x` and the signature check out.
 pub fn read_card(card: [u8]) -> Public fails { BadInput } {
     if card.len() != CARD_LEN { fail .Length }
-    let keys: [u8; 64] = [0; 64]
-    std.slice.copy_from(mut keys, card[0..64])
-    let p = Public.from_octets(keys)
-    if !x_canonical(p.x) || !p.verify(CARD_CONTEXT, keys, card[64..128]) { fail .Value }
+    let p = Public { x: [0; 32], ed: [0; 32], lasting: card_keys(card).hash() }
+    std.slice.copy_from(mut p.x, card[0..32])
+    std.slice.copy_from(mut p.ed, card[32..64])
+    if !x_canonical(p.x) || !p.verify(CARD_CONTEXT, card[0..128], card[128..192]) { fail .Value }
     p
+}
+
+/// The lasting keys that a card names.
+priv fn card_keys(card: [u8]) -> LastingKeys requires card.len == CARD_LEN {
+    let k = LastingKeys { slh: [0; 32], kem: [0; 32] }
+    std.slice.copy_from(mut k.slh, card[64..96])
+    std.slice.copy_from(mut k.kem, card[96..128])
+    k
 }
 
 /// Whether `x` is below 2^255 - 19. X25519 reduces anything else, so a second spelling of a key would
@@ -112,12 +173,12 @@ priv fn x_canonical(x: [u8; 32]) -> bool {
     x[0] < 0xed
 }
 
-/// Both keys as 103 base32 digits.
+/// The keys as 154 base32 digits.
 pub fn Public.text(p: Public) -> str { base32(p.octets()) }
 
 /// Reads the text form. It carries no signature, so the keys are only as good as where they came from.
 pub fn Public.parse(text: str) -> Public fails { BadInput } {
-    let b: [u8; 64] = [0; 64]
+    let b: [u8; 96] = [0; 96]
     read_base32(text, mut b)?
     Public.from_octets(b)
 }

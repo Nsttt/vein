@@ -419,7 +419,7 @@ test "no request makes a node trap, and whatever it took, it starts again with t
                     ("routes", if r.below(3) == 0 { odd_list(["x"], 2, mut r) } else { "[{\"target\":${odd_text(["192.168.5.0/24", "0.0.0.0/0", "::/0", "fd00::/8"], mut r)},\"via\":${odd_text(["10.77.0.2", "fe80::1"], mut r)}}]" }),
                     ("dns", if r.below(4) == 0 { "null" } else { "{\"domain\":${odd_text(["lab.example", "home.internal"], mut r)},\"servers\":${odd_list(["10.77.0.1", "::1"], 6, mut r)}}" }),
                     ("enableBroadcast", odd_bool(mut r)), ("description", odd_text(["a note"], mut r)), ("mtu", odd_number(mut r)), ("plan", odd_text(["1-00"], mut r)), ("strangerHours", odd_number(mut r)), ("limitHours", odd_number(mut r)),
-                    ("approvalInRush", odd_bool(mut r)), ("approvalSince", odd_number(mut r)), ("leaveBehind", odd_bool(mut r)), ("askLinks", odd_bool(mut r)), ("requireQuantumSafe", odd_bool(mut r)),
+                    ("approvalInRush", odd_bool(mut r)), ("approvalSince", odd_number(mut r)), ("leaveBehind", odd_bool(mut r)), ("askLinks", odd_bool(mut r)),
                 ], mut r)
             } else if path == member {
                 object_of([("name", odd_text(["bob"], mut r)), ("authorized", odd_bool(mut r)), ("activeBridge", odd_bool(mut r)), ("ipAssignments", odd_list(["10.77.0.7", "10.77.0.255", "10.78.0.1"], 3, mut r)),
@@ -494,7 +494,7 @@ test "whatever a controller signs, a member shows it, takes the network over wit
             let number: u32 = [1u32, 1, 1, 2, 0xffff_fffe, 0xffff_ffff][r.below(6)]
             let c = vein.NetConfig {
                 id: net, revision: 1 + far[r.below(9)] / 2, issued_at: far[r.below(9)], mtu: [1280u16, 1320, 9000][r.below(3)], v4_net: 0x0a4d_0000, v4_prefix: 24, name: one_of(["lab", "é", "\u{202e}x"], mut r), rules: [], members: [],
-                broadcast: r.below(2) == 0, ask_links: r.below(2) == 0, sealed: r.below(2) == 0, limit: [0u32, 0, 1, vein.MAX_LIMIT][r.below(4)], heir: .Some(vein.Heir { number, key: std.crypto.ed25519_public_slice(OWNER) }),
+                broadcast: r.below(2) == 0, ask_links: r.below(2) == 0, limit: [0u32, 0, 1, vein.MAX_LIMIT][r.below(4)], heir: .Some(vein.Heir { number, key: vein.hand_public(OWNER) }),
             }
             for m in 2..6u8 { c.members.push(vein.Member { key: identity(m).public, v4: 0x0a4d_0000 + m.to_u32(), bridge: r.below(3) == 0, name: one_of(["", "a", "\u{0}b"], mut r), until: if m == 2 && r.below(4) != 0 { 0 } else { far[r.below(9)] } }) }
             let signed = c.sign(by)
@@ -823,7 +823,7 @@ test "no text that people pass on makes its reader trap, and an invite means the
             assert i.ticket.is_empty() || !i.mark().contains(i.ticket)
         }
         // The lines with which a network is handed over.
-        if (try read_key_line(bent(key_line([7; 32]), 2, mut r))) is .Ok(k) { assert k == std.crypto.ed25519_public_slice([7u8; 32]) }
+        if (try read_key_line(bent(key_line([7; 32]), 2, mut r))) is .Ok(k) { assert k == vein.hand_public([7u8; 32]) }
         if (try read_signed_line(bent(signed_line(handover), 2, mut r))) is .Ok(s) { let _ = vein.handover_holds(s) }
         let (some, _) = read_invites("$text, ${bent(good[0], 2, mut r)}\n")
         assert some.len() <= 2 + text.len()

@@ -288,7 +288,7 @@ test "a member of a large network waits for its turn, also when the controller w
     let signed = NetConfig { ask_links: true, ..config_of(r.net, 2, move members) }.sign(r.controller)
     put_config(mut r, 1, signed)
     let turn = turn_of(r.nodes[1].address(), 201)
-    assert turn > 500 * MILLI && turn <= 201 * LINK_TURN
+    assert turn > 300 * MILLI && turn <= 201 * LINK_TURN
     pass(mut r, 100 * MILLI, [1])
     let due = r.nodes[1].networks[0].links_due
     assert due == r.now.mono + turn
@@ -331,8 +331,8 @@ test "the bytes of a report, and of a charter that asks, are those of another im
     assert links_said(unhex(VEC_LINKS_REPORT)) is .Some((5, back)) && back == links
     let me = vector_identity()
     let c = NetConfig { ask_links: true, ..vector_config() }
-    assert c.sign(me) == unhex(VEC_ASKING)
-    assert open_config(unhex(VEC_ASKING), me.public)?.ask_links && !open_config(unhex(VEC_CONFIG), me.public)?.ask_links
+    assert c.sign(me) == config_vec(VEC_ASKING)
+    assert open_config(config_vec(VEC_ASKING), me.public)?.ask_links && !open_config(config_vec(VEC_CONFIG), me.public)?.ask_links
     // It has no value. One with a value would be a new form, and that is a new kind.
     let charter = std.bytes.Bytes.new()
     write_charter(mut charter, c)

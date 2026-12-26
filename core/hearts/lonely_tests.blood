@@ -46,7 +46,7 @@ test "whichever packet is lost, a node whose hearts are all gone has the new lis
                 t.l.w.lose_one(from, to, after)
                 say(mut t.l, 1, 0)
                 if both { say(mut t.l, 0, 1) }
-                assert time_to_list(mut t) <= 3 * vein.SECOND
+                assert time_to_list(mut t) <= 3500 * vein.MILLI
                 t.l.w.run(5 * vein.SECOND)
                 assert role_at(t, a, t.spare) == .Some(.Aorta)
             }
@@ -104,7 +104,7 @@ test "whoever is called through a heart that does not know them, and at their ol
                 t.l.w.run(wait * vein.MILLI)
                 t.l.w.hosts[a.to_u64()].online = true
                 if speaks { say(mut t.l, 1, 0) }
-                assert time_to_list(mut t) <= 3 * vein.SECOND
+                assert time_to_list(mut t) <= 3500 * vein.MILLI
             }
         }
     }

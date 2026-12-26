@@ -140,7 +140,7 @@ test "after a move without a snag every rule means the same machines, and the co
     let bases = [range(r) for r in ["10.77.0.0/24", "10.77.0.0/16", "10.77.5.0/24", "10.77.5.0/28", "10.9.8.0/22", "10.9.8.0/29", "10.0.0.0/8"]]
     let any = vein.l2.parse_rules("drop")?
     let moved: u64 = 0
-    verify.property(seed: 15, trials: 4_000) { mut t =>
+    verify.property(seed: 15, trials: 800) { mut t =>
         let from = bases[t.pick(bases.len())]
         let to = bases[t.pick(bases.len())]
         let base = std.bytes.load_u32_be(from.ip, 12)

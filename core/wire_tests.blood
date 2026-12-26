@@ -9,7 +9,7 @@ priv fn wire_vectors() -> Vec<Vec<u8>> {
         unhex(VEC_WAKE), unhex(VEC_WAKE_OK),
         unhex(VEC_FRAME_PART), unhex(VEC_FRAME_PART_2), unhex(VEC_GROUPS), unhex(VEC_GROUPS_ALL), unhex(VEC_GROUPS_HEARD), unhex(VEC_MSG_HANDOVER),
         unhex(VEC_OFFER), unhex(VEC_ANSWER),
-        unhex(VEC_NET_ASK), unhex(VEC_NET_NEWS),
+        unhex(VEC_NET_ASK), unhex(VEC_NET_NEWS), unhex(VEC_KEY), unhex(VEC_KEY_ASK), unhex(VEC_LONG),
     ]
 }
 
@@ -68,6 +68,8 @@ priv fn put_again(mut out: std.bytes.Bytes, m: Message) {
         }
         .Vessel { signed } => put_vessel(mut out, signed)
         .Outside { code } => put_outside(mut out, code)
+        .Key { key } => put_key(mut out, key)
+        .Long { number, size, index, bytes } => put_long(mut out, number, size, index, bytes)
         .Offer { algorithm: _, number, key } => put_offer(mut out, number, key)
         .Answer { algorithm: _, number, ciphertext } => put_answer(mut out, number, ciphertext)
         .Frame { tag, frame } => put_frame(mut out, tag, frame)
@@ -103,7 +105,7 @@ test "writers match the vectors" {
     let to = peer.public.addr()
     let v4 = Endpoint.v4(203, 0, 113, 7, 51820)
     let v6 = Endpoint { ip: [0x20, 1, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], port: 443 }
-    let config = unhex(VEC_CONFIG)
+    let config = config_vec(VEC_CONFIG)
     let frame: Vec<u8> = [i.to_u8() for i in 0..60u64]
     let out = std.bytes.Bytes.new()
     put_hello(mut out, true, heart.card(), 0x0102030405060708)
@@ -133,10 +135,17 @@ test "writers match the vectors" {
     put_groups(mut out, net.tag(), 0x0102030405060708, 8, .All, [])
     put_groups(mut out, net.tag(), 0x0102030405060708, 7, .Heard, [])
     put_handover(mut out, net, 3, unhex(VEC_HANDOVER))
-    put_offer(mut out, 0x0102030405060708, [(i % 251).to_u8() for i in 0..1184u64])
-    put_answer(mut out, 0x0102030405060708, [(i % 241).to_u8() for i in 0..1088u64])
+    put_offer(mut out, 0x0102030405060708, [(i % 251).to_u8() for i in 0..2272u64])
+    put_answer(mut out, 0x0102030405060708, [(i % 241).to_u8() for i in 0..2176u64])
     put_net_ask(mut out, net, 3, 9)
     put_net_news(mut out, 3, config[..HEAD_LEN])
+    put_key(mut out, [(i % 251).to_u8() for i in 0..1184u64])
+    put_key(mut out, [])
+    // The last piece of a handover.
+    let whole = std.bytes.Bytes.new()
+    put_handover(mut whole, net, 3, unhex(VEC_HANDOVER))
+    let size = 4 + 16 + HANDOVER_LEN
+    put_long(mut out, std.bytes.load_u32_be(std.crypto.blake2s_256(whole.view_of()[..size]), 0), size.to_u16(), 7, whole.view_of()[7 * LONG_PIECE..size])
     // They land back to back, so this also checks that padding counts from each message's start.
     let want = std.bytes.Bytes.new()
     for v in wire_vectors() { want.push_bytes(v) }
@@ -147,7 +156,7 @@ test "the reader returns the vectors' fields" {
     let net = vector_net()
     let peer = vector_peer().public.addr()
     let v = wire_vectors()
-    assert read_message(v[0]) is .Some(.Hello { version, oldest, flags, fields }) && version == 2 && oldest == 2 && flags == 1
+    assert read_message(v[0]) is .Some(.Hello { version, oldest, flags, fields }) && version == 3 && oldest == 3 && flags == 1
         && field_of(fields, FIELD_CARD) is .Some(card) && read_card(card)? == vector_identity().public
         && field_of(fields, FIELD_BOOT) is .Some(boot) && std.bytes.load_u64_be(boot, 0) == 0x0102030405060708
     assert read_message(v[2]) is .Some(.ProbeAck { txid, seen }) && txid == 0x0102030405060708 && seen == Endpoint.v4(203, 0, 113, 7, 51820)
@@ -186,8 +195,8 @@ priv fn round_trips(mut t: std.Tape) -> bool {
     let n = t.draw<u64>()
     let chunk = t.draw<u16>()
     let data = t.bytes(120)
-    let card: [u8; 128] = [0; 128]
-    for i in 0..16u64 { std.bytes.store_u64_le_slice(mut card, i * 8, t.draw<u64>()) }
+    let card: [u8; 192] = [0; 192]
+    for i in 0..24u64 { std.bytes.store_u64_le_slice(mut card, i * 8, t.draw<u64>()) }
     let same = match t.pick(21) {
         0 => {
             let flag = t.bool()
@@ -287,7 +296,7 @@ priv fn round_trips(mut t: std.Tape) -> bool {
             read_message(out) is .Some(.Vessels { raw }) && names(raw, list)
         }
         14 => {
-            let blob: Vec<u8> = [data.get_cloned(i % 120) ?? 7 for i in 0..232 + t.pick(754)]
+            let blob: Vec<u8> = [data.get_cloned(i % 120) ?? 7 for i in 0..MIN_VESSEL_LEN + t.pick(850)]
             put_vessel(mut out, blob)
             read_message(out) is .Some(.Vessel { signed }) && std.bytes.eq(signed, blob)
         }
@@ -404,7 +413,7 @@ priv fn framed(kind: u8, body: [u8]) -> Vec<u8> {
 }
 
 test "the reader refuses values the format does not define" {
-    let zeros: Vec<u8> = std.bytes.Bytes.zeroed(2000).into_vec()
+    let zeros: Vec<u8> = std.bytes.Bytes.zeroed(9100).into_vec()
     // The control case for each length, then the refusals.
     assert read_message(framed(0x08, zeros[..1])).is_some()
     let list: Vec<u8> = zeros[..1 + 17 * 18].to_vec()
@@ -424,7 +433,7 @@ test "the reader refuses values the format does not define" {
     assert read_message(framed(0x0a, vessels)).is_none()
     vessels[1 + 15 * 19] = 2
     assert read_message(framed(0x0a, vessels[..1 + 16 * 19])).is_none()
-    assert [read_message(framed(0x0b, zeros[..n])).is_some() for n in [0u64, 231, 232, 985, 986]] == [false, false, true, true, false]
+    assert [read_message(framed(0x0b, zeros[..n])).is_some() for n in [0u64, 8183, 8184, 9033, 9034]] == [false, false, true, true, false]
     let status: Vec<u8> = zeros[..57].to_vec()
     status[12] = 3
     assert read_message(framed(0x11, status)).is_some()
@@ -433,7 +442,7 @@ test "the reader refuses values the format does not define" {
     // Something behind the status. Only version 2 had that, and only for a member.
     status[56] = 1
     for s in 0..4u8 { status[12] = s; assert read_message(framed(0x11, status)).is_some() == (s == 0) }
-    for kind in [0x12u8, 0x13] { assert read_message(framed(kind, zeros[..30])).is_none() }
+    for kind in [0x13u8] { assert read_message(framed(kind, zeros[..30])).is_none() }
     assert [read_message(framed(0x14, zeros[..n])).is_some() for n in [161u64, 162, 163]] == [false, true, false]
     assert read_message(framed(0x16, zeros[..34])).is_none()
     assert read_message(framed(0x16, zeros[..34 + 1024])).is_some()
@@ -551,9 +560,9 @@ priv fn hello_with(version: u8, oldest: u8, flags: u8, fields: [(u16, u64)]) -> 
 }
 
 test "a HELLO from the future is read, and what is new in it is skipped" {
-    let m = hello_with(9, 2, 0xff, [(1, 128), (2, 8), (3, 0), (77, 300), (0xffff, 5)])
+    let m = hello_with(9, 2, 0xff, [(1, 192), (2, 8), (3, 0), (77, 300), (0xffff, 5)])
     assert read_message(m) is .Some(.Hello { version, oldest, flags, fields }) && version == 9 && oldest == 2 && flags == 0xff
-        && field_of(fields, FIELD_CARD) is .Some(c) && c.len() == 128 && field_of(fields, FIELD_BOOT) is .Some(b) && b.len() == 8
+        && field_of(fields, FIELD_CARD) is .Some(c) && c.len() == 192 && field_of(fields, FIELD_BOOT) is .Some(b) && b.len() == 8
         && field_of(fields, 3) is .Some(e) && e.is_empty() && field_of(fields, 77) is .Some(x) && x.len() == 300 && field_of(fields, 4) is .None
     // It may know a node by another kind of key only. We learn its version all the same.
     assert read_message(hello_with(9, 3, 0, [(5, 64)])) is .Some(.Hello { version, fields, .. }) && version == 9 && field_of(fields, FIELD_CARD) is .None

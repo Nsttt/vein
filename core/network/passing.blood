@@ -231,7 +231,7 @@ priv fn on_net_news(mut n: Node, i: u32, route: Route, number: u32, signed: [u8]
     if torn { report_torn(mut n, k, mut out) }
     if head.revision <= n.networks[k].revision {
         if n.networks[k].head is .Some(h) && h.agrees(head) {
-            take_date(mut n, k, head, signed, now, mut out)
+            seek_date(mut n, k, head, signed, i, now, mut out)
             keep_last(mut n.networks[k].gossip.holders, i, MAX_HOLDERS)
         }
         return
@@ -267,7 +267,7 @@ priv fn take_offer(mut p: Gossip, move o: Offer) {
 // ---- Fetching from a member ----
 
 /// The most that the pieces under `head` can take, for somebody who has the members of `w` now.
-priv fn most_pieces(w: Network, head: Head) -> u64 { 6 + MAX_CHARTER_LEN + (w.peers.len() + head.members.to_u64()) * (2 + MAX_CERTIFICATE_LEN) }
+priv fn most_pieces(w: Network, head: Head) -> u64 { LASTING_LEN + 6 + MAX_CHARTER_LEN + (w.peers.len() + head.members.to_u64()) * (2 + MAX_CERTIFICATE_LEN) }
 
 /// When offer `o` may be taken: at once if the controller is out of reach.
 priv fn offer_due(w: Network, o: Offer) -> u64 {

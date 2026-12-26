@@ -776,7 +776,7 @@ test "a network has an invite once this node is on an artery, or has the aorta" 
         let near = b.n.identity.public
         for (key, place) in [(far, vein.Endpoint.v4(192, 0, 2, 1, 9797)), (near, vein.Endpoint.v4(192, 0, 2, 2, 9797))] {
             let seed: [u8; 32] = [3; 32]
-            let w = vein.Vessel { kind: .Artery, id: key.addr(), timestamp: 5, next: std.crypto.ed25519_public_slice(seed), hearts: [vein.VesselHeart { key, endpoints: [place] }] }
+            let w = vein.Vessel { kind: .Artery, id: key.addr(), timestamp: 5, next: vein.hand_public(seed), hearts: [vein.VesselHeart { key, endpoints: [place] }] }
             assert b.n.add_vessel(w.sign(seed)?, NOW)
             let v = view<HostedView>(mut b, "GET /controller/network/${net.id}", "")?
             let i = read_invite(v.invite)?

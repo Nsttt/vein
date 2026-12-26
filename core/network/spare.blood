@@ -84,7 +84,7 @@ priv fn pump_rival(mut n: Node, h: u64, now: Now, mut out: Outbox) {
 priv fn on_rival_part(mut n: Node, i: u32, h: u64, from: u64, to: u64, size: u64, chunk: u16, bytes: [u8], now: Now, mut out: Outbox) {
     if !n.hosted[h].has_rival() || n.hosted[h].rival[0].fetch.is_empty() { return }
     let f = n.hosted[h].rival[0].fetch[0].head
-    if n.hosted[h].rival[0].fetch[0].giver != i || f.revision != to || from != 0 || size > 6 + MAX_CHARTER_LEN + f.members.to_u64() * (2 + MAX_CERTIFICATE_LEN) { return }
+    if n.hosted[h].rival[0].fetch[0].giver != i || f.revision != to || from != 0 || size > LASTING_LEN + 6 + MAX_CHARTER_LEN + f.members.to_u64() * (2 + MAX_CERTIFICATE_LEN) { return }
     if !take_chunk(mut n.hosted[h].rival[0].fetch[0], from, size, chunk, bytes, now.mono) { return }
     if n.hosted[h].rival[0].fetch[0].left > 0 { pump_rival(mut n, h, now, mut out); return }
     let done = std.mem.take(mut n.hosted[h].rival[0].fetch)
@@ -132,7 +132,6 @@ fn Hosted.take_config(mut h: Hosted, c: NetConfig, wall: u64) {
     h.dns = c.dns.clone()
     h.broadcast = c.broadcast
     h.ask_links = c.ask_links
-    h.sealed = c.sealed
     // A number can stand for one group here and for another one there.
     let same: Vec<u16> = [g.number for g in h.groups if c.groups.any({ x => x.number == g.number && x.name == g.name })]
     h.groups = c.groups.clone()

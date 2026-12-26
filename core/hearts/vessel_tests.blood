@@ -1,21 +1,21 @@
 /// Vessels: the format, and attacks on nodes that hold them. The rig comes from attack_tests.blood.
 namespace vein
 
-/// Made with an Ed25519 written from RFC 8032 in Python, and the layout in docs/SPEC.md. Signer seed 3, next seed 4.
-priv const VEC_VESSEL: str = "017f0102030405060708090a000001a29b0c3c00ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c02111111111111111111111111111111111111111111111111111111111111111112121212121212121212121212121212121212121212121212121212121212120200000000000000000000ffffc6336401264520010db800000000000000000000000701bb212121212121212121212121212121212121212121212121212121212121212122222222222222222222222222222222222222222222222222222222222222220100000000000000000000ffff7f0000010001ce54d43fc800083cc79faee2280f0018d26dbf0e7cdb0b4b3dcbf24bad15c89b8afe3498eee990b6e0afd42f4588a46b7093721bc54dc45d335836c04c1f3701"
+/// Bytes of the vector before its signature.
+priv const VECTOR_BODY: u64 = 333
 
 priv fn vector_vessel() -> Vessel {
     let v6: [u8; 16] = [0x20, 1, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7]
     Vessel {
         kind: .Artery, id: Addr { b: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] }, timestamp: 1_797_897_600_000, next: signing_key(4),
         hearts: [
-            VesselHeart { key: Public { x: [0x11; 32], ed: [0x12; 32] }, endpoints: [Endpoint.v4(198, 51, 100, 1, 9797), Endpoint { ip: v6, port: 443 }] },
-            VesselHeart { key: Public { x: [0x21; 32], ed: [0x22; 32] }, endpoints: [Endpoint.v4(127, 0, 0, 1, 1)] },
+            VesselHeart { key: Public { x: [0x11; 32], ed: [0x12; 32], lasting: [0x13; 32] }, endpoints: [Endpoint.v4(198, 51, 100, 1, 9797), Endpoint { ip: v6, port: 443 }] },
+            VesselHeart { key: Public { x: [0x21; 32], ed: [0x22; 32], lasting: [0x23; 32] }, endpoints: [Endpoint.v4(127, 0, 0, 1, 1)] },
         ],
     }
 }
 
-priv fn signing_key(n: u8) -> [u8; 32] { std.crypto.ed25519_public([n; 32]) }
+priv fn signing_key(n: u8) -> [u8; 32] { hand_public([n; 32]) }
 
 /// `Vessel.sign` without its checks, to forge what it refuses.
 priv fn sign_anything(w: Vessel, n: u8) -> Vec<u8> {
@@ -28,15 +28,22 @@ priv fn sign_anything(w: Vessel, n: u8) -> Vec<u8> {
 priv fn reseal(body: [u8], n: u8) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
     out.push_bytes(body)
-    out.push_bytes(std.crypto.ed25519_sign_slice([n; 32], signed_bytes(VESSEL_CONTEXT, body)))
+    out.push_bytes(hand_sign([n; 32], VESSEL_CONTEXT, body))
     out.into_vec()
+}
+
+/// The same without a signature that holds, for what reads the rest.
+priv fn unsealed(body: [u8]) -> Vec<u8> {
+    let out = body.to_vec()
+    for _ in 0..HAND_SIGNATURE_LEN { out.push(0) }
+    out
 }
 
 priv fn opens(signed: [u8]) -> bool { (try open_vessel(signed)) is .Ok(_) }
 
-test "a vessel matches the Python vector" {
+test "a vessel matches the vector of Python and OpenSSL" {
     let v = unhex(VEC_VESSEL)
-    assert v.len() == 333
+    assert v.len() == VECTOR_BODY + HAND_SIGNATURE_LEN
     assert vector_vessel().sign([3; 32])? == v
     assert open_vessel(v)? == vector_vessel()
     assert vessel_signer(v) == .Some(signing_key(3))
@@ -52,7 +59,7 @@ test "a vessel survives no truncation, extension or changed byte" {
         bad[i] = v[i]
     }
     // The same with a good signature: bytes after the last heart are refused too.
-    let body = v[..v.len() - 64].to_vec()
+    let body = v[..v.len() - HAND_SIGNATURE_LEN].to_vec()
     assert opens(reseal(body, 3))
     body.push(0)
     assert !opens(reseal(body, 3))
@@ -75,7 +82,7 @@ test "a signed vessel with one thing wrong is refused, by the reader and by the 
         match fault {
             1 => w.timestamp = 0
             2 => w.hearts.clear()
-            3 => { for k in 3..6u8 { w.hearts.push(VesselHeart { key: Public { x: [k; 32], ed: [k; 32] }, endpoints: [many[0]] }) } }
+            3 => { for k in 3..6u8 { w.hearts.push(VesselHeart { key: Public { x: [k; 32], ed: [k; 32], lasting: [0; 32] }, endpoints: [many[0]] }) } }
             4 => w.hearts[1].endpoints.clear()
             5 => w.hearts[1].endpoints = many.clone()
             6 => w.hearts[1].key.x = [0x11; 32]
@@ -94,22 +101,22 @@ test "a signed vessel with one thing wrong is refused, by the reader and by the 
         assert (try w.sign([3; 32])) is .Ok(_) == (fault == 0)
     }
     let full = vector_vessel()
-    full.hearts = [VesselHeart { key: Public { x: [k; 32], ed: [k; 32] }, endpoints: many[..8].to_vec() } for k in [1u8, 2, 3, 4]]
+    full.hearts = [VesselHeart { key: Public { x: [k; 32], ed: [k; 32], lasting: [0; 32] }, endpoints: many[..8].to_vec() } for k in [1u8, 2, 3, 4]]
     full.hearts[0].endpoints[0] = Endpoint { ip: loop_v6(), port: 5 }
     let signed = full.sign([3; 32])?
     assert signed.len() == MAX_VESSEL_LEN && open_vessel(signed)? == full
-    // It fits the smallest MTU inside a relayed packet.
+    // It travels in pieces.
     let m = std.bytes.Bytes.new()
     put_vessel(mut m, signed)
-    assert m.len() == 992 && 40 + 8 + 32 + 4 + 10 + 32 + m.len() <= 1280
+    assert is_too_long(m) && MESSAGE_HEADER + signed.len() <= LONG_MOST
     // A version and a type nobody has defined.
-    let body = unhex(VEC_VESSEL)[..269].to_vec()
+    let body = unhex(VEC_VESSEL)[..VECTOR_BODY].to_vec()
     for x in 0..256u64 {
         body[1] = x.to_u8()
-        assert opens(reseal(body, 3)) == (x == 1 || x == 127)
+        assert read_vessel(unsealed(body)).is_some() == (x == 1 || x == 127)
     }
     body[1] = 1
-    body[0] = 2
+    body[0] = 1
     assert !opens(reseal(body, 3))
 }
 
@@ -119,14 +126,14 @@ test "random and damaged vessels are refused or mean exactly their bytes" (seed:
     let v = unhex(VEC_VESSEL)
     let kept: u64 = 0
     for _k in 0..400u64 {
-        let body = v[..269].to_vec()
+        let body = v[..VECTOR_BODY].to_vec()
         for _m in 0..1 + t.below(3) {
             // The bytes that steer the reader, and any other.
-            let at = [0u64, 1, 84, 149, 250, t.below(269)][t.below(6)]
+            let at = [0u64, 1, 84, 181, 314, t.below(VECTOR_BODY)][t.below(6)]
             body[at] = [0u8, 1, 2, 4, 8, 127, 255, (t.next() & 255).to_u8()][t.below(8)]
         }
-        if t.below(4) == 0 { body.truncate(t.below(270)) }
-        if read_vessel(reseal(body, 3)) is .Some(r) {
+        if t.below(4) == 0 { body.truncate(t.below(VECTOR_BODY + 1)) }
+        if read_vessel(unsealed(body)) is .Some(r) {
             let again = std.bytes.Bytes.new()
             push_vessel(mut again, r.vessel, r.signer)
             assert std.bytes.eq(again, body)
@@ -217,7 +224,7 @@ test "only the promised key changes an artery, whoever sends it" {
     assert artery_at(r, 1) == .Some(10)
     // The right name over the wrong signature.
     let body = artery_of(r, 11, [2])
-    push_to(mut r, 2, 1, reseal(body[..body.len() - 64], 3))
+    push_to(mut r, 2, 1, reseal(body[..body.len() - HAND_SIGNATURE_LEN], 3))
     assert artery_at(r, 1) == .Some(10)
     push_to(mut r, 2, 1, artery_of(r, 11, [2]))
     assert artery_at(r, 1) == .Some(11)
@@ -262,7 +269,7 @@ test "the first copy of an artery counts only from the seed, and only when the s
     push_to(mut r, 2, 1, vessel_of(r, .Artery, OTHER_ARTERY, 10, [2], 50, 50))
     push_to(mut r, 2, 1, vessel_of(r, .Aorta, ARTERY, 10, [2], 50, 50))
     let forged = artery_of(r, 10, [2, 3])
-    push_to(mut r, 2, 1, reseal(forged[..forged.len() - 64], 51))
+    push_to(mut r, 2, 1, reseal(forged[..forged.len() - HAND_SIGNATURE_LEN], 51))
     assert artery_at(r, 1) == .Some(0) && r.nodes[1].vessel_infos().len() == 1
     push_to(mut r, 2, 1, artery_of(r, 10, [2, 3]))
     assert artery_at(r, 1) == .Some(10)
@@ -371,7 +378,7 @@ test "a node is a heart while a vessel lists its own key, and no longer" {
     // Our session key next to someone else's signing key is not us, and not a peer either.
     let fake = Vessel {
         kind: .Artery, id: OTHER_ARTERY, timestamp: 5, next: signing_key(51)
-        hearts: [VesselHeart { key: Public { x: r.nodes[1].identity.public.x, ed: guest.public.ed }, endpoints: [rig_endpoint(1)] }]
+        hearts: [VesselHeart { key: Public { x: r.nodes[1].identity.public.x, ed: guest.public.ed, lasting: [0; 32] }, endpoints: [rig_endpoint(1)] }]
     }
     assert give(mut r, 1, fake.sign([51; 32])?)
     assert !r.nodes[1].is_heart() && peer_no(r, 1, 1) == NONE
@@ -426,7 +433,8 @@ test "a flood of VESSELS is answered 300 times, and only by a heart" {
     put_vessels(mut m, Vec.filled(16, ask))
     let answers: u64 = 0
     for _k in 0..3000u64 { let packet = forge_to(mut r, 1, 0, m); answers += poke(mut r, 0, rig_endpoint(1), packet).len() }
-    assert answers == 300
+    // Each goes in eight pieces.
+    assert answers == 8 * 300
     advance(mut r, 10 * SECOND)
     // Nothing newer, nothing held, and nothing at all.
     let asked: Vec<Vec<VesselRef>> = [[VesselRef { timestamp: 10, ..ask }], [VesselRef { id: OTHER_ARTERY, ..ask }], [VesselRef { kind: .Aorta, ..ask }], []]
@@ -449,7 +457,7 @@ test "a heart that sends bad signatures is soon not worth checking" {
     assert give(mut r, 1, artery_of(r, 10, [0]))
     pass(mut r, 2 * SECOND, [0, 1])
     let good = artery_of(r, 11, [0])
-    let bad = reseal(good[..good.len() - 64], 51)
+    let bad = reseal(good[..good.len() - HAND_SIGNATURE_LEN], 51)
     for _k in 0..32u64 { push_to(mut r, 0, 1, bad) }
     push_to(mut r, 0, 1, good)
     assert artery_at(r, 1) == .Some(10)
@@ -503,16 +511,16 @@ test "a heart is not looked for inside our own network" {
     assert r.nodes[1].peers[peer_no(r, 1, 2).to_u64()].home == .Some(rig_endpoint(2))
 }
 
-test "a vessel cannot rename a heart" {
+test "a vessel cannot rename a heart, and one with other keys than the listed ones is none" {
     let r = wide_rig(1, 1)
     // The artery pairs the heart's session key with a false signing key.
     let w = Vessel {
         kind: .Artery, id: ARTERY, timestamp: 5, next: signing_key(51)
-        hearts: [VesselHeart { key: Public { x: r.nodes[2].identity.public.x, ed: signing_key(9) }, endpoints: [rig_endpoint(2)] }]
+        hearts: [VesselHeart { key: Public { x: r.nodes[2].identity.public.x, ed: signing_key(9), lasting: [0; 32] }, endpoints: [rig_endpoint(2)] }]
     }
     assert give(mut r, 1, w.sign([51; 32])?) && give(mut r, 2, artery_of(r, 5, [2]))
     pass(mut r, 3 * SECOND, [0, 1, 2])
-    assert r.nodes[1].by_addr.get_cloned(r.nodes[2].address()) == .Some(peer_no(r, 1, 2)) && is_heart_to(r, 1, 2)
+    assert !is_heart_to(r, 1, 2) && is_heart_to(r, 1, 0)
     check_tables(r.nodes[1])
 }
 
@@ -522,19 +530,21 @@ test "random vessels come and go, and the tables stay whole" (seed: u64) {
     let t = std.rand.seeded(seed)
     let stamp: u64 = 100
     let revision: u64 = 5
-    for _k in 0..400u64 {
+    // Every list takes a tenth of a second to sign.
+    for _k in 0..80u64 {
         stamp += 1
         let hearts: Vec<u64> = []
         for i in 0..6u64 { if hearts.len() < 4 && t.below(3) == 0 { hearts.push(i) } }
         if hearts.is_empty() { hearts.push(t.below(6)) }
         let id = Addr { b: [t.below(3).to_u8(); 10] }
         let kind = if t.below(4) == 0 { VesselType.Aorta } else { VesselType.Artery }
-        let signed = vessel_of(r, kind, id, stamp, hearts, 50, 50)
         let a = t.below(6)
         let b = t.below(6)
+        let what = t.below(8)
+        let signed: Vec<u8> = if what < 2 || what == 5 { vessel_of(r, kind, id, stamp, hearts, 50, 50) } else { [] }
         // Some of these change a node by hand.
         r.promises.clear()
-        match t.below(8) {
+        match what {
             0 | 1 => { let _ = give(mut r, a, signed) }
             2 => { let _ = r.nodes[a].sever(id, r.now) }
             3 => r.nodes[a].graft(id, .Some(r.nodes[b].address()), r.now)

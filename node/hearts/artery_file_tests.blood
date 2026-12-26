@@ -1,6 +1,6 @@
 namespace veind
 
-priv fn hex_key(seed: [u8; 32]) -> str { std.enc.hex_str(std.crypto.ed25519_public_slice(seed)) }
+priv fn hex_key(seed: [u8; 32]) -> str { std.enc.hex_str(vein.hand_public(seed)) }
 
 test "a drafted artery signs, and the node it starts from is its heart" {
     let me = identity(5).public

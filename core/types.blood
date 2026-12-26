@@ -3,9 +3,9 @@ namespace vein
 
 /// Raised when a node has to know which rules the other side follows. A new feature does not raise it: it gets a field in
 /// HELLO. docs/SPEC.md says when to do which.
-pub const PROTOCOL_VERSION: u8 = 2
+pub const PROTOCOL_VERSION: u8 = 3
 /// The oldest version we still talk to. Raise it only when an older one is not safe any more.
-pub const OLDEST_VERSION: u8 = 2
+pub const OLDEST_VERSION: u8 = 3
 
 /// 80-bit node address: a truncated hash of the node's two public keys.
 @derive(Copy, Eq, Ord, Hash)
@@ -189,9 +189,11 @@ pub fn TransportKeys.wipe(mut k: TransportKeys) {
     std.mem.volatile_zero(mut k.recv)
 }
 
-/// A node's two public keys. `x` (X25519) opens sessions, `ed` (Ed25519) signs.
+/// A node's public keys. `x` (X25519) opens sessions, `ed` (Ed25519) signs. `lasting` is the hash of the two that a quantum computer is not known to
+/// break: see [[LastingKeys]].
 @derive(Copy, Eq, Hash)
 pub struct Public {
     pub x: [u8; 32]
     pub ed: [u8; 32]
+    pub lasting: [u8; 32]
 }

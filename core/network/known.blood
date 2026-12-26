@@ -20,13 +20,13 @@ pub struct Kind {
 }
 
 /// What this Vein knows, rising. A new kind that must be known goes in here, and [[needs_newer]] and NET_HELLO have it from here.
-priv const CHARTER_KINDS: [u16; 6] = [CHARTER_MTU, CHARTER_SUBNET, CHARTER_NO_BROADCAST, CHARTER_RULES, CHARTER_SEALED, CHARTER_LIMIT]
-priv const CERTIFICATE_KINDS: [u16; 6] = [MEMBER_X, MEMBER_ED, MEMBER_V4, MEMBER_BRIDGE, MEMBER_GROUPS, MEMBER_UNTIL]
+priv const CHARTER_KINDS: [u16; 5] = [CHARTER_MTU, CHARTER_SUBNET, CHARTER_NO_BROADCAST, CHARTER_RULES, CHARTER_LIMIT]
+priv const CERTIFICATE_KINDS: [u16; 7] = [MEMBER_X, MEMBER_ED, MEMBER_V4, MEMBER_BRIDGE, MEMBER_GROUPS, MEMBER_UNTIL, MEMBER_LASTING]
 priv const RULE_KINDS: [u16; 9] = [RULE_SYN, RULE_ETHERTYPE, RULE_PROTO, RULE_FROM, RULE_TO, RULE_SPORT, RULE_DPORT, RULE_FROM_GROUP, RULE_TO_GROUP]
 priv const RULE_ACTIONS: [u16; 2] = [0, 1]
 
 /// What a machine knows that does not say so: all that there was before KNOWS. Nothing is ever added to this.
-priv const FIRST_KNOWN: [u8; 38] = b"\x04\x80\x04\x80\x05\x80\x06\x80\x07\x04\x80\x02\x80\x03\x80\x04\x80\x05\x07\x00\x01\x00\x02\x00\x03\x00\x04\x00\x05\x00\x06\x00\x07\x02\x00\x00\x00\x01"
+priv const FIRST_KNOWN: [u8; 40] = b"\x04\x80\x04\x80\x05\x80\x06\x80\x07\x05\x80\x02\x80\x03\x80\x04\x80\x05\x80\x08\x07\x00\x01\x00\x02\x00\x03\x00\x04\x00\x05\x00\x06\x00\x07\x02\x00\x00\x00\x01"
 
 /// Most kinds that are kept of each list. The lowest stay, and a controller that has no more itself asks for no others.
 pub const MAX_KNOWN: u64 = 32

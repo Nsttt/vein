@@ -85,7 +85,7 @@ pub struct Host {
     priv seeds: Vec<(vein.Addr, vein.Public, vein.Endpoint)>
     /// The ranges its system sends into the tunnel. See [[World.use_ranges]].
     priv inside: Vec<vein.Cidr>
-    priv secret: [u8; 64]
+    priv secret: [u8; 96]
     priv out: vein.Outbox
     /// When its node has to tick next, as it said after it last did something.
     priv promise: vein.Promise
@@ -267,8 +267,9 @@ pub fn World.add_gateway_with(mut w: World, kind: Nat, range: u8) -> u32 {
 /// Adds a node on a public address, or on the LAN of `gateway`.
 pub fn World.add_host(mut w: World, gateway: Option<u32>, is_heart: bool, delay: u64) -> u32 {
     let i = w.hosts.len()
-    let secret: [u8; 64] = [0; 64]
+    let secret: [u8; 96] = [0; 96]
     for k in 0..64u64 { secret[k] = (w.random.next() & 255).to_u8() }
+    for k in 0..32u64 { secret[64 + k] = secret[k] ^ 0xa5 }
     let seed: [u8; 32] = [0; 32]
     for k in 0..32u64 { seed[k] = (w.random.next() & 255).to_u8() }
     let endpoint = if gateway is .Some(g) {
@@ -317,7 +318,7 @@ pub fn World.heart_of(w: World, host: u32) -> vein.VesselHeart {
     vein.VesselHeart { key: w.hosts[host.to_u64()].node.identity.public, endpoints: [w.hosts[host.to_u64()].endpoint] }
 }
 
-/// An aorta or artery with the hosts in `hearts`, named after host `id`. `key` stands for the Ed25519 seed that signs
+/// An aorta or artery with the hosts in `hearts`, named after host `id`. `key` stands for the secret of the key that signs
 /// it and every later version. Empty when no node would accept it.
 pub fn World.sign_vessel(w: World, kind: vein.VesselType, id: u32, version: u64, hearts: Vec<u32>, key: u8) -> Vec<u8> {
     let list = [w.heart_of(r) for r in hearts]
@@ -326,14 +327,14 @@ pub fn World.sign_vessel(w: World, kind: vein.VesselType, id: u32, version: u64,
 
 /// The same with another key for the version after it.
 pub fn World.sign_change(w: World, kind: vein.VesselType, id: u32, version: u64, hearts: Vec<u32>, key: u8, next: u8) -> Vec<u8> {
-    let vessel = vein.Vessel { kind, id: w.hosts[id.to_u64()].node.address(), timestamp: version, next: std.crypto.ed25519_public([next; 32]), hearts: [w.heart_of(r) for r in hearts] }
+    let vessel = vein.Vessel { kind, id: w.hosts[id.to_u64()].node.address(), timestamp: version, next: vein.hand_public([next; 32]), hearts: [w.heart_of(r) for r in hearts] }
     vessel.sign([key; 32]) ?? []
 }
 
 /// The same from ready entries, which may hold other endpoints.
 pub fn sign_list(kind: vein.VesselType, id: vein.Addr, version: u64, move hearts: Vec<vein.VesselHeart>, key: u8) -> Vec<u8> {
     let seed: [u8; 32] = [key; 32]
-    let vessel = vein.Vessel { kind, id, timestamp: version, next: std.crypto.ed25519_public(seed), hearts }
+    let vessel = vein.Vessel { kind, id, timestamp: version, next: vein.hand_public(seed), hearts }
     vessel.sign(seed) ?? []
 }
 

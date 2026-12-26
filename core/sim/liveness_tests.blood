@@ -451,7 +451,7 @@ fn crowd(mut l: Lab, count: u64) {
     l.w.with_node(CONTROLLER) { mut n, _now, mut _out =>
         for k in 0..count {
             // Made-up keys: nothing here ever talks to them. The config only wants them distinct.
-            let key = vein.Public { x: [7; 32], ed: [9; 32] }
+            let key = vein.Public { x: [7; 32], ed: [9; 32], lasting: [0; 32] }
             for b in 0..2u64 { key.x[b] = (k >> (8 * b)).to_u8(); key.ed[b] = (k >> (8 * b)).to_u8() }
             n.hosted[0].applicants.push(vein.Applicant {
                 key, addr: key.addr(), name: "a member with a long name, so that the config is long",

@@ -35,7 +35,7 @@ priv fn later(now: vein.Now, ahead: u64) -> vein.Now { vein.Now { mono: now.mono
 priv fn read_number(text: str) -> u64 fails { Failure } { std.num.parse_u64(text) catch { _ => fail Failure { message: "\"$text\" is not a number" } } }
 
 priv fn machine(k: u64, heart: vein.Public, at: vein.Endpoint, now: vein.Now, mut random: std.rand.Rng, mut poll: std.sys.Poller) -> Machine needs { std.sys.Host } fails { std.sys.IoError } {
-    let secret: [u8; 64] = [0; 64]
+    let secret: [u8; 96] = [0; 96]
     let seed: [u8; 32] = [0; 32]
     for i in 0..64u64 { secret[i] = (random.next() & 255).to_u8() }
     for i in 0..32u64 { seed[i] = (random.next() & 255).to_u8() }
