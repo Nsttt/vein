@@ -43,6 +43,37 @@ test "a VPN that has the cheapest default route is found too, for either kind" {
     assert is_plain_way([(false, NEAR), (true, .Nowhere)], mac) && !is_plain_way([(false, .Card(2)), (true, .Nowhere)], mac)
 }
 
+test "macOS between two cards has no way out for a moment, and that is no VPN" {
+    let left = [WayOut { scoped: true, ..way("en1", 2, 1) }, WayOut { scoped: true, ..way("en1", 2, ONLY_SIX + 1) }].to_vec()
+    let nowhere: Vec<(bool, Exit)> = [(false, .Nowhere), (true, .Nowhere)]
+    assert is_between_cards(nowhere, left)
+    // Something goes out, into a tunnel, a network of ours or who knows where.
+    for e in [Exit.Card(7), Exit.Card(2), Exit.Card(0), Exit.Ours] { assert !is_between_cards([(false, e), (true, .Nowhere)], left) && !is_between_cards([(false, .Nowhere), (true, e)], left) }
+    // A default route that counts for everybody, and all the same nothing goes out: somebody has turned that off.
+    left.push(way("en0", 1, 0))
+    assert !is_between_cards(nowhere, left) && !is_between_cards(nowhere, two_cards(true))
+    assert !is_between_cards(nowhere, []) && !is_between_cards([], [WayOut { scoped: true, ..way("en1", 2, 1) }])
+}
+
+test "between two cards the sockets stay and send nothing, but not for long" {
+    let c = Cards.new()
+    let left = [WayOut { scoped: true, ..way("en1", 2, 1) }].to_vec()
+    let nowhere: Vec<(bool, Exit)> = [(false, .Nowhere), (true, .Nowhere)]
+    let start = 100 * vein.SECOND
+    assert c.waits(nowhere, left, start) && c.waits(nowhere, left, start + CHANGE_OF_CARD - 1)
+    provide { Native } { assert !c.may_send() }
+    // Longer than any system takes, so somebody wants it like that.
+    assert !c.waits(nowhere, left, start + CHANGE_OF_CARD) && !c.waits(nowhere, left, start + 2 * CHANGE_OF_CARD)
+    // The other card has taken over. The next time counts from its own start.
+    assert !c.waits([(false, .Card(2)), (true, .Nowhere)], [way("en1", 2, 0)], start + 3 * CHANGE_OF_CARD)
+    provide { Native } { assert c.may_send() }
+    assert c.waits(nowhere, left, start + 4 * CHANGE_OF_CARD)
+    // While a VPN has the traffic there is nothing to keep.
+    c.taken = true
+    assert !c.waits(nowhere, left, start + 4 * CHANGE_OF_CARD)
+    provide { Native } { Cards.close(move c) }
+}
+
 test "a network of ours that has the default route is no VPN, but then a heart has to show the way out" {
     let all = two_cards(false)
     assert is_plain_way([(false, .Ours), (true, .Nowhere), (false, NEAR)], all)
