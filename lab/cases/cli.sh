@@ -407,7 +407,7 @@ def b32(b):
     n = int.from_bytes(b, "big") << (-len(b) * 8 % 5)
     return "".join("0123456789abcdefghjkmnpqrstvwxyz"[n >> 5 * i & 31] for i in reversed(range((len(b) * 8 + 4) // 5)))
 f = json.load(open(sys.argv[1]))
-for i in range(2000): f["applicants"].append(dict(key=b32(os.urandom(31) + b"\x01" + os.urandom(32)), name='"' * 60, v4=0, bridge=False, authorized=False, asked_at=1))
+for i in range(2000): f["applicants"].append(dict(key=b32(os.urandom(31) + b"\x01" + os.urandom(64)), name='"' * 60, v4=0, bridge=False, authorized=False, asked_at=1))
 json.dump(f, open(sys.argv[1], "w"))
 P
 node ctl --heart "$HEART"; wait_for 5 vein_in ctl status
