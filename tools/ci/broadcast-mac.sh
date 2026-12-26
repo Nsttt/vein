@@ -12,8 +12,9 @@ finish() { sudo pkill -f "$VEIN --dir $dir up"; sudo pkill -f "tcpdump -lni feth
 trap finish EXIT
 wait_for() { local end=$((SECONDS + $1)); shift; until "$@" >/dev/null 2>&1; do [ $SECONDS -lt $end ] || return 1; sleep 0.3; done; }
 need() { local what=$1; shift; if "$@"; then echo "ok    $what"; else echo "FAIL  $what"; netstat -rnf inet; exit 1; fi; }
-# Sends one datagram to $1, with the port as its mark. From the address $3, bound to the interface with number $4, or from wherever the system likes.
-say() { perl -MSocket -e 'my ($to, $port, $from, $if) = @ARGV; socket(my $s, PF_INET, SOCK_DGRAM, 0); setsockopt($s, SOL_SOCKET, SO_BROADCAST, 1);
+# As root: macOS lets other programs ask everybody only once somebody has allowed them the local network, and says "No route to host" until then,
+# also on the LAN. Nobody has, in CI. Sends one datagram to $1, with the port as its mark. From the address $3, bound to the interface with number $4, or from wherever the system likes.
+say() { sudo perl -MSocket -e 'my ($to, $port, $from, $if) = @ARGV; socket(my $s, PF_INET, SOCK_DGRAM, 0); setsockopt($s, SOL_SOCKET, SO_BROADCAST, 1);
   bind($s, sockaddr_in(0, $from ? inet_aton($from) : INADDR_ANY)) or die "bind: $!\n"; !$if || setsockopt($s, IPPROTO_IP, 25, pack("I", $if)) or die "IP_BOUND_IF: $!\n";
   send($s, "x", 0, sockaddr_in($port, inet_aton($to))) or die "send: $!\n"' "$@"; }
 seen() { grep -q "> $1.$2: UDP" "$dir.seen"; }
