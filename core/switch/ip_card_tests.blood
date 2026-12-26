@@ -1,0 +1,195 @@
+namespace vein.l2
+
+priv fn four(d: u8) -> [u8; 16] { [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 10, 0, 0, d] }
+
+/// The card of member `n` in the network of the tests of the switch.
+priv fn card_of(n: u8) -> IpCard {
+    let c = IpCard.new(net().mac(key(n).addr()), net().v6(key(n).addr()))
+    c.configure(.Some(vein.Cidr { ip: four(n), prefix: 120 }), [])
+    c
+}
+
+priv fn ip4(from: [u8; 16], to: [u8; 16]) -> Vec<u8> {
+    let p: Vec<u8> = Vec.filled(28, 0u8)
+    p[0] = 0x45
+    p[3] = 28
+    p[8] = 64
+    p[9] = UDP
+    for i in 0..4u64 { p[12 + i] = from[12 + i]; p[16 + i] = to[12 + i] }
+    p
+}
+
+priv fn ip6(from: [u8; 16], to: [u8; 16], next: u8, body: [u8]) -> Vec<u8> {
+    let p: Vec<u8> = Vec.filled(40, 0u8)
+    p[0] = 0x60
+    p[5] = body.len.to_u8()
+    p[6] = next
+    p[7] = 255
+    for i in 0..16u64 { p[8 + i] = from[i]; p[24 + i] = to[i] }
+    for b in body { p.push(b) }
+    p
+}
+
+priv fn framed(head: [u8], packet: [u8]) -> str { "${std.enc.hex_str(head)}${std.enc.hex_str(packet)}" }
+
+/// Lets the switch of the same machine see what the card has to say, and gives the card its answers.
+priv fn settle_with(mut c: IpCard, mut s: Switch, config: vein.NetConfig, now: u64) -> Vec<str> {
+    let gone: Vec<str> = []
+    let reply = std.bytes.Bytes.new()
+    while !c.frames.is_empty() {
+        let list = std.mem.take(mut c.frames)
+        for f in list {
+            if s.outbound(config, f, now, mut reply) is .Answer { let _ = c.take(reply, now) } else { gone.push(std.enc.hex_str(f)) }
+        }
+    }
+    gone
+}
+
+test "a packet waits for the MAC address of its goal and then goes out whole" {
+    let config = network([1, 2, 3], [])
+    let s = switch_of(1, config)
+    let c = card_of(1)
+    let p = ip4(four(1), four(2))
+    assert c.header(p, T0).is_none() && c.frames.len() == 1 && std.enc.hex_str(c.frames[0]) == ARP_ASK && !c.is_idle()
+    assert settle_with(mut c, mut s, config, T0) == [framed(hex("${MACS[2]}${MACS[1]}0800"), p)] && c.is_idle()
+    // Known now, so the next one does not wait.
+    let .Some(h) = c.header(p, T0 + 1) else { assert false; return }
+    assert std.enc.hex_str(h) == "${MACS[2]}${MACS[1]}0800" && c.frames.is_empty()
+
+    let six = ip6(net().v6(key(1).addr()), net().v6(key(2).addr()), UDP, [0u8; 8])
+    assert c.header(six, T0).is_none() && std.enc.hex_str(c.frames[0]) == NS_ASK
+    assert settle_with(mut c, mut s, config, T0) == [framed(hex("${MACS[2]}${MACS[1]}86dd"), six)]
+}
+
+test "an old answer still counts while the card asks again, but not for ever" {
+    let c = card_of(1)
+    let p = ip4(four(1), four(2))
+    let _ = c.header(p, T0)
+    let _ = c.take(hex(ARP_ANSWER), T0)
+    c.frames.clear()
+    let later = T0 + NEIGHBOUR_AGE
+    for k in 0..3u64 {
+        assert c.header(p, later + k * vein.SECOND).is_some() && c.frames.len() == 1
+        // Not a question for each packet.
+        assert c.header(p, later + k * vein.SECOND + 1).is_some() && c.frames.len() == 1
+        c.frames.clear()
+    }
+    assert c.header(p, later + 3 * vein.SECOND).is_none() && std.enc.hex_str(c.frames[0]) == ARP_ASK
+    // Somebody else has the address now.
+    let _ = c.take(hex(ARP_ANSWER.replace(MACS[2], MACS[3])), later + 3 * vein.SECOND)
+    let .Some(h) = c.header(p, later + 3 * vein.SECOND) else { assert false; return }
+    assert std.enc.hex_str(h) == "${MACS[3]}${MACS[1]}0800"
+}
+
+test "who does not answer is asked three times, and what waits for it has a limit" {
+    let c = card_of(1)
+    for _ in 0..50u64 { assert c.header(ip4(four(1), four(9)), T0).is_none() }
+    assert c.frames.len() == 1 && c.neighbours[0].waiting.len() == MAX_WAITING
+    c.tick(T0 + vein.SECOND - 1)
+    assert c.frames.len() == 1
+    for k in 1..10u64 { c.tick(T0 + k * vein.SECOND) }
+    assert c.frames.len() == 3 && c.is_idle() && c.neighbours.is_empty()
+}
+
+test "a packet to many machines pushes out only who was not used for longest" {
+    let c = card_of(1)
+    c.configure(.Some(vein.Cidr { ip: four(1), prefix: 96 + 8 }), [])
+    for i in 0..MAX_NEIGHBOURS + 5 {
+        let to = four(0)
+        to[14] = (i >> 8).to_u8()
+        to[13] = 1
+        to[15] = (i & 255).to_u8()
+        let _ = c.header(ip4(four(1), to), T0 + i)
+    }
+    assert c.neighbours.len() == MAX_NEIGHBOURS && !c.neighbours.any({ n => n.used < T0 + 5 })
+}
+
+test "a packet goes to the gateway of the narrowest route" {
+    let c = card_of(1)
+    let target = vein.Cidr { ip: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 192, 168, 0, 0], prefix: 112 }
+    let to: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 192, 168, 7, 1]
+    assert c.reach(to).is_none() && c.header(ip4(four(1), to), T0).is_none() && c.frames.is_empty()
+    c.configure(.Some(vein.Cidr { ip: four(1), prefix: 120 }), [vein.IpRoute { target, via: .Some(four(2)) }, vein.IpRoute { target: vein.Cidr { ip: four(0), prefix: 96 }, via: .Some(four(3)) }])
+    assert c.reach(to) == .Some(112) && c.reach(four(2)) == .Some(120)
+    let _ = c.header(ip4(four(1), to), T0)
+    assert std.enc.hex_str(c.frames[0]) == ARP_ASK
+    // Not over IPv4, and this machine is no gateway for itself.
+    assert c.reach([0x20, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]).is_none()
+    c.configure(.Some(vein.Cidr { ip: four(1), prefix: 120 }), [vein.IpRoute { target, via: .Some(four(1)) }])
+    assert c.reach(to).is_none()
+    // Its own address is nobody else's.
+    c.frames.clear()
+    assert c.header(ip4(four(1), four(1)), T0).is_none() && c.frames.is_empty()
+}
+
+test "groups and broadcasts need no question" {
+    let c = card_of(1)
+    let all: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255]
+    let mdns: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 224, 0, 0, 251]
+    for (to, mac) in [(four(255), "ffffffffffff"), (all, "ffffffffffff"), (mdns, "01005e0000fb")] {
+        let .Some(h) = c.header(ip4(four(1), to), T0) else { assert false; return }
+        assert std.enc.hex_str(h) == "$mac${MACS[1]}0800"
+    }
+    let six: [u8; 16] = [0xff, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xfb]
+    let .Some(h) = c.header(ip6(net().v6(key(1).addr()), six, UDP, [0u8; 8]), T0) else { assert false; return }
+    assert std.enc.hex_str(h) == "3333000000fb${MACS[1]}86dd" && c.frames.is_empty()
+}
+
+test "the card answers for its own addresses, as the switch of a member does for that member" {
+    let c = card_of(2)
+    for (question, answer) in [(ARP_ASK, ARP_ANSWER), (ARP_PROBE, ARP_PROBE_ANSWER), (NS_ASK, NA_ANSWER), (NS_PROBE, NA_PROBE_ANSWER)] {
+        c.frames.clear()
+        assert c.take(hex(question), T0).is_none() && c.frames.len() == 1 && std.enc.hex_str(c.frames[0]) == answer
+    }
+    // Not for others, and not when a bit is wrong or a router has passed it on.
+    let other = card_of(3)
+    for q in [ARP_ASK, NS_ASK, ARP_ANSWER, NA_ANSWER] { assert other.take(hex(q), T0).is_none() }
+    assert other.frames.is_empty()
+    c.frames.clear()
+    let ns = hex(NS_ASK)
+    for i in 18..86u64 {
+        ns.set(i, ns.byte(i) ^ 1)
+        let _ = c.take(ns, T0)
+        ns.set(i, ns.byte(i) ^ 1)
+    }
+    assert c.frames.is_empty()
+}
+
+test "the system gets its packets, and nothing about routers or MAC addresses" {
+    let c = card_of(1)
+    let (me, them) = (net().v6(key(1).addr()), net().v6(key(2).addr()))
+    assert c.take(hex(framed(hex("${MACS[1]}${MACS[2]}0800"), ip4(four(2), four(1)))), T0) == .Some(14)
+    assert c.take(hex(framed(hex("${MACS[1]}${MACS[2]}86dd"), ip6(them, me, UDP, [0u8; 8]))), T0) == .Some(14)
+    // To another machine, with the wrong kind, cut short, tagged, and something else.
+    assert c.take(hex(framed(hex("${MACS[3]}${MACS[2]}0800"), ip4(four(2), four(1)))), T0).is_none()
+    assert c.take(hex(framed(hex("${MACS[1]}${MACS[2]}86dd"), ip4(four(2), four(1)))), T0).is_none()
+    for bad in ["", MACS[1], "${MACS[1]}${MACS[2]}0800", "${MACS[1]}${MACS[2]}08004500", "${MACS[1]}${MACS[2]}86dd60", "${MACS[1]}${MACS[2]}81000005080045", "${MACS[1]}${MACS[2]}88cc0000"] {
+        assert c.take(hex(bad), T0).is_none()
+    }
+    // What routers say, questions, answers and redirects, also behind other headers and with a wrong checksum.
+    for kind in 133..=137u8 {
+        for (next, before) in [(ICMP6, ""), (0u8, "3a00000000000000"), (60, "3a00000000000000"), (43, "3a01000000000000${"00".repeat(8)}"), (44, "3a00000000000001"), (0, "3c000000000000003a00000000000000")] {
+            let body = hex("$before${std.enc.hex_str([kind, 0, 0, 0, 0, 0, 0, 0])}")
+            assert c.take(hex(framed(hex("333300000001${MACS[2]}86dd"), ip6(them, me, next, body))), T0).is_none()
+            assert c.header(ip6(me, them, next, body), T0).is_none()
+        }
+    }
+    assert c.frames.is_empty()
+    // A ping is no such thing.
+    assert c.take(hex(framed(hex("${MACS[1]}${MACS[2]}86dd"), ip6(them, me, ICMP6, [128, 0, 0, 0, 0, 0, 0, 0]))), T0) == .Some(14)
+}
+
+test "only answers that the card asked for count" {
+    let c = card_of(1)
+    let _ = c.take(hex(ARP_ANSWER), T0)
+    let _ = c.take(hex(NA_ANSWER), T0)
+    assert c.neighbours.is_empty()
+    let _ = c.header(ip4(four(1), four(2)), T0)
+    // A group is no card, and neither is nothing.
+    for mac in ["ffffffffffff", "000000000000"] {
+        let _ = c.take(hex(ARP_ANSWER.replace(MACS[2], mac)), T0)
+        assert c.neighbours[0].mac.is_none()
+    }
+    let groups = c.groups()
+    assert groups.contains(vein.Mac { b: [0x33, 0x33, 0xff, 0x38, 0x88, 0xea] })
+}
