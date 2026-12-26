@@ -249,7 +249,8 @@ public final class Vpn extends VpnService {
             for (LinkAddress a : p.getLinkAddresses()) if ((a.getFlags() & PASSING) == 0) addresses.put(plain(a.getAddress()) + "/" + a.getPrefixLength());
             for (RouteInfo r : p.getRoutes()) if (r.isDefaultRoute() && r.getGateway() != null && !r.getGateway().isAnyLocalAddress()) gateways.put(plain(r.getGateway()));
             for (InetAddress a : p.getDnsServers()) names.put(plain(a));
-            try { tell(new JSONObject().put("addresses", addresses).put("gateways", gateways).put("names", names)); } catch (JSONException e) { throw new AssertionError(e); }
+            String provider = p.getPrivateDnsServerName();
+            try { tell(new JSONObject().put("addresses", addresses).put("gateways", gateways).put("names", names).put("provider", provider == null ? "" : provider)); } catch (JSONException e) { throw new AssertionError(e); }
         }
 
         @Override public void onLost(Network n) { if (n.equals(last)) tell(new JSONObject()); }

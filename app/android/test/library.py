@@ -207,6 +207,11 @@ def names(folder, phone, nets):
     check("nobody else has one", asks(phone, wish, "nobody.home.internal") == (3, []))
     check("nothing of that went to the server outside", not resolver.heard)
     check("any other name goes to the server outside", asks(phone, wish, "www.example.com") == (0, ["192.0.2.53"]) and len(resolver.heard) == 1)
+    phone.tell({**around, "provider": "dns.example"})
+    phone.wish(lambda w: not w["names"] and not w["domains"])
+    check("with a provider that the user has fixed, the phone does not ask us, and says why", any("dns.example" in p for p in until(lambda: phone.look()["problems"])))
+    phone.tell(around)
+    wish = phone.wish(lambda w: len(w["domains"]) == 2)
     phone.tell({**around, "names": []})
     check("without one there is an answer at once", until(lambda: (asks(phone, wish, "www.example.com") or (0,))[0] == 2))
     for net in nets:

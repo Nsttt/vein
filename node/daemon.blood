@@ -426,7 +426,7 @@ priv fn attend(
             if d.phone.is_on() { ports.names.forget(now.mono); ports.set_names(d.phone); for i in 0..ports.open.len_linear() { ports.open[i].tap.tick(now.mono) } }
             streams.tick(mut n, mut poll, now)
             d.problems = []
-            for p in [o.conf.problem.clone(), streams.problem(), gate.problem()] { if !p.is_empty() { d.problems.push(p.clone()) } }
+            for p in [o.conf.problem.clone(), streams.problem(), gate.problem(), d.phone.names_problem(d.permits)] { if !p.is_empty() { d.problems.push(p.clone()) } }
             d.problems.append_move(mapper.problems())
             for p in d.asked_problems { d.problems.push(p.clone()) }
             tell_state(mut d, n, now)
@@ -459,7 +459,7 @@ priv fn attend(
         for e in events {
             if e.token.raw == TOKEN_SIGNAL { log("stopping"); return }
             if e.token.raw == TOKEN_PHONE {
-                if d.phone.hear() { d.look = true; n.look_again(); udp.renew_links() }
+                if d.phone.hear() { d.look = true; d.next_mend = 0; n.look_again(); udp.renew_links() }
                 if d.phone.over { log("stopping"); return }
                 for f in std.mem.take(mut d.phone.found) { finder.hear(f.host, f.addresses) }
                 next_tick = 0
@@ -916,7 +916,11 @@ priv fn outside(d: Desk, n: vein.Node) -> Vec<vein.Endpoint> needs { std.sys.Clo
 /// since two may want the same range. `again` also tries what failed before.
 priv fn raise_all(mut d: Desk, n: vein.Node, mut ports: Ports, again: bool) needs { Native } {
     let around: Vec<vein.Endpoint> = if d.permits.any({ p => p.allow.default }) { outside(d, n) } else { [] }
-    for s in all_setups(d.links, d.permits, n, d.needed, around) { raise(d, n, s.0, s.1, mut ports, again) }
+    for s in all_setups(d.links, d.permits, n, d.needed, around) {
+        let setup = s.1.clone()
+        if !d.phone.around.provider.is_empty() { setup.dns = .None }
+        raise(d, n, s.0, setup, mut ports, again)
+    }
 }
 
 /// Asks the fitter to create or update the interface of network `id`, unless it is as it should be.
