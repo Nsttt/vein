@@ -621,3 +621,75 @@ test "an exchange goes in packets of at most 1280 bytes, through a heart too, an
     for m in [offer_of(1, 1), answer] { for one in cut_up(m) { sizes.push(one.len() + vein.session.OVERHEAD) } }
     assert sizes == [1232, 1200, 1184, 1200, 1088] && sizes.all({ n => is_exchange(n) })
 }
+
+// ---- Somebody who can break X25519 and Ed25519 ----
+
+/// The identity that [[identity_of]] gives `n`, as a quantum computer would give it to a thief: the same X25519 and Ed25519 keys, and other lasting ones.
+priv fn cracked(n: u8) -> Identity {
+    let whole: [u8; 96] = [n; 96]
+    for i in 64..96u64 { whole[i] ^= 0x3c }
+    Identity.from_secret(mut whole)
+}
+
+/// Puts a thief with the cracked keys of node `i` in its place, with everything else that this node had.
+priv fn crack(mut l: Line, i: u64) needs { std.test.Asserts } {
+    let thief = cracked((i + 1).to_u8())
+    let real = l.r.nodes[i].identity.public
+    assert_same_but_lasting(thief.public, real)
+    let config: Option<Vec<u8>> = l.r.nodes[i].config_blob(l.r.net)
+    let n = Node.new(move thief, random_from(200 + i.to_u8()), i == 0, l.r.now)
+    if i != 0 { n.add_heart(l.r.nodes[0].identity.public, rig_endpoint(0)) }
+    // It says that it is the one with the real card, too, as far as it can.
+    n.card = l.r.nodes[i].card
+    let _ = n.join(l.r.net)
+    let out = Outbox.new()
+    if config is .Some(c) { n.addr = real.addr(); n.identity.public = real; let _ = n.restore(c, l.r.controller.public, l.r.now, mut out) }
+    l.r.nodes[i] = move n
+}
+
+priv fn assert_same_but_lasting(a: Public, b: Public) needs { std.test.Asserts } { assert a.x == b.x && a.ed == b.ed && a.lasting != b.lasting && a.addr() != b.addr() }
+
+test "somebody with the X25519 and Ed25519 keys of a member gets no frame and gives none, and the real one is not kept out later" {
+    let l = stage(.First)
+    assert time_to_meet(mut l, 5000) < 5000
+    let real = l.r.nodes[2].identity.public
+    crack(mut l, 2)
+    l.r.taps.clear()
+    // Whoever calls, for longer than any session or key lasts.
+    for _ in 0..400u64 { speak(mut l, 2, 1, 6); speak(mut l, 1, 2, 7); run(mut l, SECOND) }
+    // What was on its way to the real one is lost, and nothing else has happened: the old session is over, and there is no new one.
+    assert heard(l.r, 1, 6) == 0 && heard(l.r, 2, 7) == 0
+    assert l.r.nodes[1].by_addr.get_cloned(real.addr()) is .Some(i) && l.r.nodes[1].peers[i.to_u64()].public == .Some(real) && sealing_of(l.r.nodes[1], i, l.r.now.mono) != .Sealed
+    restart(mut l, 2, 90)
+    assert time_to_meet(mut l, 60_000) < 60_000 && leaked(l) == 0
+}
+
+test "somebody with those keys of the heart gets nobody for a client" {
+    let l = stage(.First)
+    assert time_to_meet(mut l, 5000) < 5000
+    crack(mut l, 0)
+    run(mut l, 400 * SECOND)
+    for i in 1..3u64 {
+        let at = peer_no(l.r, i, 0)
+        assert at != NONE && sealing_of(l.r.nodes[i], at, l.r.now.mono) != .Sealed
+        assert peer_no(l.r, 0, i) == NONE || sealing_of(l.r.nodes[0], peer_no(l.r, 0, i), l.r.now.mono) != .Sealed
+    }
+    assert leaked(l) == 0
+}
+
+test "a card with other lasting keys than those in the certificate does not get the place of the member" {
+    let l = stage(.First)
+    assert time_to_meet(mut l, 5000) < 5000
+    // The other one has never seen the card of the real one, only its keys in the config. The thief shows a card that is good by itself.
+    restart(mut l, 1, 91)
+    let thief = cracked(3)
+    let card = thief.card()
+    assert read_card(card)?.x == l.r.nodes[2].identity.public.x
+    crack(mut l, 2)
+    l.r.nodes[2].card = card
+    l.r.taps.clear()
+    for _ in 0..60u64 { speak(mut l, 2, 1, 6); speak(mut l, 1, 2, 7); run(mut l, SECOND) }
+    assert heard(l.r, 1, 6) == 0 && heard(l.r, 2, 7) == 0
+    let k = network_at(l.r.nodes[1], l.r.net) ?? 0
+    for i in l.r.nodes[1].networks[k].peers { if i != NONE { assert l.r.nodes[1].peers[i.to_u64()].public != .Some(thief.public) } }
+}

@@ -44,7 +44,6 @@ export interface Peer {
   lastReceive: number;
   rxBytes: number;
   txBytes: number;
-  quantumSafe?: string;
 }
 
 export interface Artery { id: string; waiting: boolean; seed: string; hearts: { address: string; identity: string; stableEndpoints: string[] }[] }
@@ -91,7 +90,6 @@ export interface Network {
   groups?: { name: string; members: number }[];
   enableBroadcast: boolean;
   askLinks?: boolean;
-  requireQuantumSafe?: boolean;
   limitHours?: number;
   strangerHours?: number;
   approvalInRush?: boolean;

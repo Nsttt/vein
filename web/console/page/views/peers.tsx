@@ -27,14 +27,6 @@ function PathOf({ p, more }: { p: Peer; more?: ReactNode }) {
   );
 }
 
-/** What is not as it should be with the second key exchange, or nothing. A path that is safe says nothing about it. */
-function QuantumOf({ p }: { p: Peer }) {
-  if (p.quantumSafe === "waiting") return <span className="soft">Waits for a second key, against quantum computers</span>;
-  if (p.quantumSafe === "no") return <span className="soft">Older Vein: not safe from later quantum computers</span>;
-  if (p.quantumSafe === "lost") return <Live kind="out">Went back to an older Vein: no longer safe from later quantum computers</Live>;
-  return false;
-}
-
 const ROLES = { AORTA: "Heart of the aorta", ARTERY: "Heart of an artery", HEART: "Heart set by hand", NODE: "Not on a network with us" };
 
 export function PeersView() {
@@ -65,7 +57,6 @@ export function PeersView() {
         <Cell label="Path">
           <div className="stack">
             <PathOf p={p} />
-            <QuantumOf p={p} />
           </div>
         </Cell>
         <Cell label="Round trip">
