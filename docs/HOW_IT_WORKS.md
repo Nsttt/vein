@@ -103,7 +103,7 @@ Uninstalling takes back what Vein has set up on the machine, and changes nothing
   moves to such a LAN, or away from one, notices within about 35 seconds.
 - A game or another program that sends to 255.255.255.255 or to a multicast group and names no interface does not reach the network on its
   own: on Linux and Windows it takes `preferForGames`, and on a Mac it does not work. One that asks at every interface, or sends to the
-  range of the network, works everywhere.
+  range of the network, works everywhere, but the former not on a Mac that passes on packets for others (`net.inet.ip.forwarding=1`).
 - A device behind a bridge that announces itself in one UDP packet of more than 1292 bytes may not be found, since the network carries packets
   of 1320 bytes.
 - `vein wake` works on LANs with IPv4, and has no button in the apps or on the page. The packet also goes to other virtual networks of
