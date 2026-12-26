@@ -8,10 +8,10 @@ dir=$(mktemp -d); bad=1
 # A node takes no directory of another user.
 sudo chown root "$dir"
 vein() { sudo "$VEIN" --dir "$dir" "$@"; }
-finish() { sudo pkill -f "$VEIN --dir $dir up"; sudo pkill -f "tcpdump -lni feth"; sleep 1; [ "$bad" = 0 ] || { cat "$dir.log" "$dir.seen"; netstat -rnf inet; }; exit "$bad"; }
+finish() { sudo pkill -f "$VEIN --dir $dir up"; sudo pkill -f "tcpdump -lni feth"; sleep 1; [ "$bad" = 0 ] || cat "$dir.log" "$dir.seen"; exit "$bad"; }
 trap finish EXIT
 wait_for() { local end=$((SECONDS + $1)); shift; until "$@" >/dev/null 2>&1; do [ $SECONDS -lt $end ] || return 1; sleep 0.3; done; }
-need() { local what=$1; shift; if "$@"; then echo "ok    $what"; else echo "FAIL  $what"; exit 1; fi; }
+need() { local what=$1; shift; if "$@"; then echo "ok    $what"; else echo "FAIL  $what"; netstat -rnf inet; exit 1; fi; }
 # Sends one datagram to $1, with the port as its mark. From the address $3, bound to the interface with number $4, or from wherever the system likes.
 say() { perl -MSocket -e 'my ($to, $port, $from, $if) = @ARGV; socket(my $s, PF_INET, SOCK_DGRAM, 0); setsockopt($s, SOL_SOCKET, SO_BROADCAST, 1);
   bind($s, sockaddr_in(0, $from ? inet_aton($from) : INADDR_ANY)) or die "bind: $!\n"; !$if || setsockopt($s, IPPROTO_IP, 25, pack("I", $if)) or die "IP_BOUND_IF: $!\n";
