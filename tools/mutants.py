@@ -1052,8 +1052,8 @@ mutant('Q03', 'node/fair_queue', 'forget the lane of the ports',
 # ---- the token of users ----
 
 mutant('U01', 'node/api', 'let a user change the networks this node controls',
-       'first == "status" || first == "network" || first == "artery" || first == "newer" }',
-       'first == "status" || first == "network" || first == "artery" || first == "newer" || first == "controller" }')
+       'first == "status" || first == "network" || first == "artery" || first == "newer" || first == "machine" || first == "wake" }',
+       'first == "status" || first == "network" || first == "artery" || first == "newer" || first == "machine" || first == "wake" || first == "controller" }')
 mutant('U02', 'node/api', 'let a user take away the artery of an administrator',
        'if access is .User && !get { user_graft(id, post, d, n)? }',
        'if access is .User && !get { let _ = try user_graft(id, post, d, n) }')
@@ -2173,7 +2173,7 @@ mutant('PQ41', 'engine', 'hear it when it comes in pieces',
 mutant('PQ42', 'engine', 'give the place of a member to whoever has its X25519 key',
        '                    if n.peers[i.to_u64()].vouched && n.peers[i.to_u64()].public != .Some(key) { n.networks[k].peers.push(NONE); n.networks[k].ears.push(Ear {}); continue }\n', '')
 mutant('PQ43', 'exchange', 'take any lasting key for that of the peer',
-       ' || kem_hash(key) != card_keys(n.peers[at].card).kem { return }', ' { return }')
+       ' || kem_hash(key) != card_keys(n.peers[at].card).kem { return false }', ' { return false }')
 mutant('PQ44', 'exchange', 'leave the secrets of the lasting keys out of the key',
        '    h.update(secrets)\n', '    h.update(secrets[0..32])\n')
 mutant('PQ45', 'netconf', 'take a config without a look at the lasting signature',

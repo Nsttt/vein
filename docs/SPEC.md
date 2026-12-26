@@ -186,7 +186,8 @@ ML-KEM-768. A number that a reader does not know is skipped. With several, both 
     ANSWER (0x0E) = algorithm u8 | number u64be | ciphertext for the new key[1088] | ciphertext for the lasting key of who offered[1088]
 
 Each side sends its KEY once in each bare session, along with its HELLO, and again when the other one asks with an empty KEY, which it does twice a second at most. Whoever is asked while an offer of its
-own is out sends that again too. A reader takes a KEY only if its hash is the `kem` of the card that it has of the peer, and keeps it. One that comes before the card waits for it. `number` is random and new for each key pair, and the answer repeats it. Both sides then have
+own is out sends that again too. A reader takes a KEY only if its hash is the `kem` of the card that it has of the peer, and keeps it. One that comes before the card waits for it.
+`number` is random and new for each key pair, and the answer repeats it. Both sides then have
 
     key = BLAKE2s-256("vein exchange v2" || algorithm || number || the three ML-KEM secrets, in the order new key, who answered, who offered
                       || x, ed and lasting of who offered || those of who answered || BLAKE2s-256(value of OFFER || value of ANSWER))
