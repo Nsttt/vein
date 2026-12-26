@@ -78,7 +78,7 @@ SLH-DSA, which such a computer is not known to break.
 | Pass off another release as ours, once `docs/release-signers` has a [quantum-safe key](RELEASING.md#before-the-first-one) | `node/system/newer_tests.blood`, `tools/release_test.sh` |
 
 They **can** keep a machine from talking, for as long as they do it: with its X25519 key they open sessions that lead nowhere, and those end the ones that are there. They **can** forge a head that makes
-members fetch, and find that the other signature is false.
+members fetch, or a controller look whether somebody else has its key, and both then find that the other signature is false (`core/network/spare_tests.blood`).
 
 **What is not protected against them:** [encrypted copies](CERTIFICATES.md#a-spare-for-the-controller) of a controller, whose format has only X25519: whoever gets one can open it on that day, and has the controller. The
 connection of a browser to the console, which is TLS as the browser has it. The apt repository, whose signatures are OpenPGP with Ed25519. And an address has 80 bits, which was chosen against the computers of

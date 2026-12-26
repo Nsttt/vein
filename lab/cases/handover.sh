@@ -22,7 +22,8 @@ owner() { (cd "$STATE/owner" && "$VEIN" --dir "$STATE/owner/none" "$@"); }
 check "the owner makes one" owner handover init
 KEY=$(sed -n 's/.*net handover NETWORK //p' "$STATE/last")
 check "in a file that only they can read" [ "$(stat -c %a "$STATE/owner/handover.json")" = 600 ]
-refute "a wrong letter in it is noticed" vein_in ctl net handover lab "${KEY/a/b}"
+bent() { local at=$((${#1} - 20)); local c=${1:at:1}; [ "$c" = x ] && c=y || c=x; echo "${1:0:at}$c${1:at+1}"; }
+refute "a wrong letter in it is noticed" vein_in ctl net handover lab "$(bent "$KEY")"
 check "the controller names it" vein_in ctl net handover lab "$KEY"
 refute "and no other one after that" eval 'rm -rf "$STATE/other"; mkdir "$STATE/other"; cd "$STATE/other"; vein_in ctl net handover lab "$("$VEIN" handover init | sed -n "s/.*net handover NETWORK //p")"'
 cd / || exit 1

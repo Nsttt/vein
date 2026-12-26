@@ -302,7 +302,7 @@ test "of two controllers with one key the older one says what differs, and goes 
             let b = controller_in(t.path())?
             let other = b.n.hosted[0].clone()
             let _ = try other.set_name("elsewhere", b.n.identity, NOW.wall + 9 * vein.SECOND)
-            let r = vein.Rival.read(other.signed[..vein.HEAD_LEN], other.id, b.n.identity.public)
+            let r = vein.Rival.read(other.signed[..vein.HEAD_LEN + vein.LASTING_LEN], other.id, b.n.identity.public)
             let .Some(rival) = move r else { std.test.fail_msg("no rival"); return }
             rival.config = [vein.open_config(other.signed, b.n.identity.public)?]
             b.n.hosted[0].rival = [move rival]
@@ -337,7 +337,7 @@ test "whatever another controller has signed as a date, this one shows it, goes 
             // One that this controller does not have, too.
             c.members.push(vein.Member { key: identity(5).public, v4: 0x0a4d_0009, bridge: false, name: "far", until: odd })
             let signed = c.sign(b.n.identity)
-            let .Some(rival) = vein.Rival.read(signed[..vein.HEAD_LEN], c.id, b.n.identity.public) else { std.test.fail_msg("no rival"); return }
+            let .Some(rival) = vein.Rival.read(signed[..vein.HEAD_LEN + vein.LASTING_LEN], c.id, b.n.identity.public) else { std.test.fail_msg("no rival"); return }
             rival.config = [vein.open_config(signed, b.n.identity.public)?]
             b.n.hosted[0].rival = [move rival]
             let path = "/controller/network/${c.id}"
@@ -372,7 +372,7 @@ test "after going on above a revision that is far ahead, a restart does not make
         let c = vein.open_config(b.n.hosted[0].signed, b.n.identity.public)?
         c.revision = 1 << 60
         let signed = c.sign(b.n.identity)
-        let .Some(rival) = vein.Rival.read(signed[..vein.HEAD_LEN], c.id, b.n.identity.public) else { std.test.fail_msg("no rival"); return }
+        let .Some(rival) = vein.Rival.read(signed[..vein.HEAD_LEN + vein.LASTING_LEN], c.id, b.n.identity.public) else { std.test.fail_msg("no rival"); return }
         rival.config = [move c]
         b.n.hosted[0].rival = [move rival]
         assert view<HostedView>(mut b, "POST /controller/network/${b.n.hosted[0].id}/rival", "{\"with\":\"ours\"}")?.revision == (1 << 60) + 1

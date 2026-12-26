@@ -2435,6 +2435,7 @@ priv fn tick_notices(mut n: Node, now: Now, mut out: Outbox) {
         let known = if wake { peer_for(mut n, key.x) } else { n.by_x.get_cloned(PeerKey { x: key.x }) }
         let .Some(i) = known else { continue }
         name_peer(mut n, i, key, true)
+        if n.peers[i.to_u64()].public != .Some(key) { continue }
         if !up && (!wake || sent >= NOTICE_REPEATS_AWAY || !n.peers[i.to_u64()].waiting.is_empty()) { continue }
         if calls && hosted_at(n, net) is .Some(h) { call_over(mut n, i, h, now, mut out); continue }
         if hosted_at(n, net) is .Some(h) { put_standing(mut n, h, n.hosted[h].standing(key)) } else { put_gone(mut n, net) }
@@ -2564,7 +2565,8 @@ pub fn Node.announce(mut n: Node, h: u64, now: Now, mut out: Outbox) {
     for a in 0..n.hosted[h].applicants.len() {
         let key = n.hosted[h].applicants[a].key
         let state = standing_at(n.hosted[h], a)
-        if n.by_x.get_cloned(PeerKey { x: key.x }) is .Some(i) && carries(n, i, now.mono) {
+        // Somebody else can have the same X25519 key, once it can be broken.
+        if n.by_x.get_cloned(PeerKey { x: key.x }) is .Some(i) && carries(n, i, now.mono) && n.peers[i.to_u64()].public == .Some(key) {
             put_standing(mut n, h, state)
             send_message(mut n, i, .None, now, mut out)
             n.notices.push(Notice { net, key, next: now.mono + SECOND, sent: 1, wake: false })
@@ -2584,7 +2586,7 @@ pub fn Node.unhost(mut n: Node, h: u64, now: Now, mut out: Outbox) {
         let .Some(i) = n.by_x.get_cloned(PeerKey { x: a.key.x }) else { continue }
         // If another network of ours has it, it is a member again when it asks for news of that.
         n.peers[i.to_u64()].member = false
-        if !carries(n, i, now.mono) { continue }
+        if !carries(n, i, now.mono) || n.peers[i.to_u64()].public != .Some(a.key) { continue }
         put_gone(mut n, gone.id)
         send_message(mut n, i, .None, now, mut out)
         n.notices.push(Notice { net: gone.id, key: a.key, next: now.mono + SECOND, sent: 1, wake: false })
@@ -3016,8 +3018,8 @@ priv fn on_vessel(mut n: Node, i: u32, signed: [u8], now: Now, mut out: Outbox) 
     let x = n.peers[i.to_u64()].x
     if n.grafts[k].vessel.is_empty() {
         let .Some(seed) = n.grafts[k].seed else { return }
-        // The session proves `x`, and the seed's address both of its keys.
-        if !r.vessel.hearts.any({ w => w.key.x == x && w.key.addr() == seed }) { return }
+        // The first one is taken on trust, so it has to come from the seed itself, with all of its keys.
+        if n.peers[i.to_u64()].addr != .Some(seed) || !r.vessel.hearts.any({ w => w.key.x == x && w.key.addr() == seed }) { return }
     } else {
         if !(n.grafts[k].vessel[0].hearts.any({ w => w.key.x == x }) || may_share(n, i, n.grafts[k])) || !follows(n.grafts[k].vessel[0], r) { return }
     }

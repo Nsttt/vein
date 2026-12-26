@@ -52,10 +52,12 @@ priv fn is_good(k: SealKey, now: u64) -> bool { k.id != 0 && now < seal_ends(k) 
 
 /// Where we are with one peer. All of it has a place in its entry, so nobody can make us allocate for it.
 priv struct Exchange {
-    /// The lasting public key of the peer, which its card has the hash of, or empty. When we last asked for it, and when the credit for sending ours is whole.
+    /// The lasting public key of the peer, which its card has the hash of, or empty. When we last asked for it, when the credit for sending ours
+    /// is whole, and whether it has had ours since its last start.
     lasting: Vec<u8> = []
     asked: u64 = 0
     shown: u64 = 0
+    told: bool = false
     /// The number of its start that its last HELLO had. After another one it has forgotten our key.
     boot: u64 = 0
     /// The key that a session in use was made with, and a later one that none has yet.
@@ -281,14 +283,14 @@ priv fn note_boot(mut n: Node, i: u32, fields: [u8]) {
     let .Some(raw) = field_of(fields, FIELD_BOOT) else { return }
     let boot = std.bytes.load_u64_be(raw, 0)
     let at = i.to_u64()
-    if n.peers[at].exchange.boot != 0 && n.peers[at].exchange.boot != boot { n.peers[at].exchange.shown = 0 }
+    if n.peers[at].exchange.boot != 0 && n.peers[at].exchange.boot != boot { n.peers[at].exchange.told = false }
     n.peers[at].exchange.boot = boot
 }
 
 /// Sends our lasting public key to peer `i` along with the first HELLO, so that it need not ask, and again after it has started again.
 priv fn show_lasting(mut n: Node, i: u32, route: Option<Route>, now: Now, mut out: Outbox) {
-    if n.peers[i.to_u64()].exchange.shown != 0 { return }
-    n.peers[i.to_u64()].exchange.shown = now.mono
+    if n.peers[i.to_u64()].exchange.told || !spend(mut n.peers[i.to_u64()].exchange.shown, OFFER_COST, OFFER_BURST, now.mono) { return }
+    n.peers[i.to_u64()].exchange.told = true
     n.message.clear()
     put_key(mut n.message, n.identity.kem.encaps_key().to_bytes())
     send_message(mut n, i, route, now, mut out)
