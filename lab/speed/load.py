@@ -7,8 +7,12 @@
                              for lab/speed/compare.sh and lab/speed/ways.sh: loads several ways in turns, a quarter of a second each. ADDRESS is reached
                              from the network namespace SPACE. For each it prints NAME, Mbit/s, the seconds that the processes PID have
                              used the processor for each GB, and the round trip of a ping under load in ms: the middle of its four turns.
+    load.py from TUNNEL BARE [PORT]
+                             from a Mac or a Linux machine, against one that runs `load.py serve`: without Vein and through it, with 1 and with
+                             16 connections. TUNNEL is the address of that machine in the network, and BARE the one it has without Vein.
+                             It takes less than a minute. lab/windows/speed.ps1 does the same on Windows.
 """
-import os, socket, socketserver, statistics, struct, subprocess, sys, threading, time
+import os, re, socket, socketserver, statistics, struct, subprocess, sys, threading, time
 
 PORT, ROOM, TURN = 7001, 1 << 18, 0.25
 came = [0] * 256
@@ -86,9 +90,86 @@ def turns(to, *what):
     for s in (sides + sides[::-1]) * 2: s.turn(to == "out")
     for s in sides: print(s.name, s.result())
 
+def nodes():
+    """Seconds of processor time and MB of memory of every node here. `ps` has both for root's programs too, on macOS and on Linux."""
+    used = memory = 0
+    for line in subprocess.run(["ps", "-axo", "time=,rss=,args="], capture_output=True, text=True).stdout.splitlines():
+        took, kb, what = line.split(None, 2)
+        if not re.match(r"(\S*/)?vein( --dir \S.*)? (up|service)\b", what): continue
+        days, _, clock = took.rpartition("-")
+        used += int(days or 0) * 86400 + sum(float(x) * 60 ** i for i, x in enumerate(reversed(clock.split(":"))))
+        memory += int(kb) / 1024
+    return used, memory
+
+def echo(to, port, stop):
+    """The middle of the round trips of one byte in ms, until `stop` is set or has been for a while."""
+    took = []
+    with socket.create_connection((to, port), 5) as s:
+        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        s.sendall(b"E")
+        while not took or not stop():
+            start = time.monotonic()
+            s.sendall(b"x")
+            if not s.recv(1): raise ConnectionError("the other end hung up")
+            took.append((time.monotonic() - start) * 1000)
+            time.sleep(0.005)
+    return statistics.median(took)
+
+def load(to, port, out, seconds, many):
+    """Mbit/s of `many` connections together, and the bytes. All bytes over all of the time, since the connections do not end together."""
+    counts, wrong = [], []
+    def one():
+        try:
+            room = bytearray(ROOM)
+            with socket.create_connection((to, port), 5) as s:
+                s.settimeout(10)
+                s.sendall(b"T" if out else b"G")
+                count, start = 0, time.monotonic()
+                while time.monotonic() - start < seconds:
+                    n = s.send(room) if out else s.recv_into(room)
+                    if not n: raise ConnectionError("the other end hung up")
+                    count += n
+                if out:
+                    s.shutdown(socket.SHUT_WR)
+                    count = struct.unpack("<QQ", s.recv(16, socket.MSG_WAITALL))[0]
+                counts.append(count)
+        except (OSError, struct.error) as e: wrong.append(e)
+    all_of_them = [threading.Thread(target=one) for _ in range(many)]
+    start = time.monotonic()
+    for t in all_of_them: t.start()
+    for t in all_of_them: t.join()
+    if wrong: raise wrong[0]
+    return sum(counts) * 8 / 1e6 / (time.monotonic() - start), sum(counts)
+
+def compare(tunnel, bare, port, rounds=3, seconds=1.0):
+    found = {}
+    for _ in range(rounds):
+        for many in (1, 16):
+            for out in (True, False):
+                for way, to in (("without", bare), ("vein", tunnel)):
+                    until = time.monotonic() + 0.4
+                    idle = echo(to, port, lambda: time.monotonic() > until)
+                    over, loaded = threading.Event(), []
+                    pinger = threading.Thread(target=lambda: loaded.append(echo(to, port, over.is_set)))
+                    before = nodes()[0]
+                    pinger.start()
+                    try: mbit, count = load(to, port, out, seconds, many)
+                    finally: over.set(); pinger.join()
+                    found.setdefault((way, many, out), []).append((mbit, idle, loaded[0], count, nodes()[0] - before))
+    print(f"{'':8} {'':3} {'connections':>11} {'Mbit/s':>7} {'lowest':>7} {'highest':>7} {'ping, ms':>9} {'under load':>10} {'s per GB':>9}")
+    for way in ("without", "vein"):
+        for many in (1, 16):
+            for out in (True, False):
+                mbit, idle, loaded, count, used = zip(*found[way, many, out])
+                # `ps` counts in hundredths of a second, so one round alone would be too coarse.
+                cost = f"{sum(used) / (sum(count) / 1e9):.1f}" if way == "vein" and sum(used) else "-"
+                print(f"{way:8} {'out' if out else 'in':3} {many:11} {statistics.median(mbit):7.0f} {min(mbit):7.0f} {max(mbit):7.0f} {statistics.median(idle):9.2f} {statistics.median(loaded):10.2f} {cost:>9}")
+    print(f"memory of the nodes here: {nodes()[1]:.1f} MB")
+
 if __name__ == "__main__":
     if sys.argv[1] == "serve":
         port = int(sys.argv[2]) if len(sys.argv) > 2 else PORT
         threading.Thread(target=count_udp, args=[port], daemon=True).start()
         Server(("", port), One).serve_forever()
+    elif sys.argv[1] == "from": compare(sys.argv[2], sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else PORT)
     else: turns(*sys.argv[2:])
