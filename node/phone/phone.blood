@@ -34,6 +34,8 @@ pub struct AroundView {
     pub addresses: Vec<str> = []
     pub gateways: Vec<str> = []
     pub names: Vec<str> = []
+    /// The provider that the user has fixed for all names, or empty. Then the system asks nobody else, and refuses every name if an app wants to be asked.
+    pub provider: str = ""
 }
 
 /// The addresses of a host that we asked for. None if it was not found.
@@ -118,6 +120,12 @@ pub fn PhoneLine.outside(p: PhoneLine) -> vein.Underlay {
     for g in p.around.gateways { if endpoint_of(g, 0) is .Some(e) { add_gateway(mut u, e.ip) } }
     for s in p.around.names { add_name_server(mut u, s) }
     u
+}
+
+/// Why no name of a network is looked up, or nothing.
+pub fn PhoneLine.names_problem(p: PhoneLine, permits: Vec<Permit>) -> str {
+    if p.around.provider.is_empty() || !permits.any({ x => x.allow.dns }) { return "" }
+    "Names of your networks are not looked up: Private DNS in the settings of this phone sends every name to ${shown(p.around.provider)}. Set it to Automatic to use them."
 }
 
 /// Asks the app for something. If it does not listen any more, it has hung up too, and we hear of that elsewhere.
