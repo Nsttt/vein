@@ -16,6 +16,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let shape: VeinShape
     private lazy var watcher = Watcher { [unowned self] in follow($0) }
     private var heard = false
+    /// What waits to be said, as titles and texts.
+    private var untold: [(String, String)] = []
 
     init(atLogin: Bool, shape: VeinShape) { self.atLogin = atLogin; self.shape = shape }
 
@@ -97,7 +99,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func tell(_ title: String, _ text: String) {
         // Not from here: what waits for the main queue, such as news from `vein`, would wait for the answer to this too.
-        RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { _ = self.ask(title, plain(text, 800), yes: "OK", no: nil) } }
+        RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { self.untold.append((title, plain(text, 800))); self.tellNext() } }
+    }
+
+    /// Says what waits to be said, unless there is a question on the screen. The end of that one comes back here.
+    private func tellNext() {
+        guard NSApp.modalWindow == nil, !untold.isEmpty else { return }
+        let (title, text) = untold.removeFirst()
+        _ = ask(title, text, yes: "OK", no: nil)
     }
 
     func openPage() {
@@ -144,7 +153,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         a.window.initialFirstResponder = field
         a.window.collectionBehavior = .moveToActiveSpace
         present(a.window)
-        return a.runModal() == .alertFirstButtonReturn
+        let yes = a.runModal() == .alertFirstButtonReturn
+        // After what the answer leads to, which may be another question.
+        RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { self.tellNext() } }
+        return yes
     }
 
     /// An app without a menu of its own still needs one for the keys that cut, copy, paste and close.
