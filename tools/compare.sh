@@ -28,8 +28,11 @@ tar -C "$pack" --no-xattrs -cf - . | docker run --rm -i --init --privileged -e R
   [ "${load%.*}" -lt $((($(nproc) + 3) / 4)) ] || echo "This machine is busy, so only large differences will show."
   for v in old new; do
     mv $v /root/src
-    # The lock of an older version may name an older Blood. A version that says in workspace.blood which one it wants gets that.
-    (cd /root/src && { blood pkg fetch || blood pkg update; } && blood build veind.main -o /root/vein-$v) >build.log 2>&1 || { tail -20 build.log; echo "$v does not build"; exit 2; }
+    # The lock of an older version may name an older Blood. A version that says in workspace.blood which one it wants gets that. It has to be
+    # named here too, since Blood follows no checkout to an older one by itself, and then it is only fetched if that is said as well.
+    pin=$(sed -n "s/.*toolchain: \"\([^\"]*\)\".*/\1/p" /root/src/workspace.blood)
+    (cd /root/src && { [ -z "$pin" ] || export BLOOD_TOOLCHAIN=$pin BLOOD_TOOLCHAIN_AUTO=1; } && { blood pkg fetch || blood pkg update; } &&
+      blood build veind.main -o /root/vein-$v) >build.log 2>&1 || { tail -20 build.log; echo "$v does not build"; exit 2; }
     mv /root/src $v
   done
   ! cmp -s /root/vein-old /root/vein-new || echo "The two programs are the same, byte for byte."
