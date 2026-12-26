@@ -53,6 +53,10 @@ To run them, build with `lab/build.sh`, then run a script as root. They need ipt
 - **The apps.** `app/macos/test.sh`, `app/windows/test.sh` and `app/linux/test.sh` use them as a person does. The first one runs on a Mac, the
   second in Wine, and the third on Debian, Ubuntu and Fedora in containers. `tools/user_test.mjs` joins, changes and leaves networks with the token
   of a user, and takes that away again.
+- **The app for Android.** `app/android/test/library.sh` loads the library of the app on a computer and plays the app: two whole nodes, with packets that go into
+  one and have to come out of the other, two networks at once, names, and a phone that moves. It needs no root, and runs in CI on Linux. There the app is built
+  too, but not started: what it does on Android itself is tested by hand, on an emulator with Android 16. `library.py LIBRARY serve VEIN HOST PORT` is
+  the other end for that.
 - **Names on a Mac.** `tools/ci/names-mac.sh` runs in CI. It has macOS itself look up members by name, renames one, puts one out, and looks whether
   other names still go where they went.
 - **Broadcasts on a Mac.** `tools/ci/broadcast-mac.sh` runs in CI. A program that asks everybody at the interface of a network reaches the network, and

@@ -23,6 +23,9 @@ export const PAGES = [
       ["**1. Start the container** on a machine that is always on and has Docker.", "**1. Start the container** on a machine that is always on and has Docker. [Get Vein](/get/) has its `compose.yaml`, which fetches the image."],
     ] }] },
   { id: "app", group: "Use it", title: "The app in the tray", about: "Join and leave networks from the menu bar or the tray.", parts: [{ from: "docs/APP.md" }] },
+  { id: "android", group: "Use it", title: "The app for Android", about: "Take a phone or a tablet onto your networks.", parts: [{ from: "docs/ANDROID.md", edit: [
+    [" [THREATS.md](THREATS.md#whoever-has-your-phone) says what is on the phone, and\nwhat protects it.", ""],
+  ] }] },
   { id: "console", group: "Use it", title: "Manage your networks", about: "The container with the page: settings, users, HTTPS and copies.", parts: [{ from: "docs/CONSOLE.md", edit: [
     ["```sh\npackaging/linux/build.sh && packaging/container/build.sh\ncd packaging/container\ndocker compose up -d", "[Get Vein](/get/) has the `compose.yaml`, which fetches the image. In the directory with that file:\n\n```sh\ndocker compose up -d"],
     ["[web/example](../web/example) has a longer one that approves members.\n\n", ""],

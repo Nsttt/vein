@@ -6,7 +6,7 @@ With `serve` it runs a heart with a network at HOST:PORT, prints an invite, and 
 LIBRARY is the node as a shared library for this machine, which app/android/test/library.sh builds. Each node runs in a process of its own, and this
 script is the app: it makes the interfaces, which are pairs of sockets here, puts packets in and looks where they come out. It needs no root.
 """
-import ctypes, ipaddress, json, os, select, shutil, socket, struct, subprocess, sys, tempfile, threading, time
+import ctypes, ipaddress, json, os, select, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time
 
 LIBRARY = os.path.abspath(sys.argv[1])
 
@@ -268,6 +268,15 @@ def main(top):
     check("both end when their apps hang up", b.stop() == 1 and a.stop() == 1)
 
 
+def ping(source, goal):
+    """A question for a phone, over IPv4."""
+    a, b = ipaddress.ip_address(source).packed, ipaddress.ip_address(goal).packed
+    body = struct.pack("!BBHHH", 8, 0, 0, 7, 7) + b"are you there?"
+    body = body[:2] + struct.pack("!H", total(body)) + body[4:]
+    top = struct.pack("!BBHHHBBH", 0x45, 0, 20 + len(body), 1, 0, 64, 1, 0) + a + b
+    return top[:10] + struct.pack("!H", total(top)) + top[12:] + body
+
+
 def reply(packet):
     """The answer to a ping, or nothing."""
     if packet[0] >> 4 == 4 and packet[9] == 1 and packet[20] == 8:
@@ -313,9 +322,16 @@ def serve(top, vein, host, port):
             packet = a.packets.recv(65536)
             if answer := reply(packet):
                 a.packets.send(answer)
-                print("ping", len(packet), flush=True)
+                print("ping", len(packet), "to", ipaddress.ip_address(packet[16:20] if packet[0] >> 4 == 4 else packet[24:40]), flush=True)
+                if packet[0] >> 4 == 4:
+                    # And the other way round.
+                    a.packets.send(ping("10.77.0.1", str(ipaddress.ip_address(packet[12:16]))))
+            elif packet[0] >> 4 == 4 and packet[9] == 1 and packet[20:22] == b"\0\0":
+                print("answer of the phone at", ipaddress.ip_address(packet[12:16]), flush=True)
 
 
+# Tidies up also when it is told to end, and when it runs in the background, where Ctrl-C does not count.
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 folder = tempfile.mkdtemp(prefix="vein-phone-")
 try:
     if len(sys.argv) == 6:
