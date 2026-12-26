@@ -211,8 +211,8 @@ pub fn open_dir(dir: str) needs { std.sys.Fs, std.os.Libc, WinSys } fails { Stat
 
 /// Whether `dir` is empty or already has a node in it. `--dir /tmp` must not lock everybody else out of /tmp.
 priv fn is_state_dir(dir: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
-    // Somebody may write the settings before the first start.
-    for name in ["identity", "vein.conf", "console.conf", "users.json"] { if std.sys.Fs.exists(std.path.join(dir, name))? { return true } }
+    // Somebody may write the settings before the first start, and an installer puts the list of common hearts there.
+    for name in ["identity", "aorta", "vein.conf", "console.conf", "users.json"] { if std.sys.Fs.exists(std.path.join(dir, name))? { return true } }
     std.sys.Fs.list(dir)?.is_empty()
 }
 
