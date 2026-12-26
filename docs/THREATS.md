@@ -243,7 +243,8 @@ The state directory can be read by the system and by administrators only (`node/
 | Read the keys of the node or use its API without a token | `node/state_tests.blood`, `node/api/http_tests.blood`, `lab/cases/cli.sh`, on Windows `packaging/windows/test.ps1` |
 | Get the token by taking the port of a node that is off | `node/api/proof_tests.blood`, `tools/user_test.mjs`, `tools/console_test.mjs` |
 | Prepare the directory of the node before it is installed | `node/system/guard_tests.blood` |
-| Do more than join, leave and set networks, and add arteries, when an administrator allowed them to use the app | `node/api/api_tests.blood`: "a user joins, leaves and grafts, and does nothing else", `tools/user_test.mjs` |
+| Do more than join, leave and set networks, add arteries, and wake machines that an administrator saved, when one allowed them to use the app | `node/api/api_tests.blood`: "a user joins, leaves and grafts, and does nothing else", `tools/user_test.mjs` |
+| Wake another machine than those, or one of those through another member | `node/net/wake_tests.blood`: "a user wakes what an administrator has saved, that way and no other", `tools/user_test.mjs` |
 | Harm others with what they write into the file that holds their token | `node/api/app_users_tests.blood`: "what a user writes into their own file harms nobody else" |
 
 Whoever may use the app **can** join a network that changes where the traffic of the whole machine goes. An administrator can do
