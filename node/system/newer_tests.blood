@@ -256,8 +256,11 @@ test "vein check tells a good package from any other" {
         assert refused(at, "vein_0.2.0_amd64.deb", t.path()).ends_with("is not the file that was signed. Do not install it")
         assert refused(at, "other.pkg", t.path()) == "the list of Vein 0.2.0 has no file other.pkg. Do not install it"
         assert refused(at, "none.pkg", t.path()).contains("has no file")
-        // The keys that this program was built with, of which there are none yet.
-        assert refused(at, "vein-0.2.0.pkg", "/nowhere").contains("built without the keys")
+        // The keys that this program was built with: one in use and one for the day when that is lost. Neither has signed this list.
+        assert read_signers(RELEASE_SIGNERS)?.len() >= 2
+        assert refused(at, "vein-0.2.0.pkg", "/nowhere").contains("nobody whom this Vein knows")
+        std.sys.write_text(t.join("release-signers")?, "")?
+        assert refused(at, "vein-0.2.0.pkg", t.path()).contains("built without the keys")
         // A slip in the file with keys of one's own is no reason to go back to ours without a word.
         std.sys.write_text(t.join("release-signers")?, "x")?
         assert refused(at, "vein-0.2.0.pkg", t.path()).contains("release-signers: not a line")
