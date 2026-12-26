@@ -1,7 +1,7 @@
 #!/bin/bash
 # On a Mac, a program that asks everybody at the interface of a network reaches it, and one that names no interface still asks the LAN:
 # VEIN=PROGRAM tools/ci/broadcast-mac.sh
-# It runs a node as root and listens to its interface, so it is for a machine that you can throw away, as CI has them.
+# It runs a node as root, listens to its interface and turns forwarding off, so it is for a machine that you can throw away, as CI has them.
 set -u
 [ "${CI:-}" = true ] || { echo "this runs a node as root: it only runs in CI"; exit 1; }
 dir=$(mktemp -d); bad=1
@@ -22,6 +22,8 @@ seen() { grep -q "> $1.$2: UDP" "$dir.seen"; }
 # Those of whole interfaces, whose gateway is a link. The others are neighbours, which come and go.
 own_routes() { netstat -rnf inet | awk '($1 ~ /^255\./ || $1 ~ /^224/) && $2 ~ /^link/ && $4 !~ /^feth/' | sort; }
 before=$(own_routes)
+# A Mac that passes on packets for others does not keep to the routes of one interface. The test about forwarding leaves that on.
+sudo sysctl -w net.inet.ip.forwarding=0
 sudo "$VEIN" --dir "$dir" up --port 9831 >"$dir.log" 2>&1 &
 need "the node runs" wait_for 10 vein status
 net=$(vein net new home 10.9.0.0/24 open)
