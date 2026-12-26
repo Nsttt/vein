@@ -28,7 +28,7 @@ A clone of Vein leaves it empty, and so does CI. To fill it, or to move it to th
 
 ```sh
 git submodule update --init --remote --filter=blob:none .repos/blood
-git -C .repos/blood log --oneline v0.0.23.. -- std pkg/tls     # what is new since our release, in the parts that we use
+git -C .repos/blood log --oneline v0.0.24.. -- std pkg/tls     # what is new since our release, in the parts that we use
 ```
 
 The second time and later, `git status` shows `.repos/blood` as changed: commit that. Without `--remote`, the first command gets the commit that
@@ -44,11 +44,24 @@ there, so look at `git status` first.
 
 ## Waiting for
 
-- **ML-KEM**, for [#7](https://github.com/Nsttt/vein/issues/7). 0.0.23 has none in `std.crypto`, so ours is in `core/session/mlkem.blood`. Blood has an open
+- **ML-KEM**, for [#7](https://github.com/Nsttt/vein/issues/7). 0.0.24 has none in `std.crypto`, so ours is in `core/session/mlkem.blood`. Blood has an open
   pull request, [#2605](https://github.com/anomalyco/blood/pull/2605), and ours uses its names. When a release has it: remove that file, write
   `std.crypto` for `vein.mlkem`, and let `core/session/mlkem_tests.blood` and `lab/cases/mlkem.sh` go on checking it.
 
 ## What we took
+
+### 0.0.24, from 0.0.23
+
+- `EPERM` has a kind of its own now, `IoKind.NotPermitted`, and is no longer `Denied`
+  ([#599](https://github.com/anomalyco/blood/pull/599)). Three places of ours asked for `Denied` and had a branch for all others, so the compiler said
+  nothing: a port or a tun device that the system does not permit would have been called an input/output error. When Blood has a new kind, look for
+  `e.kind` in `node/`, and not only at what no longer compiles.
+- Everything else compiles as it was and all tests pass. Sealing or opening a packet of 1408 bytes takes as long as before. `blood lint`
+  has nothing new to warn of.
+- Taken: `std.os.IPV6_V6ONLY`, `std.os.IPPROTO_IPV6` and `Net.set_broadcast`, where we had the numbers of each system.
+- For free: more fixes in the ownership checker.
+- To know: 0.0.24 refuses some correct loops with `view_escapes` ([#8021](https://github.com/anomalyco/blood/issues/8021)). If it hits new
+  code, bind what comes from the call with `?` to a `let` first.
 
 ### 0.0.23, from 0.0.22
 

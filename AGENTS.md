@@ -61,7 +61,7 @@ already, and what the next release brings. It is empty in a new clone or worktre
 
 ```sh
 git submodule update --init --remote --filter=blob:none .repos/blood
-git -C .repos/blood log --oneline v0.0.23.. -- std pkg/tls   # new since our release: take the version from workspace.blood
+git -C .repos/blood log --oneline v0.0.24.. -- std pkg/tls   # new since our release: take the version from workspace.blood
 ```
 
 - Move it along with each move to a new Blood, and commit the new pointer. Without `--remote` you get the commit that is noted here.
