@@ -47,7 +47,8 @@ vein set NETWORK preferForGames=1
 ```
 
 On Windows it is in the menu of the app, too. One network at a time can have it. While it is on, such programs do not find what is on your
-own LAN, so turn it off when you are done. On a Mac it does not work. A game that lets you type an address needs none of this.
+own LAN, so turn it off when you are done. On a Mac it does not work, but a game that asks at every network finds
+the others there too, once you have allowed it the local network when macOS asks. A game that lets you type an address needs none of this.
 
 ## Send all traffic through a member
 
