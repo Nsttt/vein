@@ -464,7 +464,7 @@ pub fn save_hosted(dir: str, h: vein.Hosted) needs { std.sys.Fs, std.os.Libc } f
         stranger_hours: h.stranger_hours, awake: h.awake, approval_in_rush: h.approval_in_rush, held_since: h.held_since, groups: [GroupFile { number: g.number, name: g.name.clone() } for g in h.groups],
         reign: pack_reign(h.reign), owed: if h.owed is .Some(k) { k.text() } else { "" },
         tickets: [InviteFile { mark: std.enc.hex_str(t.mark), once: t.once, until: t.until, made: t.made, by: t.by.clone(), name: t.name.clone(), used: t.used } for t in h.tickets],
-        rival: if h.has_rival() { std.enc.hex_str(h.rival[0].signed_head) } else { "" }, copied_at: h.copied_at,
+        rival: if h.has_rival() { std.enc.hex_str(h.rival[0].proof) } else { "" }, copied_at: h.copied_at,
     }
     save(dir, "hosted", h.id, std.json.encode(file))?
 }

@@ -118,6 +118,8 @@ pub struct Hosted {
     pub owed: Option<Public> = .None
     /// What another controller with our key has signed, if that is newer than `revision`: one or none. Nothing changes then. See spare.blood.
     pub rival: Vec<Rival> = []
+    /// What a member says that there is, until we have seen that we signed it.
+    pub claims: Vec<RivalClaim> = []
     /// When the copy was made that this was started from, in Unix milliseconds, as long as no member has said that it knows nothing newer. Or 0.
     pub copied_at: u64 = 0
     priv calls_at: u64 = 0

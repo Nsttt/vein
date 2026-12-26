@@ -405,7 +405,7 @@ test "no request makes a node trap, and whatever it took, it starts again with t
                 c.issued_at = [now.wall / vein.SECOND, 0, 1 << 62, std.u64.MAX][r.below(4)]
                 for i in 0..c.members.len() { c.members[i].until = [0u64, 1, 1_800_100_000, std.u64.MAX][r.below(4)] }
                 let signed = c.sign(b.n.identity)
-                if !signed.is_empty() && vein.Rival.read(signed[..vein.HEAD_LEN], c.id, b.n.identity.public) is .Some(other) {
+                if !signed.is_empty() && vein.Rival.read(signed[..vein.HEAD_LEN + vein.LASTING_LEN], c.id, b.n.identity.public) is .Some(other) {
                     if r.below(4) != 0 { other.config = [move c] }
                     b.n.hosted[0].rival = [move other]
                 }

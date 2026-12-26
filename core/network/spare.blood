@@ -12,18 +12,26 @@ priv const PROOF_ASKS: u8 = 5
 /// What another controller with our key has signed for a network of ours.
 pub struct Rival {
     pub head: Head
-    /// The same as members have it, to save.
-    pub signed_head: Vec<u8>
+    /// The head as members have it, with both signatures: what to save.
+    pub proof: Vec<u8>
     /// All of the config, as soon as a member has given it to us, and what it says.
     priv signed: Vec<u8> = []
     pub config: Vec<NetConfig> = []
-    priv fetch: Vec<Fetch> = []
+}
+
+/// A head with a higher revision than ours that a member has shown us, while we fetch what goes with it. The signature in it could be forged with a quantum computer, so it changes
+/// nothing until the lasting one is here, which comes first.
+pub struct RivalClaim {
+    priv fetch: Fetch
+    priv proven: bool = false
 }
 
 /// Reads what was saved of a rival. `.None` if it is not of this network and key.
-pub fn Rival.read(signed_head: [u8], id: NetId, me: Public) -> Option<Rival> {
-    let head = open_head_of(signed_head, .Some(id), me)?
-    .Some(Rival { head, signed_head: signed_head.to_vec() })
+pub fn Rival.read(proof: [u8], id: NetId, me: Public) -> Option<Rival> {
+    if proof.len() != HEAD_LEN + LASTING_LEN { return .None }
+    let head = open_head_of(proof[..HEAD_LEN], .Some(id), me)?
+    if !me.verify_lasting(HEAD_CONTEXT, proof[..HEAD_LEN], proof[HEAD_LEN..]) { return .None }
+    .Some(Rival { head, proof: proof.to_vec() })
 }
 
 /// Peer `i` says that it has revision `have` of hosted network `h`, which we have not signed. Asks it for the head, and says whether to leave it at that.
@@ -42,39 +50,31 @@ priv fn doubts_us(mut n: Node, i: u32, route: Route, h: u64, have: u64, now: Now
 /// Whether another controller with our key is ahead of us.
 pub fn Hosted.has_rival(h: Hosted) -> bool { !h.rival.is_empty() }
 
-/// Peer `i` shows a head of hosted network `h`. Whose it is does not matter: only we could have signed it.
+/// Peer `i` shows a head of hosted network `h`. Whose it is does not matter: only we could have signed what comes with it.
 priv fn on_rival_head(mut n: Node, i: u32, h: u64, number: u32, signed: [u8], now: Now, mut out: Outbox) {
     let at = i.to_u64()
-    let net = n.hosted[h].id
-    if number != n.hosted[h].reign.number() || std.bytes.load_u64_be(signed, START_LEN) <= n.hosted[h].revision { return }
-    let known = n.hosted[h].has_rival()
-    if known {
-        if n.hosted[h].rival[0].head.revision > std.bytes.load_u64_be(signed, START_LEN) || !n.hosted[h].rival[0].fetch.is_empty() { return }
-        if n.hosted[h].rival[0].head.revision == std.bytes.load_u64_be(signed, START_LEN) && !n.hosted[h].rival[0].config.is_empty() { return }
+    let revision = std.bytes.load_u64_be(signed, START_LEN)
+    if number != n.hosted[h].reign.number() || revision <= n.hosted[h].revision || !n.hosted[h].claims.is_empty() { return }
+    if n.hosted[h].has_rival() {
+        let r = n.hosted[h].rival[0]
+        if r.head.revision > revision || (r.head.revision == revision && !r.config.is_empty()) { return }
     }
     if !spend(mut n.peers[at].proofs, PROOF_COST, PROOF_BURST, now.mono) { return }
-    let .Some(r) = Rival.read(signed, net, n.identity.public) else { return }
-    let head = r.head
-    r.fetch.push(Fetch { head, signed_head: signed.to_vec(), from: 0, size: 0, bytes: [], asked: [0], got: [false], left: 1, quarters: [0], heard: now.mono, moved: now.mono, giver: i, began: now.mono })
-    n.hosted[h].rival.clear()
-    n.hosted[h].rival.push(move r)
-    // Whoever still waits for news of ours would hear something old.
-    n.notices.retain({ w => w.net != net })
-    if !known { out.events.push(Event.Superseded(net)) }
-    note_change(mut n, h, now, mut out)
+    let .Some(head) = open_head_of(signed, .Some(n.hosted[h].id), n.identity.public) else { return }
+    n.hosted[h].claims.push(RivalClaim { fetch: Fetch { head, signed_head: signed.to_vec(), from: 0, size: 0, bytes: [], asked: [0], got: [false], left: 1, quarters: [0], heard: now.mono, moved: now.mono, giver: i, began: now.mono } })
     pump_rival(mut n, h, now, mut out)
 }
 
 /// Asks for the pieces that are missing.
 priv fn pump_rival(mut n: Node, h: u64, now: Now, mut out: Outbox) {
-    if !n.hosted[h].has_rival() || n.hosted[h].rival[0].fetch.is_empty() { return }
-    let i = n.hosted[h].rival[0].fetch[0].giver
+    if n.hosted[h].claims.is_empty() { return }
+    let i = n.hosted[h].claims[0].fetch.giver
     // Another member says it again within a minute.
-    if n.hosted[h].rival[0].fetch[0].heard + GIVER_SILENCE <= now.mono || !may_pass(n, i, now.mono) { n.hosted[h].rival[0].fetch.clear(); return }
+    if n.hosted[h].claims[0].fetch.heard + GIVER_SILENCE <= now.mono || !may_pass(n, i, now.mono) { n.hosted[h].claims.clear(); return }
     let net = n.hosted[h].id
-    let to = n.hosted[h].rival[0].fetch[0].head.revision
+    let to = n.hosted[h].claims[0].fetch.head.revision
     let relayed = route_to(n, i, now.mono) is .Some(.Relay { .. })
-    for chunk in wants_of(mut n.hosted[h].rival[0].fetch[0], relayed, now.mono) {
+    for chunk in wants_of(mut n.hosted[h].claims[0].fetch, relayed, now.mono) {
         n.message.clear()
         put_net_fetch(mut n.message, net, 0, to, chunk)
         send_message(mut n, i, .None, now, mut out)
@@ -82,19 +82,48 @@ priv fn pump_rival(mut n: Node, h: u64, now: Now, mut out: Outbox) {
 }
 
 priv fn on_rival_part(mut n: Node, i: u32, h: u64, from: u64, to: u64, size: u64, chunk: u16, bytes: [u8], now: Now, mut out: Outbox) {
-    if !n.hosted[h].has_rival() || n.hosted[h].rival[0].fetch.is_empty() { return }
-    let f = n.hosted[h].rival[0].fetch[0].head
-    if n.hosted[h].rival[0].fetch[0].giver != i || f.revision != to || from != 0 || size > LASTING_LEN + 6 + MAX_CHARTER_LEN + f.members.to_u64() * (2 + MAX_CERTIFICATE_LEN) { return }
-    if !take_chunk(mut n.hosted[h].rival[0].fetch[0], from, size, chunk, bytes, now.mono) { return }
-    if n.hosted[h].rival[0].fetch[0].left > 0 { pump_rival(mut n, h, now, mut out); return }
-    let done = std.mem.take(mut n.hosted[h].rival[0].fetch)
+    if n.hosted[h].claims.is_empty() { return }
+    let f = n.hosted[h].claims[0].fetch.head
+    if n.hosted[h].claims[0].fetch.giver != i || f.revision != to || from != 0 || size > LASTING_LEN + 6 + MAX_CHARTER_LEN + f.members.to_u64() * (2 + MAX_CERTIFICATE_LEN) { return }
+    if !take_chunk(mut n.hosted[h].claims[0].fetch, from, size, chunk, bytes, now.mono) { return }
+    if !n.hosted[h].claims[0].proven && has_lasting(n.hosted[h].claims[0].fetch) {
+        // It is false: whoever sent it has made it up.
+        if !prove_rival(mut n, h, now, mut out) { n.hosted[h].claims.clear(); return }
+    }
+    if n.hosted[h].claims[0].fetch.left > 0 { pump_rival(mut n, h, now, mut out); return }
+    let taken = std.mem.take(mut n.hosted[h].claims)
+    let done = taken[0].fetch
     let nothing: [u8; 0] = []
-    let .Some(signed) = patch_config(nothing[..], done[0].signed_head, done[0].bytes) else { return }
-    if (try open_config_of(signed, .Some(n.hosted[h].id), n.identity.public)) is .Ok(c) {
+    let .Some(signed) = patch_config(nothing[..], done.signed_head, done.bytes) else { return }
+    if n.hosted[h].has_rival() && n.hosted[h].rival[0].head == f && (try open_config_of(signed, .Some(n.hosted[h].id), n.identity.public)) is .Ok(c) {
         n.hosted[h].rival[0].signed = move signed
         n.hosted[h].rival[0].config = [c.clone()]
         n.hosted[h].touch(now.wall)
     }
+}
+
+/// Whether the lasting signature, which comes first, is here.
+priv fn has_lasting(f: Fetch) -> bool {
+    if f.bytes.len() < LASTING_LEN { return false }
+    for j in 0..(LASTING_LEN + CHUNK - 1) / CHUNK { if !f.got[j] { return false } }
+    true
+}
+
+/// Looks at the lasting signature of the claim. If it is good, there is another controller with our key, and we stop.
+priv fn prove_rival(mut n: Node, h: u64, now: Now, mut out: Outbox) -> bool {
+    let net = n.hosted[h].id
+    let proof: Vec<u8> = n.hosted[h].claims[0].fetch.signed_head.clone()
+    for b in n.hosted[h].claims[0].fetch.bytes.view_of()[..LASTING_LEN] { proof.push(b) }
+    let .Some(r) = Rival.read(proof, net, n.identity.public) else { return false }
+    n.hosted[h].claims[0].proven = true
+    if n.hosted[h].has_rival() && n.hosted[h].rival[0].head == r.head { return true }
+    let known = n.hosted[h].has_rival()
+    n.hosted[h].rival = [r.clone()]
+    // Whoever still waits for news of ours would hear something old.
+    n.notices.retain({ w => w.net != net })
+    if !known { out.events.push(Event.Superseded(net)) }
+    note_change(mut n, h, now, mut out)
+    true
 }
 
 /// Goes on as the controller of hosted network `h`, above the revision of the other one: with what that one signed if `theirs`, and with what we have otherwise.
@@ -104,6 +133,7 @@ pub fn Node.go_on(mut n: Node, h: u64, theirs: bool, now: Now, mut out: Outbox) 
     if theirs && n.hosted[h].rival[0].config.is_empty() { fail .NotYet }
     let before = n.hosted[h].clone()
     let gone = std.mem.take(mut n.hosted[h].rival)
+    n.hosted[h].claims.clear()
     if theirs {
         n.hosted[h].take_config(gone[0].config[0], now.wall)
         // Pieces that say the same keep their bytes.
@@ -185,4 +215,4 @@ pub fn Hosted.with_theirs(h: Hosted, wall: u64) -> Hosted {
 priv fn tick_rivals(mut n: Node, now: Now, mut out: Outbox) { for h in 0..n.hosted.len() { pump_rival(mut n, h, now, mut out) } }
 
 /// For [[tick_rivals]].
-priv fn rival_due(h: Hosted, t: u64) -> u64 { if h.has_rival() && !h.rival[0].fetch.is_empty() { t } else { std.u64.MAX } }
+priv fn rival_due(h: Hosted, t: u64) -> u64 { if !h.claims.is_empty() { t } else { std.u64.MAX } }

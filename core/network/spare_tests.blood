@@ -239,14 +239,15 @@ test "nobody can stop a controller by saying that they have something newer" {
     for signed in [forged, elsewhere, past] { let _ = hear(mut l.w, LAB_CONTROLLER, LAB_A, news_message(0, signed)); assert !boss_node(l).hosted[0].has_rival() }
 }
 
-test "a true head with rubbish behind it stops the controller, and another member still says what it stands for" {
+test "a true head with a true signature and rubbish behind it stops the controller, and another member still says what it stands for" {
     let l = settled_lab(907, 2)
     let next = next_config(l, LAB_A, FUTURE, "next")
-    assert hear(mut l.w, LAB_CONTROLLER, LAB_A, news_message(0, next)).events.contains(Event.Superseded(l.net))
-    assert hear(mut l.w, LAB_CONTROLLER, LAB_B, part_message(l.net, FUTURE, next)).events.is_empty() && boss_node(l).hosted[0].rival[0].config.is_empty()
-    let bad = std.bytes.Bytes.new()
-    put_net_part(mut bad, l.net, 0, FUTURE, 100, 0, [7u8; 100])
-    let _ = hear(mut l.w, LAB_CONTROLLER, LAB_A, bad)
+    // The head alone could be forged.
+    assert hear(mut l.w, LAB_CONTROLLER, LAB_A, news_message(0, next)).events.is_empty() && !boss_node(l).hosted[0].has_rival()
+    assert hear(mut l.w, LAB_CONTROLLER, LAB_B, part_message(l.net, FUTURE, next)).events.is_empty() && !boss_node(l).hosted[0].has_rival()
+    let rubbish = next.clone()
+    for i in HEAD_LEN + LASTING_LEN..rubbish.len() { rubbish[i] = 7 }
+    assert hear(mut l.w, LAB_CONTROLLER, LAB_A, part_message(l.net, FUTURE, rubbish)).events.contains(Event.Superseded(l.net))
     assert boss_node(l).hosted[0].rival[0].config.is_empty() && !goes_on(mut l, true)
     // It may go on with its own all the same. Here B has the rest.
     let again = hear(mut l.w, LAB_CONTROLLER, LAB_B, news_message(0, next))
@@ -258,12 +259,18 @@ test "a true head with rubbish behind it stops the controller, and another membe
 test "it gives up when the pieces do not come, and goes on above a revision that is ahead of its clock" {
     let l = settled_lab(909, 2)
     let next = next_config(l, LAB_A, FUTURE, "next")
-    assert hear(mut l.w, LAB_CONTROLLER, LAB_A, news_message(0, next)).datagrams.len() == 1 && boss_node(l).hosted[0].rival[0].fetch.len() == 1
+    assert hear(mut l.w, LAB_CONTROLLER, LAB_A, news_message(0, next)).datagrams.len() == 1 && boss_node(l).hosted[0].claims.len() == 1
     // A does not have them.
     l.w.run(3 * SECOND)
-    assert boss_node(l).hosted[0].rival[0].fetch.len() == 1
+    assert boss_node(l).hosted[0].claims.len() == 1
     l.w.run(3 * SECOND)
-    assert boss_node(l).hosted[0].rival[0].fetch.is_empty() && boss_node(l).hosted[0].has_rival()
+    assert boss_node(l).hosted[0].claims.is_empty() && !boss_node(l).hosted[0].has_rival()
+    // The same with the signature, which comes first, and nothing behind it.
+    let cut = next.clone()
+    for i in HEAD_LEN + LASTING_LEN..cut.len() { cut[i] = 0 }
+    let _ = hear(mut l.w, LAB_CONTROLLER, LAB_A, news_message(0, next))
+    let _ = hear(mut l.w, LAB_CONTROLLER, LAB_A, part_message(l.net, FUTURE, cut))
+    assert boss_node(l).hosted[0].has_rival() && boss_node(l).hosted[0].rival[0].config.is_empty()
     assert goes_on(mut l, false) && boss_node(l).hosted[0].revision > FUTURE
 }
 
@@ -271,7 +278,29 @@ test "what is saved of a newer revision counts only if we signed it for this net
     let l = settled_lab(908, 1)
     let next = next_config(l, LAB_A, FUTURE, "next")
     let me = boss_node(l).identity.public
-    assert Rival.read(next[..HEAD_LEN], l.net, me) is .Some(r) && r.head.revision == FUTURE && r.config.is_empty()
-    assert Rival.read(next[..HEAD_LEN], NetId { number: l.net.number + 1, ..l.net }, me) is .None && Rival.read(next[..100], l.net, me) is .None
-    assert Rival.read(next[..HEAD_LEN], l.net, key_of(l, LAB_A)) is .None
+    assert Rival.read(next[..HEAD_LEN + LASTING_LEN], l.net, me) is .Some(r) && r.head.revision == FUTURE && r.config.is_empty()
+    assert Rival.read(next[..HEAD_LEN + LASTING_LEN], NetId { number: l.net.number + 1, ..l.net }, me) is .None && Rival.read(next[..100], l.net, me) is .None
+    assert Rival.read(next[..HEAD_LEN + LASTING_LEN], l.net, key_of(l, LAB_A)) is .None
+}
+
+test "a head that somebody forged with the Ed25519 key of the controller does not stop it, now or after a restart" {
+    let l = settled_lab(913, 2)
+    let next = next_config(l, LAB_A, FUTURE, "next")
+    // All is as the controller would sign it, but the lasting signature is one of a thief who has cracked the other keys.
+    let secret: [u8; 96] = [0x55; 96]
+    let thief = Identity.from_secret(mut secret)
+    let forged = next.clone()
+    let lasting = thief.sign_lasting(HEAD_CONTEXT, next[..HEAD_LEN])
+    for i in 0..LASTING_LEN { forged[HEAD_LEN + i] = lasting[i] }
+    for _ in 0..3u64 {
+        assert hear(mut l.w, LAB_CONTROLLER, LAB_A, news_message(0, forged)).events.is_empty() && boss_node(l).hosted[0].claims.len() == 1
+        assert hear(mut l.w, LAB_CONTROLLER, LAB_A, part_message(l.net, FUTURE, forged)).events.is_empty()
+        assert !boss_node(l).hosted[0].has_rival() && boss_node(l).hosted[0].claims.is_empty()
+    }
+    // It goes on as before.
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out => let _ = try n.hosted[0].set_name("still here", n.identity, now.wall); n.announce(0, now, mut out) }
+    l.w.run(3 * SECOND)
+    assert config_at(l.w, LAB_B).name == "still here"
+    let me = boss_node(l).identity.public
+    assert Rival.read(next[..HEAD_LEN + LASTING_LEN], l.net, me) is .Some(_) && Rival.read(forged[..HEAD_LEN + LASTING_LEN], l.net, me) is .None && Rival.read(next[..HEAD_LEN], l.net, me) is .None
 }

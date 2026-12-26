@@ -693,3 +693,38 @@ test "a card with other lasting keys than those in the certificate does not get 
     let k = network_at(l.r.nodes[1], l.r.net) ?? 0
     for i in l.r.nodes[1].networks[k].peers { if i != NONE { assert l.r.nodes[1].peers[i.to_u64()].public != .Some(thief.public) } }
 }
+
+test "a controller tells a thief with the X25519 and Ed25519 keys of a member nothing" {
+    let r = rig(2)
+    let net = host_on(mut r, 1, true)
+    pass(mut r, 2 * SECOND, [0, 1])
+    let member = r.nodes[2].identity.public
+    let _ = try r.nodes[1].hosted[0].expect(Expected { addr: member.addr(), name: "", v4: 0, bridge: false, description: "" })
+    let by = r.nodes[1].identity.clone()
+    assert r.nodes[1].hosted[0].admit(member, by, r.now.wall) == .Ok
+    // The controller is a heart as well, so a stranger can come in. This one is good by itself, and has a sealed session.
+    assert give(mut r, 1, artery_of(r, 10, [1]))
+    let entered = intrude(mut r, 1, cracked(3), bystander(4))
+    let .Some(_s) = move entered else { std.test.fail_msg("the thief is not let in"); return }
+    let i: u32 = r.nodes[1].by_x.get_cloned(PeerKey { x: member.x }) ?? NONE
+    assert i != NONE && sealing_of(r.nodes[1], i, r.now.mono) == .Sealed && r.nodes[1].peers[i.to_u64()].public != .Some(member)
+    let _ = net
+    let out = Outbox.new()
+    let _ = try r.nodes[1].hosted[0].set_name("other", by, r.now.wall)
+    r.nodes[1].announce(0, r.now, mut out)
+    assert !out.datagrams.any({ d => d.to == bystander(4) })
+}
+
+test "the first copy of an artery does not count from a thief with the X25519 and Ed25519 keys of the seed" {
+    let r = wide_rig(1, 0)
+    let seed = identity_of(9).public
+    // Node 0 is a heart, so the thief gets in before anybody has told it who the seed is.
+    let entered = intrude(mut r, 0, cracked(9), bystander(4))
+    let .Some(s) = move entered else { std.test.fail_msg("the thief is not let in"); return }
+    r.nodes[0].graft(ARTERY, .Some(seed.addr()), r.now)
+    let list = Vessel { kind: .Artery, id: ARTERY, timestamp: 5, next: signing_key(51), hearts: [VesselHeart { key: seed, endpoints: [bystander(4)] }] }
+    let m = std.bytes.Bytes.new()
+    put_vessel(mut m, list.sign([51; 32])?)
+    let _ = whisper(mut r, 0, mut s, bystander(4), m)
+    assert artery_at(r, 0) == .Some(0)
+}

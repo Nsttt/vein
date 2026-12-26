@@ -27,10 +27,12 @@ clean() { # A B PACKETS
 }
 check "the recording and the keys open the first session with the heart, and show the exchange itself" has carol heart open 12
 check "and nothing that matters: not even whom somebody asks the heart for" clean carol heart 40
-check "between carol and dave it reads the exchange as well" has carol dave inside 12
-check "and nothing that matters, though all of it went through the heart" clean carol dave 80
-check "nor between alice and bob" clean alice bob 40
-for n in alice bob carol dave; do check "nor what the controller tells $n" clean $n ctl 1; done
+# A heart is told in a sealed session for whom something is, so the recording does not even show that these two talk.
+unseen() { ! grep -E "^($1 $2|$2 $1) " "$STATE/read"; }
+check "that carol and dave talk through the heart does not show" unseen carol dave
+check "though all of it went through there" clean carol heart 160
+check "between alice and bob, who are direct, it sees that they talk and reads nothing" clean alice bob 40
+for n in alice bob carol dave; do check "nor what the controller tells $n, or that it does" unseen $n ctl; done
 
 # The computer gives a thief both keys of bob that it can break. The third part of his secret is one of their own.
 crash bob; mkdir -m 700 "$STATE/thief"
