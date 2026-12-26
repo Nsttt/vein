@@ -81,9 +81,15 @@ public final class Join extends Screen {
             tell(a -> {
                 go.setEnabled(true);
                 go.setText("Join");
-                if (a.good) finish(); else say(a.text);
+                if (a.good) showNetworks(); else say(a.text);
             }, "join", text);
         });
+    }
+
+    /** Goes to the first screen. A link opens this one alone, and then there is nothing behind it to go back to. */
+    private void showNetworks() {
+        startActivity(new Intent(this, Main.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        finish();
     }
 
     private void say(String what) {
