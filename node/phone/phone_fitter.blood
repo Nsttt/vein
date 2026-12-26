@@ -32,6 +32,7 @@ priv struct PhoneFit {
 /// The interface for all of `list`.
 priv fn tunnel_wish(list: Vec<PhoneFit>, number: u64) -> TunnelWish {
     let w = TunnelWish { number, mtu: 0, addresses: [], routes: [], names: [], domains: [] }
+    let with: Vec<vein.NetId> = []
     for f in list {
         let mtu = f.config.mtu.to_u64()
         if w.mtu == 0 || mtu < w.mtu { w.mtu = mtu }
@@ -47,7 +48,12 @@ priv fn tunnel_wish(list: Vec<PhoneFit>, number: u64) -> TunnelWish {
             let text = cidr_text(vein.Cidr { ip: network_of(r.ip, r.prefix), prefix: r.prefix })
             if !w.routes.contains(text) { w.routes.push(text) }
         }
+        if f.config.dns is .Some(d) && is_domain(d.domain) {
+            with.push(f.id)
+            w.domains.push(d.domain.clone())
+        }
     }
+    if resolver_of(with) is .Some(ip) { w.names.push(ip_text(ip)) }
     w
 }
 

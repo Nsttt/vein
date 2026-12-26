@@ -1,0 +1,145 @@
+/// The address that a phone sends from.
+///
+/// All networks share one interface there, and for IPv4 the system takes the first address on it, also for a packet to another network. Nobody there
+/// could answer that. So the card puts in our address in that network, notes whose connection it was, and undoes it in the answers.
+namespace vein.l2
+
+/// Connections that are remembered. The one that was silent for longest makes room.
+priv const MAX_LENT: u64 = 1024
+
+/// A connection that the system has begun from an address of another network.
+@derive(Copy)
+priv struct Lent {
+    /// Whom with: the address, and the ports of both sides or the number of a ping.
+    them: u32
+    ports: u32
+    proto: u8
+    /// The address that the system knows it by.
+    system: u32
+    used: u64
+}
+
+/// The protocol and what tells connections apart, seen from this side: our port comes first. A later piece of a packet has no ports.
+priv fn talk_of(p: [u8], ours_first: bool) -> Option<(u8, u32)> {
+    let at = (p[0] & 15).to_u64() * 4
+    if at < 20 || p.len < at + 8 || std.bytes.load_u16_be(p, 6) & 0x1fff != 0 { return .None }
+    if p[9] == TCP || p[9] == UDP {
+        let ports = std.bytes.load_u32_be(p, at)
+        return .Some((p[9], if ours_first { ports } else { ports << 16 | ports >> 16 }))
+    }
+    if p[9] == ICMP { return .Some((ICMP, std.bytes.load_u16_be(p, at + 4).to_u32())) }
+    .Some((p[9], 0))
+}
+
+/// Puts our address in this network into a packet of the system that has another one.
+pub fn IpCard.lend(mut c: IpCard, mut packet: [u8], now: u64) {
+    let .Some(own) = c.v4 else { return }
+    if packet.len < 20 || packet[0] >> 4 != 4 { return }
+    let system = std.bytes.load_u32_be(packet, 12)
+    let ours = std.bytes.load_u32_be(own.ip, 12)
+    if system == ours { return }
+    if talk_of(packet, true) is .Some(t) {
+        let note = Lent { them: std.bytes.load_u32_be(packet, 16), ports: t.1, proto: t.0, system, used: now }
+        if c.lent.find_index({ l => l.them == note.them && l.ports == note.ports && l.proto == note.proto }) is .Some(i) { c.lent[i] = note } else {
+            if c.lent.len() >= MAX_LENT {
+                let oldest: u64 = 0
+                for i in 1..c.lent.len() { if c.lent[i].used < c.lent[oldest].used { oldest = i } }
+                let _ = try c.lent.swap_remove(oldest)
+            }
+            c.lent.push(note)
+        }
+    }
+    put_address(mut packet, 12, ours)
+}
+
+/// The address that the system expects on a packet from the network, if it is not the one that is there.
+pub fn IpCard.lender(mut c: IpCard, packet: [u8], now: u64) -> Option<u32> {
+    if c.lent.is_empty() || packet.len < 20 || packet[0] >> 4 != 4 { return .None }
+    let them = std.bytes.load_u32_be(packet, 12)
+    let .Some(t) = talk_of(packet, false) else {
+        // A later piece goes where the last packet of that machine went.
+        let best: Option<u64> = .None
+        for i in 0..c.lent.len() { if c.lent[i].them == them && c.lent[i].proto == packet[9] && (best is .None || (best is .Some(b) && c.lent[b].used < c.lent[i].used)) { best = .Some(i) } }
+        return if best is .Some(b) { .Some(c.lent[b].system) } else { .None }
+    }
+    let i = c.lent.find_index({ l => l.them == them && l.ports == t.1 && l.proto == t.0 })?
+    c.lent[i].used = now
+    .Some(c.lent[i].system)
+}
+
+/// Changes the IPv4 address at `at`, 12 for the sender and 16 for the goal, and all checksums that cover it.
+pub fn put_address(mut packet: [u8], at: u64, ip: u32) {
+    let old = std.bytes.load_u32_be(packet, at)
+    std.bytes.store_u32_be_slice(mut packet, at, ip)
+    mend_sum(mut packet, 10, old, ip)
+    let body = (packet[0] & 15).to_u64() * 4
+    // Only the first piece has a checksum of its own.
+    if std.bytes.load_u16_be(packet, 6) & 0x1fff != 0 { return }
+    if packet[9] == TCP && packet.len >= body + 18 { mend_sum(mut packet, body + 16, old, ip) }
+    // 0 says that there is none.
+    if packet[9] == UDP && packet.len >= body + 8 && std.bytes.load_u16_be(packet, body + 6) != 0 {
+        mend_sum(mut packet, body + 6, old, ip)
+        if std.bytes.load_u16_be(packet, body + 6) == 0 { packet[body + 6] = 255; packet[body + 7] = 255 }
+    }
+}
+
+/// Mends the checksum at `at` after `old` became `new` (RFC 1624).
+priv fn mend_sum(mut b: [u8], at: u64, old: u32, new: u32) {
+    let sum = (0xffff - std.bytes.load_u16_be(b, at)).to_u64()
+    sum += (0xffff - (old >> 16)).to_u64() + (0xffff - (old & 0xffff)).to_u64() + (new >> 16).to_u64() + (new & 0xffff).to_u64()
+    while sum > 0xffff { sum = (sum & 0xffff) + (sum >> 16) }
+    let now = 0xffff - sum
+    b[at] = (now >> 8).to_u8()
+    b[at + 1] = (now & 255).to_u8()
+}
+
+// ---- Packets that this machine makes up ----
+
+/// An IPv6 datagram.
+pub fn udp6_packet(from: [u8; 16], to: [u8; 16], from_port: u16, to_port: u16, body: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(48 + body.len)
+    let size = 8 + body.len
+    push_ip6(mut out, from, to, UDP, size)
+    out.push_u16_be(from_port)
+    out.push_u16_be(to_port)
+    out.push_u16_be(size.to_u16())
+    out.push_u16_be(0)
+    out.push_bytes(body)
+    let sum = checksum_of(UDP, out.view_range(8, 40), out.view_range(40, 40 + size))
+    out.put_u16_be(46, if sum == 0 { 0xffff } else { sum })
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// What refuses the connection that the IPv6 packet `p` wants to open, or `.None` if it wants to open none.
+pub fn refusal6(p: [u8]) -> Option<Vec<u8>> {
+    if p.len < 60 || p[0] >> 4 != 6 || p[6] != TCP || p[53] & (SYN | ACK | RST) != SYN { return .None }
+    let out = std.bytes.Bytes.with_capacity(60)
+    push_ip6(mut out, ip6_at(p, 24), ip6_at(p, 8), TCP, 20)
+    out.push_bytes(p[42..44])
+    out.push_bytes(p[40..42])
+    out.push_u32_be(0)
+    out.push_u32_be(std.bytes.load_u32_be(p, 44).wrapping_add(1))
+    out.push_byte(0x50)
+    out.push_byte(RST | ACK)
+    out.push_u16_be(0)
+    out.push_u32_be(0)
+    out.put_u16_be(56, checksum_of(TCP, out.view_range(8, 40), out.view_range(40, 60)))
+    .Some(std.bytes.Bytes.into_vec(move out))
+}
+
+priv fn push_ip6(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], proto: u8, size: u64) {
+    out.push_u32_be(0x6000_0000)
+    out.push_u16_be(size.to_u16())
+    out.push_byte(proto)
+    out.push_byte(64)
+    out.push_bytes(from)
+    out.push_bytes(to)
+}
+
+/// The ports and the content of an IPv6 datagram.
+pub fn udp6_parts(p: [u8]) -> Option<(u16, u16, [u8])> from { p } {
+    if p.len < 48 || p[0] >> 4 != 6 || p[6] != UDP { return .None }
+    let size = std.bytes.load_u16_be(p, 44).to_u64()
+    if size < 8 || 40 + size > p.len { return .None }
+    .Some((std.bytes.load_u16_be(p, 40), std.bytes.load_u16_be(p, 42), p[48..40 + size]))
+}
