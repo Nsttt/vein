@@ -12,6 +12,9 @@ that, and explain them to the maintainer in plain words, with one clear recommen
 Settled, so do not reopen without a reason: sessions keep WireGuard's handshake and packets, addresses keep 80 bits, and a network is a
 charter with its settings and a certificate for each member. `docs/CERTIFICATES.md` says why, how to add a setting, and what comes next.
 
+**Until 1.0.0 no version has to get along with an older Vein.** Change formats outright, without fallbacks, raise both versions in `core/types.blood`, and say in the commit what people have to do again.
+Every key and signature has two halves, one of today's and one that a quantum computer is not known to break. Both have to hold, so nothing new may trust one alone. `docs/THREATS.md` has more.
+
 ## Words
 
 - **Node**: a machine with Vein. Its address is a hash of its keys.
