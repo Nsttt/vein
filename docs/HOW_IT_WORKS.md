@@ -108,11 +108,13 @@ Uninstalling takes back what Vein has set up on the machine, and changes nothing
   of 1320 bytes.
 - `vein wake` works on LANs with IPv4, and the apps wake only what an administrator of the machine has saved. The packet also goes to other virtual networks of
   the member who is asked. Nobody hears whether a machine really woke.
+- [On Android](ANDROID.md#what-does-not) there is one VPN at a time, broadcasts and multicasts of other apps do not reach a network, and a phone that sleeps may not
+  be reached.
 - The console's own HTTPS is meant for a LAN. On the open internet, put a web server in front.
 
 ### Not there yet
 
-- Phones, FreeBSD and NAS systems, Intel Macs, and Windows on ARM.
+- iPhones, FreeBSD and NAS systems, Intel Macs, and Windows on ARM.
 - More than one path at once for the same connection.
 - Capabilities in rules, and single sign-on.
 - Signed installers.

@@ -18,7 +18,7 @@
         <category android:name="android.intent.category.LAUNCHER"/>
       </intent-filter>
     </activity>
-    <activity android:name=".Join" android:exported="true" android:label="Join a network" android:windowSoftInputMode="adjustResize">
+    <activity android:name=".Join" android:exported="true" android:launchMode="singleTop" android:label="Join a network" android:windowSoftInputMode="adjustResize">
       <!-- An invite that somebody shares with this app, or a link vein:INVITE. Both only fill the field. -->
       <intent-filter>
         <action android:name="android.intent.action.SEND"/>

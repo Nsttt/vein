@@ -2,7 +2,7 @@
 
 On a desktop you use Vein from an icon in the menu bar or the tray. It shows whether this machine is connected, and it joins and
 leaves networks. It does not manage networks: that is what [the container](CONSOLE.md) is for. On a server without a desktop, the
-`vein` commands do the same.
+`vein` commands do the same. For a phone there is [an app of its own](ANDROID.md).
 
 | | how to get it | where it is |
 |---|---|---|
