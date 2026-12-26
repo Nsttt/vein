@@ -276,6 +276,7 @@ async function badVein() {
 cd "$(dirname "$0")"
 printf '%s\\n' "$@" >>words
 if [ "$1" = watch ]; then echo $$ >>watches; cat says; echo; case $(cat how) in hang) trap '' TERM; while :; do sleep 1; done;; end) exit 0;; esac; exec sleep 60; fi
+if [ "$1" = wake ]; then sleep 1; fi
 if [ "$1 $2" = "wake desk" ]; then echo "nas sent the packet on its LAN."; echo "The machine takes a moment to start."; exit 0; fi
 echo "vein: %@ 100%s went <b>wrong</b>" >&2
 exit 1
@@ -333,14 +334,20 @@ exit 1
     let l = await a.shows("the machines", l => item(l, "Wake a machine"));
     assert.deepEqual(titles(item(l, "Wake a machine")), ["desk", "shed"]);
     await a.shootMenu("menu-wake", "open submenu", "Wake a machine");
+    // Two at once: what comes of the second arrives while the first is still on the screen, and has to wait its turn.
     await a.choose("Wake a machine", "desk");
+    await sleep(500);
+    await a.choose("Wake a machine", "shed");
     l = await a.shows("that it went", l => l.modal && says(l, "“desk” should wake up now") && says(l, "nas sent the packet on its LAN. The machine takes"));
     await a.shoot("woken");
+    await sleep(1500);
+    assert(says(await a.look(), "“desk” should wake up now"));
     await a.press("OK");
-    await a.choose("Wake a machine", "shed");
     await a.shows("that it did not", l => l.modal && says(l, "“shed” was not woken") && says(l, "went <b>wrong</b>"));
     await a.press("OK");
-    assert.match(readFileSync(at("words"), "utf8"), /\nwake\ndesk\n[^]*\nwake\nshed\n/);
+    // While it closes the menu does nothing.
+    await a.shows("nothing", l => !l.modal);
+    assert.match(readFileSync(at("words"), "utf8"), /\nwake\ndesk\n(?:[^]*\n)?wake\nshed\n/);
     await a.quit();
   });
 
