@@ -79,6 +79,22 @@ WORDS="renew v0.0.10" r 1 nor an older release; says "newest tag here is v0.1.0"
 sed -i.x 's/amd64/arm64/' $D/draft/$L; rm $D/draft/$L.x; r 1 nor a list that somebody has changed; says "nothing is renewed"
 WORDS=v0.1.0 r 1 a published release is not signed again
 
+# With a quantum-safe key beside the other one. Only the newest OpenSSL can make one.
+export DRAFT=true; WORDS=v0.1.0; rm -rf $D/draft; cp -r $D/good $D/draft; echo ci >$D/draft/vein-0.1.0.pkg
+ossl=${OPENSSL:-openssl}
+if $ossl genpkey -algorithm SLH-DSA-SHA2-128s -out $D/k.slh 2>/dev/null && $ossl genpkey -algorithm SLH-DSA-SHA2-128s -out $D/k2.slh; then
+  lasting() { echo "# vein-release slh-dsa-sha2-128s $($ossl pkey -in $D/$1.slh -pubout -outform DER | tail -c 32 | $ossl base64)"; }
+  { line k; line k2; lasting k; } >docs/release-signers
+  r 0 both kinds of keys; says "Good quantum-safe signature"; grep -q "BEGIN SLH-DSA" $D/draft/$L.sig || fail "the file has one signature"
+  people yes vein-0.1.0.pkg "ssh-keygen takes the file with two signatures"
+  KEY=../k2 r 1 a quantum-safe key that nobody knows; says "no good quantum-safe signature"
+  mv $D/k.slh $D/x.slh; r 1 without the second key; says "there is no .*k.slh"; mv $D/x.slh $D/k.slh
+  r 0 again; export DRAFT=false; WORDS="renew v0.1.0"; AT=2036-05-03T04:05:06Z r 0 renewed with both
+  sed -i.x '/BEGIN SLH-DSA/,$d' $D/draft/$L.sig; rm $D/draft/$L.sig.x; AT=2036-06-03T04:05:06Z r 1 a list that lost one of them; says "nothing is renewed"
+  export DRAFT=true; WORDS=v0.1.0; lasting k | sed 's/128s/128x/' >>docs/release-signers; r 1 a line with a mistake; says "with a mistake"
+else echo "NOT TESTED  quantum-safe signatures: this takes OpenSSL 3.5 or later"; fi
+{ line k; line k2; } >docs/release-signers; export DRAFT=false; WORDS=v0.1.0; KEY=../k
+
 # What goes into the image of the container.
 rm -rf $D/draft; mkdir $D/draft; for a in amd64 arm64; do echo $a >$D/draft/vein-0.1.0-linux-$a.tar.gz; done
 DIR=$D/draft tools/release.sh v0.1.0 ../k >$D/out 2>&1 || { fail "no release with programs for Linux"; cat $D/out; }

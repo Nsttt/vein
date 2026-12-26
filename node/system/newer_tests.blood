@@ -63,6 +63,37 @@ test "a signature of ssh-keygen by either key counts, and for nothing but this l
     }
 }
 
+/// The key that goes with `seed`, and its signature in the form of `tools/release.sh`.
+priv fn lasting_key(seed: u8) -> vein.slhdsa.SlhKey { vein.slhdsa.SlhKey.from_seed(vein.slhdsa.SLH_128S, [seed; 48]) }
+priv fn sign_lasting(seed: u8, list: str) -> str {
+    let out = Vec.filled(vein.slhdsa.SLH_128S.signature_len(), 0u8)
+    lasting_key(seed).sign_into(b"vein-release", std.bytes.of_str(list), [1; 16], mut out)
+    "-----BEGIN SLH-DSA SIGNATURE-----\n${std.enc.base64_str(out, .Standard)}\n-----END SLH-DSA SIGNATURE-----\n"
+}
+
+test "who knows a quantum-safe key wants a signature of each kind" {
+    let one = SignerKey { key: lasting_key(1).public_key(), lasting: true }
+    let two = SignerKey { key: lasting_key(2).public_key(), lasting: true }
+    let keys: Vec<SignerKey> = [signer(7), signer(8), one, two]
+    let list = list_of("0.2.0", "2027-01-10T08:00:00Z")
+    let (ssh, first, second) = (sign_as(7, list), sign_lasting(1, list), sign_lasting(2, list))
+    assert is_signed(list, "$ssh$first", keys) && is_signed(list, "$ssh$second", keys)
+    assert is_signed(list, "$ssh$first".replace("\n", "\r\n"), keys)
+    // One of them alone, by somebody else, for another list, or in another order.
+    for s in [ssh.clone(), first.clone(), "$ssh$ssh", "$ssh${sign_lasting(3, list)}", "${sign_as(9, list)}$first", "$ssh${sign_lasting(1, "$list ")}", "$first$ssh", "$ssh${first}x"] { assert !is_signed(list, s, keys) }
+    // Whoever does not know one yet goes by the other.
+    assert is_signed(list, "$ssh$first", [signer(7)]) && !is_signed(list, "$ssh$first", [one])
+}
+
+test "a quantum-safe key is a comment to ssh-keygen, and one with a mistake is refused" {
+    let text = std.enc.base64_str(lasting_key(1).public_key(), .Standard)
+    let keys = read_signers("$TEST_SIGNERS\n# vein-release slh-dsa-sha2-128s $text\n# another comment\n")?
+    assert keys.len() == 3 && keys[2].lasting && keys[2].key == lasting_key(1).public_key() && !keys[0].lasting
+    for line in ["# vein-release", "# vein-release slh-dsa-sha2-128s", "# vein-release slh-dsa-sha2-128s ${text[4..]}", "# vein-release slh-dsa-sha2-128s $text ", "# vein-release slh-dsa-sha2-128f $text", "# vein-release  slh-dsa-sha2-128s $text"] {
+        assert (try read_signers("$TEST_SIGNERS\n$line\n")).is_err()
+    }
+}
+
 test "no cut or changed byte of a signature traps or counts" {
     let keys = read_signers(TEST_SIGNERS)?
     let good = std.bytes.of_str(TEST_SIGNATURE.trim())
