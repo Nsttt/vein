@@ -101,7 +101,7 @@ vein copy restore vein-ADDRESS-DATE.age copy.key
 
 The page works on a machine that is on no network either. If the old one was on networks itself, it says so, and `vein join` brings them back. The command does that by itself.
 
-It starts again as the old controller. Members find it by themselves, and nobody joins again. If it has a public address of its own, change that where you gave it out. What the new machine had before is in `before-restore`, in its state directory.
+It starts again as the old controller. Members find it by themselves, and nobody joins again. If it has a public address of its own, change that where you gave it out. If it had no [list of common hearts](ARTERIES.md), the one that the new machine came with goes too. What the new machine had before is in `before-restore`, in its state directory.
 
 - If something was changed after the copy, the controller hears that from the first member that asks. It then says what is different, and changes nothing until you tell it to go on, on the page of the network or with `vein net rival NETWORK theirs`.
 - As long as no member has asked, it says how old the copy is.
