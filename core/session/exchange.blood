@@ -52,14 +52,14 @@ priv fn is_good(k: SealKey, now: u64) -> bool { k.id != 0 && now < seal_ends(k) 
 
 /// Where we are with one peer. All of it has a place in its entry, so nobody can make us allocate for it.
 priv struct Exchange {
-    /// The lasting public key of the peer, which its card has the hash of, or empty. When we last asked for it, when the credit for sending ours
-    /// is whole, and whether it has had ours since its last start.
+    /// The lasting public key of the peer, which its card has the hash of, or empty. Since when we wait for it, when we last asked for it, and when
+    /// the credit for sending ours is whole.
     lasting: Vec<u8> = []
+    /// One that came before the card, since packets overtake each other. Nothing uses it until the card shows that it is the right one.
+    early: Vec<u8> = []
+    awaited: u64 = 0
     asked: u64 = 0
     shown: u64 = 0
-    told: bool = false
-    /// The number of its start that its last HELLO had. After another one it has forgotten our key.
-    boot: u64 = 0
     /// The key that a session in use was made with, and a later one that none has yet.
     proven: SealKey = SealKey {}
     fresh: SealKey = SealKey {}
@@ -265,32 +265,26 @@ priv fn write_offer(x: Exchange, mut value: [u8], mut secret: [u8]) requires val
 /// The keys of the peer at `at`. Whoever has a lasting key has shown a card.
 priv fn who_of(n: Node, at: u64) -> Public { n.peers[at].public ?? Public { x: n.peers[at].x, ed: [0; 32], lasting: [0; 32] } }
 
-/// Asks peer `i` for its lasting public key, once we have its card and so know which one to take.
-priv fn ask_lasting(mut n: Node, i: u32, route: Option<Route>, now: Now, mut out: Outbox) {
+/// Asks peer `i` for its lasting public key, once we have its card and so know which one to take. It comes right behind the first HELLO, so we wait
+/// a moment for it, unless it is `overdue`.
+priv fn ask_lasting(mut n: Node, i: u32, overdue: bool, route: Option<Route>, now: Now, mut out: Outbox) {
     let at = i.to_u64()
     if n.peers[at].card.is_empty() { return }
-    // It comes right behind the first HELLO.
-    if n.peers[at].exchange.asked == 0 { n.peers[at].exchange.asked = now.mono; return }
-    if n.peers[at].exchange.asked + KEY_PATIENCE > now.mono { return }
+    if n.peers[at].exchange.awaited == 0 { n.peers[at].exchange.awaited = now.mono }
+    if !overdue && n.peers[at].exchange.awaited + KEY_PATIENCE > now.mono { return }
+    if n.peers[at].exchange.asked != 0 && n.peers[at].exchange.asked + KEY_PATIENCE > now.mono { return }
     n.peers[at].exchange.asked = now.mono
     n.message.clear()
     put_key(mut n.message, [])
     send_message(mut n, i, route, now, mut out)
 }
 
-/// Peer `i` has greeted us. If it has started since the last time, it needs our lasting key again.
-priv fn note_boot(mut n: Node, i: u32, fields: [u8]) {
-    let .Some(raw) = field_of(fields, FIELD_BOOT) else { return }
-    let boot = std.bytes.load_u64_be(raw, 0)
-    let at = i.to_u64()
-    if n.peers[at].exchange.boot != 0 && n.peers[at].exchange.boot != boot { n.peers[at].exchange.told = false }
-    n.peers[at].exchange.boot = boot
-}
-
-/// Sends our lasting public key to peer `i` along with the first HELLO, so that it need not ask, and again after it has started again.
+/// Sends our lasting public key to peer `i`, once in each session that began without a key of both, along with the HELLO. The peer may have
+/// forgotten the one that it had: it has started again, or had no more use for us.
 priv fn show_lasting(mut n: Node, i: u32, route: Option<Route>, now: Now, mut out: Outbox) {
-    if n.peers[i.to_u64()].exchange.told || !spend(mut n.peers[i.to_u64()].exchange.shown, OFFER_COST, OFFER_BURST, now.mono) { return }
-    n.peers[i.to_u64()].exchange.told = true
+    let slot = n.peers[i.to_u64()].current.to_u64()
+    if n.slots[slot].sealed != 0 || n.slots[slot].shown || !spend(mut n.peers[i.to_u64()].exchange.shown, OFFER_COST, OFFER_BURST, now.mono) { return }
+    n.slots[slot].shown = true
     n.message.clear()
     put_key(mut n.message, n.identity.kem.encaps_key().to_bytes())
     send_message(mut n, i, route, now, mut out)
@@ -304,12 +298,27 @@ priv fn on_key(mut n: Node, i: u32, slot: u32, route: Route, key: [u8], now: Now
         n.message.clear()
         put_key(mut n.message, n.identity.kem.encaps_key().to_bytes())
         send_message(mut n, i, .Some(route), now, mut out)
+        // Without it, the peer could do nothing with an offer of ours. The way that its question came works.
+        if n.peers[at].exchange.number != 0 && slot == n.peers[at].current { n.peers[at].exchange.sent = 0; tick_exchange(mut n, i, .Some(route), now, mut out) }
         return
     }
-    if !n.peers[at].exchange.lasting.is_empty() || n.peers[at].card.len() != CARD_LEN || kem_hash(key) != card_keys(n.peers[at].card).kem { return }
-    if (try vein.mlkem.Mlkem768EncapsKey.from_bytes(key)) is .Err(_) { return }
+    if n.peers[at].card.is_empty() { n.peers[at].exchange.early = key.to_vec(); return }
+    if take_lasting(mut n, i, key) && slot == n.peers[at].current { tick_exchange(mut n, i, .Some(route), now, mut out) }
+}
+
+/// Keeps `key` as the lasting public key of peer `i`, if we have none yet and its card has the hash of this one.
+priv fn take_lasting(mut n: Node, i: u32, key: [u8]) -> bool {
+    let at = i.to_u64()
+    if !n.peers[at].exchange.lasting.is_empty() || n.peers[at].card.len() != CARD_LEN || kem_hash(key) != card_keys(n.peers[at].card).kem { return false }
+    if (try vein.mlkem.Mlkem768EncapsKey.from_bytes(key)) is .Err(_) { return false }
     n.peers[at].exchange.lasting = key.to_vec()
-    if slot == n.peers[at].current { tick_exchange(mut n, i, .Some(route), now, mut out) }
+    true
+}
+
+/// The card of peer `i` has come. If its lasting key was faster, that one is good now, or never.
+priv fn take_early(mut n: Node, i: u32) {
+    let early = std.mem.take(mut n.peers[i.to_u64()].exchange.early)
+    if !early.is_empty() { let _ = take_lasting(mut n, i, early) }
 }
 
 /// Whether it is time for a new key with peer `i`: there is none, or the one there is should not carry much more.
@@ -336,7 +345,7 @@ priv fn offer_patience(tries: u64) -> u64 { if tries <= 3 { 500 * MILLI } else {
 priv fn offer_key(mut n: Node, i: u32, route: Option<Route>, now: Now, mut out: Outbox) {
     let at = i.to_u64()
     if !usable(n, n.peers[at].current, now.mono) { return }
-    if n.peers[at].exchange.lasting.is_empty() { ask_lasting(mut n, i, route, now, mut out); return }
+    if n.peers[at].exchange.lasting.is_empty() { ask_lasting(mut n, i, false, route, now, mut out); return }
     if n.peers[at].exchange.number == 0 {
         if !spend(mut n.peers[at].exchange.pairs, OFFER_COST, OFFER_BURST, now.mono) { return }
         n.drbg.fill(mut n.peers[at].exchange.seed)
@@ -360,8 +369,8 @@ priv fn offer_key(mut n: Node, i: u32, route: Option<Route>, now: Now, mut out: 
 /// Peer `i` offers a public key, with a secret for our lasting key. The answer goes back the way it came.
 priv fn on_offer(mut n: Node, i: u32, route: Route, number: u64, key: [u8], now: Now, mut out: Outbox) {
     let at = i.to_u64()
-    // It sends the offer again until there is an answer.
-    if n.peers[at].exchange.lasting.is_empty() { ask_lasting(mut n, i, .Some(route), now, mut out); return }
+    // Its key was sent before the offer, so it is lost. It sends the offer again when we ask.
+    if n.peers[at].exchange.lasting.is_empty() { ask_lasting(mut n, i, true, .Some(route), now, mut out); return }
     let again = n.peers[at].exchange.answered == number
     // It is proven or gone, and this one was late.
     if again && !n.peers[at].exchange.again { return }
@@ -446,7 +455,7 @@ priv fn tick_exchange(mut n: Node, i: u32, route: Option<Route>, now: Now, mut o
     if !n.peers[at].waiting.is_empty() && n.peers[at].waiting_since + WAIT_FOR < now.mono { n.peers[at].waiting.clear() }
     // Both have a key, and the handshake that names it is under way or was lost.
     if n.peers[at].exchange.ours && is_good(n.peers[at].exchange.fresh, now.mono) { start_handshake(mut n, i, now, mut out); return }
-    if n.peers[at].exchange.lasting.is_empty() { ask_lasting(mut n, i, route, now, mut out); return }
+    if n.peers[at].exchange.lasting.is_empty() { ask_lasting(mut n, i, false, route, now, mut out); return }
     // Whoever opened the session offers. If that does not happen, the other one does.
     if n.slots[slot].session[0].initiator || n.slots[slot].session[0].born + LEAVE_IT <= now.mono { offer_key(mut n, i, route, now, mut out) }
 }
