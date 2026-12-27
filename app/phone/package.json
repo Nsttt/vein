@@ -1,0 +1,35 @@
+{
+  "name": "vein-phone",
+  "private": true,
+  "packageManager": "pnpm@12.18.0",
+  "scripts": {
+    "start": "react-native start",
+    "check": "tsc --noEmit",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "react": "19.3.0",
+    "react-native": "0.89.1"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.29.0",
+    "@babel/runtime": "^7.25.0",
+    "@react-native-community/cli": "21.1.2",
+    "@react-native-community/cli-platform-android": "21.1.2",
+    "@react-native-community/cli-platform-ios": "21.1.2",
+    "@react-native/babel-preset": "0.89.1",
+    "@react-native/community-cli-plugin": "0.89.1",
+    "@react-native/metro-config": "0.89.1",
+    "@react-native/typescript-config": "0.89.1",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "typescript": "^6.0.3"
+  },
+  "codegenConfig": {
+    "name": "VeinSpec",
+    "type": "modules",
+    "jsSrcsDir": "spec",
+    "android": { "javaPackageName": "vein.app" },
+    "ios": { "modulesProvider": { "Vein": "VeinModule" } }
+  }
+}

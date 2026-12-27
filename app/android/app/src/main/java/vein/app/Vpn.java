@@ -66,6 +66,13 @@ public final class Vpn extends VpnService {
         c.startForegroundService(new Intent(c, Vpn.class));
     }
 
+    /** Starts it, and says from now on that it is there. */
+    static void begin(Context c) {
+        on = true;
+        trouble = "";
+        start(c);
+    }
+
     static void stop(Context c) {
         keep(c, false);
         if (on) c.startService(new Intent(c, Vpn.class).setAction(STOP));

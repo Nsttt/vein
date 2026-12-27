@@ -1,0 +1,49 @@
+// build.sh makes the node first, and says which version this is and where the node lies.
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "com.facebook.react"
+
+def phone = file("../../phone")
+
+react {
+    root = phone
+    reactNativeDir = new File(phone, "node_modules/react-native")
+    codegenDir = new File(phone, "node_modules/@react-native/codegen")
+    cliFile = new File(phone, "node_modules/react-native/cli.js")
+    entryFile = new File(phone, "index.js")
+    autolinkLibrariesWithApp()
+}
+
+android {
+    ndkVersion rootProject.ext.ndkVersion
+    buildToolsVersion rootProject.ext.buildToolsVersion
+    compileSdk rootProject.ext.compileSdkVersion
+    externalNativeBuild { cmake { version = "3.30.5" } }
+    namespace "vein.app"
+    defaultConfig {
+        applicationId "vein.app"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode((findProperty("veinNumber") ?: "1").toInteger())
+        versionName((findProperty("veinVersion") ?: "0.0.0").toString())
+    }
+    sourceSets { main { jniLibs.srcDirs += [findProperty("veinLibraries") ?: "$rootDir/../../out/android/lib"] } }
+    // The libraries stay uncompressed, so that Android can use them from inside the file.
+    packagingOptions { jniLibs { useLegacyPackaging = false } }
+    // Google alone can read this list of packages, and it makes every build another file.
+    dependenciesInfo { includeInApk = false; includeInBundle = false }
+    buildTypes {
+        release {
+            // build.sh signs it.
+            signingConfig null
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+        }
+    }
+}
+
+dependencies {
+    implementation("com.facebook.react:react-android")
+    implementation("com.facebook.react:hermes-android")
+}

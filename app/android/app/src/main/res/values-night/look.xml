@@ -9,9 +9,9 @@
   <color name="line">#2e383d</color>
   <color name="edge">#76858d</color>
   <bool name="light">false</bool>
-  <style name="Vein" parent="@android:style/Theme.Material.NoActionBar">
-    <item name="android:colorPrimary">@color/sheet</item>
-    <item name="android:colorAccent">@color/alarm</item>
+  <style name="Vein" parent="Theme.AppCompat.NoActionBar">
+    <item name="colorPrimary">@color/sheet</item>
+    <item name="colorAccent">@color/alarm</item>
     <item name="android:windowBackground">@color/sheet</item>
     <item name="android:statusBarColor">@color/sheet</item>
     <item name="android:navigationBarColor">@color/sheet</item>
