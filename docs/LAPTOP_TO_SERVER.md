@@ -76,8 +76,10 @@ NETWORK is the ID of the network, which the page shows at its top.
 ssh you@web.work.internal
 ```
 
-This name works for all that runs on the server and listens on all addresses, such as a database or a page that you are working on. `vein path web` says which way your packets take. If the name is not found, try the IPv4 address from
-the page. When that works, only the names are missing: [Names](GUIDE.md#names) says what they need.
+`sudo vein path web` says which way your packets take. If the name is not found, try the IPv4 address from the page. When that works, only the names are missing: [Names](GUIDE.md#names) says what they need.
+
+Other programs on the server work in the same way, such as a database or a page that you are working on. Let them listen on the address that the server has on the network, which `vein join` printed, and not on all
+addresses. Otherwise the whole internet can reach them too, unless a firewall stops it.
 
 ## Close port 22 to the internet
 
@@ -87,8 +89,14 @@ If the server has a firewall, SSH has to be allowed on the interface of Vein. Wi
 sudo ufw allow in on vein0 to any port 22 proto tcp
 ```
 
-Vein itself needs no open port here. Before you take away the old rule for port 22, open a second terminal and see that `ssh you@web.work.internal` works, and that you know how to get to the console
-of the server at your provider. That is your way in if you ever lock yourself out.
+Vein itself needs no open port here. If the server is on several networks, `sudo vein networks` says which interface belongs to which.
+
+Now take the old rule away that opens port 22 to everybody, but do not lock yourself out:
+
+1. Know how to get to the console of the server at your provider. That is your way in if all else fails.
+2. Stay logged in, and take the old rule away in that terminal.
+3. Open a second terminal, and see that `ssh you@web.work.internal` still works. Before step 2 this says nothing, since the old rule let you in as well.
+4. If it does not work, put the old rule back in the first terminal.
 
 ## Let laptops reach servers, and nothing else
 
