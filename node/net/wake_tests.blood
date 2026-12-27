@@ -144,7 +144,7 @@ test "who wakes a machine is saved with it, and a file from before has nobody" {
 test "each outcome is a sentence that says what to do" {
     let w = WayView { address: "abc", name: "nas", network: "n1", network_name: "home", bridge: false, state: "SENT", lans: 1 }
     assert wake_text(w) == "nas sent the packet on its LAN" && wake_text(WayView { lans: 2, name: "", ..w.clone() }) == "abc sent the packet on 2 LANs"
-    for (state, says) in [("NOT_ALLOWED", "vein set n1 allowWake=1"), ("TOO_OFTEN", "in ten seconds"), ("NO_LAN", "no LAN"), ("TOO_OLD", "update it there"), ("AWAY", "nothing was sent"), ("ASKING", "nothing was sent"),
+    for (state, says) in [("NOT_ALLOWED", "vein set n1 allowWake=1"), ("TOO_OFTEN", "in ten seconds"), ("NO_LAN", "no LAN"), ("AWAY", "nothing was sent"), ("ASKING", "nothing was sent"),
         ("BRIDGED", "Nobody says whether it arrived"), ("NO_BROADCAST", "vein net broadcast n1 on"), ("RULE", "a rule of home"), ("LATER", "update Vein here")] {
         let text = wake_text(WayView { state: state.clone(), ..w.clone() })
         assert text.contains(says) && text.contains(if state == "NO_BROADCAST" || state == "RULE" { "home" } else { "nas" })

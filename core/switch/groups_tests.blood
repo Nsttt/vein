@@ -227,20 +227,6 @@ test "what members said goes with them when the list of members changes" {
     assert !ear_of(r, 1, 2).known && ear_of(r, 1, 3).known
 }
 
-test "a member with an older Vein gets everything, and nobody tells it anything" {
-    let r = listeners()
-    let card = r.nodes[3].identity.card()
-    // HELLO as the last version said it, with PARTS and without GROUPS.
-    tell(mut r, 3, 1, hello_from(PROTOCOL_VERSION, OLDEST_VERSION, card, [0, 2, 0, 8, 0, 0, 0, 0, 0, 0, 0, 7, 0, 3, 0, 0, 0, 9, 0, 0]))
-    cast(mut r, 1, LLDP, 5)
-    assert heard_by(r, 5) == [3, 4]
-    r.log = true
-    listen(mut r, 1, .Some([LLDP]))
-    pass(mut r, 50 * MILLI, [1])
-    let to = [rig_endpoint(i) for i in 1..=4u64]
-    assert !r.sent.any({ p => p.to == to[2] }) && r.sent.any({ p => p.to == to[1] }) && r.sent.any({ p => p.to == to[3] })
-}
-
 test "a heart is told nothing, and whoever is not a member is not believed" {
     let r = talking_rig(2)
     r.log = true

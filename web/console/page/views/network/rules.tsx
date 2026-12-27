@@ -42,7 +42,7 @@ const STARTS: [closed: boolean, label: string, hint: string][] = [
   [
     true,
     "Nobody reaches anybody until a rule allows it",
-    "Rules say what passes. Answers come back by themselves, and machines still find each other. Update Vein on every machine first, since an older one lets no answers back.",
+    "Rules say what passes. Answers come back by themselves, and machines still find each other.",
   ],
 ];
 

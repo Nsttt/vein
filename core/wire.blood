@@ -21,31 +21,17 @@ pub const VESSEL_REF_LEN: u64 = 19
 pub const FIELD_CARD: u16 = 1
 /// The field of HELLO with a random u64 that is new at each start of a node.
 pub const FIELD_BOOT: u16 = 2
-/// The field of HELLO whose sender reads fields in NET_HELLO. Without it a node gets the short form, or it would drop the
-/// request. What it holds does not matter.
-pub const FIELD_NET_FIELDS: u16 = 3
+// 3, 9 to 12, 15 and 17 are given out. A HELLO had them for what every node can do now.
 /// The fields of NET_HELLO with what the asking machine says about itself, in UTF-8. See [[Claim]].
 pub const FIELD_NAME: u16 = 4
 pub const FIELD_SYSTEM: u16 = 5
 pub const FIELD_VEIN: u16 = 6
 /// Most bytes of the last two. A name has at most `MAX_NAME`.
 pub const MAX_ABOUT: u64 = 32
-/// The field of HELLO whose sender reads WAKE. What it holds does not matter.
-pub const FIELD_WAKE: u16 = 11
 /// Field of WHOIS_OK: where the client is, as two numbers of 8 bytes that only the heart can read. See joins.blood.
 pub const FIELD_PLACE: u16 = 8
-/// The field of HELLO whose sender puts frames together that come in two pieces. What it holds does not matter.
-pub const FIELD_PARTS: u16 = 9
-/// The field of HELLO whose sender hears which groups we listen to. What it holds does not matter.
-pub const FIELD_GROUPS: u16 = 10
-/// The field of HELLO whose sender reads NET_REPORT. What it holds does not matter.
-pub const FIELD_REPORTS: u16 = 12
 /// The field of NET_HELLO with the kinds in a config that its sender knows. See known.blood.
 pub const FIELD_KNOWS: u16 = 13
-/// The field of HELLO whose sender reads NET_ASK and NET_NEWS. What it holds does not matter.
-pub const FIELD_PASSES: u16 = 15
-/// The field of HELLO whose sender reads HANDOVER. What it holds does not matter.
-pub const FIELD_HANDOVER: u16 = 17
 /// The field of NET_HELLO with a ticket: see tickets.blood.
 pub const FIELD_TICKET: u16 = 16
 /// The field of HELLO with the algorithms of the second key exchange that its sender can do, one byte each. See exchange.blood.
@@ -91,8 +77,6 @@ priv const MSG_WAKE_OK: u8 = 0x24
 priv const HELLO_HEART: u8 = 1
 /// Bytes of a field before its value: what it is and how long, both u16be.
 priv const FIELD_HEAD: u64 = 4
-/// Zeros at the end of a NET_STATUS.
-priv const STATUS_PADDING: u64 = 44
 
 /// What a controller says about the asking node's place in a network.
 @derive(Copy, Eq, Show)
@@ -166,7 +150,7 @@ pub enum Message {
     /// A piece of a message of `size` bytes. See long.blood.
     Long { number: u32, size: u16, index: u8, bytes: [u8] }
     NetHello { net: NetId, have: u64, fields: [u8] }
-    /// To somebody who is not a member. A controller of config version 2 said `.Ok` this way, and we have nothing to do with that.
+    /// To somebody who is not a member: one of `.Pending`, `.Denied` and `.Unknown`.
     NetStatus { net: NetId, status: NetState }
     /// The signed head of a config. See [[open_head]].
     NetHead { signed: [u8] }
@@ -261,10 +245,7 @@ pub fn read_message(plain: [u8]) -> Option<Message> {
         MSG_NET_HELLO => .NetHello { net: take_net_id(mut r)?, have: r.u64_be()?, fields: take_fields(mut r, body)? }
         MSG_NET_STATUS => {
             let net = take_net_id(mut r)?
-            let status = net_state(r.u8()?)?
-            // Version 2 had the revision, size and hash of the config here.
-            for b in r.take(STATUS_PADDING)? { if b != 0 && !(status is .Ok) { return .None } }
-            .NetStatus { net, status }
+            .NetStatus { net, status: net_state(r.u8()?)? }
         }
         MSG_NET_HEAD => {
             if r.remaining() != HEAD_LEN { return .None }
@@ -364,7 +345,7 @@ pub fn vessel_ref_at(raw: [u8], i: u64) -> Option<VesselRef> {
 
 /// Appends a HELLO of our version. `boot` is the random number of this start.
 pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) {
-    let len = 3 + FIELD_HEAD + CARD_LEN + FIELD_HEAD + 8 + 7 * FIELD_HEAD + FIELD_HEAD + 1
+    let len = 3 + FIELD_HEAD + CARD_LEN + FIELD_HEAD + 8 + FIELD_HEAD + 1
     if card.len() != CARD_LEN || !open_message(mut out, MSG_HELLO, len) { return }
     out.push_byte(PROTOCOL_VERSION)
     out.push_byte(OLDEST_VERSION)
@@ -373,15 +354,8 @@ pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) {
     out.push_bytes(card)
     push_field_head(mut out, FIELD_BOOT, 8)
     out.push_u64_be(boot)
-    push_field_head(mut out, FIELD_NET_FIELDS, 0)
-    push_field_head(mut out, FIELD_PARTS, 0)
-    push_field_head(mut out, FIELD_GROUPS, 0)
-    push_field_head(mut out, FIELD_WAKE, 0)
-    push_field_head(mut out, FIELD_REPORTS, 0)
     push_field_head(mut out, FIELD_EXCHANGE, 1)
     out.push_byte(ML_KEM_768)
-    push_field_head(mut out, FIELD_PASSES, 0)
-    push_field_head(mut out, FIELD_HANDOVER, 0)
     close_message(mut out, len)
 }
 
@@ -487,17 +461,9 @@ pub fn put_offer(mut out: std.bytes.Bytes, number: u64, key: [u8]) { put_exchang
 /// Appends the ANSWER to offer `number`.
 pub fn put_answer(mut out: std.bytes.Bytes, number: u64, ciphertext: [u8]) { put_exchange(mut out, MSG_ANSWER, number, ciphertext) }
 
-/// Appends a NET_HELLO without fields, which every node reads.
-pub fn put_net_hello(mut out: std.bytes.Bytes, net: NetId, have: u64) {
-    if !open_message(mut out, MSG_NET_HELLO, 20) { return }
-    out.push_bytes(net.octets())
-    out.push_u64_be(have)
-    close_message(mut out, 20)
-}
-
-/// Appends a NET_HELLO with what this machine says about itself and what it knows, for a node whose HELLO has FIELD_NET_FIELDS. Texts
-/// that are too long are cut. `more` has whole fields with higher numbers, in rising order.
-pub fn put_net_hello_with(mut out: std.bytes.Bytes, net: NetId, have: u64, claim: Claim, more: [u8]) {
+/// Appends a NET_HELLO with what this machine says about itself and what it knows. Texts that are too long are cut. `more` has whole
+/// fields with higher numbers, in rising order.
+pub fn put_net_hello(mut out: std.bytes.Bytes, net: NetId, have: u64, claim: Claim, more: [u8]) {
     let name = cut(claim.name, MAX_NAME)
     let system = cut(claim.system, MAX_ABOUT)
     let version = cut(claim.version, MAX_ABOUT)
@@ -521,11 +487,10 @@ priv fn cut(text: str, most: u64) -> view str { if text.len() <= most { text } e
 /// Appends a NET_STATUS. Nothing is written for a member: that gets a head.
 pub fn put_net_status(mut out: std.bytes.Bytes, net: NetId, status: NetState) {
     let code: u8 = match status { .Pending => 1, .Denied => 2, .Unknown => 3, .Ok | .Outdated | .Over | .Stale => return }
-    if !open_message(mut out, MSG_NET_STATUS, 13 + STATUS_PADDING) { return }
+    if !open_message(mut out, MSG_NET_STATUS, 13) { return }
     out.push_bytes(net.octets())
     out.push_byte(code)
-    for _ in 0..STATUS_PADDING { out.push_byte(0) }
-    close_message(mut out, 13 + STATUS_PADDING)
+    close_message(mut out, 13)
 }
 
 /// Appends a NET_HEAD.
@@ -558,7 +523,7 @@ pub fn put_net_part(mut out: std.bytes.Bytes, net: NetId, from: u64, to: u64, si
     close_message(mut out, 34 + len)
 }
 
-/// Appends a HANDOVER, for a node whose HELLO has FIELD_HANDOVER: how many handovers the sender knows of for `net`, and signed ones one after
+/// Appends a HANDOVER: how many handovers the sender knows of for `net`, and signed ones one after
 /// the other.
 pub fn put_handover(mut out: std.bytes.Bytes, net: NetId, number: u32, signed: [u8]) {
     let len = 16 + signed.len()
@@ -569,7 +534,7 @@ pub fn put_handover(mut out: std.bytes.Bytes, net: NetId, number: u32, signed: [
     close_message(mut out, len)
 }
 
-/// Appends a NET_ASK, for a member whose HELLO has FIELD_PASSES.
+/// Appends a NET_ASK, for another member.
 pub fn put_net_ask(mut out: std.bytes.Bytes, net: NetId, number: u32, have: u64) {
     if !open_message(mut out, MSG_NET_ASK, 24) { return }
     out.push_bytes(net.octets())
@@ -578,7 +543,7 @@ pub fn put_net_ask(mut out: std.bytes.Bytes, net: NetId, number: u32, have: u64)
     close_message(mut out, 24)
 }
 
-/// Appends a NET_NEWS, for a member whose HELLO has FIELD_PASSES.
+/// Appends a NET_NEWS, for another member.
 pub fn put_net_news(mut out: std.bytes.Bytes, number: u32, signed: [u8]) {
     if signed.len() != HEAD_LEN || !open_message(mut out, MSG_NET_NEWS, 4 + HEAD_LEN) { return }
     out.push_u32_be(number)
@@ -586,7 +551,7 @@ pub fn put_net_news(mut out: std.bytes.Bytes, number: u32, signed: [u8]) {
     close_message(mut out, 4 + HEAD_LEN)
 }
 
-/// Appends a NET_REPORT, for a node whose HELLO has FIELD_REPORTS.
+/// Appends a NET_REPORT, for the controller.
 pub fn put_net_report(mut out: std.bytes.Bytes, net: NetId, is: Forwarding) {
     let len = 12 + FIELD_HEAD + 2
     if !open_message(mut out, MSG_NET_REPORT, len) { return }
@@ -701,7 +666,6 @@ priv fn push_endpoint(mut out: std.bytes.Bytes, e: Endpoint) {
 
 priv fn net_state(code: u8) -> Option<NetState> {
     match code {
-        0 => .Some(.Ok)
         1 => .Some(.Pending)
         2 => .Some(.Denied)
         3 => .Some(.Unknown)

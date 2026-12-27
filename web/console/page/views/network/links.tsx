@@ -147,7 +147,7 @@ export function LinksPart({ n }: { n: Network }) {
       {v.unnamed > 0 && <p className="soft">{`Members have left out ${v.unnamed} others, because each names at most 64.`}</p>}
       {v.silent > 0 && (
         <p
-          className="soft">{`Of ${plural(v.silent, "member that is online it is", "members that are online it is")} not known. They may have an older Vein, or somebody who does not want it told, or have only just come.`}</p>
+          className="soft">{`Of ${plural(v.silent, "member that is online it is", "members that are online it is")} not known. Somebody there may not want it told, or they have only just come.`}</p>
       )}
       <AsLost v={v} />
     </section>

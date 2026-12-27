@@ -123,8 +123,6 @@ such as `from 10.77.0.5` work as well.
 `vein net test NETWORK laptop nas tcp 22` says whether the laptop may reach port 22 of the NAS, and which rule decides. The page of the
 console has all of this too.
 
-Update Vein on every machine first: an older one lets no answers back, and one that cannot read groups turns the network off. The controller names those before it changes anything.
-
 ## Update
 
 Install the new package over the old one, with the same command. The machine keeps its identity, its networks and its settings. Before that,

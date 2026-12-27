@@ -76,9 +76,6 @@ anybody takes.** Whoever steals that file learns your list. Whoever steals `arte
 To change the list, put both files side by side, edit `artery.json`, and run `vein artery sign artery.json`. It signs with the key from `artery-next.json`, and writes a new key for the
 time after into that file. Take it away again. Without it the program says what is missing.
 
-An artery from before this has one key for all versions, and goes on with that: `updatesMustBeSignedBy` in its `artery.json` is the same as `signingKey`. Nothing about it changes by
-itself.
-
 **Who was off** while the list changed twice needs the version between, since each names the key of the next one only. Nodes keep the last version that each key has signed, up to 16,
 in `ID.older` beside the artery, and a heart sends them one after the other. A machine that has missed more than that, or whose hearts have all been replaced by some that never had those
 versions, needs the file again.

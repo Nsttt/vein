@@ -514,7 +514,7 @@ pub struct WayView {
     pub network: str
     pub network_name: str = ""
     pub bridge: bool
-    /// ASKING until it is one of SENT, BRIDGED, NOT_ALLOWED, TOO_OFTEN, NO_LAN, TOO_OLD, AWAY, NO_BROADCAST, RULE and UNKNOWN.
+    /// ASKING until it is one of SENT, BRIDGED, NOT_ALLOWED, TOO_OFTEN, NO_LAN, AWAY, NO_BROADCAST, RULE and UNKNOWN.
     pub state: str
     /// With SENT, on how many LANs.
     pub lans: u64

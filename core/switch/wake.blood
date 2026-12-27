@@ -46,8 +46,6 @@ pub enum Woken {
     TooOften
     /// It is on no LAN where the packet could go.
     NoLan
-    /// Its version of Vein cannot do it.
-    TooOld
     /// It does not answer.
     Away
     /// The network carries no broadcasts, so nothing passes a bridge.
@@ -187,12 +185,6 @@ priv fn step_wake(mut n: Node, a: u64, now: Now, mut out: Outbox) -> Woken {
         return .Asking
     }
     if n.asks[a].bridge { return hand_to_bridge(mut n, a, k, m, now, mut out) }
-    match n.peers[at].wakes {
-        // Its HELLO is still on the way.
-        .None => return .Asking
-        .Some(false) => return .TooOld
-        .Some(true) => {}
-    }
     if n.asks[a].sent != 0 && n.asks[a].sent + SECOND > now.mono { return .Asking }
     n.asks[a].sent = now.mono
     n.peers[at].last_traffic = now.mono

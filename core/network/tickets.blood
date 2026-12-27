@@ -54,7 +54,7 @@ pub enum TicketSays {
 /// A ticket that this machine has for one of its networks, and what the controller said to it last.
 pub struct Pass {
     priv secret: Vec<u8> = []
-    /// How often it was shown since this machine is a member. An older controller never says anything about it.
+    /// How often it was shown, without an answer, since this machine is a member.
     priv shown: u8 = 0
     pub says: Option<TicketSays> = .None
 }

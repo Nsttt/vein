@@ -321,7 +321,7 @@ Passwords are kept as Argon2id hashes in `users.json`.
 
 **A guest.** Under *More* each member has a field *Last day*. At the end of that day it loses the network by itself, also when nobody looks at the page. If the controller is off then, it is seen to as soon as
 that runs again, and the other machines stop with it by themselves an hour after its time. It keeps its name and address, and *Let back in* lets it in again without an end date. On the command line that is
-`vein net until NETWORK MEMBER 7d`. Machines whose Vein is older than this cannot talk to a member with a last day. The page says which ones those are before it saves.
+`vein net until NETWORK MEMBER 7d`.
 
 **Whose machine it is.** Under *More* each member has a field for its owner: the person who answers for it. It is for you, and members do not see it. Below the members the page
 lists those that nobody has seen for 90 days, with their owners, to ask whether they are still needed. Nothing happens to them by itself.
