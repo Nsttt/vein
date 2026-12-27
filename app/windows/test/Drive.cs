@@ -121,7 +121,7 @@ static class Drive {
         Clip(Invite.Substring(0, 60) + "\r\n  " + Invite.Substring(60));
         Start();
         Check("started by hand it shows how things are, with the invite from the clipboard", () => {
-            Until("the window", () => Shows(title, "Not on a network yet. Paste an invite") && Shows(title, "Whoever runs a private network has to approve this machine first."));
+            Until("the window", () => Shows(title, "Not on a network yet. Paste an invite") && Shows(title, "whoever runs it has to approve this machine first."));
             Until("the invite", () => Shows(title, Invite.Substring(60)));
             Shot("join");
         });
@@ -179,7 +179,7 @@ static class Drive {
         });
         Check("a setting without risk needs no question", () => { Pick('>', 'a'); Until("the call", () => LastCall() == "set|" + Id + "|allowManaged=0"); });
         Check("the others ask first, and Enter alone does not do it", () => {
-            foreach (var c in new[] { new[] { "i", "allowDefault", "sees where your traffic goes" }, new[] { "p", "allowGlobal", "public addresses they pick" } }) {
+            foreach (var c in new[] { new[] { "i", "allowDefault", "see where your traffic goes" }, new[] { "p", "allowGlobal", "pick public addresses" } }) {
                 int before = Calls().Length;
                 Pick('>', c[0][0]);
                 Until("the question", () => Shows("Vein", c[2]) && Shows("Vein", "everybody who uses this machine"));
