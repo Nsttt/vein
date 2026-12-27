@@ -2,8 +2,8 @@
 
 ## What Vein is
 
-Vein joins machines on different networks into one virtual Ethernet switch, encrypted from end to end. People run every part
-themselves: there is no company in the middle. It runs on Linux, macOS and Windows, and is written in
+Vein joins machines on different networks into one virtual Ethernet switch, encrypted from end to end. People run their networks
+themselves: there is no company in the middle. A common heart comes with it, and everybody can run their own instead. It runs on Linux, macOS and Windows, and is written in
 [Blood](https://github.com/anomalyco/blood), a young language that changes fast.
 
 What it aims for, in this order: be as compatible and as extensible as possible, then do what ZeroTier cannot. Weigh protocol choices by

@@ -19,7 +19,7 @@ manages those networks without commands. It succeeds when somebody can read what
 
 ## Positioning
 
-There is no company in the middle: people run their own hearts and controllers. The page is part of the
+There is no company in the middle: people run their own controllers. A common heart comes with Vein, and whoever wants to runs their own. The page is part of the
 program, runs in a container of their own, and loads nothing from anywhere else.
 
 ## Operating Context
