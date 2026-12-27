@@ -171,10 +171,10 @@ DELETE answers `{"result": true}`.
 | `private` | bool | yes | new members wait for approval. `true` unless you say otherwise |
 | `mtu` | number | yes | of every member's interface, 1280 to 1900. 1320 unless you say otherwise. One that bridges has at least 1500, and packets of that size pass on every network |
 | `enableBroadcast` | bool | yes | Ethernet broadcasts other than ARP pass |
-| `limitHours` | number | yes | after how many hours without news from the network a member stops, up to 8760, or 0 for never. A member with an older Vein loses the network when this is set: see `leaveBehind` |
+| `limitHours` | number | yes | after how many hours without news from the network a member stops, up to 8760, or 0 for never |
 | `askLinks` | bool | yes | members are asked whom they talk to and how they reach them. `false` unless you say otherwise, since it shows who talks to whom. Every member sees it, and each machine can refuse |
 | `links` | object | | what they say: see [How members reach each other](#how-members-reach-each-other). Only in the answer about one network, and only while `askLinks` is `true` |
-| `strangerHours` | number | yes | while the network is open: how many hours a member with `stranger` keeps its place when it is not heard of, up to 87600. 0 is for ever. 720 in a new network, and 0 in one of an older version. Members do not see it |
+| `strangerHours` | number | yes | while the network is open: how many hours a member with `stranger` keeps its place when it is not heard of, up to 87600. 0 is for ever. 720 in a new network. Members do not see it |
 | `turnedAway`, `lastTurnedAway` | number, time | | how many strangers found that others from the same place hold all that one place can have in an open network, since this node started, and when the last one asked. They wait and are not on the list of members. A machine counts once, however often it asks, and while very many come at once it can take a while until each does |
 | `fullShares` | number | | from how many places strangers hold all that one place can have: one IPv4 address, one IPv6 /56 or /64, or a heart that does not say where its clients are. 0 in a private network |
 | `approvalInRush` | bool | yes | while the network is open: ask for approval when strangers have taken half of the free places within a day, and at least 8. **Honest newcomers wait then too**, until you say that it is over. `false` unless you say otherwise. Members do not see it. [SPEC.md](SPEC.md#strangers-in-an-open-network) has the reasons |
@@ -182,7 +182,7 @@ DELETE answers `{"result": true}`.
 | `newestVersion` | text | | the Vein that members should have: the newest that this node has, that the signed list of the newest release names, or that at least two members say they have or surpass. One member alone cannot raise it, and strangers in an open network do not count |
 | `behindMembers` | number | | how many members say that they have an older one. Who says nothing is not counted |
 | `routes` | list | yes | `[{"target": "192.168.1.0/24", "via": "10.77.0.2"}]`. The subnet is always there and not in it. To send it is an error |
-| `gateways` | list | | each `via` of `routes` once, as `{"via": "10.77.0.2", "forwards": false}`. `forwards` is what the member at that address says of its system: `true` if it passes packets on, `false` if it drops them, and `null` if that is not known. That is so for a member that has not said it in the last three minutes, has an older Vein or `"reports": false` in its `vein.conf`, and for an address that no member has, such as one behind a bridge. Right after a route is added it is `null` for a moment |
+| `gateways` | list | | each `via` of `routes` once, as `{"via": "10.77.0.2", "forwards": false}`. `forwards` is what the member at that address says of its system: `true` if it passes packets on, `false` if it drops them, and `null` if that is not known. That is so for a member that has not said it in the last three minutes or has `"reports": false` in its `vein.conf`, and for an address that no member has, such as one behind a bridge. Right after a route is added it is `null` for a moment |
 | `dns` | object | yes | `{"domain": "home.example", "servers": ["10.77.0.1"]}`. Without servers each member's node answers for the names of members itself: `servers` then has the one address where it does that, and `builtIn` is `true`. An empty domain turns it off, whatever `servers` says, and so does `null`. A new network has its name under `internal`, unless you say otherwise |
 | `rules` | list of text | yes | one rule a line, as `vein net rules` takes them |
 | `closed` | bool | | a rule is just `drop`, which ends the list, so only what a rule allows passes, and the answers to it |
@@ -215,7 +215,7 @@ With `askLinks`, each member says once a minute whom it has talked to in the las
 | field of `links` | |
 |---|---|
 | `direct`, `relayed`, `unconnected`, `mixed` | how many pairs of members talk directly, through a heart, have no connection although both are online, and do not agree on it |
-| `telling`, `silent` | how many members have said something in the last three minutes, also if that was "I talk to nobody", and how many are online and have not. Those have an older Vein or an administrator who refuses, or have just come |
+| `telling`, `silent` | how many members have said something in the last three minutes, also if that was "I talk to nobody", and how many are online and have not. Those have an administrator who refuses, or have just come |
 | `unnamed` | how many others the members left out, since each names 64 at most |
 | `pairs` | a list of at most 1000 pairs, those with a trouble first |
 
@@ -409,7 +409,7 @@ The token of a user reads the names, and wakes a machine that is among them, wit
 |---|---|
 | GET `/machine`, and GET, POST, DELETE `/machine/NAME` | names for MAC addresses, on this machine alone. POST `{"mac": "02:11:22:33:44:55"}`, with `"via": "ADDRESS"` for a member who wakes it |
 | POST `/wake` | `{"mac": "...", "via": "ADDRESS"}` asks that member to wake a machine on its LAN. Without `via` the packet goes to the LAN behind every member who bridges. It answers at once with `{"id": "...", "ways": [...]}`, one way for each member who is asked. 404 if `via` is no other member, and 409 if nobody bridges |
-| GET `/wake/ID` | the same again. The `state` of a way is `ASKING` at first and then one of `SENT` (on how many LANs is in `lans`), `BRIDGED` (on its way, and nobody says whether it arrived), `NOT_ALLOWED`, `TOO_OFTEN`, `NO_LAN`, `TOO_OLD`, `AWAY`, `NO_BROADCAST`, `RULE` and `UNKNOWN`. That takes 12 seconds at most, and is kept for a minute |
+| GET `/wake/ID` | the same again. The `state` of a way is `ASKING` at first and then one of `SENT` (on how many LANs is in `lans`), `BRIDGED` (on its way, and nobody says whether it arrived), `NOT_ALLOWED`, `TOO_OFTEN`, `NO_LAN`, `AWAY`, `NO_BROADCAST`, `RULE` and `UNKNOWN`. That takes 12 seconds at most, and is kept for a minute |
 
 ## With the full token: running a heart
 

@@ -121,7 +121,7 @@ priv fn links_text(h: HostedView) -> str {
     let count = v.direct + v.relayed + v.unconnected + v.mixed
     if count > v.pairs.len() { list.push("${count - v.pairs.len()} more pairs are not listed.\n") }
     if v.unnamed > 0 { list.push("Members have left out ${v.unnamed} others: each names at most ${vein.MAX_LINKS}.\n") }
-    if v.silent > 0 { list.push("${v.silent} of the members that are online ${if v.silent == 1 { "has" } else { "have" }} not said anything: an older Vein, or the owner does not want it, or it is too early.\n") }
+    if v.silent > 0 { list.push("${v.silent} of the members that are online ${if v.silent == 1 { "has" } else { "have" }} not said anything: an administrator there does not want it, or it is too early.\n") }
     list
 }
 

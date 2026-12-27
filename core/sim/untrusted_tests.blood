@@ -49,11 +49,7 @@ priv fn model_accepts(p: [u8]) -> bool {
     if kind == 0x0f { return n == 0 || n == 1184 }
     if kind == 0x12 { return n >= 7 }
     if kind == 0x10 { return n >= 20 && model_fields(p, 24, 4 + n) }
-    if kind == 0x11 {
-        if n != 57 || p[16] > 3 { return false }
-        for i in 17..61u64 { if p[i] != 0 && p[16] != 0 { return false } }
-        return true
-    }
+    if kind == 0x11 { return n == 13 && p[16] >= 1 && p[16] <= 3 }
     // The algorithm, a number that is not 0, and a key and a ciphertext of ML-KEM-768, or two ciphertexts.
     if kind == 0x0d || kind == 0x0e {
         if n != (if kind == 0x0d { 2281 } else { 2185 }) || p[4] != 1 { return false }
@@ -91,7 +87,7 @@ priv fn model_accepts(p: [u8]) -> bool {
 
 @tag("random")
 test "the reader agrees with an offset model near every length limit" (seed: u64) {
-    let limits: [u64; 32] = [0, 1, 4, 8, 10, 16, 19, 20, 22, 24, 26, 30, 34, 44, 57, 6, 196, 211, 161, 165, 1183, 8183, 289, 304, 307, 399, 771, 9032, 1058, 8176, 2184, 2280]
+    let limits: [u64; 32] = [0, 1, 4, 8, 10, 16, 19, 20, 22, 24, 26, 30, 34, 44, 13, 6, 196, 211, 161, 165, 1183, 8183, 289, 304, 307, 399, 771, 9032, 1058, 8176, 2184, 2280]
     let kinds: [u8; 35] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x20, 0x21, 0x22, 0x23, 0x24, 0x2f, 0x45]
     verify.property(seed: seed, trials: 2500) { mut t =>
         let n = limits[t.pick(32)] + t.pick(3)

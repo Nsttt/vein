@@ -15,7 +15,7 @@ heart **can** know, and *keeps* as what Vein does by itself. If you do not want 
 | Its public IP address and port, for IPv4 and IPv6 each if it has both, or that it comes over TCP | the packets come from there, and the client asks how it looks from outside |
 | When it is there: each client sends a packet every 20 seconds | so that its router keeps the way open |
 | A random number that is new at each start, so that it has started again | to tell two machines with one key from one that has restarted |
-| Which newer messages its version of Vein can read, and whether it can do the [second key exchange](SPEC.md#the-second-key-exchange) | so that old and new versions get along |
+| The oldest and the newest protocol that its Vein speaks, and how it can make the [second key exchange](SPEC.md#the-second-key-exchange) | so that both use something that both can do |
 | A random public key, new about once an hour, and random numbers that go with it | for that exchange. It hides what the client asks the heart from whoever records it and has a quantum computer later, and shows each side that the other one is who it says |
 | The lists of hearts that this heart is in, and which version the client has | to send it a newer one |
 

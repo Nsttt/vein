@@ -263,7 +263,7 @@ priv fn on_handover(mut n: Node, i: u32, route: Route, net: NetId, number: u32, 
     if moved {
         follow(mut n, k, move r, now, mut out)
         // Whoever brought it may have what the new controller has signed since.
-        if is_mate(n, k, i) && n.peers[at].passes { send_ask(mut n, k, i, .Some(route), now, mut out) }
+        if is_mate(n, k, i) { send_ask(mut n, k, i, .Some(route), now, mut out) }
     }
         // The controller calls as long as it does not hear from us.
         else if n.peers[at].addr == .Some(n.networks[k].controller) && n.networks[k].asked + 5 * SECOND < now.mono { n.networks[k].asked = 0 }
@@ -411,18 +411,17 @@ priv fn tick_handover(mut n: Node, now: Now) {
     }
 }
 
-/// Tells peer `i` that hosted network `h` is ours, once there is a session and it has said that it understands.
+/// Tells peer `i` that hosted network `h` is ours, once there is a session that may carry it. Without one it opens one, and [[greet_with_handovers]]
+/// has the rest.
 priv fn call_over(mut n: Node, i: u32, h: u64, now: Now, mut out: Outbox) {
     if !usable(n, n.peers[i.to_u64()].current, now.mono) { start_handshake(mut n, i, now, mut out); return }
-    if !n.peers[i.to_u64()].hands_over { return }
+    if !carries(n, i, now.mono) { return }
     say_steps(mut n, i, .None, n.hosted[h].id, n.hosted[h].reign.clone(), .None, now, mut out)
 }
 
-/// Notes whether peer `i` reads HANDOVER, and tells it at once if it still has to hear of one.
-priv fn note_hands_over(mut n: Node, i: u32, reads: bool, now: Now, mut out: Outbox) {
-    n.peers[i.to_u64()].hands_over = reads
+/// A session with peer `i` has just begun: tells it at once if it still has to hear of a handover.
+priv fn greet_with_handovers(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let .Some(key) = n.peers[i.to_u64()].public else { return }
-    if !reads { return }
     for h in 0..n.hosted.len() {
         if !n.hosted[h].reign.steps.is_empty() && n.hosted[h].awaits(key) { say_steps(mut n, i, .None, n.hosted[h].id, n.hosted[h].reign.clone(), .None, now, mut out) }
     }
@@ -455,7 +454,7 @@ priv fn retire(mut n: Node, h: u64, move r: Reign, now: Now, mut out: Outbox) {
 /// Answers somebody who asks us for a network that we do not control: who does, if we did once.
 priv fn answer_unhosted(mut n: Node, i: u32, route: Route, net: NetId, now: Now, mut out: Outbox) {
     if handed_at(n, net) is .Some(o) {
-        if n.peers[i.to_u64()].hands_over { say_steps(mut n, i, .Some(route), net, n.handed[o].reign.clone(), .None, now, mut out) }
+        say_steps(mut n, i, .Some(route), net, n.handed[o].reign.clone(), .None, now, mut out)
         return
     }
     put_gone(mut n, net)

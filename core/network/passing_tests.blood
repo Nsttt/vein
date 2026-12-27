@@ -177,6 +177,23 @@ test "one that talks only to somebody who was put out looks for another member" 
     assert !has_member(l, LAB_A, LAB_C)
 }
 
+test "a member that speaks another version is not among those that are told or asked" {
+    let r = rig(1)
+    let (fits, old) = (stranger(1), stranger(2))
+    let members: Vec<Member> = [member_of(r.nodes[1].identity.public, 1), member_of(fits.public, 2), member_of(old.public, 3)]
+    let signed = config_of(r.net, 2, move members).sign(r.controller)
+    put_config(mut r, 1, signed)
+    assert intrude(mut r, 1, fits, bystander(1)).is_some()
+    for version in [1u8, 200] {
+        assert intrude_with(mut r, 1, old, bystander(2), hello_from(version, version, old.card(), [])).is_some()
+        let .Some(i) = r.nodes[1].by_x.get_cloned(PeerKey { x: old.public.x }) else { assert false; return }
+        // There is a session, but nothing but a HELLO is heard in it.
+        assert usable(r.nodes[1], r.nodes[1].peers[i.to_u64()].current, r.now.mono) && r.nodes[1].peers[i.to_u64()].fit != .Ok
+        assert mates_in_reach(r.nodes[1], 0, r.now.mono) == [r.nodes[1].by_x.get_cloned(PeerKey { x: fits.public.x }) ?? NONE]
+        advance(mut r, 6 * SECOND)
+    }
+}
+
 test "nothing of this counts from somebody who is not a member, or for a node with nothing in force" {
     let l = adrift_lab(805, 2)
     let next = next_config(l, LAB_A, FUTURE, "next")
@@ -359,23 +376,6 @@ test "a handover goes on from member to member, and so does what the new control
     assert boss_of(l, LAB_B) == new && boss_of(l, d) == new
     assert config_at(l.w, d).revision == l.w.hosts[LAB_A.to_u64()].node.hosted[0].revision
     assert renames(mut l, LAB_A, "moved", [LAB_B, LAB_C]) && { l.w.run(3 * SECOND); config_at(l.w, d).name == "moved" }
-}
-
-test "an older member is told nothing and asked nothing" {
-    let l = settled_lab(814, 2)
-    let b = slot_for(l.w, LAB_A, LAB_B).to_u64()
-    l.w.hosts[LAB_A.to_u64()].node.peers[b].passes = false
-    let next = next_config(l, LAB_A, FUTURE, "next")
-    let _ = deliver(mut l, FUTURE, next)
-    assert net_of(l, LAB_A).gossip.tell_at != 0
-    let out = Outbox.new()
-    let now = l.w.clock()
-    tell_mates(mut l.w.hosts[LAB_A.to_u64()].node, 0, now, mut out)
-    ask_mates(mut l.w.hosts[LAB_A.to_u64()].node, 0, 8, now, mut out)
-    assert out.datagrams.is_empty()
-    l.w.hosts[LAB_A.to_u64()].node.peers[b].passes = true
-    tell_mates(mut l.w.hosts[LAB_A.to_u64()].node, 0, now, mut out)
-    assert out.datagrams.len() == 1
 }
 
 test "a member builds only on revisions that it had itself, and sends everything otherwise" {

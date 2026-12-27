@@ -202,8 +202,7 @@ priv const LONG_NEWS: u64 = 600 * vein.SECOND
 
 /// Why long frames get lost on network `id`, of which `count` were. Without this only pings work, and nobody knows why.
 priv fn too_long_text(id: vein.NetId, mtu: u16, count: u64) -> str {
-    let old = if vein.l2.carried(mtu) == mtu { "" } else { ", and update Vein on the other machines" }
-    "Network $id dropped $count frame${if count == 1 { " that was" } else { "s that were" }} longer than ${longest_text(mtu)}. Lower the MTU of the machine that sends them$old."
+    "Network $id dropped $count frame${if count == 1 { " that was" } else { "s that were" }} longer than ${longest_text(mtu)}. Lower the MTU of the machine that sends them."
 }
 
 /// Whether hosted network `id` still waits for `who`.

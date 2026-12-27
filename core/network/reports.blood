@@ -50,15 +50,14 @@ pub fn Node.set_forwarding(mut n: Node, id: NetId, is: Forwarding) {
     n.networks[k].reported = 0
 }
 
-/// Notes whether peer `i` reads NET_REPORT. It says so at the start of each session, and may have forgotten what we told it.
-priv fn note_reports(mut n: Node, i: u32, reads: bool) {
-    n.peers[i.to_u64()].reports = reads
+/// A session with peer `i` begins. If it is a controller of ours, it may have forgotten what we told it.
+priv fn report_anew(mut n: Node, i: u32) {
     let .Some(a) = n.peers[i.to_u64()].addr else { return }
     for k in 0..n.networks.len() { if n.networks[k].controller == a { n.networks[k].reported = 0 } }
 }
 
-/// What the controller of network `k` should hear about its routes through us, if there are any and it reads that.
-priv fn to_report(n: Node, k: u64) -> Option<Forwarding> {
+/// What the controller of network `k` should hear about its routes through us, if there are any and we can tell it now.
+priv fn to_report(n: Node, k: u64, t: u64) -> Option<Forwarding> {
     let is = n.networks[k].forwarding
     if is.is_silent() || n.networks[k].config.is_empty() { return .None }
     let me = n.identity.public
@@ -69,20 +68,19 @@ priv fn to_report(n: Node, k: u64) -> Option<Forwarding> {
     let id = n.networks[k].id
     if n.networks[k].controller == n.addr { return if hosted_at(n, id) is .Some(_) { .Some(is) } else { .None } }
     let c = n.by_addr.get_cloned(n.networks[k].controller)?
-    if n.peers[c.to_u64()].reports && n.peers[c.to_u64()].current != NONE { .Some(is) } else { .None }
+    if carries(n, c, t) { .Some(is) } else { .None }
 }
 
 /// Tells it, unless it has heard so lately.
 priv fn tick_report(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     if n.networks[k].reported != 0 && n.networks[k].reported + REPORT_EVERY > now.mono { return }
-    let .Some(is) = to_report(n, k) else { return }
+    let .Some(is) = to_report(n, k, now.mono) else { return }
     let id = n.networks[k].id
     if n.networks[k].controller == n.addr {
         let .Some(h) = hosted_at(n, id) else { return }
         n.hosted[h].hear_forwarding(n.identity.public, is, now.mono)
     } else {
         let .Some(c) = n.by_addr.get_cloned(n.networks[k].controller) else { return }
-        if !carries(n, c, now.mono) { return }
         n.message.clear()
         put_net_report(mut n.message, id, is)
         send_message(mut n, c, .None, now, mut out)

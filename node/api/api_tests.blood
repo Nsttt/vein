@@ -539,7 +539,7 @@ test "deleting a hosted network takes it down here too, and for good" {
         assert serve_request("DELETE", "/controller/network/$net", "", .Controller, mut b.d, mut b.n, NOW, mut b.out).status == 200
         let v = view<NetworkView>(mut b, "GET /network/$net", "")?
         assert v.status == "REQUESTING_CONFIGURATION" && v.routes.is_empty() && v.assigned_addresses.is_empty() && b.out.events == [vein.Event.NetworkDown(id)]
-        // An older version left the file of the member as it was.
+        // The file of the member is still there, as after a crash.
         let again = node(1)
         let out = vein.Outbox.new()
         assert load_networks(t.path(), mut again, NOW, mut out)?.len() == 1 && again.hosted.is_empty()
@@ -659,7 +659,7 @@ test "one that is expected and cannot get in is among the problems" {
         let id = vein.NetId.parse(net.id)?
         let who = identity(2).public
         let hint = "${who.addr()} asked to join network $id, where it is expected, and cannot get in"
-        // An older version took both.
+        // The engine would refuse this, but a file may have it.
         let away = vein.IpRoute { target: vein.Cidr { ip: id.v6(who.addr()), prefix: 128 }, via: .Some(id.v6(identity(3).public.addr())) }
         b.n.hosted[0].set_routes([away], b.n.identity, NOW.wall)?
         b.n.hosted[0].expected.push(vein.Expected { addr: who.addr(), name: "", v4: 0x0a4d_0009, bridge: false, description: "" })
@@ -936,7 +936,7 @@ test "the status names long frames that were dropped, for ten minutes" {
         assert long_news(view<StatusView>(mut b, "GET /status", "")?).is_empty()
         b.n.on_frame(0, mut buffer, 1515, NOW, mut b.out)
         let said = long_news(view<StatusView>(mut b, "GET /status", "")?)
-        assert said == ["Network $net dropped 1 frame that was longer than 1500 bytes, or than 1320 to a machine whose Vein is older. Lower the MTU of the machine that sends them, and update Vein on the other machines."]
+        assert said == ["Network $net dropped 1 frame that was longer than 1500 bytes. Lower the MTU of the machine that sends them."]
         let later = serve_request("GET", "/status", "", .Full, mut b.d, mut b.n, vein.Now { mono: NOW.mono + 601 * vein.SECOND, wall: NOW.wall }, mut b.out)
         assert long_news(std.json.decode<StatusView>(later.body)?).is_empty()
     }

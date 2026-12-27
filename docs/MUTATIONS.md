@@ -90,6 +90,8 @@ Rules for groups of machines added 39: KN01 to KN09 for what members know, AN01 
 these, and CV02, CV04, L05 and R01, whose text had changed, were run then. All are caught. GN04 survived at first: the switch was tested for whom a frame may
 go to, and not the engine that sends it.
 
+B09, GR10, GR18, LR05, PS23, V07, WK07 and Y06 broke what was there for older machines, and went with it. KN10 is about tickets since then.
+
 The full run takes about seven minutes on ten cores. The slow tests run only for mutants the others miss.
 
 FZ01 to FZ10 each take away a check that bytes from others would get past. FZ03 was caught, but not by the random input that it is about, and FZ06 survived. Both
@@ -409,7 +411,6 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | B06 | parts.blood | never give the memory back | - | caught | a member that sends half of every frame does not hold up the frames of others (+1) |
 | B07 | parts.blood | take the place of the peer that sent last | - | caught | any number of peers that send only half of each frame fill three megabytes and stop nobody |
 | B08 | engine.blood | keep pieces from who is not a member | - | caught | pieces from who is not a member are not kept |
-| B09 | engine.blood | send pieces to a member that cannot put them together | - | caught | a member with an older Vein gets no pieces, the others do, and the sender knows |
 | B10 | engine.blood | send waiting pieces to a member that was put out | - | caught | a long frame waits for a session as others do, but not for one that is put out meanwhile |
 | B11 | wire.blood | take a piece of any length | - | caught | a piece has exactly its half of the frame (+2) |
 | B12 | engine.blood | say nothing of frames that were too long | - | caught | a member with an older Vein gets no pieces, the others do, and the sender knows |
@@ -426,7 +427,6 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | GR07 | groups.blood | go on telling what was heard | - | caught | a member counts as listening again when it has no session in which it could say so (+3) |
 | GR08 | groups.blood | take back a group at once | - | caught | a program that joins and leaves without end causes one message and not one each time (+1) |
 | GR09 | groups.blood | leave out the groups above the most that a message holds | - | caught | 64 groups are named, and with one more a member gets everything (+1) |
-| GR10 | engine.blood | tell a member that cannot hear it | - | caught | a member with an older Vein gets everything, and nobody tells it anything |
 | GR11 | engine.blood | mix up what members said when the list changes | - | caught | what members said goes with them when the list of members changes |
 | GR12 | engine.blood | do not count copies | - | caught | each copy counts in the limit, also those of a frame for a machine that nobody knows |
 | GR13 | l2.blood | let copies pass without a limit | - | caught | each copy counts in the limit, also those of a frame for a machine that nobody knows (+1) |
@@ -434,7 +434,6 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | GR15 | listening.blood | leave out frames for who watches an interface on Linux | - | caught | the groups of an interface on Linux are read from the table of the kernel |
 | GR16 | listening.blood | say the groups of all interfaces of macOS | - | caught | the groups of an interface on macOS are read from the table of the kernel (+1) |
 | GR17 | listening.blood | leave out frames for who watches an adapter of Windows | - | caught | the groups of an adapter on Windows are six bytes each, unless it takes everything |
-| GR18 | engine.blood | keep what a member said when it says nothing any more | - | caught | a member with an older Vein gets everything, and nobody tells it anything |
 | GR19 | engine.blood | tell others of a group only at the next tick | - | caught | whoever joins a group gets the very next frame, and whoever leaves it all of a minute more |
 | GR20 | listening.blood | take every frame of IPv6 for a report | - | caught | a report of our own system that it joined a group is known by its kind alone |
 | GR21 | engine.blood | let an answer in a group miss whoever has just asked there | - | caught | whoever asks in a group is answered there before it could say that it has joined |
@@ -493,7 +492,6 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | LR02 | links.blood | report although the owner refuses | - | caught | a pair sends no more because of it: one packet a minute goes to the controller, and none to each other (+2) |
 | LR03 | links.blood | name those we talked to long ago | - | caught | a pair sends no more because of it: one packet a minute goes to the controller, and none to each other (+1) |
 | LR04 | links.blood | send all reports at the same moment | survived | caught | a member of a large network waits for its turn, also when the controller was away |
-| LR05 | links.blood | report to a controller that does not read it | - | caught | versions without it: a member that says nothing is not known and works, and a controller that reads no reports gets none |
 | LR06 | links.blood | hear one that is not a member, or a network that does not ask | - | caught | a member speaks only for itself, about members, once about each, and only so often |
 | LR07 | links.blood | take a report as often as one comes | - | caught | a member speaks only for itself, about members, once about each, and only so often |
 | LR08 | links.blood | keep each report beside the one before | - | caught | a member speaks only for itself, about members, once about each, and only so often (+6) |

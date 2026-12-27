@@ -338,6 +338,13 @@ priv fn seal_in(mut r: Rig, i: u64, who: Identity, mut s: vein.session.Session, 
 
 /// The same without the exchange: only what makes a session and opens a path is heard.
 priv fn intrude_bare(mut r: Rig, i: u64, who: Identity, from: Endpoint) -> Option<vein.session.Session> {
+    let hello = std.bytes.Bytes.new()
+    put_hello(mut hello, false, who.card(), 7)
+    intrude_with(mut r, i, who, from, hello)
+}
+
+/// Opens a session from `who` at `from` with node `i`, in which `hello` is all that it says.
+priv fn intrude_with(mut r: Rig, i: u64, who: Identity, from: Endpoint, hello: [u8]) -> Option<vein.session.Session> {
     try {
         let jar = vein.noise.CookieJar.new(r.nodes[i].identity.public.x)
         let (h, packet) = knock(r, i, who, mut jar, 77)?
@@ -345,9 +352,7 @@ priv fn intrude_bare(mut r: Rig, i: u64, who: Identity, from: Endpoint) -> Optio
         for p in poke(mut r, i, from, packet) {
             if p.bytes[0] != 2 { continue }
             let s = vein.session.Session.new(vein.noise.read_response(h, who.noise, psk, p.bytes)?, true, r.now.mono)
-            let m = std.bytes.Bytes.new()
-            put_hello(mut m, false, who.card(), 7)
-            let _ = whisper(mut r, i, mut s, from, m)
+            let _ = whisper(mut r, i, mut s, from, hello)
             return .Some(move s)
         }
         .None
@@ -657,7 +662,7 @@ test "asking for a config from a false address does not flood that address" {
     pass(mut r, 2 * SECOND, [0, 1, 2])
     say(mut r, 2, 1, 1)
     let hello = std.bytes.Bytes.new()
-    put_net_hello(mut hello, net, 0)
+    put_question(mut hello, net, 0)
     tell(mut r, 2, 1, hello)
     let revision = r.nodes[1].hosted[0].revision
     assert r.nodes[1].hosted[0].is_member(r.nodes[2].identity.public)
@@ -921,7 +926,7 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
             put_endpoints(mut m, list)
         }
         8 => put_unreachable(mut m, who)
-        9 => if t.below(2) == 0 { put_net_hello(mut m, net, number) } else { put_net_hello_with(mut m, net, number, Claim { name: who.text(), system: "x", version: "" }, []) }
+        9 => if t.below(2) == 0 { put_question(mut m, net, number) } else { put_net_hello(mut m, net, number, Claim { name: who.text(), system: "x", version: "" }, []) }
         10 => if t.below(2) == 0 { put_net_status(mut m, net, state) } else {
             // The true head, one of another revision by the same controller, or noise.
             let c = config_of(net, number, [member_of(r.nodes[1].identity.public, 1)]).sign(r.controller)
@@ -970,7 +975,7 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
             let more = std.bytes.Bytes.new()
             push_field_head(mut more, FIELD_TICKET, secret.len())
             more.push_bytes(secret)
-            put_net_hello_with(mut m, if r.nodes[1].hosted.is_empty() { net } else { r.nodes[1].hosted[0].id }, number, Claim { name: "x", system: "", version: "" }, more)
+            put_net_hello(mut m, if r.nodes[1].hosted.is_empty() { net } else { r.nodes[1].hosted[0].id }, number, Claim { name: "x", system: "", version: "" }, more)
         }
         28 => put_net_ask(mut m, net, [0u32, 0, 0, 1, 0xffff_ffff][t.below(5)], number)
         29 => {
@@ -1221,27 +1226,6 @@ test "a machine that asks says its name at once, says a new one soon, and can ta
     assert r.nodes[1].hosted[0].revision == h.revision && r.nodes[1].hosted[0].changes > h.changes
 }
 
-test "a controller that cannot read fields in a request gets none" {
-    let r = rig(2)
-    let net = host_on(mut r, 1, false)
-    r.nodes[2].set_claim(called("anna"))
-    let _ = r.nodes[2].join(net)
-    pass(mut r, 3 * SECOND, [0, 1, 2])
-    // It was put back to an older version, whose HELLO does not name the field.
-    let card = r.nodes[1].identity.card()
-    tell(mut r, 1, 2, hello_from(PROTOCOL_VERSION, OLDEST_VERSION, card, []))
-    let c = peer_no(r, 2, 1).to_u64()
-    assert !r.nodes[2].peers[c].net_fields
-    r.nodes[2].set_claim(called("ben"))
-    let seen = r.nodes[1].hosted[0].applicants[0].last_seen
-    pass(mut r, 2 * SECOND, [0, 1, 2])
-    assert r.nodes[1].hosted[0].applicants[0].last_seen > seen && claim_of(r) == called("anna")
-    // Updated again, it hears the name without delay.
-    tell(mut r, 1, 2, hello_of(r, 1))
-    pass(mut r, 200 * MILLI, [0, 1, 2])
-    assert claim_of(r) == called("ben")
-}
-
 test "a stranger that changes its name with each request causes no writes and gets no more room" {
     let r = rig(2)
     let net = host_on(mut r, 1, false)
@@ -1253,7 +1237,7 @@ test "a stranger that changes its name with each request causes no writes and ge
     let out = Outbox.new()
     for k in 0..500u64 {
         let m = std.bytes.Bytes.new()
-        put_net_hello_with(mut m, net, 0, called("\u{202e}\u{7} $k"), [])
+        put_net_hello(mut m, net, 0, called("\u{202e}\u{7} $k"), [])
         advance(mut r, 10 * MILLI)
         if read_message(m) is .Some(.NetHello { net: w, have, fields }) { on_net_hello(mut r.nodes[1], i, from, w, have, fields, r.now, mut out) }
     }
@@ -1264,7 +1248,7 @@ test "a stranger that changes its name with each request causes no writes and ge
     // The same request again is no news.
     let changes = h.changes
     let m = std.bytes.Bytes.new()
-    put_net_hello_with(mut m, net, 0, called("\u{202e}\u{7} 499"), [])
+    put_net_hello(mut m, net, 0, called("\u{202e}\u{7} 499"), [])
     if read_message(m) is .Some(.NetHello { net: w, have, fields }) { on_net_hello(mut r.nodes[1], i, from, w, have, fields, r.now, mut out) }
     assert r.nodes[1].hosted[0].changes == changes
 }
@@ -1273,7 +1257,7 @@ test "a claim keeps nobody on a full list, and nothing is kept for who is not on
     let owner = identity_of(3)
     let h = Hosted.new(NetId { controller: owner.public.addr(), number: 1 }, "n", 0x0a4d_0000, 16, false)?
     let m = std.bytes.Bytes.new()
-    put_net_hello_with(mut m, h.id, 0, called("first"), [])
+    put_net_hello(mut m, h.id, 0, called("first"), [])
     let .Some(.NetHello { fields, .. }) = read_message(m) else { std.test.fail_msg("no message"); return }
     assert !h.note_claim(numbered_key(1), fields)
     for n in 1..=MAX_APPLICANTS + 1 {
