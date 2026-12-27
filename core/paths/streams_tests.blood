@@ -131,7 +131,7 @@ test "a path that has gone silent costs a heart that answers one probe" {
     let asked: Vec<u64> = []
     for _k in 0..45u64 {
         chatter(mut l, 0, 1, 1, 2)
-        for p in l.w.hosts[l.members[0].to_u64()].node.peers { if p.heart && !asked.contains(p.probed) { asked.push(p.probed) } }
+        for p in l.w.hosts[l.members[0].to_u64()].node.peers { if p.post.heart && !asked.contains(p.post.probed) { asked.push(p.post.probed) } }
     }
     // The last one from before, one for each time that the path was in doubt, and those of a heart that relays, every 5 s.
     assert asked.len() >= 3 && asked.len() <= 5

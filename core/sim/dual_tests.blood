@@ -31,8 +31,11 @@ fn slot_at(l: Lab, host: u32, other: u32) -> u64 {
 fn slot_of_heart(l: Lab, m: u64) -> u64 { slot_at(l, l.members[m], HEART) }
 
 /// What member `m` knows about its heart.
-fn home_of(l: Lab, m: u64) -> Option<vein.Endpoint> { l.w.hosts[l.members[m].to_u64()].node.peers[slot_of_heart(l, m)].home }
-fn seen_of(l: Lab, m: u64, family: u64) -> Option<vein.Endpoint> { l.w.hosts[l.members[m].to_u64()].node.peers[slot_of_heart(l, m)].seen[family] }
+fn home_of(l: Lab, m: u64) -> Option<vein.Endpoint> {
+    let at = slot_of_heart(l, m)
+    l.w.hosts[l.members[m].to_u64()].node.peers[at].post.home
+}
+fn seen_of(l: Lab, m: u64, family: u64) -> Option<vein.Endpoint> { l.w.hosts[l.members[m].to_u64()].node.peers[slot_of_heart(l, m)].post.seen[family] }
 
 fn direct_between(l: Lab, a: u64, b: u64) -> Option<vein.Endpoint> {
     if !path_is_direct(l, a, b) { return .None }

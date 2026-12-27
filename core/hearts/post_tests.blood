@@ -1,0 +1,136 @@
+/// What a peer is to us as a heart, without a node around it.
+namespace vein.hearts
+
+priv const DAY: u64 = 86_400 * vein.SECOND
+
+priv fn port(k: u8) -> vein.Endpoint { vein.Endpoint.v4(198, 51, 100, k, 9797) }
+
+/// A heart that an artery lists with two places, and that we reach at the first.
+priv fn listed() -> Post {
+    let p = Post.new()
+    p.set_heart(true)
+    p.enlist(false, true, [port(1), port(2)])
+    p.move_in(.Some(port(1)))
+    p
+}
+
+test "a heart that answers a handshake is where we knocked, but not while everything goes over TCP" {
+    let p = listed()
+    p.knock_at(.Some(port(2)))
+    p.open_door()
+    assert p.home == .Some(port(2))
+    p.connect(vein.stream_endpoint(port(1), 7), DAY)
+    p.fall_back(DAY)
+    p.knock_at(.Some(port(1)))
+    p.open_door()
+    assert p.home == .Some(port(2))
+    // Somebody who is no heart has no doors.
+    let q = Post.new()
+    q.knock_at(.Some(port(1)))
+    q.open_door()
+    assert q.home is .None
+}
+
+test "what goes out over UDP counts from the first that has no answer, and when one comes after all, UDP is used again and peers hear of it" {
+    let p = listed()
+    p.ask(DAY)
+    p.expect(DAY)
+    p.expect(DAY + 1)
+    assert p.mute == DAY && !p.hear_udp(port(1), DAY + 2) && p.mute == 0 && p.probed == DAY
+    p.connect(vein.stream_endpoint(port(1), 7), DAY + 3)
+    p.expect(DAY + 4)
+    p.fall_back(DAY + 5)
+    // It is asked at once whether it still knows us.
+    assert p.fallen && p.udp_tried == DAY + 5 && p.probed == 0
+    assert p.hear_udp(port(2), DAY + 6) && !p.fallen && p.back_at == DAY + 6 && p.home == .Some(port(2)) && p.reoffer && p.mute == 0
+    p.offered()
+    assert !p.reoffer
+    // A place that no list has is not its home, though the answer counts.
+    p.fall_back(DAY + 7)
+    assert p.hear_udp(port(9), DAY + 8) && p.home == .Some(port(2))
+    p.fall_back(DAY + 9)
+    p.disconnect()
+    assert p.stream is .None && !p.fallen
+}
+
+test "a member is asked for the aorta five times, and goes on being asked for a while after it has sent a newer one" {
+    let p = Post.new()
+    for k in 0..7u64 {
+        p.ask_aorta(DAY + k)
+        assert p.aorta_asks.to_u64() == std.num.min(k + 1, 5) && p.vessels_sent == DAY + k
+    }
+    p.took_vessel()
+    assert p.aorta_asks == 1 && p.vessels_sent == 0
+    p.stop_asking()
+    p.took_vessel()
+    assert p.aorta_asks == 0
+}
+
+test "a heart has arrived when it was away before, and not with each new session" {
+    let p = listed()
+    p.tell_vessels(DAY)
+    p.ask(DAY)
+    p.begin(true, DAY)
+    assert p.arrived == DAY && p.vessels_sent == 0 && p.probed == 0
+    p.tell_vessels(DAY + 1)
+    p.ask(DAY + 1)
+    p.begin(false, DAY + 2)
+    assert p.arrived == DAY && p.vessels_sent == DAY + 1 && p.probed == 0
+    p.come_back(DAY + 3)
+    assert p.arrived == DAY + 3
+}
+
+test "a heart that sees us no more over one kind of address has peers hear of it only if it has no place of that kind" {
+    for for_good in [false, true] {
+        let p = listed()
+        p.show(1, port(77))
+        p.miss_other()
+        p.lose_other(1, for_good)
+        assert p.seen[1] is .None && p.reoffer == for_good && p.other_late == 1
+        p.offered()
+        // It did not see us before, so there is nothing to say.
+        p.lose_other(1, true)
+        assert !p.reoffer
+        p.hear_other()
+        assert p.other_late == 0
+    }
+}
+
+test "another lane counts its answers in a row, and whoever changes to it takes along how the heart sees us there" {
+    let p = listed()
+    p.show(1, port(70))
+    let w = p.way_to(2)
+    assert w == 0 && p.way_to(2) == 0 && p.way_to(3) == 1
+    let there = vein.Endpoint { lane: 2, ..port(1) }
+    p.ask_way(w, DAY)
+    assert p.hear_way(w, there, port(71), 5, DAY + 1) && !p.hear_way(w, there, port(71), 5, DAY + 2) && p.ways[w].runs == 2 && p.ways[w].missed == 0
+    // One question without an answer, and then the next: the answers are not in a row any more.
+    p.ask_way(w, DAY + 3)
+    assert p.ways[w].runs == 2 && p.ways[w].missed == 1
+    p.ask_way(w, DAY + 4)
+    assert p.ways[w].runs == 0 && p.ways[w].missed == 2 && p.ways[w].turn == 3
+    let way = p.ways[w]
+    p.ask(DAY + 4)
+    p.ask_other(DAY + 4)
+    p.miss_other()
+    p.change_way(way, there, true, 3, DAY + 5)
+    assert p.home == .Some(there) && p.seen[1] == .Some(port(71)) && p.probed == 0 && p.other_probed == 0 && p.other_late == 0
+    // The main lane is one of the others now, with what counts against it.
+    assert p.ways.len() == 2 && p.ways[1].lane == 0 && p.ways[1].missed == 3 && p.ways[1].seen[1] == .Some(port(70))
+    // Only what is shut goes.
+    p.drop_ways([0, 2])
+    assert p.ways.len() == 1 && p.ways[0].lane == 3
+}
+
+test "whoever becomes a heart, or is one no more, starts over" {
+    let p = listed()
+    p.show(0, port(70))
+    let _ = p.way_to(2)
+    p.tell_vessels(DAY)
+    p.ask(DAY)
+    p.ask_other(DAY)
+    p.miss_other()
+    p.start_over()
+    assert !p.aorta && !p.artery && p.homes.is_empty() && p.seen == [.None, .None] && p.ways.is_empty() && p.vessels_sent == 0
+    assert p.probed == 0 && p.other_probed == 0 && p.other_late == 0
+}

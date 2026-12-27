@@ -212,7 +212,8 @@ priv fn artery_at(r: Rig, i: u64) -> Option<u64> { version_at(r, i, .Artery, ART
 
 priv fn is_heart_to(r: Rig, i: u64, j: u64) -> bool {
     let p = peer_no(r, i, j)
-    p != NONE && r.nodes[i].peers[p.to_u64()].heart && r.nodes[i].hearts.contains(p)
+    let at = p.to_u64()
+    p != NONE && r.nodes[i].peers[at].post.heart && r.nodes[i].hearts.contains(p)
 }
 
 test "only the promised key changes an artery, whoever sends it" {
@@ -290,15 +291,15 @@ test "a heart cannot pass off another node as the seed" {
     let m = std.bytes.Bytes.new()
     put_whois_ok(mut m, r.nodes[2].identity.card(), .None)
     tell(mut r, 0, 1, m)
-    assert r.nodes[1].by_addr.get_cloned(seed) is .None && !r.nodes[1].peers.any({ p => p.seed })
+    assert r.nodes[1].by_addr.get_cloned(seed) is .None && !r.nodes[1].peers.any({ p => p.post.seed })
     push_to(mut r, 0, 1, artery_of(r, 10, [0, 2]))
     assert artery_at(r, 1) == .Some(0)
     // The true card is found, and nobody else becomes the seed.
     m.clear()
     put_whois_ok(mut m, stranger(5).card(), .None)
     tell(mut r, 0, 1, m)
-    let i = r.nodes[1].by_addr.get_cloned(seed) ?? NONE
-    assert i != NONE && r.nodes[1].peers[i.to_u64()].seed && r.nodes[1].peers.filter({ p => p.seed }).len() == 1
+    let i = (r.nodes[1].by_addr.get_cloned(seed) ?? NONE).to_u64()
+    assert i != NONE.to_u64() && r.nodes[1].peers[i].post.seed && r.nodes[1].peers.filter({ p => p.post.seed }).len() == 1
     // Giving up forgets it.
     assert r.nodes[1].sever(ARTERY, r.now) && !r.nodes[1].sever(ARTERY, r.now)
     assert r.nodes[1].by_addr.get_cloned(seed) is .None && r.nodes[1].wanted.any({ w => w.0 == r.net.controller }) && r.nodes[1].wanted.len() == 1
@@ -331,12 +332,12 @@ test "a heart that two vessels share stays until the last of them lets go" {
     }
     assert give(mut r, 1, vessel_of(r, .Aorta, ARTERY, 10, [2, 3], 50, 50)) && give(mut r, 1, other.sign([51; 32])?)
     let two = peer_no(r, 1, 2).to_u64()
-    assert r.nodes[1].peers[two].homes == [rig_endpoint(2), second]
+    assert r.nodes[1].peers[two].post.homes == [rig_endpoint(2), second]
     pass(mut r, SECOND, [1])
     assert [p.role for p in r.nodes[1].peer_infos(r.now)] == [.Heart, .Aorta, .Aorta]
     // The aorta drops it. The artery still has it.
     assert give(mut r, 1, vessel_of(r, .Aorta, ARTERY, 11, [3], 50, 50))
-    assert is_heart_to(r, 1, 2) && r.nodes[1].peers[two].homes == [second, rig_endpoint(2)] && r.nodes[1].peers[two].home == .Some(rig_endpoint(2))
+    assert is_heart_to(r, 1, 2) && r.nodes[1].peers[two].post.homes == [second, rig_endpoint(2)] && r.nodes[1].peers[two].post.home == .Some(rig_endpoint(2))
     assert [p.role for p in r.nodes[1].peer_infos(r.now)] == [.Heart, .Artery, .Aorta]
     assert r.nodes[1].sever(OTHER_ARTERY, r.now)
     assert peer_no(r, 1, 2) == NONE && is_heart_to(r, 1, 3) && is_heart_to(r, 1, 0)
@@ -508,7 +509,7 @@ test "a heart is not looked for inside our own network" {
     r.log = true
     pass(mut r, 10 * SECOND, [0, 1, 2])
     assert !r.sent.any({ p => p.to.ip == inside.ip })
-    assert r.nodes[1].peers[peer_no(r, 1, 2).to_u64()].home == .Some(rig_endpoint(2))
+    assert r.nodes[1].peers[peer_no(r, 1, 2).to_u64()].post.home == .Some(rig_endpoint(2))
 }
 
 test "a vessel cannot rename a heart, and one with other keys than the listed ones is none" {
@@ -571,7 +572,7 @@ priv fn check_roles(r: Rig, i: u64) needs { std.test.Asserts } {
         if j == i { assert peer_no(r, i, i) == NONE; continue }
         let key = r.nodes[j].identity.public
         // Node 0 is everyone's heart by hand.
-        for p in r.nodes[i].peers { if p.live && !p.heart { assert !p.aorta && !p.artery && p.homes.is_empty() } }
+        for p in r.nodes[i].peers { if p.live && !p.post.heart { assert !p.post.aorta && !p.post.artery && p.post.homes.is_empty() } }
         assert is_heart_to(r, i, j) == (j == 0 || infos.any({ w => w.hearts.any({ k => k.key == key }) }))
     }
 }
