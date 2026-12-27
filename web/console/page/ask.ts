@@ -219,18 +219,29 @@ export async function run<T>(form: string, work: () => T | Promise<T>, done?: st
   if (e && !state.problem && !document.getElementById(`${form}-error`)) say(`Not done: ${clean(e.text)}`);
 }
 
-/** The last thing that somebody has chosen in each `slot`, and how to save it, while that goes on. */
-const choosing = new Map<string, () => Promise<void>>();
+/** The last thing that somebody has chosen in each slot, and how to save it, while that goes on. */
+const choosing = new Map<string, { save: () => Promise<void> }>();
+/** What is being saved, by what must not be saved side by side. It stays when somebody signs out, since an answer may still be on its way. */
+const lines = new Map<string, Promise<void>>();
+function inTurn(line: string, work: () => Promise<void>) {
+  const mine = (lines.get(line) ?? Promise.resolve()).then(work, work).finally(() => { if (lines.get(line) === mine) lines.delete(line); });
+  lines.set(line, mine);
+  return mine;
+}
 /** Saves what somebody has just ticked or chosen in `slot`, with the error at `form`. Who chooses faster than it is saved gets the last one.
  * What was saved shows until the page has asked for how things are after that, and one that is refused goes back to what is so. Whoever
- * signs out takes along what has not been sent yet. */
-export async function choose(slot: string, want: unknown, form: string, save: () => Promise<unknown>, done: () => string) {
-  const going = choosing.has(slot);
+ * signs out takes along what has not been sent yet. Slots that change the same list share a `line`, so that none undoes another. */
+export async function choose(slot: string, want: unknown, form: string, save: () => Promise<unknown>, done: () => string, line = slot) {
+  const going = choosing.get(slot), mine = going ?? { save: async () => {} }, current = () => choosing.get(slot) === mine;
+  mine.save = () => run(form, async () => { await save(); if (current()) accepted.set(slot, want); }, done);
   s.turned.set(slot, want);
-  choosing.set(slot, () => run(form, async () => { await save(); if (choosing.has(slot)) accepted.set(slot, want); }, done));
+  choosing.set(slot, mine);
   draw();
   if (going) return;
-  for (let last, next; (next = choosing.get(slot)) !== last;) { if (!next) return; await (last = next)(); }
+  for (let last; mine.save !== last;) {
+    await inTurn(line, async () => { if (current()) await (last = mine.save)(); });
+    if (!current()) return;
+  }
   choosing.delete(slot);
   if (accepted.has(slot)) s.turned.set(slot, accepted.get(slot)); else s.turned.delete(slot);
   draw();
