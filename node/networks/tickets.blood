@@ -5,8 +5,9 @@ namespace veind
 /// How long one for a single machine is good unless somebody says otherwise, and one for many.
 priv const ONCE_HOURS: u64 = 168
 priv const MANY_HOURS: u64 = 1
-/// How long `vein join` waits to say what came of an invite.
-priv const JOIN_PATIENCE: u64 = 15 * vein.SECOND
+/// How long `vein join` waits to say what came of a secret invite, and of any other, where the first answer is all that there is to hear.
+priv const TICKET_PATIENCE: u64 = 15 * vein.SECOND
+priv const JOIN_PATIENCE: u64 = 5 * vein.SECOND
 
 /// A ticket that is still good. It does not say the secret, since nobody here knows it.
 @derive(std.Json, Eq)
@@ -131,16 +132,21 @@ pub fn pass_text(word: str) -> str {
     }
 }
 
-/// Waits a moment for what comes of joining network `id` with a ticket, and says it. For `vein join`.
-priv fn await_ticket(dir: str, id: vein.NetId) -> str needs { Native } fails { CommandError } {
-    let end = std.sys.Clock.now() + JOIN_PATIENCE
+/// Waits a moment for what comes of joining network `id`, and says it. For `vein join`, with a `secret` invite or another one. The app for Windows
+/// reads the start of it.
+priv fn await_join(dir: str, id: vein.NetId, secret: bool) -> str needs { Native } fails { CommandError } {
+    let end = std.sys.Clock.now() + if secret { TICKET_PATIENCE } else { JOIN_PATIENCE }
     loop {
         let v = read_view<NetworkView>(fetch(dir, "GET", "/network/$id", "")?)?
         if v.status == "OK" || v.status == "PORT_ERROR" || v.status == "VEIN_TOO_OLD" {
             return "joined $id on ${v.port_device_name}${if v.status == "OK" && !v.assigned_addresses.is_empty() { " as ${v.assigned_addresses[0]}" } else { ": ${status_words(v)}" }}\n"
         }
         let why = pass_text(v.invite)
-        if !why.is_empty() { fail CommandError { message: why } }
+        // Without one this may still be about an earlier one.
+        if secret && !why.is_empty() { fail CommandError { message: why } }
+        if !secret && v.status == "AUTHORIZATION_PENDING" { return "joined $id on ${v.port_device_name}. Whoever runs it has to let ${id_of_node(dir)?} in\n" }
+        // Whatever else it is has been decided, such as that the machine was put out.
+        if !secret && v.status != "REQUESTING_CONFIGURATION" && v.status != "PORT_STARTING" { return "joined $id on ${v.port_device_name}: ${status_words(v)}\n" }
         if std.sys.Clock.now() >= end {
             return "joined $id on ${v.port_device_name}. ${if v.status == "AUTHORIZATION_PENDING" { "Its controller says nothing about the invite, so its Vein may be too old for that. Then somebody has to let ${id_of_node(dir)?} in" } else { "Its controller has not answered yet. This machine goes on asking by itself" }}\n"
         }

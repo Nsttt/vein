@@ -8,7 +8,7 @@
 vein status | info                 how this machine is, --json for the API's answer
 vein peers | networks | arteries   (aliases listpeers, listnetworks, listmoons)
 vein path NAME                     why a member is reached through a heart or not at all, what would help, and where it was looked for
-vein join INVITE | NETWORK | -     an invite also grafts to the artery it names, or checks the aorta. With a secret one it waits until the machine is in. - reads it from standard input
+vein join INVITE | NETWORK | -     an invite also grafts to the artery it names, or checks the aorta. It waits a moment, and says whether the machine is in or somebody has to let it in. - reads it from standard input
 vein leave NETWORK
 vein health                        fails unless a heart answers and the networks in $VEIN_JOIN are up
 vein watch                         a line of JSON with how the machine is, and one whenever that changes
