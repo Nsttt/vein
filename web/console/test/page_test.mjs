@@ -158,6 +158,23 @@ async function tab(b, url) {
     })()`));
     await send("Input.insertText", { text });
   };
+  /** To the settings of the network on the screen, with these rows open. */
+  t.settings = async (...rows) => {
+    if (!(await t.path()).endsWith("/settings")) await t.click("Settings");
+    await until("the settings are there", () => t.eval("location.pathname.endsWith('/settings') && document.querySelector('.settings') !== null"));
+    for (const name of rows) {
+      const at = await until(`a row called "${name}" with a button`, () => t.eval(`(() => {
+        const e = [...document.querySelectorAll(".settings > li")].find(r => r.querySelector("h2").innerText === ${JSON.stringify(name)})?.querySelector(":scope > button");
+        return e && { open: e.ariaExpanded === "true", name: e.getAttribute("aria-label") || e.innerText };
+      })()`));
+      if (!at.open) await t.click(at.name);
+    }
+  };
+  /** And to its members. */
+  t.people = async () => {
+    if ((await t.path()).endsWith("/settings")) await t.click("Members");
+    await until("the members are there", () => t.eval("!location.pathname.endsWith('/settings') && document.querySelector('.glance') !== null"));
+  };
   t.go(url);
   return t;
 }
@@ -325,10 +342,11 @@ async function realTests(b) {
   });
 
   await test("what is being typed stays while the page refreshes", async () => {
+    await c.settings("Changes", "Name");
     await c.type("Name of the network", "half a na");
     const before = c.requests.length;
     vein("ctl", "net", "name", net.id, alice, "alice in the attic");
-    await c.sees("alice in the attic");
+    await c.sees("Renamed alice to alice in the attic");
     await until("two more refreshes", () => c.requests.length > before + 6);
     assert.deepEqual(await c.eval(`(e => [e.value, e.selectionStart, document.activeElement === e])(document.getElementById('title-${net.id}'))`), ["half a na", 9, true]);
     await c.type("Name of the network", "home");
@@ -337,6 +355,7 @@ async function realTests(b) {
   });
 
   await test("rules, with the error at its line", async () => {
+    await c.settings("Rules");
     await c.type("Rules, one on each line", "drop tcp dport 23\n# fine\naccept everything\ndrop udp");
     await c.click("Save rules");
     await c.sees("Line 3:");
@@ -351,6 +370,7 @@ async function realTests(b) {
   });
 
   await test("routes, names, broadcasts and who gets in, as the node takes them", async () => {
+    await c.settings("Routes", "Names", "Broadcasts and MTU", "Who gets in");
     await c.type("To", "192.168.50.0/24");
     await c.type("Through", "10.99.0.1");
     await c.click("Add route");
@@ -383,6 +403,7 @@ async function realTests(b) {
 
   await test("another range, as the page shows it first and the node then makes it", async () => {
     const alice = () => JSON.parse(vein("alice", "networks", "--json"))[0].assignedAddresses[0], before = alice(), last = before.split("/")[0].split(".")[3];
+    await c.settings("IPv4 range");
     await c.type("IPv4 range", "10.78.0.0/30");
     await c.click("See what changes");
     await c.sees("This cannot be done yet");
@@ -451,7 +472,7 @@ async function realTests(b) {
   });
 
   await test("the log on the page says who did all of that, and what came from the command line", async () => {
-    await c.click("Show who changed what");
+    await c.settings("Changes");
     for (const word of ["Made the network, with the range 10.77.0.0/24", "Let alices <i>laptop</i> in, as 10.77.0.1", "Address of alice changed from 10.77.0.1 to 10.77.0.50", "The command line", "Put alice in the attic out and forgot it"]) await c.sees(word);
     const row = await c.eval("[...document.querySelectorAll('.log tbody tr')].map(r => [...r.cells].slice(1).map(d => d.innerText.trim()).join(': '))");
     assert(row.includes("admin: Made alice a bridge") && row.includes("The command line: Renamed alice to alice in the attic"), row.join("\n"));
@@ -459,6 +480,7 @@ async function realTests(b) {
   });
 
   await test("a hostile name from another machine stays text", async () => {
+    await c.people();
     vein("ctl", "net", "name", net.id, alice, "<img src=x onerror=alert(1)>");
     await c.sees("<img src=x onerror=alert(1)>");
     // Only who is in the network itself knows the names of its members among its peers.
@@ -490,12 +512,13 @@ async function realTests(b) {
     await new Promise(r => thief.close(r));
     // It comes back by itself, on the page where it was.
     await again();
-    await c.sees("Access and name");
+    await c.sees("Members");
     await c.lacks("so it did not get");
   });
 
   await test("delete the network, and only with its name", async () => {
-    await c.click("Delete this network");
+    await c.settings();
+    await c.click("Delete… the network");
     await c.type("Name of the network to delete", "hom");
     await c.click("Delete it for good");
     await c.sees("That is not the name of this network.");

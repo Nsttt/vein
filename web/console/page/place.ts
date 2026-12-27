@@ -17,6 +17,9 @@ export const viewName = () => parts()[0] || "hosted";
 /** The hosted network on the screen, if one is. */
 export const shownNetwork = () => { const [view, id] = parts(); return view === "hosted" && id && /^[0-9a-z]{20}$/.test(id) ? id : ""; };
 
+/** Whether the settings of that network are on the screen, and not its members. */
+export const onSettings = () => shownNetwork() !== "" && parts()[2] === "settings";
+
 /** The view that an address from before means, such as `#hosted/ID`. */
 export const fromBefore = (hash: string) => /^#(hosted|networks|peers|arteries|machine|users|account)(\/[0-9a-z]{20})?$/.test(hash) ? `/${hash.slice(1)}` : "";
 

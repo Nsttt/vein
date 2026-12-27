@@ -23,7 +23,8 @@ priv const FONT: str = "font/woff2"
 /// These are the routes in web/console/page/routes.
 priv fn is_view(path: str) -> bool {
     if ["/", "/login", "/hosted", "/networks", "/peers", "/arteries", "/machine", "/users", "/account"].any({ p => p == path }) { return true }
-    if !path.starts_with("/hosted/") || path.len() != 28 { return false }
+    // A network has a second address, with its settings.
+    if !path.starts_with("/hosted/") || (path.len() != 28 && !(path.len() == 37 && path.ends_with("/settings"))) { return false }
     for i in 8..28 { let c = path.byte(i); if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) { return false } }
     true
 }

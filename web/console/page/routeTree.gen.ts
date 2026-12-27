@@ -19,6 +19,7 @@ import { Route as PeersRouteImport } from './routes/peers'
 import { Route as UsersRouteImport } from './routes/users'
 import { Route as HostedIndexRouteImport } from './routes/hosted.index'
 import { Route as HostedIdRouteImport } from './routes/hosted.$id'
+import { Route as HostedIdSettingsRouteImport } from './routes/hosted.$id_.settings'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -70,6 +71,11 @@ const HostedIdRoute = HostedIdRouteImport.update({
   path: '/hosted/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const HostedIdSettingsRoute = HostedIdSettingsRouteImport.update({
+  id: '/hosted/$id_/settings',
+  path: '/hosted/$id/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -82,6 +88,7 @@ export interface FileRoutesByFullPath {
   '/users': typeof UsersRoute
   '/hosted/$id': typeof HostedIdRoute
   '/hosted/': typeof HostedIndexRoute
+  '/hosted/$id/settings': typeof HostedIdSettingsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -94,6 +101,7 @@ export interface FileRoutesByTo {
   '/users': typeof UsersRoute
   '/hosted/$id': typeof HostedIdRoute
   '/hosted': typeof HostedIndexRoute
+  '/hosted/$id/settings': typeof HostedIdSettingsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -107,6 +115,7 @@ export interface FileRoutesById {
   '/users': typeof UsersRoute
   '/hosted/$id': typeof HostedIdRoute
   '/hosted/': typeof HostedIndexRoute
+  '/hosted/$id_/settings': typeof HostedIdSettingsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -121,6 +130,7 @@ export interface FileRouteTypes {
     | '/users'
     | '/hosted/$id'
     | '/hosted/'
+    | '/hosted/$id/settings'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -133,6 +143,7 @@ export interface FileRouteTypes {
     | '/users'
     | '/hosted/$id'
     | '/hosted'
+    | '/hosted/$id/settings'
   id:
     | '__root__'
     | '/'
@@ -145,6 +156,7 @@ export interface FileRouteTypes {
     | '/users'
     | '/hosted/$id'
     | '/hosted/'
+    | '/hosted/$id_/settings'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -158,6 +170,7 @@ export interface RootRouteChildren {
   UsersRoute: typeof UsersRoute
   HostedIdRoute: typeof HostedIdRoute
   HostedIndexRoute: typeof HostedIndexRoute
+  HostedIdSettingsRoute: typeof HostedIdSettingsRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -232,6 +245,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof HostedIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/hosted/$id_/settings': {
+      id: '/hosted/$id_/settings'
+      path: '/hosted/$id/settings'
+      fullPath: '/hosted/$id/settings'
+      preLoaderRoute: typeof HostedIdSettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -246,6 +266,7 @@ const rootRouteChildren: RootRouteChildren = {
   UsersRoute: UsersRoute,
   HostedIdRoute: HostedIdRoute,
   HostedIndexRoute: HostedIndexRoute,
+  HostedIdSettingsRoute: HostedIdSettingsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

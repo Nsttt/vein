@@ -6,8 +6,8 @@ test "every address of the page gets the same document, and that names its files
     // A view may lie deeper than the start, so no file is named from where the document is.
     for name in ["icon.svg", "page.css", "start.js", "page.js"] { assert html.text.contains("=\"/console/$name\"") }
     assert !html.text.contains("//")
-    for path in ["/login", "/hosted", "/hosted/0123456789abcdefghjk", "/networks", "/peers", "/arteries", "/machine", "/users", "/account"] { assert page_file(path) is .Some(f) && f.text == html.text && f.kind.starts_with("text/html") }
-    for path in ["", "/x", "/user", "/hosted/", "/hosted/x", "/hosted/0123456789abcdefghj/", "/hosted/0123456789ABCDEFGHJK", "/hosted/0123456789abcdefghjk/", "/peers/", "/_shell.html"] { assert page_file(path) is .None }
+    for path in ["/login", "/hosted", "/hosted/0123456789abcdefghjk", "/hosted/0123456789abcdefghjk/settings", "/networks", "/peers", "/arteries", "/machine", "/users", "/account"] { assert page_file(path) is .Some(f) && f.text == html.text && f.kind.starts_with("text/html") }
+    for path in ["", "/x", "/user", "/hosted/", "/hosted/x", "/hosted/0123456789abcdefghj/", "/hosted/0123456789ABCDEFGHJK", "/hosted/0123456789abcdefghjk/", "/hosted/settings", "/hosted/0123456789ABCDEFGHJK/settings", "/hosted/0123456789abcdefghj/settings", "/hosted/0123456789abcdefghjk/settings/", "/hosted/0123456789abcdefghjk/members", "/peers/", "/_shell.html"] { assert page_file(path) is .None }
 }
 
 test "the document and its style have nothing that the policy forbids" {
