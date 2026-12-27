@@ -4,10 +4,10 @@ Measured on 25 December 2026 with Vein 0.1.0 at commit `fa2e22c`, built with Blo
 written beside it, so you can measure your own machines the same way.
 
 In short: a direct connection carries about 1.1 Gbit/s on an older server and 3.5 on a fast laptop, and through a heart 0.9 and 2.2. A
-Windows PC that sends fills its card of 1 Gbit/s. Vein adds less than a millisecond to a ping, and a node takes 6 to 17 MB of memory. The
+Windows PC that sends fills its network card of 1 Gbit/s. Vein adds less than a millisecond to a ping, and a node takes 6 to 17 MB of memory. The
 WireGuard of the Linux kernel is up to two and a half times as fast on the server, and slower on the laptop.
 
-A heart limits what it passes on for machines that are on none of its networks, to 10 Mbit/s for each unless its owner says otherwise. The
+A heart limits what it passes on for machines that are on none of its networks, to 10 Mbit/s for each unless its administrator says otherwise. The
 hearts here have the network themselves, so nothing of that is in the numbers.
 
 ## Machines
@@ -70,7 +70,7 @@ were as always. We do not know why.
 
 ## Windows
 
-The Windows PC against a Linux member on the same cable, which was the ARM container. Here the card and the cable are real.
+The Windows PC against a Linux member on the same cable, which was the ARM container. Here the network card and the cable are real.
 
 | | connections | out, Mbit/s | in, Mbit/s | round trip, ms | processor, s per GB |
 |---|---|---|---|---|---|
@@ -78,11 +78,11 @@ The Windows PC against a Linux member on the same cable, which was the ARM conta
 | Without Vein | 16 | 948 | 938 | 1.4 | |
 | Vein, direct | 16 | 875 | at least 668 | 1.6 | 4.9 |
 
-With the bytes that Vein adds to each packet, 875 Mbit/s is all that such a card carries. `vein.exe` had 17 MB of memory.
+With the bytes that Vein adds to each packet, 875 Mbit/s is all that such a network card carries. `vein.exe` had 17 MB of memory.
 
 **What these numbers are worth.** The way into and out of a container on a Mac loses packets, with Vein or without: 1% to 2% of what came
 in, and about a fifth of what went out. One TCP connection gets slow from that, whoever loses the packets, and had only 88 Mbit/s out. 16 of
-them together fill the card. For *in* even they had only 229, so the table has the best round of an earlier run that day, and says *at
+them together fill the network card. For *in* even they had only 229, so the table has the best round of an earlier run that day, and says *at
 least*. **For a real number there, the other end has to be a Linux machine of its own on the same cable.**
 
 *Processor* is that of `vein.exe`. What Windows and the driver of the adapter do is not in it.
@@ -109,7 +109,7 @@ them. The tables of the other systems are from other machines, so compare the li
 | Vein, direct | 16 | 1298 | 1517 | 0.36 | 6.5 and 25.7 | 4.5 and 4.1 |
 
 The node on the Mac had 7.4 MB of memory. *Processor* is that of the node alone, and not what macOS does. Each number is the middle one of three
-rounds of a second. The network between the two is no real card, and it gets slower with more connections, also without Vein.
+rounds of a second. What lies between the two is no real network card, and it gets slower with more connections, also without Vein.
 
 On the other member, with a network whose ID is NET: `python3 lab/speed/load.py serve`. On the Mac, after `vein join NET`, which takes less than
 a minute and needs Python 3:

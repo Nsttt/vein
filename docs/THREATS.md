@@ -23,7 +23,7 @@ Knows the address of a heart, a controller or a member, and no key.
 | Upset the terminal or the page with a name that has control characters, or marks that turn text around | `node/text_tests.blood`, `node/command_tests.blood`, `web/console/test/page_test.mjs` |
 | Guess an invite that lets in, or use one twice, also with two machines at the same moment | `core/network/tickets_tests.blood`, `lab/cases/tickets.sh` |
 | Use up a heart from one address, whatever the number of keys, or keep others from their key exchanges by filling it with long packets | `core/hearts/tolls_tests.blood`, `core/sim/sim_tests.blood`, `lab/cases/tolls.sh` |
-| Go on once the owner of the heart has blocked their address | `core/hearts/blocked_tests.blood`, `lab/cases/tolls.sh`, `lab/cases/tcp.sh` |
+| Go on once an administrator of the heart has blocked their address | `core/hearts/blocked_tests.blood`, `lab/cases/tolls.sh`, `lab/cases/tcp.sh` |
 | Fill an open network from one address, whatever the number of keys, or keep its members busy with that | `core/network/joins_tests.blood`, `lab/cases/crowd.sh` |
 | Fill an open network from many addresses within a day, where its operator has it [ask for approval in a rush](SPEC.md#strangers-in-an-open-network) | `core/network/rush_tests.blood`, `lab/cases/crowd.sh` |
 | Have a node flood somebody else | `core/sim/attack_tests.blood`: "a list of endpoints does not turn a member into a flood", "asking for a config from a false address does not flood that address" |
@@ -80,7 +80,7 @@ SLH-DSA, which such a computer is not known to break.
 They **can** keep a machine from talking, for as long as they do it: with its X25519 key they open sessions that lead nowhere, and those end the ones that are there. They **can** forge a head that makes
 members fetch, or a controller look whether somebody else has its key, and both then find that the other signature is false (`core/network/spare_tests.blood`).
 
-**What is not protected against them:** [encrypted copies](CERTIFICATES.md#a-spare-for-the-controller) of a controller, whose format has only X25519: whoever gets one can open it on that day, and has the controller. The
+**What is not protected against them:** [encrypted copies](CERTIFICATES.md#replace-a-controller) of a controller, whose format has only X25519: whoever gets one can open it on that day, and has the controller. The
 connection of a browser to the console, which is TLS as the browser has it. The apt repository, whose signatures are OpenPGP with Ed25519. And an address has 80 bits, which was chosen against the computers of
 today: finding another set of keys with the same one takes about 2^80 tries, and a quantum computer needs fewer, though nobody knows how to build one that could do that many one after the other.
 
@@ -166,12 +166,12 @@ whether this machine answers. It does, unless `vein.conf` says no. A member that
 `core/network/links_tests.blood` tests this.
 
 Whoever **steals its key** can do all of that to every member. If the network has a [handover key](CERTIFICATES.md#another-controller-for-a-network), its
-owner ends that by giving it another controller:
+operator ends that by giving it another controller:
 
 | whoever has the key of the old controller cannot | shown by |
 |---|---|
 | Change anything for a member that has followed, also with the highest revision there is, or after a restart | `core/network/handover_tests.blood`, `lab/cases/handover.sh` |
-| Name a handover key of their own to members that know the owner's, or hand the network over themselves | `core/network/handover_tests.blood` |
+| Name a handover key of their own to members that know the operator's, or hand the network over themselves | `core/network/handover_tests.blood` |
 | Stop a handover by making up others: a node checks a bounded number from each peer | `core/network/handover_tests.blood` |
 | Stop the node that takes the network over, with what they signed before | `core/network/ends_tests.blood`: "an end date beyond all clocks does no harm to whoever takes the network over", `node/networks/handover_tests.blood`, `node/random_tests.blood`: "whatever a controller signs, a member shows it, takes the network over with it, and starts again" |
 
@@ -180,7 +180,7 @@ stop the new controller as soon as somebody looked at its members, and again aft
 without the key of the controller.
 
 They **can**, until a member has heard of the handover, tell it whatever they want. They can put out everybody else, and then it does not answer the new
-controller. Its owner has to leave the network there and join again with a new invite. A machine that joins with an old invite, or has never heard of the
+controller. Somebody has to leave the network there and join again with a new invite. A machine that joins with an old invite, or has never heard of the
 handover key, believes the old controller too. So hand over soon after a theft, put the old controller out if it was a member, and give out no old invites.
 
 **Without a handover key the only way out is a new network.** No network has one by itself, and the page says so.
@@ -196,7 +196,7 @@ Whoever has the **token of the controller**, or is an admin of its console, can 
 A signed handover that was not used stays good for the machine that it names, until the network is handed over in another way. It is no secret, and whoever has it and a token of that machine can use it. So sign one only when
 that machine is to take over.
 
-Whoever steals **the handover key** can take the network, and nobody can take it back. Its owner cannot name another one either. It is needed for minutes in years, so
+Whoever steals **the handover key** can take the network, and nobody can take it back. The operator cannot name another one either. It is needed for minutes in years, so
 keep it on no machine that is on. A member that sees two handovers with one number says so in `problems`.
 
 ## Whoever gets a copy of a controller

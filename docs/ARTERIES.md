@@ -11,7 +11,7 @@ any setting, or your own.
 |---|---|
 | **heart** | a server with a public address that introduces machines to each other |
 | **artery** | a signed list of hearts that you make |
-| **aorta** | the list of the common hearts, which comes with Vein |
+| **aorta** | the one list that a machine starts with. The **common aorta** comes with Vein |
 | **vessel** | either of these lists |
 | **graft** | start to use an artery |
 | **sever** | stop using it |
@@ -25,6 +25,18 @@ It passes on up to 10 Mbit/s for each machine and 100 Mbit/s for all together, f
 read or join anything. It is run without a promise that it is always there. While it is not, machines that know each other [find each other again](#when-no-heart-answers), and new ones wait.
 
 To depend on it less, make an artery of your own. Your machines then use [your hearts first](#your-own-hearts-first), or [only those](#only-your-own-hearts).
+
+### If the common heart goes away
+
+**It depends on one person.** Only the maintainer of Vein can sign a new version of the common aorta, and nobody else has that key. If they stop one day, the list stays as it is, and
+at some point no heart on it answers any more. Nothing in Vein works only with the common heart, so a heart of your own takes its place completely. You need nobody's permission for that:
+
+1. Put Vein on a small server with a public address, and [make an artery](#make-an-artery) there. `vein artery sign` prints the line for other nodes: `vein graft ID KEY@HOST:PORT`.
+2. Run that line on the machine that controls your networks. From then on every new invite has your heart in it.
+3. Run it on all your other machines. `vein arteries` shows whether a machine has it.
+
+The line has the key and the address of your heart, so it works without the common one too. But a machine that you reach only through Vein has to be reachable for that. While the common
+heart is off, that is so only if [the two still find each other](#when-no-heart-answers). So do it before you need it.
 
 ## Make an artery
 

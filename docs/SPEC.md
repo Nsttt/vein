@@ -354,7 +354,7 @@ the direct path every 5 s, and sooner when nothing comes back: see [When a path 
 direct path tries again after 6, 12, 30, 60 and 120 s, then every 300 s, and at once when an endpoint changes.
 With no heart left, or none that has answered within a second of being asked, the last direct endpoint that worked is used. So two machines on a
 LAN without internet go on as soon as the LAN works again, though a heart counts as there for 45 s. The endpoint that worked last may be over a
-card or a router that is gone. So while no heart answers and there is no direct path, a pair that talks sends a PROBE to every endpoint that the
+network card or a router that is gone. So while no heart answers and there is no direct path, a pair that talks sends a PROBE to every endpoint that the
 peer has named, over every lane, once a second. Without a session its handshakes go to all of them too. Both have the limit for
 endpoints that a peer only named.
 
@@ -396,7 +396,7 @@ since it has just answered. That is why two lost PROBEs are enough for it, and n
   one direction dies, one side hears nothing and goes around it. The other then gets frames from another place than before. It follows at
   once if that is its second path or a heart, and otherwise asks. Whoever has moved within the last 2 s only asks, or two
   that move at the same moment would swap places for ever. That ends as soon as a frame of the peer comes along the new path, 250 ms and a round trip
-  after the move or later: then both are there, and when the peer leaves it does not cross us. It does not end when the peer would lead us to a card that
+  after the move or later: then both are there, and when the peer leaves it does not cross us. It does not end when the peer would lead us to a network card that
   the system does not use: after a start one slow answer is enough for a peer to try that one.
 - Two equal paths may be first for one side and second for the other. When the frames of a peer keep coming along our second path, we use that too: the
   side with the lower X25519 key after 2 s, the other after 6 s. The path that was left for this is not taken again for being faster.
@@ -411,46 +411,46 @@ since it has just answered. That is why two lost PROBEs are enough for it, and n
 ### More than one way out
 
 A machine with a cable and Wi-Fi, or a router with fibre and LTE, has two ways to the internet, and the system sends everything along one of
-them. The other is no second path unless a node uses it on purpose. So the daemon opens one more UDP socket for each **card** that has a
-default route of its own and is not the one the system uses, at most 4, and binds it to that card. To the engine such a socket is a **lane**, a number from 1. Lane 0 is the main
+them. The other is no second path unless a node uses it on purpose. So the daemon opens one more UDP socket for each **network card** that has a
+default route of its own and is not the one the system uses, at most 4, and binds it to that network card. To the engine such a socket is a **lane**, a number from 1. Lane 0 is the main
 socket, which goes where the system sends it.
 
 An [[Endpoint]] in the engine has a lane beside address and port. It is never on the wire. So "this peer at this address, over this
-card" is a path like any other, and all of [When a path dies](#when-a-path-dies) holds for it. What is special:
+network card" is a path like any other, and all of [When a path dies](#when-a-path-dies) holds for it. What is special:
 
-- **Two on one card are one.** Paths over different cards are preferred as first and second, and only then different addresses of the peer. The daemon
-  says which card lane 0 uses now.
-- **The system's choice counts.** A path over another card is never taken because it is faster: that card may cost money or battery. It is
-  taken when the path over the system's card dies, or when there is none. Four answers in a row there, 45 s, and traffic goes back. Both work then, so
-  that costs no frame. A card that comes and goes sooner than that is left alone.
+- **Two on one network card are one.** Paths over different network cards are preferred as first and second, and only then different addresses of the peer. The daemon
+  says which network card lane 0 uses now.
+- **The system's choice counts.** A path over another network card is never taken because it is faster: that network card may cost money or battery. It is
+  taken when the path over the system's network card dies, or when there is none. Four answers in a row there, 45 s, and traffic goes back. Both work then, so
+  that costs no frame. A network card that comes and goes sooner than that is left alone.
 - **Hearts.** When something went through a heart and nothing came from it for 250 ms and two round trips, it gets a PROBE. If it passes on nothing
   anyway, that is at most one a second. This holds for every node. While a pair talks, the node asks each heart over each lane every 15 s. That tells it its address there, which goes
   into ENDPOINTS, so peers can open their routers for it. When the heart says nothing on the lane in use, although it was asked, the node asks on
   all lanes every 200 ms, and goes on where the heart answers. The peers hear of that at once.
 - **A heart follows its client.** It answers where the last packet came from, also after a PROBE. So after each PROBE to a heart on another lane, and
   once more after its answer, the node sends one on the lane in use. Between the two the heart may use the other lane, which has just worked.
-- **For emergencies only** (`interfacePrefixEmergency` in `vein.conf`). Nothing at all goes over such a card while anybody answers on
+- **For emergencies only** (`interfacePrefixEmergency` in `vein.conf`). Nothing at all goes over such a network card while anybody answers on
   another. When a heart or a peer owes an answer for 2 s, and nobody has answered on the others for as long, the lane is used. The others are then asked every 5 s,
-  and when a heart has answered there four times in a row, the lane rests again. If the system itself uses that card, the node does too.
+  and when a heart has answered there four times in a row, the lane rests again. If the system itself uses that network card, the node does too.
 - **A VPN that takes all traffic** may not be gone around, or hearts and members would see an address that it hides. It may use a default route, two routes
   for a half each, or rules with a table of its own, so the node does not guess from routes. It asks the system over which interface it would reach
-  `192.0.2.1`, `2000::1` and up to two hearts of each kind on the internet (`node/net/exits.blood`). Every answer has to be the card of the cheapest default route of that kind, and that no
+  `192.0.2.1`, `2000::1` and up to two hearts of each kind on the internet (`node/net/exits.blood`). Every answer has to be the network card of the cheapest default route of that kind, and that no
   tunnel. Otherwise, or when the system does not say, the node closes all lanes: a VPN for IPv4 alone also counts for IPv6, and the other way round. It asks once a
   second, and again right before anything leaves on a lane. If the answer has changed, nothing leaves. What remains is the moment between that answer and
   the call that sends, some microseconds.
 - **A network of ours with the default route** (`allowDefault`) is no VPN, since our own packets go around it. So an answer that leads into one says
   nothing, and the hearts decide: they always have a route of their own beside it. If there is no heart on the internet to ask about, lanes stay closed.
-- **A card that goes.** When the system takes the route away, because somebody pulled the cable, the lane goes at once, and its paths with it. When the system
-  chooses another card, every path of lane 0 is in doubt.
-- **Between two cards.** When the card in use goes, macOS has no default route for up to a second, only those that count for one card each, and sends nothing
+- **A network card that goes.** When the system takes the route away, because somebody pulled the cable, the lane goes at once, and its paths with it. When the system
+  chooses another network card, every path of lane 0 is in doubt.
+- **Between two network cards.** When the network card in use goes, macOS has no default route for up to a second, only those that count for one network card each, and sends nothing
   anywhere. That looks like a VPN that lets nothing out. So for 3 s at most the lanes stay, but nothing leaves on them. After that it counts as a VPN.
 - An idle node sends nothing on other lanes, unless it needs one to be reached. A heart uses none.
 
-| system | how a socket is bound to a card |
+| system | how a socket is bound to a network card |
 |---|---|
-| Linux | `SO_BINDTODEVICE`. What comes in on another card does not reach it |
+| Linux | `SO_BINDTODEVICE`. What comes in on another network card does not reach it |
 | macOS | `IPV6_BOUND_IF`, which on an IPv6 socket holds for IPv4 too |
-| Windows | `IP_UNICAST_IF` and `IPV6_UNICAST_IF`, which choose the card for what goes out |
+| Windows | `IP_UNICAST_IF` and `IPV6_UNICAST_IF`, which choose the network card for what goes out |
 
 Each such socket has a port of its own that the system picks. With our port on both, the systems would let other programs in on it, or take turns.
 The daemon looks at the routes every second. Interfaces of ours, tunnels and those in `interfacePrefixBlacklist` get no lane. TCP to a heart
@@ -464,7 +464,7 @@ connection another port cannot be punched. Whether one does that shows only when
 - **Changes:** two hearts see it at the same IPv4 address and at different ports, and both did so at the same time. That is why a node keeps
   since when and until when each heart saw it where it does. A router that has forgotten a node gives it another port too, but not at the same time.
 - **Stays:** two hearts at different addresses see the same endpoint. Or the node has a public address, an opening in its router, or
-  one that its owner advertises.
+  one that its administrator advertises.
 - **No UDP:** hearts answer it over TCP only.
 - **Not known** in all other cases, so always with one heart and a private address.
 
@@ -474,7 +474,7 @@ message skips it, as it does with every type it does not know. With more than on
 hears of an address, so that there is something to compare.
 
 A heart need not pass on everything. Ours counts what it relays for strangers, who are all nodes that are on none of its networks: for
-each key 10 Mbit/s, for each IPv4 address or IPv6 /56 four times as much, and for all together 100 Mbit/s, unless its owner says
+each key 10 Mbit/s, for each IPv4 address or IPv6 /56 four times as much, and for all together 100 Mbit/s, unless its administrator says
 otherwise. Every allowance holds one second. Packets of up to 400 bytes may use all of it and longer ones three quarters, so the first
 packets of a pair still pass when others have filled the heart. What is over is dropped, as on a full link. Answers to WHOIS, vessels
 and UNREACHABLE count for the last of the three, and each client gets 30 of them a second.
@@ -494,10 +494,10 @@ Limits on what others can make a node do:
 
 - Above 100 handshakes a second it asks for a cookie, and then answers 20 a second from each address (each /64 for
   IPv6).
-- It keeps 4096 peers, or up to 65,536 if its owner says so (`Node.set_room`). When the table is full, a stranger makes room by pushing out one that never finished its
+- It keeps 4096 peers, or up to 65,536 if its administrator says so (`Node.set_room`). When the table is full, a stranger makes room by pushing out one that never finished its
   handshake, or the quietest one from the address that holds the most places. Hearts, members and controllers stay. A look at the whole table picks 64 at once, so
   that a full heart does not look at everybody for each stranger. Whoever speaks after that look stays.
-- Nothing counts from an address that the owner has blocked (`core/hearts/blocked.blood`): at most 1024 ranges, sorted, so that a packet costs a few comparisons.
+- Nothing counts from an address that an administrator has blocked (`core/hearts/blocked.blood`): at most 1024 ranges, sorted, so that a packet costs a few comparisons.
 - Strangers in an open network: one revision every 3 s, and a part of the places for each origin. See [Strangers](#strangers-in-an-open-network).
 - Probes to endpoints a peer only named: 160 at once, then 5 a second for each peer.
 - WHOIS_OK, NET_PART and VESSEL, which are longer than their question: 300 at once, then 30 a second for each peer.
@@ -519,7 +519,7 @@ Limits on what others can make a node do:
 ### Hearts over TCP
 
 Where UDP is blocked, a node talks to its hearts over TCP (`core/paths/streams.blood` decides when, `node/net/tcp.blood` has the
-sockets). A heart listens on TCP on the port it has for UDP, and on more if its owner says so. A node tries both that port
+sockets). A heart listens on TCP on the port it has for UDP, and on more if its administrator says so. A node tries both that port
 and 443 for each endpoint of a heart, because a vessel has no place for TCP ports. In the stream each packet is
 
     length u16be (1..2048) | what a UDP datagram would hold
@@ -592,15 +592,15 @@ then be direct, if one of them maps ports.
 
 ### Interfaces to leave alone
 
-The user can name interfaces by the start of their names. Their addresses are not offered to peers, nothing goes to an
+An administrator can name interfaces by the start of their names. Their addresses are not offered to peers, nothing goes to an
 endpoint in their subnets, and a datagram from there is dropped. Link-local addresses are the exception, as every
 interface has the same. The main socket is not bound to an interface, so if the default route itself leads through such
 an interface, packets for the rest of the world still go there.
 
 ### Vessels
 
-A **vessel** is a signed list of hearts. The **aorta** is the set everybody uses, and an **artery** is an extra set that a
-user makes and that nodes are *grafted* to. The hearts of an artery are used beside those of the aorta, and [before them](#3-paths).
+A **vessel** is a signed list of hearts. The **aorta** is the one that a node starts with, mostly the common one that comes with Vein. An **artery** is one
+more that somebody makes and that nodes are *grafted* to. The hearts of an artery are used beside those of the aorta, and [before them](#3-paths).
 
     vessel = body || signature[7984] by the key `signer` with the context "vein vessel v2" over body. See [Identity](#1-identity)
     body   = version u8 (2) | type u8 (1 aorta, 127 artery) | id addr[10] | timestamp u64be (Unix ms, not 0)
@@ -700,7 +700,7 @@ to write each piece. A value of another length or form than here is refused. A n
     route = target ip[16] | prefix u8 | has_via u8 (0 or 1) | via ip[16] (zeros without one)
 
 Section 5 has the rule. To add a field: take the next free number of that table, with the bit if a node that skips the field would be less
-safe than its owner thinks, and write it down here. One with the bit also goes into `core/network/known.blood`. No number is used both with and without the bit.
+safe than its administrator thinks, and write it down here. One with the bit also goes into `core/network/known.blood`. No number is used both with and without the bit.
 
 **What a node does not know and must:**
 
@@ -929,7 +929,7 @@ stays in memory until the network is saved for another reason, or a day has pass
 ### What a machine says about itself
 
 NAME, SYSTEM and VEIN in a NET_HELLO are a **claim**: whoever knows a network ID can send any. A field that is missing changes
-nothing, an empty one takes back what was said, and one that is too long or not UTF-8 counts as empty. A machine whose user wants
+nothing, an empty one takes back what was said, and one that is too long or not UTF-8 counts as empty. A machine whose administrator wants
 nothing said sends all three empty.
 
 - The claim is kept beside the name that the operator gave (`Applicant.claim` and `Applicant.name`), and never becomes that by itself.
@@ -954,7 +954,7 @@ changes nothing that was said before.
 
 **Forwarding.** Whether a route works depends on the member at its `via`, and only that one knows whether its system forwards. So a member
 says it if a route of the config leads through it, for IPv4 and IPv6 each. All others say nothing, and so does one that cannot read the
-setting, or whose owner set `"reports": false`. It is one bit about a job that the operator gave to that machine, so nobody is asked first.
+setting, or whose administrator set `"reports": false`. It is one bit about a job that the operator gave to that machine, so nobody is asked first.
 
 - A report goes out when the answer changes, with each new config, at the start of each session with the controller, and every 60 s.
   Nothing confirms it: one that got lost is followed by the next.
@@ -1029,7 +1029,7 @@ member, only while the network asks, and at most every 10 s. In it only other me
 answered. One counts for 180 s. It goes when the member is put out or the network does not ask any more.
 
 A pair can be named by both ends, and they may disagree: each side decides for itself which path it uses, and they report at different times. So the API and the page show
-what each of the two says. If only one has spoken, the other side is *not known*. That is so for an older version, for a machine whose owner
+what each of the two says. If only one has spoken, the other side is *not known*. That is so for an older version, for a machine whose administrator
 refuses, and for one that has left the other out.
 
 It is for people, like FORWARDING. A member can lie about its own side, and nothing follows from it.
@@ -1305,7 +1305,7 @@ A program that sends to 255.255.255.255 or to a multicast group and names no int
 Windows the one with the lowest metric, on Linux the one that a route leads to. That is the LAN, on purpose. With `preferForGames`, which
 the user of the machine sets for one network, it is ours: on Windows the metric is 1 and not 100, and on Linux there are routes for
 255.255.255.255/32 and 224.0.0.0/4. The switch copies nothing, so nothing can loop or come twice. A program that is bound to an address
-of a card goes on using that card, as the node itself does when it looks for the router by SSDP.
+of a network card goes on using that one, as the node itself does when it looks for the router by SSDP.
 
 ### Waking a machine that sleeps
 
@@ -1313,7 +1313,7 @@ A network card wakes its machine when it sees a magic packet: six bytes of 0xff 
 somebody who is awake on that LAN can put it there (`core/switch/wake.blood`). There are two ways:
 
 - **Through a member on that LAN.** The node that wants it sends WAKE, once a second until there is an answer and for 12 s at most, and
-  only to a peer whose HELLO has the field WAKE. The one that is asked does it if its owner has allowed it for that network
+  only to a peer whose HELLO has the field WAKE. The one that is asked does it if somebody there has allowed it for that network
   (`allowWake`, off by default), if the sender is a member of it by the signed list, and within the limits of section 3. A member hears
   why not. Anybody else hears nothing. It sends the packet by UDP to port 9 of the broadcast address of each LAN on which the machine
   has an IPv4 address, without those of Vein and those on interfaces to leave alone. If both are on several networks, each is tried until
@@ -1438,7 +1438,7 @@ its MTU is higher. A packet longer than the MTU goes in two pieces (`core/switch
 
 - Piece 0 has the first half of the frame, rounded up, and piece 1 the rest. With an Ethernet header and two VLAN tags a frame has at most
   1522 bytes, so a piece has at most 761 and is shorter than the longest frame that goes whole.
-- `number` counts the long frames to one peer. Both pieces go through the same session and the same way, over one card and through one
+- `number` counts the long frames to one peer. Both pieces go through the same session and the same way, over one network card and through one
   heart if there is any, one right after the other. Each is encrypted
   and checked by itself, and nobody without the keys gets anything into the memory for pieces.
 - The receiver has 16 places for each peer. A frame uses place `number` mod 16. A piece fits the one that waits there if session, tag,
@@ -1932,8 +1932,8 @@ not due does something.
   started. (It does wait for the disk when a network changes.) The local API is in API.md. It
   has room for 32 clients. A client has 5 s to send its request, however fast it sends, and 30 s to read the answer.
 - `places.blood` decides who gets those places. When all are taken, the client that has kept the node waiting longest without
-  showing a token makes room. Guests are clients with the token of the controller or of users, and all that come through the gate. While they
-  read an answer they get 24 places, and one more pushes out the one that has been reading longest. So the owner of the
+  showing a token makes room. Clients with the token of the controller or of users, and all that come through the gate, get 24 places while
+  they read an answer, and one more pushes out the one that has been reading longest. So an administrator of the
   machine gets in, however many of them do not read. A program on the same machine that asks for long lists without a
   pause can still keep the node busy.
 - `fitter.blood` is the second thread. It makes, sets up and removes interfaces, one job after the other, because that
@@ -1953,7 +1953,7 @@ not due does something.
 - `wake.blood` sends the magic packet on the machine's LANs, remembers the names that people give to MAC addresses in `machines.json`, and
   has `vein wake`.
 - `remembered.blood` keeps where members were last reached, in `places.json`.
-- `blocked.blood` keeps the ranges that the owner has blocked in `blocked.json`, and has `vein block`, `vein unblock` and `vein blocked`.
+- `blocked.blood` keeps the ranges that an administrator has blocked in `blocked.json`, and has `vein block`, `vein unblock` and `vein blocked`.
 - `console_rights.blood` says what an admin of single networks may ask of the node, and cuts out of the answers what is about others. What it does not name is refused, so a new
   path of the API is closed to them until somebody opens it there.
 - `tickets.blood` makes invites with a ticket, lists them, and says what came of one.

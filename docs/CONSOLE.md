@@ -87,7 +87,7 @@ These may be in `.env`, or in the environment:
 
 **Copies.** On another machine, not on the controller, run `vein copy init`. It writes `copy.key`. Keep that secret, and where you find it in some years. Then name the public key that it prints
 where the controller runs: `docker compose exec node vein copy key age1...`, or `sudo vein copy key age1...` without the container. The page cannot do that, since whoever names the key can read the copies, and an admin of the page
-is not always the owner of the machine. From then on the controller makes a copy every 24 hours, encrypted for that key, and keeps the last seven. It cannot read them itself.
+is not always an administrator of the machine. From then on the controller makes a copy every 24 hours, encrypted for that key, and keeps the last seven. It cannot read them itself.
 
 - **Take them elsewhere.** They are in `/var/lib/vein/copies`, on the same disk as the controller. Download them on the page, copy the directory, or put `"copyDirectory": "/mnt/nas/vein"` into `vein.conf`, which has to be a place that the container sees.
 - `vein copy` says when the last one was made, `vein copy now` makes one, and `vein copy every 6` changes how often. If one fails, the page and `vein status` say so.

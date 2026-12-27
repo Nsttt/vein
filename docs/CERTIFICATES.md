@@ -1,7 +1,7 @@
 # Certificates: why a network's config comes in pieces, and what comes next
 
 [SPEC.md](SPEC.md#4-networks) has the format, byte by byte. This is about the reasons, about how to add something, about how a network
-gets another controller, how members pass its config on, what a spare for the controller is, and about a step that is not built yet.
+gets another controller, how members pass its config on, how to replace a controller, and about a step that is not built yet.
 
 Up to config version 2 the controller signed one file with the settings and every member in it. Version 3 cuts that file into pieces: a
 **charter** with the settings, a **certificate** for each member, and a **head** that says which of them count now. Everybody still holds all
@@ -29,7 +29,7 @@ The numbers leave out what packets add. The first fetch got bigger, mostly by a 
 member pays it when it joins, and again when it missed something that the controller does not remember any more: that forgets what changed
 when it restarts, and keeps the last 1024 changes.
 
-**Version 4 leaves older ones behind.** Vein 0.1 does not talk to it, and addresses cover more keys, so every machine gets a new one. Networks have to be made and joined again. Before 1.0.0 that may happen once more.
+**Version 4 leaves older ones behind.** Vein 0.1 does not talk to it, and addresses cover more keys, so every machine gets a new one. Networks have to be made and joined again. Before 1.0.0 that may happen again.
 
 ## Why not ZeroTier's certificates as they are
 
@@ -45,7 +45,7 @@ somebody out needs no list of revoked certificates and no dates: the next head l
 
 ## Adding a field
 
-Ask: *is a node that skips this less safe than its owner thinks?* If so, the kind gets the highest bit, and a node that does not know it turns
+Ask: *is a node that skips this less safe than its administrator thinks?* If so, the kind gets the highest bit, and a node that does not know it turns
 the network off, or leaves that one member alone. If not, it gets no bit, and older nodes go on without it. Then take the next free number of
 the table in SPEC.md, write it down there, and add it to `lab/vectors/identity_wire.py`, which writes the same bytes without our code.
 
@@ -75,7 +75,7 @@ The ID of a network starts with the address of its first controller, and that ad
 that was stolen or lost means a new network, and every machine has to join again. A **handover** gives the network a new controller with a key of
 its own, under the same ID.
 
-It takes a third key, the **handover key**. The charter names it, and its owner keeps it off the controller, like `artery.json` stays off the
+It takes a third key, the **handover key**. The charter names it, and the operator keeps it off the controller, like `artery.json` stays off the
 hearts. It signs one thing only: who the controller is from now on. It cannot sign a config.
 
 ### What is signed
@@ -100,7 +100,7 @@ off during two of them needs both. Each node keeps the last 64.
 **Who brings it does not matter.** Everything in it is checked by itself. So [members pass it on](#members-pass-it-on).
 
 **The first key that a member hears of stays.** If it took each new one that the charter names, whoever steals the controller's key could name their own,
-and the owner's key would be worth nothing. So the key changes only with a handover. The controller refuses to name another one, and a member
+and the operator's key would be worth nothing. So the key changes only with a handover. The controller refuses to name another one, and a member
 that sees another one in a charter goes on with the first and says so in `problems`. That means a handover key that is lost cannot be replaced. The network
 goes on without one, as every network did before.
 
@@ -108,7 +108,7 @@ goes on without one, as every network did before.
 
 - **A false one** is not signed by the key that the member wrote down. The old controller cannot make one, nor can a heart or a member.
 - **An old one** has a number that has been used. One for another network has another ID in it.
-- **Two different ones with one number,** both with good signatures, mean that the owner made a mistake or that the handover key was stolen. A member stays with
+- **Two different ones with one number,** both with good signatures, mean that the operator made a mistake or that the handover key was stolen. A member stays with
   the first that it got and says so in `problems`, as with two heads. If `next` is the same key in both, a further handover with the next number brings everybody
   together again: it follows from either of the two. That is why `vein handover sign` names the same key again, unless it is given another one.
 
@@ -124,7 +124,7 @@ It has to be on the network before. Members answer only machines that they know,
 members, their names, addresses and rights. It makes a network out of that, signs all of it with its own key, and saves it before anybody hears of it.
 
 What only the old controller knew is not in there: notes, machines that were expected or ignored, those that were put out, and
-whether the network was open. So it starts closed, and nobody who was put out gets back in by asking.
+whether the network was open. So it starts private, and nobody who was put out gets back in by asking.
 
 Then it calls every member and sends the handover. A member that follows asks it for the config, and that is how it knows. It goes on calling the
 others, each once a minute at most and two a second in all, and after an hour every five minutes. So a member that was off hears it soon after it comes back.
@@ -133,10 +133,10 @@ others, each once a minute at most and two a second in all, and after an hour ev
 
 - **Members that have followed** take nothing from the old one.
 - **The others** go on with the old one until the new one has reached them.
-- **The old one, if it is still its owner's,** gets the handover from the new one. It checks it like a member, stops being the controller, and keeps the settings
+- **The old one, if the operator still has it,** gets the handover from the new one. It checks it like a member, stops being the controller, and keeps the settings
   in a file. To whoever still asks it, it answers with the handover. That also leads there who has only the ID of the network.
 - **The old one, if it is a thief's,** goes on. It can still tell those who have not heard of the handover whatever it wants. It can put the new controller and all others
-  out of their list, and then such a member does not answer when the new one calls. There the owner of the machine has to leave the network and join it again
+  out of their list, and then such a member does not answer when the new one calls. There somebody has to leave the network and join it again
   with a new invite. The same is so for members that the thief has put out before the handover. So hand over soon.
 
 If the old controller is on the network itself, it stays a member after the handover. If its key was stolen, put it out.
@@ -268,7 +268,7 @@ one packet of 336 bytes for one certificate, and 279 KB for everything, without 
 
 An older member neither says nor hears any of this. It goes on with the controller alone.
 
-## A spare for the controller
+## Replace a controller
 
 There are two ways to replace a controller, for two different accidents:
 
@@ -309,13 +309,13 @@ After a copy was put back, somebody may switch the old one on again. Members tak
 
 If the old one changes something before any member has asked it, its revision is the higher one for a moment. Then the new one stops and says so. So a change can lose, but not without a word.
 
-**A spare from an old copy that hears of nobody** cannot know what is missing. Its status and its page say from when the copy is, until the first member has said that it knows nothing newer.
+**A controller from an old copy that hears of nobody** cannot know what is missing. Its status and its page say from when the copy is, until the first member has said that it knows nothing newer.
 
 A member with a Vein from before this cannot show the head. The controller asks five times in each session, and then answers as it always did. So update the members before you count on this.
 
 ## Later: networks where members do not hold everything
 
-For more than 1024 members, or for members that should not see each other. A member then shows its certificate when it opens a session. That is
+For more than 1024 members, or for members that should not see each other. It waits [until somebody needs it](adr/0002-every-member-has-the-full-list.md). A member then shows its certificate when it opens a session. That is
 why each certificate has a signature of its own already, which nothing checks today: the head vouches for all of them.
 
 This needs a design of its own. It has to answer:

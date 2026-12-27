@@ -57,7 +57,7 @@ So whoever knows the address of a node can ask whether it is there now.
 | Between which two it passes something on | in memory: only the last one that each client wrote to | as above |
 | From which address how much came, for the [limits](SPEC.md#3-paths) | in memory | two seconds |
 | How many clients there are, how much was passed on, dropped and refused | in memory: totals without anybody's address | until it stops |
-| The ranges that its owner has blocked | on the disk: `blocked.json` | until the owner takes them away |
+| The ranges that an administrator has blocked | on the disk: `blocked.json` | until an administrator takes them away |
 | Anything about a client | on the disk | **nothing is written** |
 | Clients in its log | | **none**, at any time |
 

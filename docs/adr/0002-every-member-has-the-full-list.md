@@ -1,0 +1,14 @@
+# Every member has the full list of members, up to 1024
+
+Each member of a network holds the certificates of all others, so everybody sees everybody, and a network has at most 1024 members. In return a member knows without asking
+who belongs, who has which IP address and who was put out, also while the controller is off. That fits small teams, and Vein 1.0 stays with it.
+
+Networks with more members, or with members that do not see each other, wait until somebody needs one. They need
+[a design of their own](../CERTIFICATES.md#later-networks-where-members-do-not-hold-everything), and nothing is to be built ahead for them. One thing was: each certificate
+has a signature of its own, for the day when a member has to prove alone that it belongs. Nothing checks it, since the head vouches for all certificates, so it goes.
+
+## Considered options
+
+- **Keep the limit, and change the format now so that larger networks fit in later.** We would guess what they need, and carry it along until then.
+- **Certificates that members show each other,** as ZeroTier has them. Then putting somebody out needs a list of its own that reaches everybody, or certificates that
+  end all the time.
