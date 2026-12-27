@@ -128,7 +128,7 @@ abstract class Screen extends Activity {
         tell(a -> { if (!a.good) failed(n, a); else if (!yes) stopIfIdle(); }, "switch", n.id, yes ? "on" : "off");
     }
 
-    private void failed(Status.Net n, Node.Answer a) { ask("“" + n.name + "” did not change", a.text, null, null); }
+    private void failed(Status.Net n, Node.Answer a) { ask("Could not change “" + n.name + "”", a.text, null, null); }
 
     /** Stops Vein if no network is on any more. It would only cost battery. */
     final void stopIfIdle() {
@@ -186,7 +186,7 @@ abstract class Screen extends Activity {
 
     /** The user did not want a VPN, or another one is always on, and then Android does not even ask. */
     void refused() {
-        ask("Vein stays off", "Without your consent Android gives Vein no network. If it did not ask you, another VPN is set to be always on: look in the settings of Android under VPN.", null, null);
+        ask("Vein stays off", "Vein needs your permission to be the VPN of this phone. If Android did not ask you, another app is set as the always-on VPN. You can change that in the settings of Android, under VPN.", null, null);
     }
 
     /** Runs a command of `vein`, and hands on how it ended. */

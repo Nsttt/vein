@@ -17,13 +17,13 @@ public final class Main extends Screen {
             line(0);
         }
         put(button("Join a network", s.networks.isEmpty(), () -> startActivity(new Intent(this, Join.class))), 24);
-        if (!s.slow.isEmpty()) put(words("Slower than it could be", 19, R.color.ink, true), 32);
+        if (!s.slow.isEmpty()) put(words("Slow connections", 19, R.color.ink, true), 32);
         for (String w : s.slow) put(words(w, 15, R.color.soft, false), 8);
         put(words("This phone", 19, R.color.ink, true), 32);
         if (!s.address.isEmpty()) {
-            row("Its address in Vein", s.address + " · tap to copy", false, () -> copy(s.address));
+            row("Address", s.address + " · tap to copy", false, () -> copy(s.address));
             line(0);
         }
-        row("What Vein did", "The log, for when something does not work", false, () -> startActivity(new Intent(this, Log.class)));
+        row("Log", "For when something does not work", false, () -> startActivity(new Intent(this, Log.class)));
     }
 }

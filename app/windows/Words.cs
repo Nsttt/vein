@@ -63,9 +63,9 @@ static class Words {
         if (v.Slow.Count > 0) menu.Add(Entry.Line);
         if (v.Machines.Count > 0) menu.Add(new Entry { Text = "&Wake a machine", Inside = v.Machines.Select(m => new Entry { Text = Label(m), Do = () => d.Wake(m) }).ToList() });
         menu.Add(new Entry { Text = "&Join a network…", Do = d.Join });
-        if (v.Address.Length > 0) menu.Add(new Entry { Text = "&Copy the address of this machine", Do = () => d.Copy(v.Address) });
-        menu.Add(new Entry { Text = "&Open the page of your networks" + (hasPage ? "" : "…"), Do = d.OpenPage });
-        if (hasPage) menu.Add(new Entry { Text = "C&hange where that page is…", Do = d.ChangePage });
+        if (v.Address.Length > 0) menu.Add(new Entry { Text = "&Copy this machine's address", Do = () => d.Copy(v.Address) });
+        menu.Add(new Entry { Text = "&Open the console" + (hasPage ? "" : "…"), Do = d.OpenPage });
+        if (hasPage) menu.Add(new Entry { Text = "C&hange the console address…", Do = d.ChangePage });
         menu.Add(Entry.Line);
         menu.Add(new Entry { Text = "&Quit", Do = d.Quit });
         return menu;
@@ -79,10 +79,10 @@ static class Words {
         foreach (var a in n.Addresses) menu.Add(new Entry { Text = "Copy " + Label(a), Do = () => d.Copy(a) });
         menu.Add(Entry.Line);
         Action<string, string, bool> setting = (text, name, on) => menu.Add(new Entry { Text = text, Ticked = on, Do = () => d.Set(n, name, !on) });
-        setting("Set an &address and routes in private ranges", "allowManaged", n.AllowManaged);
-        setting("Also use ranges on the &public internet", "allowGlobal", n.AllowGlobal);
+        setting("Assign an &address and private routes", "allowManaged", n.AllowManaged);
+        setting("Use &public IP ranges", "allowGlobal", n.AllowGlobal);
         setting("Send all &internet traffic through the network", "allowDefault", n.AllowDefault);
-        setting("Look up &names of the network", "allowDNS", n.AllowDns);
+        setting("Use the network's D&NS names", "allowDNS", n.AllowDns);
         setting("Prefer this network for &games", "preferForGames", n.ForGames);
         menu.Add(Entry.Line);
         menu.Add(new Entry { Text = "&Leave…", Do = () => d.LeaveNetwork(n) });
@@ -91,13 +91,13 @@ static class Words {
 
     /// <summary>What turning a setting on means, or null if it needs no question.</summary>
     public static string Question(Network n, string setting) {
-        const string all = "\n\nThis counts for everybody who uses this machine.";
-        if (setting == "allowDefault") return "Send all internet traffic of this machine through " + Title(n) + "?\n\nThe machine at the other end then sees where your traffic goes." + all;
-        if (setting == "allowGlobal") return "Let " + Title(n) + " also use ranges on the public internet?\n\nWhoever runs the network could then draw in traffic for public addresses they pick." + all;
+        const string all = "\n\nThis applies to everybody who uses this machine.";
+        if (setting == "allowDefault") return "Send all internet traffic of this machine through " + Title(n) + "?\n\nThe machine at the other end can then see where your traffic goes." + all;
+        if (setting == "allowGlobal") return "Let " + Title(n) + " use public IP ranges?\n\nWhoever runs the network can then pick public addresses, and your traffic to them goes through the network." + all;
         return null;
     }
 
-    public static string LeaveQuestion(Network n) { return "Leave " + Title(n) + "?\n\nThis machine loses its address there. To join again you need an invite, or the ID of the network: " + Seen(n.Id); }
+    public static string LeaveQuestion(Network n) { return "Leave " + Title(n) + "?\n\nThis machine is then no longer on the network, for everybody who uses it. To come back, join again with an invite or the network ID: " + Seen(n.Id); }
 
     /// <summary>The name of a network, which somebody else picked, on one line and not too long.</summary>
     public static string Title(Network n) { return Short(Seen(n.Name), 40); }

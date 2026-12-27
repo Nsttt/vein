@@ -18,8 +18,8 @@ public final class Log extends Screen {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        put(head("What Vein did"), 0);
-        put(words("It names your networks and the addresses of other machines, so think about whom you show it to.", 17, R.color.soft, false), 8);
+        put(head("Log"), 0);
+        put(words("It has the names of your networks and the addresses of other machines, so be careful who you share it with.", 17, R.color.soft, false), 8);
         String text = end();
         put(button("Copy", false, () -> copy(text)), 16);
         TextView t = words(text.isEmpty() ? "Nothing yet." : text, 13, R.color.ink, false);

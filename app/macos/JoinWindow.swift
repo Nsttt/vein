@@ -23,7 +23,7 @@ final class JoinWindow: NSObject, NSTextViewDelegate {
         // An app without a Dock icon has no other way back to a window that is on another space.
         window.collectionBehavior = .moveToActiveSpace
 
-        let label = words("Invite, or the ID of a network")
+        let label = words("Invite or network ID")
         field.isRichText = false
         field.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         field.textContainerInset = NSSize(width: 3, height: 5)
@@ -45,7 +45,7 @@ final class JoinWindow: NSObject, NSTextViewDelegate {
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
 
-        let about = words("The network picks the address that this machine gets there. A private network also has to approve the machine before it is connected.", small: true)
+        let about = words("The network gives this machine an IP address. If the network is private, whoever runs it has to approve this machine first.", small: true)
         let sign = NSImageView(image: NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: "Error")!)
         sign.contentTintColor = .systemRed
         sign.setContentHuggingPriority(.required, for: .horizontal)

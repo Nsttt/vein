@@ -24,7 +24,7 @@ What changes in Windows
   The program may receive UDP. With DNS allowed, a rule sends names in the network's domain to its name servers.
   The Start menu of all users gets "Vein", and HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run starts the app at login.
   uninstall.ps1 takes all of this back. C:\ProgramData\Vein with networks and keys, and C:\ProgramData\Vein App with who may
-  use the app, go only with -Purge. The address of the page that you gave to the app stays in HKCU\Software\Vein.
+  use the app, go only with -Purge. The console address that you gave to the app stays in HKCU\Software\Vein.
 
 The license
   Vein is free software under the MIT license: see doc\LICENSE.txt. doc\THIRD-PARTY.md has what others made.

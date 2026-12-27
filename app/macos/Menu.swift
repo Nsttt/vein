@@ -83,9 +83,9 @@ extension App {
         let address = status.address, page = UserDefaults.standard.string(forKey: Self.pageKey)
         if !status.machines.isEmpty { list.append(Entry(title: "Wake a machine", submenu: status.machines.map { name in Entry(title: plain(name, 63), run: { self.wake(name) }) })) }
         list.append(Entry(title: "Join a network…", run: { self.join.show() }))
-        list.append(Entry(title: "Copy the address of this machine", run: address.isEmpty ? nil : { putOnClipboard(address) }))
-        list.append(Entry(title: page == nil ? "Open the page of your networks…" : "Open the page of your networks", run: { self.openPage() }))
-        if page != nil { list.append(Entry(title: "Change the address of that page…", run: { self.askPage() })) }
+        list.append(Entry(title: "Copy this machine's address", run: address.isEmpty ? nil : { putOnClipboard(address) }))
+        list.append(Entry(title: page == nil ? "Open the console…" : "Open the console", run: { self.openPage() }))
+        if page != nil { list.append(Entry(title: "Change the console address…", run: { self.askPage() })) }
         list.append(.line)
         list.append(Entry(title: "Quit", run: { NSApp.terminate(nil) }))
         return list

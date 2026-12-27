@@ -79,14 +79,14 @@ nonisolated struct Setting: Sendable {
     var question = "", meaning = ""
 
     static let all = [
-        Setting(name: "allowManaged", label: "Set an address and routes in private ranges"),
-        Setting(name: "allowGlobal", label: "Also use ranges on the public internet",
-                question: "Let NAME use ranges on the public internet?",
-                meaning: "Whoever runs the network can then draw in traffic for public addresses they pick."),
+        Setting(name: "allowManaged", label: "Assign an address and private routes"),
+        Setting(name: "allowGlobal", label: "Use public IP ranges",
+                question: "Let NAME use public IP ranges?",
+                meaning: "Whoever runs the network can then pick public addresses, and your traffic to them goes through the network."),
         Setting(name: "allowDefault", label: "Send all internet traffic through the network",
                 question: "Send all internet traffic through NAME?",
-                meaning: "The machine at the other end then sees where your traffic goes."),
-        Setting(name: "allowDNS", label: "Look up names of the network"),
+                meaning: "The machine at the other end can then see where your traffic goes."),
+        Setting(name: "allowDNS", label: "Use the network's DNS names"),
     ]
 }
 
@@ -172,7 +172,7 @@ final class Watcher {
         spoke = false
         do { try p.run() } catch {
             out.fileHandleForReading.readabilityHandler = nil
-            tell(Status(state: "off", line: "Vein is not installed", help: "There is no program \(program.path). Install Vein again."))
+            tell(Status(state: "off", line: "Vein is not installed", help: "\(program.path) is missing. Install Vein again."))
             return again()
         }
         child = p
@@ -216,7 +216,7 @@ final class Watcher {
         child = nil
         signs += 1
         // One that worked until now most likely works again in a moment, so that is not worth a word.
-        if !spoke { tell(Status(state: "off", line: "Vein does not answer", help: "This app asks again every few seconds. If that does not help, restart the machine.")) }
+        if !spoke { tell(Status(state: "off", line: "Vein does not answer", help: "This app tries again every few seconds. If that does not help, restart the machine.")) }
         again()
     }
 

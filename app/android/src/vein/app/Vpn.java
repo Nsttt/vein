@@ -87,7 +87,7 @@ public final class Vpn extends VpnService {
         show();
         // The user has to have agreed. Somebody else may have the place now.
         if (prepare(this) != null) {
-            trouble = "Another app has the place of the VPN, or you have not allowed Vein to use it.";
+            trouble = "Another app is the VPN of this phone, or Vein does not have your permission to be it.";
             end();
             return START_NOT_STICKY;
         }
@@ -97,7 +97,7 @@ public final class Vpn extends VpnService {
 
     /** Another VPN took over, or the user has put this one out. */
     @Override public void onRevoke() {
-        trouble = "Android has turned Vein off, since another VPN is on or you have put it out in the settings.";
+        trouble = "Android turned Vein off, because another VPN is on or you turned Vein off in the settings.";
         keep(this, false);
         end();
     }
@@ -153,7 +153,7 @@ public final class Vpn extends VpnService {
             android.os.Process.killProcess(android.os.Process.myPid());
         }
         if (stopping) return;
-        trouble = "Vein has stopped by itself. The log says why.";
+        trouble = "Vein stopped unexpectedly. The log says why.";
         getMainExecutor().execute(this::end);
     }
 
@@ -224,7 +224,7 @@ public final class Vpn extends VpnService {
             if (made == null) return answer.put("problem", "Android does not let Vein be the VPN of this phone. Turn Vein off and on again");
             return answer.put("fd", made.detachFd());
         } catch (IllegalArgumentException | IllegalStateException | SecurityException | PackageManager.NameNotFoundException e) {
-            return answer.put("problem", "Android refused it: " + e.getMessage());
+            return answer.put("problem", "Android refused to set up the VPN: " + e.getMessage());
         }
     }
 

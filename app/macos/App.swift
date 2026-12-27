@@ -71,20 +71,20 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func change(_ s: Setting, of n: Status.Network, to on: Bool) {
         let name = "“\(plain(n.name))”"
         if on && !s.question.isEmpty {
-            guard ask(s.question.replacing("NAME", with: name), "\(s.meaning) This counts for everybody who uses this machine.", yes: "Turn on") else { return }
+            guard ask(s.question.replacing("NAME", with: name), "\(s.meaning) This applies to everybody who uses this machine.", yes: "Turn on") else { return }
         }
-        tellVein(["set", n.id, "\(s.name)=\(on ? 1 : 0)"], or: "The setting of \(name) did not change")
+        tellVein(["set", n.id, "\(s.name)=\(on ? 1 : 0)"], or: "Could not change the setting of \(name)")
     }
 
     /// Turns it off without leaving it, or on again. Nothing is lost that way, so this asks nothing.
     func turn(_ n: Status.Network, on: Bool) {
-        tellVein(["set", n.id, "on=\(on ? 1 : 0)"], or: "“\(plain(n.name))” was not turned \(on ? "on" : "off")")
+        tellVein(["set", n.id, "on=\(on ? 1 : 0)"], or: "Could not turn \(on ? "on" : "off") “\(plain(n.name))”")
     }
 
     func leave(_ n: Status.Network) {
         let name = "“\(plain(n.name))”"
-        guard ask("Leave \(name)?", "This machine is then no longer on that network, for everybody who uses it. To come back, join with an invite or with the ID of the network, \(plain(n.id)).", yes: "Leave") else { return }
-        tellVein(["leave", n.id], or: "This machine is still on \(name)")
+        guard ask("Leave \(name)?", "This machine is then no longer on the network, for everybody who uses it. To come back, join again with an invite or the network ID: \(plain(n.id))", yes: "Leave") else { return }
+        tellVein(["leave", n.id], or: "Could not leave \(name)")
     }
 
     private func tellVein(_ words: [String], or title: String) {
@@ -98,7 +98,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func wake(_ name: String) {
         Task {
             let o = await runVein(["wake", name])
-            tell(o.good ? "“\(plain(name))” should wake up now" : "“\(plain(name))” was not woken", o.text)
+            tell(o.good ? "“\(plain(name))” should wake up now" : "Could not wake “\(plain(name))”", o.text)
         }
     }
 
@@ -122,15 +122,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func askPage() {
         let field = NSTextField(string: UserDefaults.standard.string(forKey: Self.pageKey) ?? "http://localhost:9798")
         field.frame = NSRect(x: 0, y: 0, width: 300, height: 24)
-        field.setAccessibilityLabel("Address of the page")
-        var about = "It is the address of your container, as you type it in a browser."
-        while ask("Where is the page of your networks?", about, yes: "Open", field: field) {
+        field.setAccessibilityLabel("Console address")
+        var about = "The console is the web page where you manage your networks. Enter its address as you would in a browser."
+        while ask("Where is your console?", about, yes: "Open", field: field) {
             if let url = pageURL(field.stringValue) {
                 UserDefaults.standard.set(url.absoluteString, forKey: Self.pageKey)
                 browse(url)
                 return
             }
-            about = "That is not the address of a page. It has to start with http:// or https://, such as http://localhost:9798."
+            about = "This is not a web address. It has to start with http:// or https://, such as http://localhost:9798."
         }
     }
 

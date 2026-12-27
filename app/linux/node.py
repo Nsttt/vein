@@ -137,7 +137,7 @@ class Node:
         try:
             self.child = Gio.Subprocess.new([self.program, "watch"], Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE)
         except GLib.Error:
-            self._say(State("off", "Vein is not installed", f"There is no program {clean(self.program)}. Install Vein again."))
+            self._say(State("off", "Vein is not installed", f"{clean(self.program)} is missing. Install Vein again."))
             self._wait(PAUSE, self._start)
             return
         self._wait(SILENCE, self.child.force_exit)
@@ -211,7 +211,7 @@ class Node:
                 done(None)
             else:
                 said = clean(said.strip().removeprefix("vein: "), 600)
-                done(said[:1].upper() + said[1:] or "Vein stopped without saying why.")
+                done(said[:1].upper() + said[1:] or "Vein did not say what went wrong.")
 
         child.communicate_async(None, None, ended)
 

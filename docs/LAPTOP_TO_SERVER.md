@@ -61,7 +61,7 @@ This invite is no secret. It only lets a machine ask, and you decide on the page
 
 ![The page says that one machine waits for approval, with its address and the button Allow.](pictures/laptop-waits.png)
 
-A network may not change how your laptop looks up names until you allow it. In the menu of Vein, open `work` and turn on *Look up names of the network*. Without the app, two commands do the same:
+A network may not change how your laptop looks up names until you allow it. In the menu of Vein, open `work` and turn on *Use the network's DNS names*. Without the app, two commands do the same:
 
 ```sh
 sudo vein join INVITE

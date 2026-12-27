@@ -111,7 +111,7 @@ static class Vein {
     public static string Reason(string error) {
         var text = error.Trim();
         if (text.StartsWith("vein: ", StringComparison.Ordinal)) text = text.Substring(6);
-        if (text.Length == 0) return "Vein failed and did not say why.";
+        if (text.Length == 0) return "Vein did not say what went wrong.";
         return char.ToUpperInvariant(text[0]) + text.Substring(1);
     }
 
@@ -173,13 +173,13 @@ sealed class Watch : IDisposable {
                     p.BeginErrorReadLine();
                     for (string line; (line = p.StandardOutput.ReadLine()) != null;) {
                         alarm.Change(Quiet, Timeout.Infinite);
-                        try { tell(View.Read(line)); } catch (SerializationException) { tell(View.Off("Vein says something that makes no sense", "Restart the machine after an update of Vein.")); }
+                        try { tell(View.Read(line)); } catch (SerializationException) { tell(View.Off("Vein gave an answer that cannot be read", "If Vein was just updated, restart the machine.")); }
                     }
                     Vein.End(p);
                 }
-                if (!done.WaitOne(0)) tell(View.Off("Vein does not answer", "The app asks again every few seconds."));
+                if (!done.WaitOne(0)) tell(View.Off("Vein does not answer", "This app tries again every few seconds. If that does not help, restart the machine."));
             } catch (Exception e) when (e is System.ComponentModel.Win32Exception || e is IOException || e is InvalidOperationException) {
-                tell(View.Off("Vein is not on this machine", "The app needs " + Vein.Program + ". Install Vein again."));
+                tell(View.Off("Vein is not installed", Vein.Program + " is missing. Install Vein again."));
             }
         } while (!done.WaitOne(Pause));
     }
