@@ -787,6 +787,8 @@ mutant('D25', 'path', 'take a frame that was still on its way for a peer that is
        'if !p.together && p.moved_at + p.rtt + vein.PATH_QUIET <= t { p.together = true }', 'p.together = true')
 mutant('D27', 'paths', 'go along to a card that the system does not use, just after we came from there',
        '!(n.peers[at].path.together && !lesser)', '!n.peers[at].path.together')
+mutant('D28', 'path', 'forget the places inside of our networks with a peer that we share none with any more',
+       '    p.candidates.clear()\n}', '    let _ = p.take_places()\n}')
 mutant('D26', 'engine', 'use a heart until the next tick though the second path answers',
        '    if direct && p.path.is_turning(now) { return .Some(Route.Direct(p.path.spare.at?)) }\n', '')
 mutant('D17', 'paths', 'let the two sides use different paths',
@@ -2122,6 +2124,8 @@ mutant('PQ25', 'noise', 'try only the first of several preshared keys',
        'mut empty)) is .Err(_) { continue }', 'mut empty)) is .Err(_) { break }')
 mutant('PQ37', 'engine', 'leave a controller without what we said before it knew where we are',
        'if n.networks[k].revision == 0 && n.networks[k].fetch.is_empty() { ask_controller(mut n, k, i, now, mut out) }', '')
+mutant('PQ56', 'seal_keys', 'keep the secrets of an answer when a peer goes',
+       '    x.drop_offer()\n    x.forget_answer()\n}', '    x.drop_offer()\n}')
 mutant('PQ34', 'tolls', 'drop key exchanges like everything long when others have filled the heart',
        '\n        || owed <= now + TOLL_BURST && is_exchange(bytes) && n.peers[at].dues.may_exchange(now)', '')
 mutant('PQ35', 'tolls', 'keep room for any number of packets as long as a key exchange',

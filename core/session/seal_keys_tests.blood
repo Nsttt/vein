@@ -68,6 +68,20 @@ test "one offer and one answer give both the same key, and an offer that comes a
     assert x.proven.key == [0; 32] && x.seed == [0; 64] && x.wrap == [0; 32]
 }
 
+test "whoever goes while an answer is not in use yet leaves nothing of it behind" {
+    let (a, b) = (person(1), person(2))
+    let (x, y) = (with_key_of(b), with_key_of(a))
+    let (dice, other) = (random(3), random(4))
+    let offer: [u8; 2272] = [0; 2272]
+    let answer: [u8; 2176] = [0; 2176]
+    assert x.offer(mut dice, DAWN, mut offer) && y.answer(mut other, b, a.public, x.number, offer, DAWN, mut answer)
+    assert x.seed != [0; 64] && x.wrap != [0; 32] && y.random != [0; 32] && y.random_back != [0; 32] && y.fresh.key != [0; 32]
+    x.wipe()
+    y.wipe()
+    assert x.seed == [0; 64] && x.wrap == [0; 32] && x.number == 0
+    assert y.random == [0; 32] && y.random_back == [0; 32] && y.fresh.key == [0; 32] && y.fresh.id == 0 && !y.again
+}
+
 test "a key without frames lasts an hour, and one with frames as long as a session" {
     let k = SealKey.new()
     assert k.ends() == std.u64.MAX && !k.is_good(0)

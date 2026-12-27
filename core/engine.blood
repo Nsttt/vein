@@ -2855,6 +2855,7 @@ priv fn first_home(n: Node, i: u64) -> Endpoint {
 priv fn change_role(mut n: Node, i: u64) {
     n.peers[i].post.start_over()
     n.peers[i].path.leave(false)
+    let _ = n.peers[i].path.take_places()
     n.peers[i].path.measure(0)
     n.peers[i].line.forget_trouble()
 }
