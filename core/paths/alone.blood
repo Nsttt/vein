@@ -31,7 +31,7 @@ pub struct Remembered {
 }
 
 /// Whether we remember where `p` was, and call it when we are alone.
-priv fn is_called(n: Node, p: Peer) -> bool { p.live && (p.shared || may_free_us(n, p)) && !p.heart && p.reached != 0 && p.last_direct is .Some(e) && !e.is_stream() }
+priv fn is_called(n: Node, p: Peer) -> bool { p.live && (p.net.shared || may_free_us(n, p)) && !p.heart && p.reached != 0 && p.last_direct is .Some(e) && !e.is_stream() }
 
 /// Where members were last reached directly, the latest first, for the caller to save. A heart has nothing to save: its clients come to it.
 pub fn Node.remembered(n: Node) -> Vec<Remembered> {
@@ -51,7 +51,7 @@ pub fn Node.remember(mut n: Node, list: [Remembered]) {
     for r in list {
         let .Some(i) = n.by_addr.get_cloned(r.who) else { continue }
         let at = i.to_u64()
-        if !(n.peers[at].shared || may_free_us(n, n.peers[at])) || n.peers[at].heart || n.peers[at].last_direct is .Some(_) || !may_probe(r.at) || is_overlay(n, r.at) { continue }
+        if !(n.peers[at].net.shared || may_free_us(n, n.peers[at])) || n.peers[at].heart || n.peers[at].last_direct is .Some(_) || !may_probe(r.at) || is_overlay(n, r.at) { continue }
         n.peers[at].last_direct = .Some(on_main(r.at))
         n.peers[at].reached = std.num.max(r.reached, 1)
     }
@@ -111,7 +111,7 @@ priv fn ask_for_aorta(mut n: Node, i: u32, now: Now, mut out: Outbox) {
 }
 
 /// Whether peer `i` and we may tell each other of a newer version of vessel `o` although neither is a heart.
-priv fn may_share(n: Node, i: u32, o: Graft) -> bool { o.kind is .Aorta && n.peers[i.to_u64()].shared }
+priv fn may_share(n: Node, i: u32, o: Graft) -> bool { o.kind is .Aorta && n.peers[i.to_u64()].net.shared }
 
 priv fn call(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let p = n.peers[i.to_u64()]

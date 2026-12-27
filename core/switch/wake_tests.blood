@@ -140,9 +140,9 @@ test "a question that comes twice wakes once, and is answered twice" {
     assert r.wakes.len() == 1
     send_it(mut r, 1)
     let at = peer_no(r, 2, 1).to_u64()
-    let (before, whole) = (r.nodes[2].peers[at].tx_bytes, r.nodes[2].peers[at].waked.whole)
+    let (before, whole) = (r.nodes[2].peers[at].tx_bytes, r.nodes[2].peers[at].net.waked.whole)
     tell(mut r, 1, 2, m)
-    assert r.wakes.len() == 1 && r.nodes[2].peers[at].tx_bytes > before && r.nodes[2].peers[at].waked.whole == whole
+    assert r.wakes.len() == 1 && r.nodes[2].peers[at].tx_bytes > before && r.nodes[2].peers[at].net.waked.whole == whole
 }
 
 test "one member has five machines woken at once, then one in ten seconds, and does not use up what others have" {

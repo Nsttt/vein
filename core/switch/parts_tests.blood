@@ -146,7 +146,7 @@ priv fn too_long_at(r: Rig, i: u64) -> u64 { r.nodes[i].network_infos()[0].drops
 test "a packet of a LAN goes in two pieces that fit any path, also through a heart, and one of the network's MTU in one" {
     for relayed in [false, true] {
         let r = talking_rig(2)
-        for i in [1u64, 2] { for p in 0..r.nodes[i].peers.len() { if r.nodes[i].peers[p].shared && relayed { r.nodes[i].peers[p].direct = .None } } }
+        for i in [1u64, 2] { for p in 0..r.nodes[i].peers.len() { if r.nodes[i].peers[p].net.shared && relayed { r.nodes[i].peers[p].direct = .None } } }
         for (size, datagrams) in [(1320u64, 1u64), (1321, 2), (1500, 2)] {
             r.sent.clear()
             r.taps.clear()

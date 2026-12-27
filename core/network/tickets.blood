@@ -15,9 +15,6 @@ pub const TICKET_DIGITS: u64 = 26
 pub const MAX_TICKETS: u64 = 64
 /// How long a ticket may be good, in hours: 90 days.
 pub const MAX_TICKET_HOURS: u64 = 2160
-/// What one peer may try: 5 at once, and then one every 10 seconds. Nobody guesses 128 bits, and this keeps the log and our time free.
-priv const TICKET_COST: u64 = 10 * SECOND
-priv const TICKET_BURST: u64 = 50 * SECOND
 
 /// A ticket as its controller keeps it.
 pub struct Ticket {
@@ -125,7 +122,7 @@ priv fn was_put_out(a: Applicant) -> bool { !a.authorized && a.v4 != 0 }
 /// Peer `i`, which is `who`, shows a ticket for hosted network `h`. Everybody hears of a new member, and the peer what came of it.
 priv fn hear_ticket(mut n: Node, i: u32, route: Route, h: u64, who: Public, secret: [u8], now: Now, mut out: Outbox) {
     let net = n.hosted[h].id
-    let says = if spend(mut n.peers[i.to_u64()].tickets, TICKET_COST, TICKET_BURST, now.mono) { take_ticket(mut n, h, who, secret, now, mut out) } else { TicketSays.Later }
+    let says = if n.peers[i.to_u64()].net.may_show_ticket(now.mono) { take_ticket(mut n, h, who, secret, now, mut out) } else { TicketSays.Later }
     n.message.clear()
     put_net_ticket(mut n.message, net, ticket_mark(net, secret), says)
     send_message(mut n, i, .Some(route), now, mut out)

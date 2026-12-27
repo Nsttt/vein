@@ -841,7 +841,7 @@ priv fn snapshot(r: Rig, i: u64) -> str {
     let s: str = ""
     for p in r.nodes[i].peers {
         s.push("${p.current} ${p.previous} ${p.next} ${p.pending} ${p.via} ${p.last_rx} ${p.direct_ack} ${p.backoff_until} ")
-        s.push("${p.shared} ${p.live} ${p.candidates.len()} ${p.waiting.len()} ")
+        s.push("${p.net.shared} ${p.live} ${p.candidates.len()} ${p.waiting.len()} ")
         s.push("${p.exchange.proven.id} ${p.exchange.fresh.id} ${p.exchange.number} ${p.exchange.answered} ")
         if p.direct is .Some(e) { s.push("${e.port} ${e.ip[12]}.${e.ip[13]}.${e.ip[14]}.${e.ip[15]}") }
         s.push("\n")
@@ -895,7 +895,7 @@ priv fn check_tables(n: Node) needs { std.test.Asserts } {
         for m in 0..w.peers.len() {
             if w.peers[m] == NONE { continue }
             let p = n.peers[w.peers[m].to_u64()]
-            assert p.live && p.shared && p.x == w.config[0].members[m].key.x && w.seats.get_cloned(w.peers[m]) == .Some(m.to_u32())
+            assert p.live && p.net.shared && p.x == w.config[0].members[m].key.x && w.seats.get_cloned(w.peers[m]) == .Some(m.to_u32())
         }
     }
 }

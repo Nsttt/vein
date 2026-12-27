@@ -192,7 +192,7 @@ priv fn obstacle(n: Node, i: u32, now: Now) -> Obstacle {
     if p.fit != .Ok { return .Versions }
     let up = usable(n, p.current, t)
     if up && route_to(n, i, t) is .Some(.Direct(_)) { return .Nothing }
-    if !p.shared { return .Stranger }
+    if !p.net.shared { return .Stranger }
     if !up {
         if !n.is_heart && !n.hearts.any({ r => heart_alive(n, r, t) }) { return .NoHeart }
         return if is_busy(n, i, t) { .Away } else { .Idle }
