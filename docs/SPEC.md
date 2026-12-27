@@ -1458,6 +1458,19 @@ the revision before fetches the head and at most 17,427 bytes of pieces, for as 
 Every signature here is public and must keep its name, order and types. Add private helpers freely. One file per
 module, with tests beside it in `*_tests.blood`.
 
+What the engine knows of a peer is not public, and is in parts. Only the name space of a part can write its fields, and everybody in the package can read them.
+[ADR 6](adr/0006-parts-that-the-compiler-keeps-apart.md) says why.
+
+| Name space | In `Peer` | File | What it is |
+|---|---|---|---|
+| `vein.session` | `line` | `core/session/line.blood` | the sessions, the handshakes that open them, signs of life, and what waits for a session |
+| | `exchange` | `core/session/seal_keys.blood` | how far the second key exchange is, and every secret of it |
+| `vein.paths` | `path` | `core/paths/path.blood` | the direct path, the second one, the heart to go through, and where the peer may be |
+| | `trace` | `core/paths/trace.blood` | what we remember of trying, for whoever asks why there is no direct path |
+| `vein.hearts` | `post` | `core/hearts/post.blood` | what the peer is to us as a heart or as the seed of an artery |
+| | `dues` | `core/hearts/dues.blood` | how much we still send, check or pass on because of it |
+| `vein.network` | `net` | `core/network/dealings.blood`, `core/network/twice.blood` | what it is to us because of networks |
+
 ### core/session/drbg.blood, `namespace vein`
 
     pub struct Drbg                                     // ChaCha20 keystream generator that rekeys itself
@@ -1705,7 +1718,7 @@ from one to another: a controller has one for each network, and so has a member.
     pub fn safe_subnet(c: NetConfig, a: Allow, u: Underlay) -> bool         // may the IPv4 address go on the interface?
     pub fn safe_routes(c: NetConfig, a: Allow, me: Addr, u: Underlay) -> Vec<IpRoute>   // what goes into the system
 
-### core/network/twice.blood, `namespace vein`
+### core/network/twice.blood, `namespace vein` and `vein.network`
 
     @derive(Copy) pub struct Twice { pub who: Addr, pub places: [Option<Endpoint>; 2] }     // `.None`: through a heart
     pub fn Node.used_twice(n: Node, now: Now) -> Vec<Twice>; Node.twice_of(n: Node, who: Addr, now: Now) -> Option<Twice>
