@@ -1,0 +1,120 @@
+/// Who sees whom follows from the rules, and from nothing else.
+namespace vein
+
+/// A network with these rules. Group 1 is `laptops`, 2 `servers`, and 3 `guests`. Its members are called after what they are: 0 and 1 are laptops, 2 and 3 servers, 4 and 5
+/// guests, 6 is in no group, and 7 is in none and bridges.
+priv fn seeing(rules: str) -> NetConfig needs { std.test.Asserts } {
+    let c = bare_config()
+    c.v4_net = 0x0a4d_0000
+    c.v4_prefix = 24
+    c.groups = [NamedGroup { number: 1, name: "laptops" }, NamedGroup { number: 2, name: "servers" }, NamedGroup { number: 3, name: "guests" }]
+    let bad = false
+    c.rules = vein.l2.parse_rules(rules, c.groups) catch { _ => { bad = true; [] } }
+    assert !bad
+    for i in 0..8u64 {
+        let m = numbered_member(i + 1, 0x0a4d_0001 + i.to_u32())
+        m.groups = if i < 6 { [(i / 2 + 1).to_u16()] } else { [] }
+        m.bridge = i == 7
+        c.members.push(move m)
+    }
+    c
+}
+
+/// The others that member `i` sees.
+priv fn seen(c: NetConfig, i: u64) -> Vec<u64> {
+    let s = c.sieve()
+    let me = c.sight_of(c.members[i])
+    [k for k in 0..c.members.len() if k != i && s.sees(me, c.sight_of(c.members[k]))]
+}
+
+test "without a rule that stops everything all see each other" {
+    for rules in ["", "accept tcp from @laptops to @servers", "drop tcp", "drop from @guests dport 22 tcp", "drop from 10.77.0.1", "drop to 10.77.0.0/24"] {
+        let c = seeing(if rules.contains("dport 22") { "drop tcp from @guests dport 22" } else { rules })
+        for i in 0..8u64 { assert seen(c, i).len() == 7 }
+    }
+}
+
+test "in a network that closes, whoever may open something to another one sees it and is seen by it" {
+    let c = seeing("accept tcp from @laptops to @servers dport 443\naccept icmp from @servers to @servers\naccept udp from @guests to @guests dport 53\ndrop")
+    assert seen(c, 0) == [2, 3] && seen(c, 1) == [2, 3]
+    assert seen(c, 2) == [0, 1, 3] && seen(c, 3) == [0, 1, 2]
+    assert seen(c, 4) == [5] && seen(c, 5) == [4]
+    // Nobody has let these in anywhere, and a bridge is no exception.
+    assert seen(c, 6).is_empty() && seen(c, 7).is_empty()
+}
+
+test "a rule that names nobody shows everybody to everybody, and one that names one side shows that side to all" {
+    let all = seeing("accept icmp\ndrop")
+    for i in 0..8u64 { assert seen(all, i).len() == 7 }
+    let one = seeing("accept icmp from @laptops\ndrop")
+    assert seen(one, 0).len() == 7 && seen(one, 6) == [0, 1] && seen(one, 4) == [0, 1]
+    let none = seeing("accept tcp from @none to @servers\ndrop")
+    assert seen(none, 6) == [2, 3] && seen(none, 7) == [2, 3] && seen(none, 0).is_empty()
+}
+
+test "the first rule that stops everything or lets something pass decides" {
+    // The guests are stopped before the rule that would let them. If a server may call them, both see each other all the same.
+    let c = seeing("drop from @guests to @servers\naccept from @guests\ndrop")
+    assert seen(c, 4) == [0, 1, 5, 6, 7]
+    let back = seeing("drop from @guests to @servers\naccept from @guests\naccept udp from @servers to @guests\ndrop")
+    assert seen(back, 4) == [0, 1, 2, 3, 5, 6, 7]
+    let both = seeing("drop from @guests to @servers\ndrop from @servers to @guests\naccept tcp dport 80\ndrop")
+    assert seen(both, 4) == [0, 1, 5, 6, 7] && seen(both, 2) == [0, 1, 3, 6, 7]
+    // Without a rule at the end that stops the rest, two groups can be hidden from each other all the same.
+    let open = seeing("drop from @guests to @laptops\ndrop from @laptops to @guests")
+    assert seen(open, 4) == [2, 3, 5, 6, 7] && seen(open, 0) == [1, 2, 3, 6, 7] && seen(open, 6).len() == 7
+    // One that stops only some of it stops nobody from seeing. That is on the side of too much, and the switch still drops what it says.
+    let some = seeing("drop tcp from @guests to @servers\naccept tcp from @guests to @servers dport 80\ndrop")
+    assert seen(some, 4) == [2, 3]
+}
+
+test "a range is about whoever has an address in it, leads there, or bridges" {
+    let c = seeing("accept tcp from 10.77.0.1 to 10.77.0.3 dport 22\ndrop")
+    // Number 7 bridges, so any address may be behind it.
+    assert seen(c, 0) == [2, 7] && seen(c, 2) == [0, 7] && seen(c, 7) == [0, 2] && seen(c, 1).is_empty()
+    // A LAN behind member 6, and one behind nobody that we know.
+    let lan = seeing("accept from @laptops to 192.168.5.0/24\naccept from @guests to 192.168.6.7\ndrop")
+    assert seen(lan, 0) == [7] && seen(lan, 6).is_empty()
+    lan.routes = [IpRoute { target: v4_range(192, 168, 16), via: .Some(mapped_v4(0x0a4d_0007)) }]
+    assert seen(lan, 0) == [6, 7] && seen(lan, 4) == [6, 7] && seen(lan, 6) == [0, 1, 4, 5]
+    lan.routes = [IpRoute { target: v4_range(10, 0, 8), via: .Some(mapped_v4(0x0a4d_0007)) }]
+    assert seen(lan, 0) == [7]
+    // Over IPv6, with the address that each member has from its key, and through a way out for everything.
+    let six = seeing("accept from @laptops to 2001:db8::/32\ndrop")
+    assert seen(six, 0) == [7]
+    let exit = six.id.v6(six.members[6].key.addr())
+    six.routes = [IpRoute { target: Cidr { ip: [0; 16], prefix: 0 }, via: .Some(exit) }]
+    assert seen(six, 0) == [6, 7]
+    let own = seeing("drop")
+    own.rules = [Rule { from: .Some(Cidr { ip: own.id.v6(own.members[4].key.addr()), prefix: 128 }), to_group: .Some(2), accept: true, ..own.rules[0] }, own.rules[0]]
+    assert seen(own, 4) == [2, 3]
+}
+
+test "groups, link-local addresses and everybody are in nobody's range alone" {
+    for to in ["224.0.0.251", "255.255.255.255", "169.254.1.1", "fe80::/64", "ff02::fb", "0.0.0.0/0", "::/0"] {
+        let c = seeing("accept from @laptops to $to\ndrop")
+        assert seen(c, 0).len() == 7 && seen(c, 6) == [0, 1]
+    }
+    // The address for everybody in the subnet is in a range of the subnet, and that says who is meant.
+    let c = seeing("accept from @laptops to 10.77.0.0/30\ndrop")
+    assert seen(c, 4) == [] && seen(c, 6) == []
+}
+
+test "why two see each other is the rule that comes first, and who may begin" {
+    let c = seeing("drop tcp\naccept tcp from @laptops to @servers dport 443\naccept from @servers to @guests\ndrop")
+    assert c.why_seen(c.members[0], c.members[2]) == .Some(Reason { first: true, rule: .Some(1) })
+    assert c.why_seen(c.members[2], c.members[0]) == .Some(Reason { first: false, rule: .Some(1) })
+    assert c.why_seen(c.members[4], c.members[3]) == .Some(Reason { first: false, rule: .Some(2) })
+    assert c.why_seen(c.members[0], c.members[4]) is .None
+    c.rules = []
+    assert c.why_seen(c.members[0], c.members[4]) == .Some(Reason { first: true, rule: .None })
+}
+
+test "the last of 256 rules counts like the first" {
+    let c = seeing("accept from @guests to @servers\ndrop")
+    let (lets, ends) = (c.rules[0], c.rules[1])
+    c.rules = Vec.filled(254, Rule { proto: .Some(99), accept: false, ..ends })
+    c.rules.push(lets)
+    c.rules.push(ends)
+    assert seen(c, 4) == [2, 3] && c.why_seen(c.members[4], c.members[2]) == .Some(Reason { first: true, rule: .Some(254) })
+}
