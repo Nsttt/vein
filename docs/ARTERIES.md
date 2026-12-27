@@ -4,16 +4,27 @@ Two machines behind home routers cannot find each other alone. Both keep a conne
 introduces them, passes their first packets along, and keeps doing so if no direct path opens. It never has their keys, so it cannot read
 anything.
 
-If the hearts are gone, new connections fail and relayed ones stop. So it matters who runs them, and with Vein that is you, or someone you trust.
+If the hearts are gone, new connections fail and relayed ones stop. So it matters who runs them. With Vein you have the choice: the common one, which works without
+any setting, or your own.
 
 | | what it is |
 |---|---|
 | **heart** | a server with a public address that introduces machines to each other |
 | **artery** | a signed list of hearts that you make |
-| **aorta** | the list of hearts that everybody uses, where there is one |
+| **aorta** | the list of the common hearts, which comes with Vein |
 | **vessel** | either of these lists |
 | **graft** | start to use an artery |
 | **sever** | stop using it |
+
+## The common heart
+
+The packages of Vein and its container bring the aorta. A machine that has never run Vein starts with it, and can join a network at once. For now the list has one heart. It answers on
+port 9797 over UDP and TCP, on TCP port 443 where a network lets nothing else out, and over IPv4 and IPv6.
+
+It passes on up to 10 Mbit/s for each machine and 100 Mbit/s for all together, for pairs that find no direct path. Whoever runs it learns [what any heart learns](HEARTS.md) and cannot
+read or join anything. It is run without a promise that it is always there. While it is not, machines that know each other [find each other again](#when-no-heart-answers), and new ones wait.
+
+To depend on it less, make an artery of your own. Your machines then use [your hearts first](#your-own-hearts-first), or [only those](#only-your-own-hearts).
 
 ## Make an artery
 

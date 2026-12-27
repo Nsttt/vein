@@ -16,8 +16,8 @@ Node, network, member, peer and controller mean the same in both.
 
 ## Before you start
 
-- **You need a heart of your own.** ZeroTier's company runs the planet, and nobody runs hearts for Vein. A container or a
-  server with a public address can be one: [Set up your first network](../README.md#set-up-your-first-network).
+- **You need no heart of your own,** as you need no moon. Vein comes with [a common one](ARTERIES.md#the-common-heart), in place of the planet. For now that is one server, where
+  ZeroTier has several. A server with a public address can be [your own](../README.md#a-heart-on-a-server-of-its-own), and your machines then use that first.
 - **You need a controller of your own.** ZeroTier Central has no counterpart here. [One container](CONSOLE.md) is a controller
   with a page in the browser, and any node can be one with `vein net`. If you run your own ZeroTier controller already, this is the same idea.
 - **Take another address range while both run.** Vein sees ZeroTier's subnet as a network of this machine and does not take

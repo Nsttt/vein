@@ -4,12 +4,13 @@
 
 Vein joins computers, servers and whole home networks into one virtual Ethernet switch. Each machine gets an interface, and they see each other
 as if they were plugged into the same switch, also from behind home routers. Traffic is encrypted from end to end and takes the direct way
-where there is one. You run every part of it yourself, so there is no account to sign up for and no company in the middle.
+where there is one. There is no account to sign up for, and you alone decide who is in your network. Machines find each other through a common server that
+cannot read what they send, or through [one of your own](#a-heart-on-a-server-of-its-own).
 
 It runs on Linux, macOS and Windows, and [as an app on Android](docs/ANDROID.md).
 
-- **Direct connections.** Machines find each other through routers and firewalls. When no direct path opens, a server of yours passes the
-  traffic on and cannot read it.
+- **Direct connections.** Machines find each other through routers and firewalls. When no direct path opens, a server passes the
+  traffic on and cannot read it. That is the common one, or yours.
 - **A real Ethernet network.** Broadcasts and multicasts work, so games, printers and media servers find each other. One machine can bring in a
   whole LAN.
 - **Encrypted with WireGuard's handshake.** Keys change every two minutes, and old ones are wiped.
@@ -59,19 +60,17 @@ Mac, Windows PC and Linux desktop. Servers join with a command.
 ```sh
 packaging/linux/build.sh && packaging/container/build.sh      # makes the image: see Build below
 cd packaging/container
-echo VEIN_HEART=203.0.113.7:9797 >.env      # the public address of this machine
 docker compose up -d
 docker compose logs console                 # the password of admin
 ```
 
 Machines find each other through a **heart**, a node that they can reach from the internet. It introduces them to each other, and passes
-on what it cannot read when no direct path opens. `VEIN_HEART` makes the container one, and port 9797 has to be open there for UDP and TCP. If
-the machine has no public address, leave that line out and use [a heart on a server of its own](#a-heart-on-a-server-of-its-own). That is also
-safer, and [docs/CONSOLE.md](docs/CONSOLE.md#start) says why. On a Mac or on Windows Docker hides from a heart where the others are, so the
-heart belongs elsewhere there.
+on what it cannot read when no direct path opens. **There is a common one, and Vein uses it by itself,** so there is nothing to set up. Whoever runs it sees the
+addresses of your machines and which of them talk to each other, and [docs/HEARTS.md](docs/HEARTS.md) has all of that. If you would rather have that to yourself, use
+[a heart of your own](#a-heart-on-a-server-of-its-own).
 
-If Vein is installed on the same machine too, because it is to be on your networks itself, the two want the same port. Then add
-`VEIN_PORT=9799` to `.env`, and say 9799 in `VEIN_HEART` and in the firewall.
+If Vein is installed on the same machine too, because it is to be on your networks itself, the two want the same port. Then put
+`VEIN_PORT=9799` into a file `.env` beside `compose.yaml`.
 
 **2. Make a network.** Open `http://localhost:9798`, log in, and give it a name. *Add a machine* then shows the invite: one line that
 starts with `vein1/`.
@@ -94,6 +93,10 @@ makes a network, and `vein net invite` prints its invite. `vein net invite NETWO
 `vein net until NETWORK MEMBER 7d` makes a member a guest, who is off the network after a week.
 
 ### A heart on a server of its own
+
+You need none, since there is a common one. With your own, what has no direct path has your line to itself, and your machines use the common heart only when yours does
+not answer or somebody is not at yours. They stay connected to it for that. If nobody else is to learn when your machines are there and whom they talk to, have them use
+[only your own hearts](docs/ARTERIES.md#only-your-own-hearts).
 
 Take a small server with a public address, install Vein there, and open port 9797 for UDP and TCP. Make an **artery**, which is a signed list
 of your hearts:
