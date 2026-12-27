@@ -12,13 +12,13 @@
   <!-- The keys stay on this phone: no backup, and nothing for a new phone either. They are also in a directory that Android never copies. -->
   <application android:name=".App" android:label="Vein" android:icon="@mipmap/icon" android:theme="@style/Vein" android:allowBackup="false"
       android:supportsRtl="true">
-    <activity android:name=".Main" android:exported="true" android:launchMode="singleTop">
+    <activity android:name=".Main" android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode" android:exported="true" android:launchMode="singleTop">
       <intent-filter>
         <action android:name="android.intent.action.MAIN"/>
         <category android:name="android.intent.category.LAUNCHER"/>
       </intent-filter>
     </activity>
-    <activity android:name=".Join" android:exported="true" android:launchMode="singleTop" android:label="Join a network" android:windowSoftInputMode="adjustResize">
+    <activity android:name=".Join" android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode" android:exported="true" android:launchMode="singleTop" android:label="Join a network" android:windowSoftInputMode="adjustResize">
       <!-- An invite that somebody shares with this app, or a link vein:INVITE. Both only fill the field. -->
       <intent-filter>
         <action android:name="android.intent.action.SEND"/>
@@ -32,8 +32,8 @@
         <data android:scheme="vein"/>
       </intent-filter>
     </activity>
-    <activity android:name=".Network" android:exported="false"/>
-    <activity android:name=".Log" android:exported="false" android:label="Log"/>
+    <activity android:name=".Network" android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode" android:exported="false"/>
+    <activity android:name=".Log" android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode" android:exported="false" android:label="Log"/>
     <service android:name=".Vpn" android:exported="false" android:permission="android.permission.BIND_VPN_SERVICE"
         android:foregroundServiceType="systemExempted">
       <intent-filter><action android:name="android.net.VpnService"/></intent-filter>
