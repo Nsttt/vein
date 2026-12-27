@@ -101,8 +101,8 @@ priv fn needs_of(signed: [u8]) -> Option<Needs> {
     let p = read_pieces(held)?
     let n = Needs { all: [], each: [], some: [] }
     let c = held[p.charter.from..p.charter.to]
-    if c.len() < CHARTER_FIELDS + SIGNATURE_LEN { return .None }
-    let b = c[CHARTER_FIELDS..c.len() - SIGNATURE_LEN]
+    if c.len() < CHARTER_FIELDS { return .None }
+    let b = c[CHARTER_FIELDS..]
     for f in read_fields(b)? {
         if f.kind & MUST_KNOW != 0 { n.all.push(Kind { part: .Charter, number: f.kind }) }
         if f.kind != CHARTER_RULES { continue }
@@ -119,7 +119,7 @@ priv fn needs_of(signed: [u8]) -> Option<Needs> {
     n.all.dedup()
     for e in p.entries {
         if e.gone { continue }
-        for f in read_fields(held[e.from + CERTIFICATE_FIELDS..e.to - SIGNATURE_LEN])? {
+        for f in read_fields(held[e.from + CERTIFICATE_FIELDS..e.to])? {
             if f.kind & MUST_KNOW == 0 { continue }
             n.each.push((e.addr, f.kind))
             let at = n.some.find_index({ s => s.0 == f.kind })

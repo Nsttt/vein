@@ -127,7 +127,7 @@ Fields fill the rest of the body, each kind at most once and in rising order. Ki
 A reader **skips fields and flags it does not know**. So a new feature is a new field in HELLO, and both sides use it once both have
 named it. Never conclude from the version that a peer has a feature. Another kind of key is a field beside CARD, or instead of it.
 
-`version` is 3, and it is for changes that a node cannot leave out. Before 1.0.0 a new version may leave all older ones behind, and 3 does: `oldest` is 3 as well. `oldest` is the oldest version the sender still talks to, which
+`version` is 4, and it is for changes that a node cannot leave out. Before 1.0.0 a new version may leave all older ones behind, and 4 does: `oldest` is 4 as well. `oldest` is the oldest version the sender still talks to, which
 rises only when an older one is not safe any more. Two nodes fit if neither version is below the other's `oldest`. If they do not, each
 answers the HELLO of the other with its own, so both know, and takes nothing else from it until a HELLO that fits. `/peer` says which of
 the two is too old.
@@ -648,28 +648,28 @@ for a while.
 
 [CERTIFICATES.md](CERTIFICATES.md) says why this is as it is, and what can come next.
 
-The controller signs what it says in pieces: a **charter** with the settings, rules, routes and DNS, a **certificate** for each member, with
-its full public keys, and a **head** with the hashes of all of them. Who is in the network is who has a certificate under the head that
+The controller says what holds in pieces: a **charter** with the settings, rules, routes and DNS, a **certificate** for each member, with
+its full public keys, and a **head** with the hashes of all of them. It signs the head, and that vouches for the rest. Who is in the network is who has a certificate under the head that
 counts. Each node decides by itself who may send it frames, from that. Neither hearts nor other members can add anyone.
 
 ### The pieces
 
-All three begin with the same 14 bytes and end with a signature by the controller. Dates are Unix seconds.
+All three begin with the same 14 bytes. Dates are Unix seconds.
 
-    start       = version u8 (4) | suite u8 (1) | netid[12]
-    charter     = start | issued_at u64be | fields | signature[64] over ("vein charter v4" || all before it)
-    certificate = start | addr[10] | issued_at u64be | fields | signature[64] over ("vein member v4" || all before it)
+    start       = version u8 (5) | suite u8 (1) | netid[12]
+    charter     = start | issued_at u64be | fields
+    certificate = start | addr[10] | issued_at u64be | fields
     head        = start | revision u64be | issued_at u64be | member_count u32be | charter_hash[32] | members_hash[32]
-                | signature[64] over ("vein head v4" || all before it)
+                | signature[64] over ("vein head v5" || all before it)
 
-Suite 1 is Ed25519, SLH-DSA-SHA2-128f and BLAKE2s-256. `charter_hash` is the hash of the whole charter, with its signature. `members_hash` is the hash of the
+Suite 1 is Ed25519, SLH-DSA-SHA2-128f and BLAKE2s-256. `charter_hash` is the hash of the whole charter. `members_hash` is the hash of the
 hashes of all certificates, each whole, one after the other in the order of the addresses. Without members it is the hash of nothing. A
-reader checks both signatures of the head and the hashes. The other signatures need no check then.
+reader checks both signatures of the head and the hashes. A charter or a certificate alone proves nothing.
 
 **The head has two signatures.** The one in it fits into a packet, and says that there is something to fetch. A quantum computer could forge it, so nothing counts by that alone. The other one is a
-[lasting signature](#1-identity) over all 162 bytes of the head, with the context "vein head v4". It comes first in every fetch.
+[lasting signature](#1-identity) over all 162 bytes of the head, with the context "vein head v5". It comes first in every fetch.
 
-A piece keeps its bytes for as long as it says the same: the controller signs only what has changed, and the head.
+A piece keeps its bytes, and so its date, for as long as it says the same. Only what has changed has to be fetched.
 
 Fields are written like those of HELLO, each kind at most once and in rising order. **A kind with the highest bit (0x8000) must be known.** A
 reader skips any other kind that it does not know. What a field says when it is not set is written by leaving it out, so there is one way
@@ -1466,10 +1466,10 @@ LAN whose machines have an MTU of 1320 needs neither.
 
 A config can say up to 9000, but no packet here is longer than 2048 bytes (`UDP_PACKET_MAX`), so the API takes 1280 to 1900.
 
-The largest charter with the fields of today is 31,922 bytes: 86 + 67 (name) + 4356 (routes) + 322 (DNS) + 4484 (groups) + 40 (handover key) + 4 (ask links) + 6 (MTU) +
-9 (subnet) + 4 (no broadcast) + 4 + 256 * 88 (rules) + 4 (sealed only) + 8 (limit). The largest certificate is 331: 96 + 67 (name) + 108 (keys) + 8 (IPv4 address) + 4 (bridge) + 36 (groups) + 12 (end). So the largest
-signed config is 390,234 bytes: 162 (head) + 17,152 (lasting signature) + 4 + 31,922 + 2 + 1024 * (2 + 331). When one member changes, each member that has
-the revision before fetches the head and at most 17,491 bytes of pieces, for as long as the controller remembers what changed.
+The largest charter with the fields of today is 31,854 bytes: 22 + 67 (name) + 4356 (routes) + 322 (DNS) + 4484 (groups) + 40 (handover key) + 4 (ask links) + 6 (MTU) +
+9 (subnet) + 4 (no broadcast) + 4 + 256 * 88 (rules) + 8 (limit). The largest certificate is 267: 32 + 67 (name) + 108 (keys) + 8 (IPv4 address) + 4 (bridge) + 36 (groups) + 12 (end). So the largest
+signed config is 324,630 bytes: 162 (head) + 17,152 (lasting signature) + 4 + 31,854 + 2 + 1024 * (2 + 267). When one member changes, each member that has
+the revision before fetches the head and at most 17,427 bytes of pieces, for as long as the controller remembers what changed.
 
 ## 7. Module contract
 

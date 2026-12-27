@@ -13,23 +13,25 @@ pieces, so nothing that worked before is lost. But when something changes, only 
   members fetched it: 157 MB that the controller sent for one name.
 - **Room to grow.** The file had fixed fields, and a reader refused anything it did not know. So each new idea was a new version for
   everybody. #7, #10, #13 and #14 all waited for one. Now a new idea is a new field.
-- **More than 1024 members, and members that do not see each other.** Neither is there yet. But both need a member that can prove by itself
-  that it belongs, and that is what a certificate is.
 
-| what a member fetches, at most | version 2 | now, in version 4 |
+| what a member fetches, at most | version 2 | now, in version 5 |
 |---|---|---|
 | after one other member has changed | 153,066 bytes | 17.6 KB: the head, its lasting signature and one certificate |
-| after a setting or a rule has changed | 153,066 bytes | about 45 KB: the head, that signature and the charter |
-| everything, with 1024 members | 153,066 bytes | 390,234 bytes |
+| after a setting or a rule has changed | 153,066 bytes | 49.2 KB: the head, that signature and the charter |
+| everything, with 1024 members | 153,066 bytes | 324,630 bytes |
 
-**Version 4 added the lasting signature,** which a quantum computer is not known to forge. It has 17 KB. It would have been far too much for each certificate, but the head vouches for all of
+**Version 4 added the lasting signature,** which a quantum computer is not known to forge. It has 17 KB. That would have been far too much for each certificate, but the head vouches for all of
 them, so one is enough for everything. A member gets it with each change. Its other form has 8 KB and takes twenty times as long to make, and a controller stands still while it signs.
 
-The numbers leave out what packets add. The first fetch got bigger, mostly by a signature and a header for each member. That is the price. A
+**Version 5 took the signatures off the charter and the certificates.** Until then the controller signed each of them as well, so that a member could prove one day with its certificate alone that it
+belongs. Nothing ever checked those signatures, since the head has the hash of every byte. They were of today's kind only, so nobody could have trusted one alone. And what looks like protection and is none
+misleads whoever reads the code.
+
+The numbers leave out what packets add. The first fetch got bigger, by what a header and the lasting keys take for each member. That is the price. A
 member pays it when it joins, and again when it missed something that the controller does not remember any more: that forgets what changed
 when it restarts, and keeps the last 1024 changes.
 
-**Version 4 leaves older ones behind.** Vein 0.1 does not talk to it, and addresses cover more keys, so every machine gets a new one. Networks have to be made and joined again. Before 1.0.0 that may happen again.
+**Older versions are left behind.** Vein 0.1 does not talk to this one, and addresses cover more keys since version 4, so every machine gets a new one. Networks have to be made and joined again. Before 1.0.0 that may happen again.
 
 ## Why not ZeroTier's certificates as they are
 
@@ -264,7 +266,7 @@ whichever member it fetches from.
 
 A member hears about as many as it tells. Most talk to a few others only, and then it is that few. To compare: the traffic of the change itself, with the polls and paths of those three
 seconds, was 13 KB with 5 members and 909 KB with 100. When the controller is out of reach, a question has 64 bytes, and the pieces come from one other member instead of from the controller:
-one packet of 336 bytes for one certificate, and 279 KB for everything, without that signature, in a network of 1024.
+one packet of 272 bytes for one certificate, and about 210 KB for everything, without that signature, in a network of 1024.
 
 An older member neither says nor hears any of this. It goes on with the controller alone.
 
@@ -315,8 +317,9 @@ A member with a Vein from before this cannot show the head. The controller asks 
 
 ## Later: networks where members do not hold everything
 
-For more than 1024 members, or for members that should not see each other. It waits [until somebody needs it](adr/0002-every-member-has-the-full-list.md). A member then shows its certificate when it opens a session. That is
-why each certificate has a signature of its own already, which nothing checks today: the head vouches for all of them.
+For more than 1024 members, or for members that should not see each other. It waits [until somebody needs it](adr/0002-every-member-has-the-full-list.md). A member then shows its certificate when it opens a session,
+and has to prove with that alone that it belongs. A signature on each certificate does not do: one that a quantum computer cannot forge has 17 KB. The head could have the hash of a tree of all certificates instead
+of one list, and then a member shows its own one with the few hashes that lead up to it.
 
 This needs a design of its own. It has to answer:
 

@@ -28,16 +28,13 @@ priv fn a_waits(mut l: vein.sim.Lab, span: u64) {
 }
 
 /// `piece` with one more field, in its place among the others.
-priv fn longer(piece: [u8], kind: u16, context: [u8], by: Identity) -> std.bytes.Bytes {
-    let start = if context.len() == CHARTER_CONTEXT.len { CHARTER_FIELDS } else { CERTIFICATE_FIELDS }
+priv fn longer(piece: [u8], kind: u16, start: u64) -> std.bytes.Bytes {
     let at = start
-    for f in read_fields(piece[start..piece.len() - 64]) ?? [] { if f.kind < kind { at = start + f.to } }
+    for f in read_fields(piece[start..]) ?? [] { if f.kind < kind { at = start + f.to } }
     let b = std.bytes.Bytes.new()
     b.push_bytes(piece[..at])
     push_field_head(mut b, kind, 0)
-    b.push_bytes(piece[at..piece.len() - 64])
-    let signature = by.sign(context, b)
-    b.push_bytes(signature)
+    b.push_bytes(piece[at..])
     b
 }
 
@@ -48,11 +45,11 @@ priv fn with_field(l: vein.sim.Lab, signed: [u8], who: Option<Addr>, kind: u16) 
     let p = read_pieces(held) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [] }
     let out = std.bytes.Bytes.zeroed(LASTING_LEN)
     let charter = held[p.charter.from..p.charter.to]
-    if who is .None { push_charter(mut out, longer(charter, kind, CHARTER_CONTEXT, by)) } else { push_charter(mut out, charter) }
+    if who is .None { push_charter(mut out, longer(charter, kind, CHARTER_FIELDS)) } else { push_charter(mut out, charter) }
     out.push_u16_be(p.entries.len().to_u16())
     for e in p.entries {
         if who != .Some(e.addr) { push_entry(mut out, held, e); continue }
-        let b = longer(held[e.from..e.to], kind, MEMBER_CONTEXT, by)
+        let b = longer(held[e.from..e.to], kind, CERTIFICATE_FIELDS)
         out.push_u16_be(b.len().to_u16())
         out.push_bytes(b)
     }

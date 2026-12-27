@@ -269,11 +269,9 @@ test "an end date is written as another program writes it, and one of another fo
         push_field(mut one, MEMBER_ED, key.ed)
         push_field(mut one, MEMBER_UNTIL, Vec.filled(len, value))
         push_field(mut one, MEMBER_LASTING, key.lasting)
-        let sealed = one.into_vec()
-        for _ in 0..SIGNATURE_LEN { sealed.push(0) }
         let read = bare_config()
         read.id = vector_net()
-        assert read_certificate(mut read, sealed) == good
+        assert read_certificate(mut read, one) == good
         if good { assert read.members[0].until == 0x0505050505050505 }
     }
 }
