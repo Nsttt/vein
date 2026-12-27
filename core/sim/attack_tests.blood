@@ -890,7 +890,7 @@ priv fn check_tables(n: Node) needs { std.test.Asserts } {
         assert p.live && (p.current == s.to_u32() || p.previous == s.to_u32() || p.next == s.to_u32() || p.pending == s.to_u32())
     }
     assert n.slots.len() == used + n.free_slots.len()
-    for k in n.hearts { assert n.peers[k.to_u64()].live && n.peers[k.to_u64()].heart }
+    for k in n.hearts { assert n.peers[k.to_u64()].live && n.peers[k.to_u64()].post.heart }
     for w in n.networks {
         for m in 0..w.peers.len() {
             if w.peers[m] == NONE { continue }
