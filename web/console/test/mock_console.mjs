@@ -86,7 +86,7 @@ const sharesName = (n, m, name) => n.members.some(x => x !== m && x.authorized &
 
 function addNetwork(state, name, subnet, more = {}) {
   const made = state.made++, id = `${state.address}00${LETTERS[made >> 5]}${LETTERS[made & 31]}`;
-  const n = { id, name, description: "", subnet, range: cidr(subnet), private: true, mtu: 1320, enableBroadcast: true, askLinks: false, limitHours: 0, strangerHours: 720, routes: [], dns: state.old ? { domain: "", servers: [] } : { domain: `${dnsLabel(name)}.internal`, servers: [OWN_DNS] }, rules: [], creationTime: Date.now(), revision: 1, members: [], putOut: [], ...more };
+  const n = { id, name, description: "", subnet, range: cidr(subnet), private: true, mtu: 1320, enableBroadcast: true, askLinks: false, limitHours: 0, hides: false, strangerHours: 720, routes: [], dns: state.old ? { domain: "", servers: [] } : { domain: `${dnsLabel(name)}.internal`, servers: [OWN_DNS] }, rules: [], creationTime: Date.now(), revision: 1, members: [], putOut: [], ...more };
   state.networks.push(n);
   return n;
 }
@@ -100,7 +100,20 @@ function addMember(state, n, more = {}) {
 /** The first revision that a member may not know, or 0. One that is there says at once that it knows all, unless a test has it say nothing. */
 const mayMiss = (n, m) => !m.authorized || m.expected || (m.on && !m.mute) || m.has >= n.revision ? 0 : m.has + 1;
 /** Whoever was on the network until this revision is written down as out. */
-const noteOut = (n, m) => n.putOut.push({ address: m.address, name: m.name, revision: n.revision, time: Date.now() });
+const noteOut = (n, m) => n.putOut.push({ address: m.address, name: m.name, revision: n.revision, time: Date.now(), ...n.hides && { knew: seenBy(n, m).map(x => x.address) } });
+
+/** Whom a member sees where members are hidden, and by which rule. It knows groups and no ranges, and any `accept` lets something pass. */
+function seenBy(n, m) {
+  const inside = (x, g) => g === "none" ? !x.groups?.length : x.groups?.includes(g), lets = r => !r || r.startsWith("accept");
+  const first = (a, z) => n.rules.find(r => {
+    const w = r.split(" "), after = x => w.includes(x) ? w[w.indexOf(x) + 1] : null;
+    return (w[0] === "accept" || w.slice(1).every(x => x === "from" || x === "to" || x[0] === "@")) && [["from", a], ["to", z]].every(([x, o]) => after(x)?.[0] !== "@" || inside(o, after(x).slice(1)));
+  });
+  return n.members.filter(x => x !== m && x.authorized && !x.expected).flatMap(({ ...x }) => {
+    const other = n.members.find(o => o.address === x.address), there = first(m, other), back = first(other, m), v = { address: x.address, name: x.name };
+    return lets(there) ? [{ ...v, rule: there || "", sends: true }] : lets(back) ? [{ ...v, rule: back || "", sends: false }] : [];
+  });
+}
 
 // ---- What the node says ----
 
@@ -130,14 +143,18 @@ function networkView(state, n) {
     id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, gateways: gateways(n), dns: { ...n.dns, builtIn: n.dns.servers.includes(OWN_DNS) }, enableBroadcast: n.enableBroadcast, askLinks: n.askLinks, ...!state.old && { }, limitHours: n.limitHours, strangerHours: n.strangerHours, tickets: (n.tickets || []).filter(t => t.until > Date.now()), turnedAway: n.turnedAway || 0, lastTurnedAway: n.lastTurnedAway || 0, fullShares: n.private ? 0 : n.fullShares || 0, approvalInRush: n.approvalInRush || false, approvalSince: n.approvalSince || 0, creationTime: n.creationTime,
     authorizedMembers: count(m => m.authorized), waitingMembers: count(m => !m.authorized && !m.ip && !m.ignored), totalMembers: n.members.length, newestVersion: n.newestVersion || "0.1.0", behindMembers: count(m => m.authorized && m.behind),
     handoverKey: n.handoverKey || "", handovers: n.handovers || 0, notFollowed: count(m => m.authorized && m.notFollowed), rival: n.rival || null, copiedAt: n.copiedAt || 0,
-    putOut: n.putOut.map(o => ({ ...o, notHeard: count(m => mayMiss(n, m) && mayMiss(n, m) <= o.revision) })).filter(o => o.notHeard && !n.members.some(m => m.authorized && m.address === o.address)),
+    hides: n.hides,
+    putOut: n.putOut.map(({ knew, ...o }) => {
+      const late = n.members.filter(m => mayMiss(n, m) && mayMiss(n, m) <= o.revision && (!knew || knew.includes(m.address))).map(m => m.address);
+      return { ...o, notHeard: late.length, ...knew && { missedBy: late } };
+    }).filter(o => o.notHeard && !n.members.some(m => m.authorized && m.address === o.address)),
     invite: state.arteries.length ? `vein1/${n.id}/${state.arteries[0].id}/${state.arteries[0].seeds[0]}/` : state.aorta ? `vein1/${n.id}/aorta/${state.aorta}/` : "",
   };
   // The ID names another controller then, so the invite says which one it is now.
   if (v.handovers && v.invite) v.invite = v.invite.replace(/^vein1/, "vein2") + `${"c".repeat(154)}/`;
   v.groups = (n.groups || []).map(name => ({ name, members: count(m => m.authorized && m.groups?.includes(name)) }));
   v.closed = n.rules.includes("drop");
-  if (state.old) { delete v.putOut; delete v.groups; delete v.closed; delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.askLinks; delete v.limitHours; delete v.newestVersion; delete v.behindMembers; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.tickets; delete v.approvalInRush; delete v.approvalSince; delete v.strangerHours; delete v.handoverKey; delete v.handovers; delete v.notFollowed; delete v.rival; delete v.copiedAt; delete v.description; delete v.creationTime; }
+  if (state.old) { delete v.putOut; delete v.hides; delete v.groups; delete v.closed; delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.askLinks; delete v.limitHours; delete v.newestVersion; delete v.behindMembers; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.tickets; delete v.approvalInRush; delete v.approvalSince; delete v.strangerHours; delete v.handoverKey; delete v.handovers; delete v.notFollowed; delete v.rival; delete v.copiedAt; delete v.description; delete v.creationTime; }
   return v;
 }
 
@@ -147,14 +164,14 @@ function memberView(state, n, m) {
     ipAssignments: m.ip ? [ipText(m.ip)] : [], ipv6: `fd00:7665:696e::${m.address.slice(0, 4).replace(/[^0-9a-f]/g, "0")}`, creationTime: m.creationTime, lastSeen: m.on ? Date.now() - Date.now() % 60000 : m.lastSeen, online: m.on, physicalAddress: m.on ? m.physicalAddress : "",
     claimedName: m.claimedName, claimedSystem: m.claimedSystem, claimedVersion: m.claimedVersion, behind: !!m.behind, invitedBy: m.invitedBy || "", owner: m.owner || "", until: m.until || 0, dnsName: "", dnsNameShared: false, usedTwice: m.usedTwice || [], notFollowed: Boolean(m.authorized && m.notFollowed), mayMiss: mayMiss(n, m),
     // One with `old` knows no rules.
-    groups: m.groups || [],
+    groups: m.groups || [], whole: Boolean(n.hides && m.whole), canTakeOver: Boolean(n.hides && m.whole && m.on), sees: n.hides && m.authorized && !m.expected ? seenBy(n, m).length : undefined,
     tooOldFor: m.old && n.rules.length ? ["rules"] : [], cutOff: Boolean(m.old && n.rules.length),
   };
   if (n.dns.servers.includes(OWN_DNS) && m.authorized && dnsLabel(m.name)) {
     v.dnsNameShared = sharesName(n, m, m.name);
     if (!v.dnsNameShared) v.dnsName = `${dnsLabel(m.name)}.${n.dns.domain}`;
   }
-  if (state.old) for (const f of ["description", "ignored", "stranger", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion", "behind", "invitedBy", "owner", "until", "dnsName", "dnsNameShared", "usedTwice", "notFollowed", "mayMiss", "tooOldFor", "cutOff", "groups"]) delete v[f];
+  if (state.old) for (const f of ["description", "ignored", "stranger", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion", "behind", "invitedBy", "owner", "until", "dnsName", "dnsNameShared", "usedTwice", "notFollowed", "mayMiss", "tooOldFor", "cutOff", "groups", "whole", "sees"]) delete v[f];
   return v;
 }
 
@@ -201,7 +218,7 @@ function remark(text) { if (bytes(text) > 500 || !plain(text.replace(/\n/g, ""))
 
 function changeNetwork(state, n, body, made) {
   if (TYPES.object(body) && "subnet" in body && !made) return moveNetwork(state, n, fields(body, { subnet: "text", plan: "text" }));
-  const shape = { name: "text", private: "flag", subnet: "text", rules: "list", routes: "list", dns: "object", enableBroadcast: "flag", ...!state.old && { description: "text", mtu: "number", strangerHours: "count", limitHours: "count", leaveBehind: "flag", askLinks: "flag", approvalInRush: "flag", approvalSince: "count", groups: "list", renameGroup: "object" } };
+  const shape = { name: "text", private: "flag", subnet: "text", rules: "list", routes: "list", dns: "object", enableBroadcast: "flag", ...!state.old && { description: "text", mtu: "number", strangerHours: "count", limitHours: "count", hides: "flag", leaveBehind: "flag", askLinks: "flag", approvalInRush: "flag", approvalSince: "count", groups: "list", renameGroup: "object" } };
   const b = fields(body, shape), next = { ...n };
   if ("name" in b) { label(b.name); next.name = b.name; }
   if ("description" in b) { remark(b.description); next.description = b.description; }
@@ -216,6 +233,7 @@ function changeNetwork(state, n, body, made) {
   if ("enableBroadcast" in b) next.enableBroadcast = b.enableBroadcast;
   if ("askLinks" in b) next.askLinks = b.askLinks;
   if ("limitHours" in b) next.limitHours = b.limitHours;
+  if ("hides" in b) next.hides = b.hides;
   if ("strangerHours" in b) { if (b.strangerHours > 87600) refuse(400, "strangerHours has to be 0, which is for ever, or up to 87600"); next.strangerHours = b.strangerHours; }
   if ("mtu" in b) { if (b.mtu < 1280 || b.mtu > 1900) refuse(400, "the MTU is from 1280 to 1900"); next.mtu = b.mtu; }
   if ("renameGroup" in b) {
@@ -257,6 +275,8 @@ function changeNetwork(state, n, body, made) {
     for (const s of b.dns.servers) if (ipNumber(s) < 0 && !s.includes(":")) refuse(400, `"${s}" is not an IP address`);
     next.dns = { domain: b.dns.domain, servers: b.dns.domain && !b.dns.servers.length ? [OWN_DNS] : b.dns.servers };
   }
+  // A new one that only lets pass what a rule allows does so unless somebody says otherwise.
+  if (made && !state.old && !("hides" in b)) next.hides = next.rules.includes("drop");
   const behind = n.members.filter(m => m.old && m.authorized && next.rules.length && !n.rules.length);
   if (behind.length && !b.leaveBehind) refuseBehind(`${behind.map(m => m.name || m.address).join(" and ")} ${behind.length === 1 ? "is" : "are"} too old for rules and would lose the network. Update Vein there first`, behind.map(m => m.address));
   Object.assign(n, next); n.revision++;
@@ -332,7 +352,7 @@ function replaceMember(state, n, address, b) {
 }
 
 function changeMember(state, n, address, body) {
-  const b = fields(body, { name: "text", authorized: "flag", activeBridge: "flag", ipAssignments: "list", ...!state.old && { description: "text", ignored: "flag", owner: "text", until: "count", groups: "list", leaveBehind: "flag", replacedBy: "text" } });
+  const b = fields(body, { name: "text", authorized: "flag", activeBridge: "flag", ipAssignments: "list", ...!state.old && { description: "text", ignored: "flag", owner: "text", until: "count", groups: "list", whole: "flag", leaveBehind: "flag", replacedBy: "text" } });
   if ("replacedBy" in b) return replaceMember(state, n, address, b);
   let m = n.members.find(m => m.address === address);
   if (!m && (state.old || b.authorized !== true)) refuse(404, "no such member: it has to ask to join first");
@@ -348,6 +368,7 @@ function changeMember(state, n, address, body) {
   }
   if (b.authorized && next.until && next.until <= Date.now()) refuse(409, "the end date of this machine has come already: give it a later one, or none, and let it in with that");
   if ("activeBridge" in b) next.activeBridge = b.activeBridge;
+  if ("whole" in b) { if (b.whole && !n.hides) refuse(409, "this network hides nobody, so everybody on it has the whole list"); next.whole = b.whole; }
   if ("groups" in b) { if (b.groups.some(g => !n.groups?.includes(g))) refuse(404, "there is no such group: make it first"); next.groups = (n.groups || []).filter(g => b.groups.includes(g)); }
   if ("authorized" in b) next.authorized = b.authorized;
   if ("ignored" in b) { next.ignored = b.ignored; if (b.ignored) next.authorized = false; }
@@ -436,6 +457,12 @@ function node(state, method, path, body) {
   if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "test" && parts.length === 4 && !state.old) {
     only(post);
     return tryRules(state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`), body);
+  }
+  if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "member" && parts[5] === "sees" && parts.length === 6 && !state.old) {
+    only(get);
+    const n = state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`);
+    if (!n.hides) refuse(409, "this network hides nobody, so everybody on it sees everybody");
+    return { revision: n.revision, sees: seenBy(n, n.members.find(m => m.address === parts[4] && m.authorized) || refuse(404, "no such member: it has to ask to join first")) };
   }
   if (parts[0] !== "controller" || parts[1] !== "network" || parts.length > 5 || (parts.length > 3 && parts[3] !== "member")) refuse(404, "no such path");
   if (parts.length === 2) {
