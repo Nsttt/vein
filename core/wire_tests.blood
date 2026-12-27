@@ -156,7 +156,7 @@ test "the reader returns the vectors' fields" {
     let net = vector_net()
     let peer = vector_peer().public.addr()
     let v = wire_vectors()
-    assert read_message(v[0]) is .Some(.Hello { version, oldest, flags, fields }) && version == 3 && oldest == 3 && flags == 1
+    assert read_message(v[0]) is .Some(.Hello { version, oldest, flags, fields }) && version == 4 && oldest == 4 && flags == 1
         && field_of(fields, FIELD_CARD) is .Some(card) && read_card(card)? == vector_identity().public
         && field_of(fields, FIELD_BOOT) is .Some(boot) && std.bytes.load_u64_be(boot, 0) == 0x0102030405060708
     assert read_message(v[2]) is .Some(.ProbeAck { txid, seen }) && txid == 0x0102030405060708 && seen == Endpoint.v4(203, 0, 113, 7, 51820)

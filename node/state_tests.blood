@@ -228,7 +228,7 @@ test "a damaged joined network is skipped, a damaged hosted one stops the start"
         let revision = n.hosted[0].revision
         let half: view str = good[..good.len() / 2]
         for bad in ["", "{}", half.to_owned(), good.replace("\"revision\":$revision", "\"revision\":${revision + 1}"),
-            good.replace("\"signed\":\"04", "\"signed\":\"03")] {
+            good.replace("\"signed\":\"05", "\"signed\":\"04")] {
             std.sys.write_text(t.join("hosted/$id.json")?, bad)?
             let b = node(1)
             assert (try load_networks(t.path(), mut b, now, mut out)).is_err()

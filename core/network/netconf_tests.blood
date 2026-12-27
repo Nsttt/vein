@@ -91,17 +91,17 @@ priv fn vouched_by(by: Identity, h: Head, pieces: [u8]) -> Vec<u8> {
     out.push_u32_be(h.members)
     out.push_bytes(h.charter)
     out.push_bytes(h.list)
-    let signature = by.sign(b"vein head v4", out)
+    let signature = by.sign(HEAD_CONTEXT, out)
     out.push_bytes(signature)
     // Whatever stood in the place of the lasting signature.
-    let lasting = by.sign_lasting(b"vein head v4", out)
+    let lasting = by.sign_lasting(HEAD_CONTEXT, out)
     if pieces.len() >= LASTING_LEN { out.push_bytes(lasting); out.push_bytes(pieces[LASTING_LEN..]) } else { out.push_bytes(pieces) }
     out.into_vec()
 }
 
 /// Whether the fields of a piece have a kind that is not among `kinds`.
 priv fn has_strange(piece: [u8], from: u64, kinds: [u16]) -> bool {
-    let .Some(fields) = read_fields(piece[from..piece.len() - 64]) else { return true }
+    let .Some(fields) = read_fields(piece[from..]) else { return true }
     fields.any({ f => !kinds.any({ k => k == f.kind }) })
 }
 
@@ -113,7 +113,7 @@ priv fn refused_or_canonical_pieces(pieces: [u8], mut scratch: std.bytes.Bytes) 
     c.issued_at = std.bytes.load_u64_be(charter, 14)
     scratch.clear()
     write_charter(mut scratch, c)
-    if !std.bytes.eq(scratch, charter[..charter.len() - 64]) && !has_strange(charter, CHARTER_FIELDS, [1, 2, 3, 9, 11, 0x8004, 0x8005, 0x8006, 0x8007, 0x800c]) { return false }
+    if !std.bytes.eq(scratch, charter) && !has_strange(charter, CHARTER_FIELDS, [1, 2, 3, 9, 11, 0x8004, 0x8005, 0x8006, 0x8007, 0x800c]) { return false }
     if c.members.len() + c.barred.len() != p.entries.len() { return false }
     for m in c.members {
         let .Some(e) = find_entry(p, m.key.addr()) else { return false }
@@ -121,7 +121,7 @@ priv fn refused_or_canonical_pieces(pieces: [u8], mut scratch: std.bytes.Bytes) 
         c.issued_at = std.bytes.load_u64_be(piece, 24)
         scratch.clear()
         write_certificate(mut scratch, c, m, e.addr)
-        if !std.bytes.eq(scratch, piece[..piece.len() - 64]) && !has_strange(piece, CERTIFICATE_FIELDS, [1, 0x8002, 0x8003, 0x8004, 0x8005, 0x8006, 0x8007, 0x8008]) { return false }
+        if !std.bytes.eq(scratch, piece) && !has_strange(piece, CERTIFICATE_FIELDS, [1, 0x8002, 0x8003, 0x8004, 0x8005, 0x8006, 0x8007, 0x8008]) { return false }
     }
     true
 }
@@ -470,7 +470,7 @@ test "a config needs both signatures of the head, each by the keys of the contro
     for i in 0..96u64 { secret[i] = if i < 64 { i.to_u8() } else { 9 } }
     let thief = Identity.from_secret(mut secret)
     assert thief.public.ed == id.public.ed && thief.public.x == id.public.x && thief.public.addr() != id.public.addr()
-    for lasting in [thief.sign_lasting(HEAD_CONTEXT, good[..HEAD_LEN]), id.sign_lasting(MEMBER_CONTEXT, good[..HEAD_LEN]), id.sign_lasting(HEAD_CONTEXT, good[..HEAD_LEN - 1]), Vec.filled(LASTING_LEN, 0u8)] {
+    for lasting in [thief.sign_lasting(HEAD_CONTEXT, good[..HEAD_LEN]), id.sign_lasting(b"vein head v4", good[..HEAD_LEN]), id.sign_lasting(HEAD_CONTEXT, good[..HEAD_LEN - 1]), Vec.filled(LASTING_LEN, 0u8)] {
         let bad = good.clone()
         for i in from..to { bad[i] = lasting[i - from] }
         assert (try open_config(bad, id.public)) is .Err(.Value)
@@ -486,7 +486,7 @@ test "a config needs both signatures of the head, each by the keys of the contro
 test "a config signature cannot come from another context" {
     let id = vector_identity()
     let good = config_vec(VEC_CONFIG)
-    for context in ["vein card v2", "vein charter v4", "vein member v4", "vein head v3"] {
+    for context in ["vein card v2", "vein charter v4", "vein member v4", "vein head v4"] {
         let forged: Vec<u8> = good[..HEAD_LEN - 64].to_vec()
         for b in id.sign(std.bytes.of_str(context), good[..HEAD_LEN - 64]) { forged.push(b) }
         for b in good[HEAD_LEN..] { forged.push(b) }
@@ -640,11 +640,12 @@ test "the largest config opens, and one more of anything does not" {
     c.dns = .Some(Dns { domain: longest_domain(), servers: [server, server, server, server] })
     c.heir = .Some(Heir { number: 1, key: [1; 32] })
     c.ask_links = true
+    c.limit = 48
     let id = vector_identity()
     let signed = c.sign(id)
     // The sizes in docs/SPEC.md, section 6.
-    assert signed.len() == 390_222 && signed.len() < MAX_CONFIG_LEN
-    assert std.bytes.load_u32_be(signed, HEAD_LEN + LASTING_LEN) == 31_910
+    assert signed.len() == 324_630 && signed.len() < MAX_CONFIG_LEN
+    assert std.bytes.load_u32_be(signed, HEAD_LEN + LASTING_LEN) == 31_854
     assert open_config(signed, id.public)?.members.len() == 1024
     c.members.push(numbered_member(5000, 0))
     assert !judged(c)

@@ -1669,11 +1669,11 @@ mutant('CV08', 'engine', 'wait for the pieces of a config as if nobody had to an
 mutant('CV09', 'netconf', 'forget the addresses of members we cannot read',
        '        if b.v4 != 0 { v4s.push(b.v4) }\n    }\n    if !routes_ok',
        '    }\n    if !routes_ok')
-mutant('CV10', 'netconf', 'sign every piece anew',
-       '    if old.len() == piece.len() + SIGNATURE_LEN && std',
-       '    if false && old.len() == piece.len() + SIGNATURE_LEN && std')
+mutant('CV10', 'netconf', 'give every piece a new date',
+       '    if old.len() == piece.len() && std.bytes.eq(old[..date]',
+       '    if false && old.len() == piece.len() && std.bytes.eq(old[..date]')
 mutant('CV11', 'netconf', 'keep an old piece that says something else',
-       '        && std.bytes.eq(old[fields..piece.len()], piece.view_of()[fields..]) {',
+       '        && std.bytes.eq(old[fields..], piece.view_of()[fields..]) {',
        ' {')
 mutant('CV12', 'ledger', 'forget that the charter changed',
        '    if charter { g.changed.push(Change { revision: next, addr: .None }) }\n',
