@@ -50,7 +50,7 @@ priv fn longer(piece: [u8], kind: u16, start: u64) -> std.bytes.Bytes {
 priv fn with_field(l: vein.sim.Lab, signed: [u8], who: Option<Addr>, kind: u16) -> Vec<u8> needs { std.test.Asserts } {
     let by = l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity
     let held = signed[HEAD_LEN..]
-    let p = read_pieces(held) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [] }
+    let p = read_pieces(held) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [], proof: Cut { from: 0, to: 0 } }
     let out = std.bytes.Bytes.zeroed(LASTING_LEN)
     let charter = held[p.charter.from..p.charter.to]
     if who is .None { push_charter(mut out, longer(charter, kind, CHARTER_FIELDS)) } else { push_charter(mut out, charter) }
@@ -62,7 +62,7 @@ priv fn with_field(l: vein.sim.Lab, signed: [u8], who: Option<Addr>, kind: u16) 
         out.push_bytes(b)
     }
     let head = open_head(signed[..HEAD_LEN], by.public) ?? head_for(out)
-    let q = read_pieces(out) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [] }
+    let q = read_pieces(out) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [], proof: Cut { from: 0, to: 0 } }
     head.charter = std.crypto.blake2s_256(out.view_of()[q.charter.from..q.charter.to])
     head.list = list_hash(out, q)
     vouched_by(by, head, out)
@@ -296,7 +296,7 @@ test "a config that needs a newer Vein takes the network down, and no restart br
 priv fn in_another_form(l: vein.sim.Lab, signed: [u8], way: u64) -> Vec<u8> needs { std.test.Asserts } {
     let by = l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity
     let held = signed[HEAD_LEN..]
-    let p = read_pieces(held) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [] }
+    let p = read_pieces(held) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [], proof: Cut { from: 0, to: 0 } }
     let out = std.bytes.Bytes.new()
     // More behind the certificates, something else in their place, nothing at all, or a list that is not told as we do.
     out.push_bytes(held[..if way == 0 || way == 3 { held.len() } else { p.charter.to }])
@@ -388,8 +388,8 @@ test "a network with more members than this Vein can have is turned off, if it s
     for (text, unknown) in [(VEC_NEW_CHARTER, true), (VEC_CONFIG, false)] {
         // One more certificate than there may be, and the charter of `text`.
         let other = config_vec(text)[HEAD_LEN..].to_vec()
-        let p = read_pieces(other) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [] }
-        let q = read_pieces(full[HEAD_LEN..]) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [] }
+        let p = read_pieces(other) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [], proof: Cut { from: 0, to: 0 } }
+        let q = read_pieces(full[HEAD_LEN..]) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [], proof: Cut { from: 0, to: 0 } }
         let e = find_entry(p, vector_peer().public.addr()) ?? p.entries[0]
         let out = std.bytes.Bytes.zeroed(LASTING_LEN)
         push_charter(mut out, other[p.charter.from..p.charter.to])

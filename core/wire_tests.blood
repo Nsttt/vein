@@ -439,7 +439,7 @@ test "the reader refuses values the format does not define" {
     assert read_message(framed(0x0a, vessels[..1 + 16 * 19])).is_none()
     assert [read_message(framed(0x0b, zeros[..n])).is_some() for n in [0u64, 8183, 8184, 9033, 9034]] == [false, false, true, true, false]
     let status: Vec<u8> = zeros[..13].to_vec()
-    for s in 0..6u8 { status[12] = s; assert read_message(framed(0x11, status)).is_some() == (s >= 1 && s <= 3) }
+    for s in 0..6u8 { status[12] = s; assert read_message(framed(0x11, status)).is_some() == (s <= 3) }
     status[12] = 3
     assert read_message(framed(0x11, status[..12])).is_none()
     status.push(0)
@@ -516,8 +516,7 @@ test "writers refuse a body the format cannot hold" {
     put_net_part(mut out, net, 0, 1, 5, 0, [])
     put_net_part(mut out, net, 0, 1, 5, 0, big[..1025])
     put_net_head(mut out, big[..161])
-    put_net_status(mut out, net, .Ok)
-    put_net_status(mut out, net, .Outdated)
+    for own in [NetState.Outdated, .Over, .Stale] { put_net_status(mut out, net, own) }
     put_frame_part(mut out, 1, 1, false, big[..1523])
     put_groups(mut out, 1, 1, 1, .These, Vec.filled(65, 1))
     put_vessel(mut out, big[..231])

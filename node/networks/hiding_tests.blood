@@ -1,0 +1,214 @@
+/// Networks that hide their members, from the outside: what the API, the commands and the files say.
+namespace veind
+
+priv const OFFICE: str = "{\"name\":\"office\",\"subnet\":\"10.77.0.0/24\",\"groups\":[\"laptops\",\"servers\"],\"rules\":[\"accept tcp from @laptops to @servers dport 443\",\"drop\"]}"
+
+/// An office with two laptops, 2 and 3, and two servers, 4 and 5. Answers the path of the network.
+priv fn new_office(mut b: Bench) -> str needs { std.sys.Fs, std.os.Libc, std.test.Asserts } fails { std.json.Bad } {
+    let net = view<HostedView>(mut b, "POST /controller/network", OFFICE)?.id
+    let path = "/controller/network/$net"
+    for k in 2..6u8 {
+        let _ = b.n.hosted[0].admit(identity(k).public, b.n.identity, NOW.wall)
+        let group = if k < 4 { "laptops" } else { "servers" }
+        assert status(mut b, "POST $path/member/${identity(k).public.addr()}", "{\"name\":\"m$k\",\"authorized\":true,\"groups\":[\"$group\"]}") == 200
+    }
+    path
+}
+
+priv fn at_member(path: str, k: u8) -> str { "$path/member/${identity(k).public.addr()}" }
+
+test "a new network that is closed hides its members, unless somebody says otherwise" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        for (rules, hides, all) in [("[]", "null", false), ("[\"drop tcp\"]", "null", false), ("[\"drop\"]", "null", true), ("[\"accept icmp\",\"drop\"]", "null", true), ("[\"drop\"]", "false", false), ("[]", "true", true)] {
+            let h = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"n\",\"subnet\":\"10.77.0.0/24\",\"rules\":$rules,\"hides\":$hides}")?
+            assert h.hides == all
+        }
+        // One that is there keeps what it has when its rules change, and can change that too.
+        let id = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"open\",\"subnet\":\"10.78.0.0/24\"}")?.id
+        assert !view<HostedView>(mut b, "POST /controller/network/$id", "{\"rules\":[\"drop\"]}")?.hides
+        let before = view<HostedView>(mut b, "GET /controller/network/$id", "")?.revision
+        assert view<HostedView>(mut b, "POST /controller/network/$id", "{\"hides\":true}")?.revision > before
+        let on = view<HostedView>(mut b, "POST /controller/network/$id", "{\"hides\":true}")?
+        assert on.hides && on.revision == view<HostedView>(mut b, "POST /controller/network/$id", "{\"hides\":true}")?.revision
+        assert [change_text(r) for r in b.d.log.views(.Some(id.clone())) if r.what == "hides"] == ["Hid members from those that they may not talk to"]
+        assert view<Vec<MemberView>>(mut b, "GET /controller/network/$id/member", "")?.is_empty()
+    }
+}
+
+test "the controller says whom each machine sees, and by which rule" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let path = new_office(mut b)?
+        let counts = [m.sees for m in view<Vec<MemberView>>(mut b, "GET $path/member", "")?]
+        assert counts == [.Some(2), .Some(2), .Some(2), .Some(2)] && view<MemberView>(mut b, "GET ${at_member(path, 2)}", "")?.sees == .Some(2)
+        let answer = view<SightView>(mut b, "GET ${at_member(path, 2)}/sees", "")?
+        let seen = answer.sees.clone()
+        assert answer.revision == b.n.hosted[0].revision && [s.name.clone() for s in seen] == ["m4", "m5"] && seen.all({ s => s.sends && s.rule == "accept tcp from @laptops to @servers dport 443" })
+        // The other way round it is the same rule, about what comes in.
+        let back = view<SightView>(mut b, "GET ${at_member(path, 4)}/sees", "")?.sees
+        assert [s.name.clone() for s in back] == ["m2", "m3"] && back.all({ s => !s.sends }) && seen_text(back).contains("that one may talk to it: accept tcp from @laptops")
+        assert seen_text([]).starts_with("nobody: ")
+        assert status(mut b, "POST ${at_member(path, 2)}/sees", "") == 405 && status(mut b, "GET $path/member/${identity(9).public.addr()}/sees", "") == 404
+        assert status(mut b, "GET ${at_member(path, 2)}/hears", "") == 404
+        // Whoever is out knows nobody, and where nobody is hidden there is nothing to say.
+        assert status(mut b, "POST ${at_member(path, 3)}", "{\"authorized\":false}") == 200 && status(mut b, "GET ${at_member(path, 3)}/sees", "") == 404
+        assert view<MemberView>(mut b, "GET ${at_member(path, 3)}", "")?.sees == .None && view<MemberView>(mut b, "GET ${at_member(path, 4)}", "")?.sees == .Some(1)
+        assert status(mut b, "POST $path", "{\"hides\":false}") == 200
+        assert status(mut b, "GET ${at_member(path, 2)}/sees", "") == 409 && !say(mut b, "GET $path/member", "").body.contains("\"sees\"")
+    }
+}
+
+test "one machine gets the whole list, also before it has asked, and only where members are hidden" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let path = new_office(mut b)?
+        assert view<MemberView>(mut b, "POST ${at_member(path, 4)}", "{\"whole\":true}")?.whole && !view<MemberView>(mut b, "GET ${at_member(path, 5)}", "")?.whole
+        // What it sees is another matter.
+        assert view<MemberView>(mut b, "GET ${at_member(path, 4)}", "")?.sees == .Some(2)
+        let next = identity(8).public.addr()
+        assert view<MemberView>(mut b, "POST $path/member/$next", "{\"authorized\":true,\"name\":\"next\",\"whole\":true}")?.whole
+        assert b.n.hosted[0].admit(identity(8).public, b.n.identity, NOW.wall) == .Ok && view<MemberView>(mut b, "GET $path/member/$next", "")?.whole
+        let id = view<HostedView>(mut b, "GET $path", "")?.id
+        assert [change_text(r) for r in b.d.log.views(.Some(id)) if r.what == "whole"] == ["Gave next the whole list of members, so that it can take over", "Gave m4 the whole list of members, so that it can take over"]
+        // It could take over once it says that it has the list. Whoever is still to come could not, and nor could this controller take over from itself.
+        let could = [m.name.clone() for m in view<Vec<MemberView>>(mut b, "GET $path/member", "")? if m.can_take_over]
+        assert could.is_empty()
+        let revision = b.n.hosted[0].revision
+        for i in 0..5u64 { b.n.hosted[0].applicants[i].has = .Some(revision); b.n.hosted[0].applicants[i].part_only = i == 4 }
+        assert [m.name.clone() for m in view<Vec<MemberView>>(mut b, "GET $path/member", "")? if m.can_take_over] == ["m4"]
+        let me = b.n.identity.public
+        let _ = b.n.hosted[0].admit(me, b.n.identity, NOW.wall)
+        assert view<MemberView>(mut b, "POST $path/member/${me.addr()}", "{\"authorized\":true,\"whole\":true}")?.whole
+        b.n.hosted[0].applicants[5].has = .Some(b.n.hosted[0].revision)
+        assert !view<MemberView>(mut b, "GET $path/member/${me.addr()}", "")?.can_take_over
+        assert status(mut b, "POST $path", "{\"hides\":false}") == 200
+        // Everybody has it now, so nobody needs the right to. To say that somebody has none is not wrong, also about one who is still to come.
+        let last = identity(9).public.addr()
+        for (k, what, says) in [(5u8, "true", 409u16), (5, "false", 200), (4, "false", 200)] { assert status(mut b, "POST ${at_member(path, k)}", "{\"whole\":$what}") == says }
+        assert status(mut b, "POST $path/member/$last", "{\"authorized\":true,\"whole\":true}") == 409 && status(mut b, "POST $path/member/$last", "{\"authorized\":true,\"whole\":false}") == 200
+        assert !view<MemberView>(mut b, "GET ${at_member(path, 4)}", "")?.whole && !view<MemberView>(mut b, "GET ${at_member(path, 4)}", "")?.can_take_over
+    }
+}
+
+test "only those who worked with somebody are waited for when that one is out" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let path = new_office(mut b)?
+        let revision = b.n.hosted[0].revision
+        for i in 0..4u64 { b.n.hosted[0].applicants[i].has = .Some(revision) }
+        assert status(mut b, "POST ${at_member(path, 2)}", "{\"authorized\":false}") == 200
+        let h = view<HostedView>(mut b, "GET $path", "")?
+        let members = view<Vec<MemberView>>(mut b, "GET $path/member", "")?
+        assert h.put_out.len() == 1 && h.put_out[0].not_heard == 2 && h.put_out[0].missed_by is .Some(list) && list.len() == 2
+        assert [m.name.clone() for m in members if has_missed(m, h.put_out[0])] == ["m4", "m5"]
+        // The other laptop has nothing to fetch, so it is up to date with what it has.
+        assert members[1].name == "m3" && members[1].may_miss == 0
+        // All of that is there after a restart.
+        let again = node(1)
+        let _ = load_networks(t.path(), mut again, NOW, mut b.out)?
+        assert hosted_view(again.hosted[0], .None, NOW).put_out == h.put_out
+        again.hosted[0].applicants[2].has = .Some(h.revision)
+        assert hosted_view(again.hosted[0], .None, NOW).put_out[0].not_heard == 1
+    }
+}
+
+test "numbers, parts and who has the whole list survive a restart, and a file that says less has everybody ask anew" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let path = new_office(mut b)?
+        // Two may have the whole list, and one of them has said that it does.
+        for k in [4u8, 5] { assert status(mut b, "POST ${at_member(path, k)}", "{\"whole\":true}") == 200 }
+        for i in 0..4u64 { b.n.hosted[0].applicants[i].has = .Some(b.n.hosted[0].revision); b.n.hosted[0].applicants[i].part_only = i != 3 }
+        b.n.hosted[0].gone.push(vein.Void { number: [7; 16], addr: identity(9).public.addr(), revision: b.n.hosted[0].revision })
+        assert status(mut b, "POST ${at_member(path, 2)}", "{\"groups\":[]}") == 200
+        let a = b.n.hosted[0].clone()
+        assert a.gone.len() == 1 && a.void.len() == 1 && a.numbers.len() == 4 && a.oldest != 0
+        let again = node(1)
+        let _ = load_networks(t.path(), mut again, NOW, mut b.out)?
+        let h = again.hosted[0].clone()
+        assert h.hides && h.oldest == a.oldest && h.essence == a.essence
+        assert [(x.addr, x.number, x.rights) for x in h.numbers] == [(x.addr, x.number, x.rights) for x in a.numbers]
+        for (now, before) in [(h.void.clone(), a.void.clone()), (h.gone.clone(), a.gone.clone())] { assert [(v.number, v.addr, v.revision) for v in now] == [(v.number, v.addr, v.revision) for v in before] }
+        assert [(x.whole, h.could_follow(x), h.newest_for(x)) for x in h.applicants] == [(x.whole, x.addr == a.applicants[3].addr, a.newest_for(x)) for x in a.applicants]
+        // What comes next is what it would have been without the restart.
+        let by = again.identity.clone()
+        h.set_name("later", by, NOW.wall + vein.SECOND)?
+        a.set_name("later", by, NOW.wall + vein.SECOND)?
+        assert [x.number for x in h.numbers] == [x.number for x in a.numbers] && h.void.len() == a.void.len()
+        // A file from which that is gone. Nobody is told that nothing has changed.
+        let file = std.path.join(std.path.join(t.path(), "hosted"), "${a.id.text()}.json")
+        let text = std.sys.Fs.read_text(file)?
+        for x in again.hosted[0].applicants { text = text.replace("\"part_at\":${x.part_at}", "\"part_at\":0") }
+        let at = text.find("\"void\":[")?
+        std.sys.write_text(file, "${text[..at]}\"void\":[]}")?
+        let bare = node(1)
+        let _ = load_networks(t.path(), mut bare, NOW, mut b.out)?
+        let less = bare.hosted[0].clone()
+        assert less.applicants.all({ x => less.newest_for(x) == less.revision }) && [v.number for v in less.void] == [v.number for v in again.hosted[0].void]
+    }
+}
+
+test "a member keeps its own part beside what it has heard since, also over a restart" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let path = new_office(mut b)?
+        // One that has the whole list, since a test cannot cut a part.
+        assert status(mut b, "POST ${at_member(path, 5)}", "{\"whole\":true}") == 200
+        let id = b.n.hosted[0].id
+        let boss = b.n.identity.public
+        let signed = b.n.hosted[0].signed.clone()
+        assert status(mut b, "POST ${at_member(path, 2)}", "{\"authorized\":false}") == 200
+        let later = b.n.hosted[0].signed.clone()
+        let news = later[..vein.HEAD_LEN].to_vec()
+        for x in vein.news_of(later) ?? [] { news.push(x) }
+        let n = node(5)
+        let _ = n.join(id)
+        assert n.restore(signed, boss, NOW, mut b.out) && n.config(0) is .Some(c) && c.members.len() == 3
+        assert n.restore(news, boss, NOW, mut b.out) && n.config(0) is .Some(d) && d.members.len() == 2
+        let own = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move own)
+        save_joined(own.path(), n, id, "vein0")?
+        let again = node(5)
+        let _ = load_networks(own.path(), mut again, NOW, mut b.out)?
+        assert again.config(0) is .Some(e) && e.members.len() == 2 && e.revision == b.n.hosted[0].revision
+        assert again.part_blob(id) is .Some((part, by)) && part == signed && by == boss && again.config_blob(id) == .Some(news)
+        // Once it has a whole one of that revision, there is nothing else to keep.
+        assert again.restore(later, boss, NOW, mut b.out) && again.part_blob(id) is .None
+    }
+}
+
+test "what hiding means is said to whoever asks for it" {
+    let h = HostedView { id: "n", nwid: "n", name: "lab", private: true, subnet: "", mtu: 1320, revision: 9, rules: [], routes: [], dns: DnsView {}, enable_broadcast: true, authorized_members: 0, waiting_members: 0, total_members: 0 }
+    let m = MemberView { id: "a", address: "a", nwid: "n", identity: "", name: "nas", authorized: true, active_bridge: false, ip_assignments: [], creation_time: 0, sees: .Some(1) }
+    let three: Vec<MemberView> = [MemberView { sees: .Some(2), ..m.clone() }, m.clone(), m.clone()]
+    assert hide_text(h, []) == "off: every machine on this network sees all others\n"
+    assert hide_text(HostedView { closed: true, ..h.clone() }, []).ends_with("vein net hide n on\n")
+    let on = HostedView { hides: true, ..h.clone() }
+    assert hide_text(on, three) == "on: two machines on this network see each other only if the rules let one of them talk to the other. vein net sees tells whom one sees\n"
+    let all: Vec<MemberView> = [MemberView { sees: .Some(2), ..m.clone() } for _ in 0..3u64]
+    assert hide_text(on, all).ends_with("\nThe rules let everybody reach everybody now, so nobody is hidden\n")
+    // Nobody could take over, and there is a key for that.
+    let keyed = HostedView { handover_key: "k", ..on.clone() }
+    let (chosen, ready) = (MemberView { whole: true, ..m.clone() }, MemberView { whole: true, can_take_over: true, ..m.clone() })
+    assert hide_text(keyed, three).ends_with("To give it to one: vein net whole n MEMBER on\n") && hide_text(on, three).ends_with("whom one sees\n")
+    assert hide_text(keyed, [chosen.clone(), m.clone(), three[0].clone()]).ends_with("\nnas gets the whole list as soon as it is there. Until then no member could take over from this controller\n")
+    assert hide_text(keyed, [MemberView { name: "", ..chosen.clone() }]).contains("\na gets the whole list") && !hide_text(keyed, [chosen.clone(), ready.clone(), three[0].clone()]).contains("whole")
+    let text = members_text([ready.clone(), MemberView { sees: .None, authorized: false, ..m.clone() }, chosen.clone()], 0)
+    assert text.lines()[0].ends_with("  SEES") && text.lines()[1].ends_with("  1, and has the whole list") && text.lines()[2].ends_with("  -") && text.lines()[3].ends_with("  1, and gets the whole list")
+    assert !members_text([MemberView { sees: .None, ..m.clone() }], 0).contains("SEES")
+    for good in ["net hide n", "net hide n on", "net hide n off", "net sees n m", "net whole n m off"] { check_words(good.split(" "), false)? }
+    for bad in ["net hide", "net hide n yes", "net sees n", "net whole n m", "net whole n m yes"] { assert (try check_words(bad.split(" "), false)) is .Err(_) }
+}

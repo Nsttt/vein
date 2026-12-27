@@ -108,7 +108,7 @@ priv fn has_strange(piece: [u8], from: u64, kinds: [u16]) -> bool {
 /// True when `pieces` are refused, or say something that is written the same way. A field that we skip may be written any way.
 priv fn refused_or_canonical_pieces(pieces: [u8], mut scratch: std.bytes.Bytes) -> bool {
     let .Ok(c) = try open_pieces(head_for(pieces), pieces) else { return true }
-    let p = read_pieces(pieces) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [] }
+    let p = read_pieces(pieces) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [], proof: Cut { from: 0, to: 0 } }
     let charter = pieces[p.charter.from..p.charter.to]
     c.issued_at = std.bytes.load_u64_be(charter, 14)
     scratch.clear()
@@ -406,6 +406,15 @@ priv fn draw_config(mut t: std.Tape) -> NetConfig {
         c.dns = .Some(Dns { domain: "a${t.pick(1000)}.example", servers })
     }
     for i in 0..t.pick(4) { c.groups.push(NamedGroup { number: (1 + i * 500).to_u16(), name: "g${3 - i}" }) }
+    if t.pick(3) == 0 {
+        c.hides = true
+        c.oldest = t.uint_span(0, c.revision)
+        for i in 0..t.pick(5) { c.void.push(number_of(i * 1000 + t.pick(1000))) }
+        for i in 0..c.members.len() {
+            c.members[i].number = .Some(number_of(5000 + i))
+            c.members[i].whole = t.pick(4) == 0
+        }
+    }
     // As it comes back.
     c.members.sort_by { a, b => std.bytes.cmp(a.key.addr().b, b.key.addr().b) }
     c
@@ -446,9 +455,11 @@ priv fn same_config(a: NetConfig, b: NetConfig) -> bool {
     if a.v4_net != b.v4_net || a.v4_prefix != b.v4_prefix || a.name != b.name || a.rules != b.rules { return false }
     if a.members.len() != b.members.len() { return false }
     if a.routes != b.routes || a.dns != b.dns || a.broadcast != b.broadcast || a.ask_links != b.ask_links || a.groups != b.groups { return false }
+    if a.hides != b.hides || a.void != b.void || a.oldest != b.oldest || a.part_of != b.part_of { return false }
     for i in 0..a.members.len() {
         let m = a.members[i].key == b.members[i].key && a.members[i].v4 == b.members[i].v4
         if !m || a.members[i].bridge != b.members[i].bridge || a.members[i].name != b.members[i].name || a.members[i].groups != b.members[i].groups || a.members[i].until != b.members[i].until { return false }
+        if a.members[i].number != b.members[i].number || a.members[i].whole != b.members[i].whole { return false }
     }
     true
 }

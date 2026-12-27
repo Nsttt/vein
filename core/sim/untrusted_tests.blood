@@ -49,7 +49,7 @@ priv fn model_accepts(p: [u8]) -> bool {
     if kind == 0x0f { return n == 0 || n == 1184 }
     if kind == 0x12 { return n >= 7 }
     if kind == 0x10 { return n >= 20 && model_fields(p, 24, 4 + n) }
-    if kind == 0x11 { return n == 13 && p[16] >= 1 && p[16] <= 3 }
+    if kind == 0x11 { return n == 13 && p[16] <= 3 }
     // The algorithm, a number that is not 0, and a key and a ciphertext of ML-KEM-768, or two ciphertexts.
     if kind == 0x0d || kind == 0x0e {
         if n != (if kind == 0x0d { 2281 } else { 2185 }) || p[4] != 1 { return false }

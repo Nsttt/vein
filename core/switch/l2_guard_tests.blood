@@ -153,18 +153,69 @@ test "the guard agrees with a plain search of the member list" {
 }
 
 test "the guard allocates nothing" {
-    let c = network([1, 2, 3], [])
-    let s = switch_of(1, c)
-    let frames: Vec<std.bytes.Bytes> = [
-        hex(ARP_ANSWER), hex(NA_ANSWER), sent_by(3, hex(ARP_ANSWER)), sent_by(3, hex(NA_ANSWER)), sent_by(3, hex(NS_PROBE)),
-    ]
-    let before = std.perf.heap_allocs()
-    let dropped: u64 = 0
-    for round in 0..1000u64 {
-        for i in 0..frames.len() {
-            if s.inbound(c, if i < 2 { 1 } else { 2 }, frames[i], T0 + round * vein.SECOND) is .Some(_) { dropped += 1 }
+    for hides in [false, true] {
+        let c = network([1, 2, 3], [])
+        c.hides = hides
+        let s = switch_of(1, c)
+        let frames: Vec<std.bytes.Bytes> = [
+            hex(ARP_ANSWER), hex(NA_ANSWER), sent_by(3, hex(ARP_ANSWER)), sent_by(3, hex(NA_ANSWER)), sent_by(3, hex(NS_PROBE)),
+        ]
+        let before = std.perf.heap_allocs()
+        let dropped: u64 = 0
+        for round in 0..1000u64 {
+            for i in 0..frames.len() {
+                if s.inbound(c, if i < 2 { 1 } else { 2 }, frames[i], T0 + round * vein.SECOND) is .Some(_) { dropped += 1 }
+            }
         }
+        let spent = std.perf.heap_allocs() - before
+        assert spent == 0 && dropped == 2000
     }
-    let spent = std.perf.heap_allocs() - before
-    assert spent == 0 && dropped == 2000
+}
+
+/// An IPv4 packet from `from` to member 1, sent by member `n`.
+priv fn from4(n: u64, from: u32) -> std.bytes.Bytes {
+    let f = hex("${MACS[1]}${MACS[n]}080045000014000000004011")
+    f.push_u16_be(0)
+    f.push_u32_be(from)
+    f.push_bytes(hex("0a000001"))
+    f
+}
+
+test "where members are hidden, an address of the network that nobody has whom we see is not for anybody to use" {
+    let plain = network([1, 2, 3], [3])
+    let net = plain.v4_net
+    let hidden = vein.NetConfig { hides: true, ..plain.clone() }
+    let s = switch_of(1, plain)
+    let t = switch_of(1, hidden)
+    // One that nobody has, such as that of a member that we may not see. Member 3 bridges, so it may be behind that.
+    for (from, sees) in [(net + 77, false), (net + 1, false), (0x0808_0808u32, true), (0xc0a8_0507, true), (0, true)] {
+        assert s.inbound(plain, 1, from4(2, from), T0) == (if from == net + 1 { Option<DropReason>.Some(.SpoofedAddress) } else { .None })
+        assert t.inbound(hidden, 1, from4(2, from), T0) == (if sees { Option<DropReason>.None } else { .Some(.SpoofedAddress) })
+    }
+    assert t.inbound(hidden, 2, from4(3, net + 77), T0) == .None
+    // The same over IPv6, in the range that all members are in. A link-local address is everybody's.
+    let six = "${std.enc.hex_str(hidden.id.v6(vein.Addr { b: [9; 10] }))}"
+    assert t.inbound(hidden, 1, sent_by(2, from6(six, 17, hex("00000000"))), T0) == .Some(.SpoofedAddress)
+    assert s.inbound(plain, 1, sent_by(2, from6(six, 17, hex("00000000"))), T0) == .None
+    assert t.inbound(hidden, 1, sent_by(2, from6("fe800000000000000000000000000002", 17, hex("00000000"))), T0) == .None
+    assert t.inbound(hidden, 1, sent_by(2, from6("20010db8000000000000000000000002", 17, hex("00000000"))), T0) == .None
+}
+
+test "a route into the range of the network says that an address there is with the member it leads to" {
+    let c = network([1, 2, 3], [])
+    c.hides = true
+    let two = vein.Endpoint.v4(((c.members[1].v4 >> 24) & 255).to_u8(), ((c.members[1].v4 >> 16) & 255).to_u8(), ((c.members[1].v4 >> 8) & 255).to_u8(), (c.members[1].v4 & 255).to_u8(), 0).ip
+    let there = c.v4_net + 64
+    let target = two
+    std.bytes.store_u32_be_slice(mut target, 12, there)
+    c.routes = [vein.IpRoute { target: vein.Cidr { ip: target, prefix: 96 + 26 }, via: .Some(two) }]
+    let s = switch_of(1, c)
+    assert s.inbound(c, 1, from4(2, there + 7), T0) == .None && s.inbound(c, 2, from4(3, there + 7), T0) == .Some(.SpoofedAddress)
+    // Only what the route is about.
+    assert s.inbound(c, 1, from4(2, there + 64), T0) == .Some(.SpoofedAddress)
+    // One that leads to somebody we do not see says nothing to us.
+    std.bytes.store_u32_be_slice(mut two, 12, c.v4_net + 99)
+    c.routes = [vein.IpRoute { target: vein.Cidr { ip: target, prefix: 96 + 26 }, via: .Some(two) }]
+    s.configure(c, T0)
+    assert s.inbound(c, 1, from4(2, there + 7), T0) == .Some(.SpoofedAddress)
 }

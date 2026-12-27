@@ -1,0 +1,201 @@
+/// A member of a network that hides its members gets what is meant for it, and can check that this is all of it.
+namespace vein
+
+/// The number of member `i`, counted from 1.
+priv fn number_of(i: u64) -> [u8; 16] {
+    let x: [u8; 16] = [0x40; 16]
+    std.bytes.store_u64_be_slice(mut x, 0, i)
+    x
+}
+
+/// The network of sight_tests.blood, hidden: two laptops, two servers, two guests, one in no group, and one that bridges.
+priv fn hiding(rules: str) -> NetConfig needs { std.test.Asserts } {
+    let c = seeing(rules)
+    c.hides = true
+    for i in 0..c.members.len() { c.members[i].number = .Some(number_of(i + 1)) }
+    c
+}
+
+/// The parts of the config that `signed` is.
+priv fn shares_in(signed: [u8], by: Identity) -> Shares fails { BadInput } {
+    let c = open_config_of(signed, .Some(vector_net()), by.public)?
+    Shares.of(c, signed, by) ?? fail .Value
+}
+
+priv fn glued(a: [u8], b: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(a)
+    out.push_bytes(b)
+    out.into_vec()
+}
+
+/// What member `who` can make of its part, or nothing if it does not fit the head.
+priv fn opened(signed: [u8], pieces: [u8], by: Identity) -> Option<NetConfig> {
+    (try open_config_of(glued(signed[..HEAD_LEN], pieces), .Some(vector_net()), by.public)).ok()
+}
+
+test "each member gets itself and those that it sees, and nobody else" {
+    let by = vector_identity()
+    for rules in ["accept tcp from @laptops to @servers dport 443\naccept from @servers to @servers\ndrop", "drop", "", "accept icmp\ndrop", "accept from @guests to @guests\naccept from 10.77.0.1 to 10.77.0.7\ndrop"] {
+        let c = hiding(rules)
+        let signed = c.sign(by)
+        assert !signed.is_empty()
+        // The controller has all of them, and the head does not say how many.
+        let whole = open_config_of(signed, .Some(vector_net()), by.public)?
+        assert whole.members.len() == 8 && whole.part_of is .None && whole.hides && std.bytes.load_u32_be(signed, 30) == 0
+        let s = shares_in(signed, by)?
+        for i in 0..8u64 {
+            let who = c.members[i].key.addr()
+            let .Some(pieces) = s.part(signed, who) else { std.test.fail_msg("no part"); continue }
+            let .Some(part) = opened(signed, pieces, by) else { std.test.fail_msg("the part of $i does not open"); continue }
+            assert part.part_of == .Some(who) && part.revision == c.revision && part.rules == c.rules
+            let want = [c.members[k].key.addr() for k in seen(c, i)]
+            let others = s.seen_by(who)
+            want.push(who)
+            want.sort()
+            assert [m.key.addr() for m in part.members] == want && others.len() == want.len() - 1 && !others.contains(who)
+        }
+        assert s.part(signed, numbered_key(99).addr()) is .None
+    }
+}
+
+test "a part with somebody missing, added or changed does not fit, and nor does one with another proof" {
+    let by = vector_identity()
+    let c = hiding("accept tcp from @laptops to @servers\naccept udp from @servers to @servers\ndrop")
+    let signed = c.sign(by)
+    let s = shares_in(signed, by)?
+    let (laptop, server, lonely) = (c.members[0].key.addr(), c.members[2].key.addr(), c.members[6].key.addr())
+    for who in [laptop, server, lonely] {
+        let pieces = s.part(signed, who) ?? []
+        assert opened(signed, pieces, by) is .Some(_)
+        // Any byte behind the charter. What comes before has tests of its own.
+        let .Some(charter) = charter_in(pieces) else { continue }
+        for at in charter.to..pieces.len() {
+            let bad = pieces.clone()
+            bad[at] ^= 1
+            assert opened(signed, bad, by) is .None
+        }
+        for cut in [pieces.len() - 1, pieces.len() - 32, charter.to + 2] { assert opened(signed, pieces[..cut], by) is .None }
+        let more = pieces.clone()
+        more.push(0)
+        assert opened(signed, more, by) is .None
+    }
+    // The entries of one with the proof of another one.
+    let (a, b) = (s.part(signed, laptop) ?? [], s.part(signed, c.members[1].key.addr()) ?? [])
+    let (p, q) = (read_pieces(a), read_pieces(b))
+    assert p is .Some(x) && q is .Some(y) && opened(signed, glued(a[..x.proof.from], b[y.proof.from..y.proof.to]), by) is .None
+    // The whole list with the proof of a part, and the other way round.
+    let whole = signed[HEAD_LEN..]
+    let w = read_pieces(whole)
+    assert w is .Some(z) && p is .Some(x) && opened(signed, glued(whole[..z.proof.from], a[x.proof.from..x.proof.to]), by) is .None && opened(signed, glued(a[..x.proof.from], whole[z.proof.from..z.proof.to]), by) is .None
+}
+
+test "what another program makes of a hidden network opens, and each part is what it says" {
+    let me = vector_identity()
+    let peer = vector_peer().public
+    let third = Addr { b: [0; 10] }
+    std.slice.copy_from(mut third.b, unhex(VEC_THIRD_ADDR))
+    let whole = open_config(config_vec(VEC_HIDDEN_ALL), me.public)?
+    assert whole.hides && whole.part_of is .None && whole.members.len() == 3 && whole.oldest == 8 && whole.void == [[1; 16], [2; 16]]
+    for m in whole.members {
+        let mark: u8 = if m.key == me.public { 3 } else if m.key == peer { 4 } else { 5 }
+        assert m.whole == (m.key == me.public) && m.number == .Some([mark; 16])
+    }
+    let part = open_config(config_vec(VEC_HIDDEN_PART), me.public)?
+    assert part.part_of == .Some(peer.addr()) && [m.key for m in part.members].contains(peer) && [m.key for m in part.members].contains(me.public) && part.members.len() == 2
+    let boss = open_config(config_vec(VEC_HIDDEN_CONTROLLER), me.public)?
+    assert boss.part_of == .Some(me.public.addr()) && boss.members.len() == 3 && boss.members.any({ m => m.key.addr() == third })
+    let news = open_config(config_vec(VEC_HIDDEN_NEWS), me.public)?
+    assert news.is_news() && news.members.is_empty() && news.rules == whole.rules && news.void == whole.void
+    // All of them have one head, and the news is what we make of the whole list too.
+    for v in [VEC_HIDDEN_PART, VEC_HIDDEN_CONTROLLER, VEC_HIDDEN_NEWS] { assert v.starts_with(VEC_HIDDEN_ALL[..2 * HEAD_LEN]) }
+    assert news_of(config_vec(VEC_HIDDEN_ALL)) is .Some(told) && std.bytes.eq(told, config_vec(VEC_HIDDEN_NEWS)[HEAD_LEN..])
+    // What we sign has the same bytes but for the tree, whose salts are ours.
+    let ours = whole.sign(me)
+    let theirs = config_vec(VEC_HIDDEN_ALL)
+    let end = (read_pieces(theirs[HEAD_LEN..]) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [], proof: Cut { from: 0, to: 0 } }).proof.from + HEAD_LEN
+    assert ours.len() == theirs.len() && std.bytes.eq(ours[HEAD_LEN + LASTING_LEN..end], theirs[HEAD_LEN + LASTING_LEN..end])
+}
+
+/// Whether a member takes `c` when the controller signs it without a look at it.
+priv fn is_taken(c: NetConfig, by: Identity) -> bool { (try open_config_of(sign_unchecked(c, [], by), .Some(vector_net()), by.public)) is .Ok(_) }
+
+test "members refuse what a controller should not sign: a member without a number, one with an old number, and numbers where nobody is hidden" {
+    let by = vector_identity()
+    let good = hiding("accept from @laptops to @servers\ndrop")
+    good.void = [number_of(100), number_of(101)]
+    good.oldest = good.revision
+    assert is_taken(good, by)
+    for way in 0..8u64 {
+        let c = good.clone()
+        match way {
+            0 => c.members[3].number = .None
+            1 => c.members[3].number = .Some(number_of(101))
+            2 => c.void = [number_of(101), number_of(100)]
+            3 => c.void = [number_of(100), number_of(100)]
+            4 => c.oldest = c.revision + 1
+            // The rest is about a network that hides nobody.
+            5 => { c.hides = false; c.void = []; c.oldest = 0 }
+            6 => { c.hides = false; c.oldest = 0; for m in mut c.members { m.number = .None } }
+            _ => { c.hides = false; c.void = []; for m in mut c.members { m.number = .None } }
+        }
+        assert (try c.check()) is .Err(_) && !is_taken(c, by) && c.sign(by).is_empty()
+    }
+    let open = good.clone()
+    open.hides = false
+    open.void = []
+    open.oldest = 0
+    for m in mut open.members { m.number = .None }
+    assert is_taken(open, by)
+    open.members[0].whole = true
+    assert !is_taken(open, by)
+}
+
+test "a part has the certificate of whose it is, and no two leaves have the same salt" {
+    let by = vector_identity()
+    let c = hiding("accept from @laptops to @servers\ndrop")
+    let signed = c.sign(by)
+    let s = shares_in(signed, by)?
+    let laptop = c.members[0].key.addr()
+    let pieces = s.part(signed, laptop) ?? []
+    let .Some(p) = read_pieces(pieces) else { std.test.fail_msg("there is no part"); return }
+    // A controller that signs a list for the laptop in which it is not.
+    let salt: [u8; 16] = [7; 16]
+    for own in [true, false] {
+        let list = std.bytes.Bytes.new()
+        let out = std.bytes.Bytes.new()
+        out.push_bytes(pieces[..p.charter.to])
+        let entries = [e for e in p.entries if own || e.addr != laptop]
+        out.push_u16_be(entries.len().to_u16())
+        let mine: [u8; 32] = [0; 32]
+        for e in entries {
+            push_entry(mut out, pieces, e)
+            let hash = std.crypto.blake2s_256(pieces[e.from..e.to])
+            if e.addr == laptop { mine = hash } else { list.push_bytes(hash) }
+        }
+        let head = Head { id: c.id, revision: c.revision, issued_at: c.issued_at, members: 0, charter: std.crypto.blake2s_256(pieces[p.charter.from..p.charter.to]), list: hash_leaf(PROOF_BESIDE, laptop, salt, mine, std.crypto.blake2s_256(list)) }
+        out.push_byte(PROOF_BESIDE)
+        out.push_bytes(laptop.b)
+        out.push_bytes(salt)
+        out.push_byte(0)
+        out.push_u32_be(0)
+        assert (try open_config_of(vouched_by(by, head, out), .Some(vector_net()), by.public)).is_ok() == own
+    }
+    // The salt stands behind the address in a proof.
+    let salts: Vec<[u8; 16]> = []
+    for later in 0..2u64 {
+        let next = NetConfig { revision: c.revision + later, ..c.clone() }.sign(by)
+        let all = shares_in(next, by)?
+        for m in next_members(c) {
+            let part = all.part(next, m) ?? []
+            let .Some(q) = read_pieces(part) else { std.test.fail_msg("there is no part"); return }
+            let x: [u8; 16] = [0; 16]
+            std.slice.copy_from(mut x, part[q.proof.from + 11..q.proof.from + 27])
+            assert !salts.contains(x)
+            salts.push(x)
+        }
+    }
+    assert salts.len() == 16
+}
+
+priv fn next_members(c: NetConfig) -> Vec<Addr> { [m.key.addr() for m in c.members] }
