@@ -1,0 +1,36 @@
+# Builds the site, whose docs are cut out of README.md and docs/. A sentence that the site changes, or a heading that it links to, can go
+# away with any change to a document, and nothing else here notices. ci.yml leaves out the site and most documents.
+name: site
+on:
+  pull_request:
+    paths: &read
+      - web/site/**
+      - web/demo/index.html
+      - README.md
+      - docs/**
+      - .github/workflows/site.yml
+  push:
+    branches: [main]
+    paths: *read
+permissions:
+  contents: read
+concurrency:
+  group: site-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run: { working-directory: web/site }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+        env: { COREPACK_ENABLE_DOWNLOAD_PROMPT: 0 }
+      - run: pnpm build
+      # After the build, since one of them follows every link of it.
+      - run: pnpm test
