@@ -1,0 +1,110 @@
+/// Who sees whom on a network that hides its members from each other.
+///
+/// Two members see each other if the rules let one of them send the other something, whatever that is, and in either direction. So nobody has to say that a
+/// second time, and whoever may not talk to a member does not know that it is there. The controller works this out to give each member its part of the list, and a
+/// member once more for itself.
+///
+/// It is about members and not about packets. A rule with a range is about whoever has an address in it, is the gateway of a route into it, or bridges. A rule that
+/// names a port or a protocol lets something pass, so it counts among those that let pass, and never among those that stop everything. In doubt two members see
+/// each other, since the switch looks at each packet all the same.
+namespace vein
+
+/// Words of 64 bits with one bit for each rule.
+priv const WORDS: u64 = MAX_RULES / 64
+
+/// What the rules can be about when it comes to one member. Members for whom this is the same see the same others.
+@derive(Copy, Eq, Ord)
+pub struct Sight {
+    /// Rules about something that it sends, and about something that it gets.
+    priv sends: [u64; 4]
+    priv gets: [u64; 4]
+}
+
+/// Which rules let something pass, and which stop everything between two members that they are about.
+@derive(Copy)
+pub struct Sieve {
+    priv lets: [u64; 4] = [0; 4]
+    priv stops: [u64; 4] = [0; 4]
+}
+
+/// Why two members see each other: one may send the other something, by this rule, or because none stops it.
+@derive(Copy, Eq, Show)
+pub struct Reason {
+    /// The first one may, and not only the second one.
+    pub first: bool
+    /// The place of the rule in the list, or nothing if there is none that stops it.
+    pub rule: Option<u64>
+}
+
+/// Whether two ranges have an address in common.
+priv fn touches(a: Cidr, b: Cidr) -> bool { a.covers(b) || b.covers(a) }
+
+/// Whether `r` has an address that is nobody's own, so that every machine can send from it or to it: none, link-local, a group, or everybody.
+priv fn is_shared(r: Cidr) -> bool {
+    let everybody = Cidr { ip: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255], prefix: 128 }
+    for x in [v4_range(0, 0, 32), v4_range(169, 254, 16), v4_range(224, 0, 4), everybody, v6_range(0, 0, 128), v6_range(0xfe, 0x80, 10), v6_range(0xff, 0, 8)] {
+        if touches(r, x) { return true }
+    }
+    false
+}
+
+/// Whether a rule about `r` can be about member `m`: it has an address there, passes on what goes there, or bridges and so may have anybody behind it.
+priv fn is_about(c: NetConfig, m: Member, r: Cidr) -> bool {
+    if m.bridge || is_shared(r) { return true }
+    let v4 = mapped_v4(m.v4)
+    let v6 = c.id.v6(m.key.addr())
+    if (m.v4 != 0 && r.contains(v4)) || r.contains(v6) { return true }
+    c.routes.any({ x => touches(r, x.target) && x.via is .Some(via) && (via == v6 || (m.v4 != 0 && via == v4)) })
+}
+
+priv fn set_bit(mut words: [u64; 4], i: u64) { words[i / 64] |= 1u64 << (i % 64) }
+
+/// Whether the rule is about nothing but groups. If it drops, it stops everything between those.
+priv fn is_bare(r: Rule) -> bool {
+    !r.syn && r.ethertype is .None && r.proto is .None && r.from is .None && r.to is .None && r.sport_lo == 0 && r.sport_hi == 0xffff && r.dport_lo == 0 && r.dport_hi == 0xffff
+}
+
+/// Sorts out the rules of `c`, for [[Sieve.passes]].
+pub fn NetConfig.sieve(c: NetConfig) -> Sieve {
+    let s = Sieve {}
+    for i in 0..std.num.min(c.rules.len(), MAX_RULES) {
+        if c.rules[i].accept { set_bit(mut s.lets, i) } else if is_bare(c.rules[i]) { set_bit(mut s.stops, i) }
+    }
+    s
+}
+
+/// What the rules of `c` can be about when it comes to `m`.
+pub fn NetConfig.sight_of(c: NetConfig, m: Member) -> Sight {
+    let s = Sight { sends: [0; 4], gets: [0; 4] }
+    for i in 0..std.num.min(c.rules.len(), MAX_RULES) {
+        let r = c.rules[i]
+        if (r.from_group is .None || r.from_group is .Some(g) && m.is_in(g)) && (r.from is .None || r.from is .Some(x) && is_about(c, m, x)) { set_bit(mut s.sends, i) }
+        if (r.to_group is .None || r.to_group is .Some(g) && m.is_in(g)) && (r.to is .None || r.to is .Some(x) && is_about(c, m, x)) { set_bit(mut s.gets, i) }
+    }
+    s
+}
+
+/// The first rule that lets something pass from `a` to `b`, or that stops everything: whether it lets, and its place. Without either all passes, as in the switch.
+priv fn Sieve.first(s: Sieve, a: Sight, b: Sight) -> (bool, Option<u64>) {
+    for w in 0..WORDS {
+        let hits = a.sends[w] & b.gets[w] & (s.lets[w] | s.stops[w])
+        if hits != 0 {
+            let at = hits.trailing_zeros()
+            return ((s.lets[w] >> at) & 1 == 1, .Some(w * 64 + at))
+        }
+    }
+    (true, .None)
+}
+
+/// Whether two members see each other.
+pub fn Sieve.sees(s: Sieve, a: Sight, b: Sight) -> bool { s.first(a, b).0 || s.first(b, a).0 }
+
+/// Why two members see each other, or nothing if they do not.
+pub fn NetConfig.why_seen(c: NetConfig, a: Member, b: Member) -> Option<Reason> {
+    let s = c.sieve()
+    let (x, y) = (c.sight_of(a), c.sight_of(b))
+    let there = s.first(x, y)
+    if there.0 { return .Some(Reason { first: true, rule: there.1 }) }
+    let back = s.first(y, x)
+    if back.0 { .Some(Reason { first: false, rule: back.1 }) } else { .None }
+}
