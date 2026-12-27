@@ -1,0 +1,75 @@
+/// Who sees whom, held against what the switch lets through.
+namespace vein.l2
+
+/// Any of `list`.
+priv fn any_of<T: Copy>(mut r: std.rand.Rng, list: Vec<T>) -> T { list[r.next() % list.len()] }
+
+/// A network of ten members with rules, groups, ranges, routes and bridges at random.
+priv fn random_network(mut r: std.rand.Rng) -> vein.NetConfig {
+    let c = vein.NetConfig { id: vein.NetId { controller: vein.Addr { b: [7; 10] }, number: 1 }, revision: 1, issued_at: 0, mtu: 1320, v4_net: 0x0a4d_0000, v4_prefix: 24, name: "", rules: [], members: [] }
+    for i in 0..10u8 {
+        let groups: Vec<u16> = [g for g in 1..4u16 if r.next() % 3 == 0]
+        c.members.push(vein.Member { key: vein.Public { x: [i + 1; 32], ed: [i + 1; 32], lasting: [0; 32] }, v4: if r.next() % 5 == 0 { 0 } else { 0x0a4d_0001 + i.to_u32() }, bridge: r.next() % 8 == 0, name: "", groups })
+    }
+    // Ranges around the members, over IPv4 and IPv6.
+    let range = c.id.v6(c.members[r.next() % 10].key.addr())
+    let ranges: Vec<vein.Cidr> = [vein.Cidr { ip: range, prefix: 128 }]
+    for prefix in [120u8, 126, 128] {
+        let at = 0x0a4d_0000 + (r.next() % 12).to_u32()
+        let mask = 0xffff_ffffu32 << (128 - prefix.to_u32())
+        ranges.push(vein.Cidr { ip: vein.Endpoint.v4(10, 77, 0, (at & mask & 255).to_u8(), 0).ip, prefix })
+    }
+    let count = r.next() % 7
+    for _ in 0..count {
+        let rule = blank(r.next() % 2 == 0)
+        if r.next() % 2 == 0 { rule.from_group = .Some((r.next() % 4).to_u16()) }
+        if r.next() % 2 == 0 { rule.to_group = .Some((r.next() % 4).to_u16()) }
+        if r.next() % 4 == 0 { rule.from = .Some(any_of(mut r, ranges)) }
+        if r.next() % 4 == 0 { rule.to = .Some(any_of(mut r, ranges)) }
+        if r.next() % 3 == 0 { rule.proto = .Some(any_of(mut r, [6u8, 17, 1, 58])) }
+        if (rule.proto == .Some(6) || rule.proto == .Some(17)) && r.next() % 2 == 0 { rule.dport_lo = any_of(mut r, [22u16, 443]); rule.dport_hi = 443 }
+        c.rules.push(rule)
+    }
+    if r.next() % 3 != 0 { c.rules.push(blank(false)) }
+    c
+}
+
+test "whoever may open something to another member by the rules of the switch sees it, whatever the rules are" {
+    let r = std.rand.seeded(11)
+    let (passed, hidden): (u64, u64) = (0, 0)
+    for _ in 0..1500u64 {
+        let c = random_network(mut r)
+        let s = c.sieve()
+        let sights = [c.sight_of(m) for m in c.members]
+        for a in 0..10u64 {
+            for b in 0..10u64 {
+                if a == b { continue }
+                let sees = s.sees(sights[a], sights[b])
+                assert sees == s.sees(sights[b], sights[a]) && sees == c.why_seen(c.members[a], c.members[b]).is_some()
+                if !sees { hidden += 1 }
+                for (proto, port) in [(6u8, 22u16), (6, 443), (17, 53), (17, 443), (1, 0), (58, 0)] {
+                    for v6 in [false, true] {
+                        let .Some(t) = try_out(c.rules, c.id, c.members[a], c.members[b], v6, proto, port) else { continue }
+                        if !t.passes { continue }
+                        passed += 1
+                        assert sees
+                        // The reason that is given comes no later than the rule that let this pass.
+                        let .Some(why) = c.why_seen(c.members[a], c.members[b]) else { continue }
+                        if why.first && t.rule is .Some(at) && at < c.rules.len() && why.rule is .Some(w) { assert w <= at }
+                    }
+                }
+            }
+        }
+    }
+    assert passed > 100_000 && hidden > 20_000
+}
+
+test "nobody is hidden from whom a frame of another kind may pass" {
+    let c = random_network(mut std.rand.seeded(3))
+    for text in ["accept ethertype 0x88b5 from @servers\ndrop", "accept arp\ndrop"] {
+        c.rules = parse_rules(text, [vein.NamedGroup { number: 1, name: "servers" }]) ?? []
+        for i in 0..10u64 { c.members[i].groups = if i < 2 { [1] } else { [] } }
+        let s = c.sieve()
+        assert s.sees(c.sight_of(c.members[0]), c.sight_of(c.members[9])) && s.sees(c.sight_of(c.members[5]), c.sight_of(c.members[6])) == text.starts_with("accept arp")
+    }
+}
