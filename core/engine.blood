@@ -430,25 +430,12 @@ priv struct Peer {
     helloed: bool = false
     /// Anything but `Ok` and we take nothing from it but a new HELLO.
     fit: Fit = .Ok
-    /// Its last HELLO says that it reads fields in NET_HELLO.
-    net_fields: bool = false
-    /// The same for NET_REPORT, and for HANDOVER.
-    reports: bool = false
     /// The start numbers it has shown. See twice.blood.
     starts: Starts = Starts {}
-    hands_over: bool = false
-    /// The same for NET_ASK and NET_NEWS. See passing.blood.
-    passes: bool = false
     /// How often we have asked it for proof of a revision that we have not signed. See spare.blood.
     proof_asks: u8 = 0
-    /// Whether its last HELLO says that it reads WAKE. Nothing before the first one.
-    wakes: Option<bool> = .None
     /// The last WAKE it sent us.
     waked: WakeDone = WakeDone {}
-    /// Whether its last HELLO says that it takes frames in two pieces. `.None` before the first one.
-    takes_parts: Option<bool> = .None
-    /// Its last HELLO says that it hears which groups we listen to.
-    takes_groups: bool = false
     /// Long frames sent to it, which numbers them, and its place in `Node.shelves`.
     split: u32 = 0
     shelf: u32 = NONE
@@ -493,8 +480,8 @@ priv struct Fetch {
 /// The first missing chunks that it is time to ask for, and notes that they were asked for.
 ///
 /// When one does not come through a heart, that may be because it is long. So half a wait later such a chunk is asked for in quarters as well, and while
-/// quarters are what comes, now and then one is asked for whole. Only one chunk each time, since a controller that does not know quarters answers each with
-/// its head, and what it answers has a limit. And not both at once at first: what is short goes ahead and takes the room in a full heart that the whole one needs.
+/// quarters are what comes, now and then one is asked for whole. Only one chunk each time, since what the other side answers has a limit. And not both at once at
+/// first: what is short goes ahead and takes the room in a full heart that the whole one needs.
 priv fn wants_of(mut f: Fetch, relayed: bool, t: u64) -> Vec<u16> {
     let list: Vec<u16> = []
     let open: u64 = 0
@@ -1627,6 +1614,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
         .Hello { version, oldest, flags: _, fields } => {
             let fit: Fit = if version < OLDEST_VERSION { .PeerTooOld } else if oldest > PROTOCOL_VERSION { .WeAreTooOld } else if !does_exchange(fields) { .PeerTooOld } else { .Ok }
             if fit != .Ok { n.peers[at].fit = fit }
+            let known = n.peers[at].vouched
             // Checking a card is slow, so each peer gets it once. It is kept even when we are not a heart, because a
             // vessel can make us one at any time. A peer that does not fit is only told our version, below.
             if fit == .Ok && (!n.peers[at].vouched || n.peers[at].card.is_empty()) {
@@ -1650,13 +1638,10 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             // Only now, when nothing is wrong with the rest of it.
             n.peers[at].fit = fit
             if fit == .Ok {
-                n.peers[at].takes_parts = .Some(field_of(fields, FIELD_PARTS) is .Some(_))
-                note_takes_groups(mut n, i, field_of(fields, FIELD_GROUPS) is .Some(_))
-                note_net_fields(mut n, i, field_of(fields, FIELD_NET_FIELDS) is .Some(_), now, mut out)
-                note_reports(mut n, i, field_of(fields, FIELD_REPORTS) is .Some(_))
-                note_hands_over(mut n, i, field_of(fields, FIELD_HANDOVER) is .Some(_), now, mut out)
-                note_passes(mut n, i, field_of(fields, FIELD_PASSES) is .Some(_), now, mut out)
-                n.peers[at].wakes = .Some(field_of(fields, FIELD_WAKE) is .Some(_))
+                if !known { show_ticket(mut n, i, now, mut out) }
+                report_anew(mut n, i)
+                greet_with_handovers(mut n, i, now, mut out)
+                greet_with_question(mut n, i, now, mut out)
                 note_start(mut n, i, slot, route, fields, now.mono, mut out)
             }
             // The side that did not open the session answers, which tells the other its HELLO arrived.
@@ -2244,7 +2229,7 @@ priv fn on_net_head(mut n: Node, i: u32, signed: [u8], now: Now, mut out: Outbox
         if h.revision == head.revision && !h.agrees(head) { report_torn(mut n, k, mut out); return }
         if head.revision < h.revision { n.networks[k].settled = true; return }
     }
-    // It is in force. Or we saved something of config version 2, which had no heads.
+    // It is in force.
     if head.revision <= n.networks[k].revision { n.networks[k].settled = true; seek_date(mut n, k, head, signed, NONE, now, mut out); return }
     // There is something to fetch, so this was no idle talk.
     n.networks[k].asked = now.mono
@@ -2277,11 +2262,10 @@ priv fn on_net_head(mut n: Node, i: u32, signed: [u8], now: Now, mut out: Outbox
     }
     // Not settled, so we ask again in a moment and then get the newest one.
     if !spend(mut n.networks[k].changes, CHANGE_COST, CHANGE_BURST, now.mono) { n.networks[k].settled = false; return }
-    // Pieces of version 2 are no use.
     let from = if n.networks[k].head is .Some(_) { n.networks[k].revision } else { 0 }
     // Our first one. A controller that had to ask a heart where we are has let us in without what we said meanwhile. It hears that before we have the
     // network, since we ask for the pieces after this.
-    if n.networks[k].revision == 0 && n.networks[k].fetch.is_empty() && n.peers[i.to_u64()].net_fields { ask_controller(mut n, k, i, now, mut out) }
+    if n.networks[k].revision == 0 && n.networks[k].fetch.is_empty() { ask_controller(mut n, k, i, now, mut out) }
     start_fetch(mut n, k, head, signed, from, NONE, now, mut out)
 }
 
@@ -2474,14 +2458,13 @@ priv fn ask_in(mut n: Node, h: u64, who: Public, from: Option<Origin>, now: Now,
 /// Where a packet came from, unless a heart passed it on.
 priv fn place_of(route: Route) -> Option<Endpoint> { if route is .Direct(e) { .Some(e) } else { .None } }
 
-/// Notes whether peer `i` reads fields in NET_HELLO. A controller that turns out to do so is asked again at once: the first
-/// question left before its HELLO came, and so without them. Not with the next tick, since the answer to the first one is about to put that off
-/// until the config is in force. So long the controller would take us for a Vein that knows nothing new.
-priv fn note_net_fields(mut n: Node, i: u32, reads: bool, now: Now, mut out: Outbox) {
-    let news = reads && !n.peers[i.to_u64()].net_fields
-    n.peers[i.to_u64()].net_fields = reads
+/// Peer `i` has just shown its card. If it controls a network that we have a ticket for, it is asked again at once: the first question left
+/// before we could be sure who that is, and so without the ticket.
+priv fn show_ticket(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let .Some(a) = n.peers[i.to_u64()].addr else { return }
-    if news { for k in 0..n.networks.len() { if n.networks[k].controller == a && a != n.addr && n.networks[k].asked != 0 { ask_controller(mut n, k, i, now, mut out) } } }
+    for k in 0..n.networks.len() {
+        if n.networks[k].controller == a && a != n.addr && n.networks[k].asked != 0 && !n.networks[k].pass.secret.is_empty() { ask_controller(mut n, k, i, now, mut out) }
+    }
 }
 
 /// Sets what the controllers of our networks hear about this machine, and has them hear it soon.
@@ -2730,13 +2713,6 @@ priv fn tell_groups_anew(mut n: Node, i: u32) {
     for k in 0..n.networks.len() { if n.networks[k].seats.get_cloned(i) is .Some(m) { n.networks[k].ears[m.to_u64()].tell_anew() } }
 }
 
-/// Notes whether peer `i` hears which groups we listen to. One that does not cannot say which it wants either.
-priv fn note_takes_groups(mut n: Node, i: u32, takes: bool) {
-    n.peers[i.to_u64()].takes_groups = takes
-    if takes { return }
-    for k in 0..n.networks.len() { if n.networks[k].seats.get_cloned(i) is .Some(m) { n.networks[k].ears[m.to_u64()].forget() } }
-}
-
 /// Tells members of network `k` what we listen to, until each has confirmed it. Only over a session that is there: a member without
 /// one sends us everything.
 priv fn tick_groups(mut n: Node, k: u64, now: Now, mut out: Outbox) {
@@ -2744,7 +2720,7 @@ priv fn tick_groups(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     let number = n.networks[k].wanted.number
     for m in 0..n.networks[k].ears.len() {
         let i = n.networks[k].peers[m]
-        if i == NONE || !n.peers[i.to_u64()].takes_groups || !carries(n, i, now.mono) { continue }
+        if i == NONE || !carries(n, i, now.mono) { continue }
         if !n.networks[k].ears[m].is_due(number, now.mono) { continue }
         n.message.clear()
         put_groups(mut n.message, n.networks[k].tag, n.boot, number, if n.networks[k].wanted.all { .All } else { .These }, n.networks[k].wanted.groups)
@@ -2779,25 +2755,21 @@ priv fn too_long(mut n: Node, k: u64, now: Now) {
     n.networks[k].long_at = now.mono
 }
 
-/// Sends a frame that does not fit into one packet, in two pieces. A member with an older Vein cannot put them together and
-/// gets nothing. Before we have heard from a member it gets them too: they wait for its session, and it may leave them out.
+/// Sends a frame that does not fit into one packet, in two pieces.
 priv fn split_frame(mut n: Node, k: u64, frame: [u8], now: Now, mut out: Outbox) {
     if frame.len > MAX_SPLIT { too_long(mut n, k, now); return }
     for h in 0..2u64 {
         n.halves[h].clear()
         put_frame_part(mut n.halves[h], n.networks[k].tag, 0, h == 1, frame)
     }
-    let missed = false
-    for t in 0..n.targets.len() { if !send_pieces(mut n, k, n.targets[t], now, mut out) { missed = true } }
-    if missed { too_long(mut n, k, now) }
+    for t in 0..n.targets.len() { send_pieces(mut n, k, n.targets[t], now, mut out) }
 }
 
-/// Sends both of `n.halves` to a member. False if it cannot put them together. Both go the same way, over the same card and through the same
-/// heart: on two ways one could wait too long for the other, or die alone.
-priv fn send_pieces(mut n: Node, k: u64, member: u32, now: Now, mut out: Outbox) -> bool {
+/// Sends both of `n.halves` to a member. Both go the same way, over the same network card and through the same heart: on two ways one could wait
+/// too long for the other, or die alone.
+priv fn send_pieces(mut n: Node, k: u64, member: u32, now: Now, mut out: Outbox) {
     let i = n.networks[k].peers[member.to_u64()]
-    if i == NONE { return true }
-    if n.peers[i.to_u64()].takes_parts == .Some(false) { return false }
+    if i == NONE { return }
     let number = n.peers[i.to_u64()].split
     n.peers[i.to_u64()].split = number.wrapping_add(1)
     n.peers[i.to_u64()].last_traffic = now.mono
@@ -2812,7 +2784,6 @@ priv fn send_pieces(mut n: Node, k: u64, member: u32, now: Now, mut out: Outbox)
         n.halves[h] = move piece
     }
     if up { renew_if_due(mut n, i, now, mut out) }
-    true
 }
 
 /// Peer `i` sent one piece of a frame. Only a member gets a place for it.
@@ -3470,11 +3441,10 @@ priv fn ask_controller(mut n: Node, k: u64, c: u32, now: Now, mut out: Outbox) {
     n.networks[k].asked = now.mono
     n.networks[k].refused = false
     let have = n.networks[k].revision
-    // Whoever does not read fields yet is asked again as soon as it does.
-    let more = if n.peers[c.to_u64()].net_fields { ticket_field(n, k, c) } else { [] }
+    let more = ticket_field(n, k, c)
     if !more.is_empty() { note_shown(mut n, k, mut out) }
     n.message.clear()
-    if n.peers[c.to_u64()].net_fields { put_net_hello_with(mut n.message, id, have, n.claim, more) } else { put_net_hello(mut n.message, id, have) }
+    put_net_hello(mut n.message, id, have, n.claim, more)
     send_message(mut n, c, .None, now, mut out)
     note_question(mut n, k, now, mut out)
 }

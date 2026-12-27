@@ -63,7 +63,7 @@ priv fn pretty<T: std.Json>(d: T) -> str {
 /// What to sign with. `spent` says that the key in `d` has signed a version already which names another one, so only that other one counts, and `spare` has to have it.
 /// The new draft then has that key, and names `fresh` for the version after it.
 priv fn turn_key(d: Draft, spent: bool, spare: Option<NextKey>, fresh: str, file: str) -> Draft fails { BadText } {
-    if !spent || d.updates_must_be_signed_by == d.signing_key { return d.clone() }
+    if !spent { return d.clone() }
     let .Some(k) = spare else {
         fail BadText { message: "the next version has to be signed with the key in $file, which vein artery init made and you keep in another place: put it here, sign, and take it away again" }
     }
@@ -85,6 +85,8 @@ priv fn sign_draft(d: Draft, places: Vec<Vec<vein.Endpoint>>, wall: u64) -> Vec<
         fail BadText { message: "signingKey does not belong to signingKeySecret" }
     }
     let next = read_key(d.updates_must_be_signed_by, "updatesMustBeSignedBy")?
+    // Whoever steals the key of a version that is out could sign the next one, and no other key could.
+    if next == vein.hand_public(seed) { fail BadText { message: "updatesMustBeSignedBy is the key that signs this version, and the next one needs a key of its own: put the signingKey of an artery-next.json there, which vein artery init makes" } }
     let hearts: Vec<vein.VesselHeart> = []
     for i in 0..d.hearts.len() {
         let key = vein.Public.parse(d.hearts[i].identity) catch { _ => fail BadText { message: "heart ${i + 1}: its identity is not a key, as vein id prints it" } }
@@ -183,7 +185,7 @@ pub fn sign_vessel(path: str) -> str needs { Native } fails { StateError, BadTex
     check_successor(file, signed)?
     // At no moment is a key only in memory that some version names.
     if turned { write_file(coming, pretty(fresh))? }
-    if now.updates_must_be_signed_by != now.signing_key { write_file(path, pretty(Draft { signed: .Some(true), ..now.clone() }))? }
+    write_file(path, pretty(Draft { signed: .Some(true), ..now.clone() }))?
     write_file(file, signed)?
     if turned { write_file(spare, pretty(fresh))?; remove_file(coming)? }
     if aorta {

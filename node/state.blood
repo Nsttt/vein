@@ -37,7 +37,7 @@ priv struct JoinedFile {
     controller: str
     /// The signed config, in hex. `controller` is who signed it.
     signed: str
-    /// Who controls it now. Files of older versions have none.
+    /// Who controls it now.
     reign: ReignFile = ReignFile {}
     /// What it shows to the controller until it is in.
     ticket: str = ""
@@ -53,7 +53,6 @@ priv struct ApplicantFile {
     bridge: bool
     authorized: bool
     asked_at: u64
-    // From here on, files of older versions have nothing.
     description: str = ""
     ignored: bool = false
     last_seen: u64 = 0
@@ -127,7 +126,7 @@ priv struct HostedFile {
     created_at: u64 = 0
     changes: u64 = 0
     expected: Vec<ExpectedFile> = []
-    /// Networks of older versions keep their strangers until somebody says otherwise.
+    /// Without it a network keeps its strangers.
     stranger_hours: u64 = 0
     awake: u64 = 0
     reign: ReignFile = ReignFile {}
@@ -566,7 +565,7 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
         for e in f.expected {
             let x = vein.Expected { addr: vein.Addr.parse(e.address)?, name: e.name.clone(), v4: e.v4, bridge: e.bridge, description: e.description.clone(), groups: e.groups.clone(), owner: e.owner.clone(), until: vein.kept_end(e.until) }
             let taken = try h.expect(x.clone())
-            // Older versions took routes that lead away from an IPv6 address we keep. That must not stop the start.
+            // A route that leads away from an address we keep must not stop the start.
             if taken is .Err(.BadRoute) { h.expected.push(move x) } else if taken is .Err(why) { fail why }
         }
         move h
@@ -604,7 +603,7 @@ pub fn load_networks(dir: str, mut n: vein.Node, now: vein.Now, mut out: vein.Ou
             if n.handed[o].reign.number() > h.reign.number() { out.events.push(vein.Event.Retired(h.id)); continue }
             let _ = try n.handed.remove(o)
         }
-        // Saved by a Vein with config version 2: everybody gets the same settings anew, in version 3.
+        // Nothing in the file is signed, so everybody gets its settings anew.
         if h.revision > 0 && h.signed.is_empty() && (try h.publish(n.identity, now.wall)) is .Ok { h.touch(now.wall); out.events.push(vein.Event.HostedChanged(h.id)) }
         n.hosted.push(move h)
     }

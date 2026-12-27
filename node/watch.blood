@@ -128,7 +128,7 @@ priv fn look_at(dir: str) -> (WatchView, bool) needs { Native } {
         let status = std.json.decode<StatusView>(watch_ask(dir, "/status")?)?
         due = newer_due(status.newer, status.clock / 1000)
         let v = watch_view(status, std.json.decode<Vec<NetworkView>>(watch_ask(dir, "/network")?)?)
-        // An older node does not tell a user, and then there are none.
+        // If the node does not say, there are none.
         v.machines = watch_machines(dir) ?? []
         v
     } catch {

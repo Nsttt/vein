@@ -44,10 +44,7 @@ priv fn drops_text(d: DropsView, mtu: u16) -> str {
 }
 
 /// The longest packet that a network with this MTU carries, in words that go after "longer than".
-pub fn longest_text(mtu: u16) -> str {
-    let most = vein.l2.carried(mtu)
-    if most == mtu { "$most bytes" } else { "$most bytes, or than $mtu to a machine whose Vein is older" }
-}
+pub fn longest_text(mtu: u16) -> str { "${vein.l2.carried(mtu)} bytes" }
 
 /// What people should see below the list of networks: routes left out, and frames dropped.
 priv fn refused_text(networks: Vec<NetworkView>) -> str {

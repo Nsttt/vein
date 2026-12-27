@@ -300,7 +300,7 @@ test "the member list goes to members only" {
     assert hear(mut l.w, LAB_CONTROLLER, LAB_A, ask).datagrams.len() == 1
     assert read_message(l.w.hosts[h].node.message) is .Some(.NetStatus { status, .. }) && status == .Pending
     let hello = std.bytes.Bytes.new()
-    put_net_hello(mut hello, closed, 0)
+    put_question(mut hello, closed, 0)
     assert hear(mut l.w, LAB_CONTROLLER, LAB_A, hello).datagrams.len() == 1
     assert hear(mut l.w, LAB_CONTROLLER, LAB_A, ask).datagrams.len() == 1
     let said = l.w.hosts[h].node.message.clone()
@@ -333,7 +333,7 @@ test "a controller remembers when and where it last heard a member ask" {
     assert later.last_seen > first.last_seen && later.last_seen + 61_000 >= l.w.clock().wall / MILLI
     let revision = l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].revision
     let hello = std.bytes.Bytes.new()
-    put_net_hello(mut hello, l.net, revision)
+    put_question(mut hello, l.net, revision)
     let out = hear(mut l.w, LAB_CONTROLLER, LAB_A, hello)
     assert out.events.is_empty() && seat_at(l, LAB_A).last_seen == l.w.clock().wall / MILLI
     assert seat_at(l, LAB_A).seen_at == .Some(l.w.hosts[LAB_A.to_u64()].endpoint)
@@ -868,7 +868,7 @@ test "someone we expect and cannot let in is reported" {
         n.hosted[1].expected.push(Expected { addr: who, name: "", v4: 0x0a4e_0009, bridge: false, description: "" })
     }
     let hello = std.bytes.Bytes.new()
-    put_net_hello(mut hello, closed, 0)
+    put_question(mut hello, closed, 0)
     let out = hear(mut l.w, LAB_CONTROLLER, LAB_A, hello)
     assert out.events == [Event.Unwelcome(closed, who)] && l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[1].expected.len() == 1
     l.w.with_node(LAB_CONTROLLER) { mut n, now, mut _out => let _ = try n.hosted[1].set_routes([], n.identity, now.wall) }

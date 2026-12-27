@@ -116,9 +116,6 @@ fn Ear.hear(mut e: Ear, boot: u64, number: u32, all: bool, raw: [u8]) {
     for i in 0..raw.len / 6 { e.groups.push(mac_number(raw[6 * i..6 * i + 6])) }
 }
 
-/// Forgets what the member said, because it has a Vein that says nothing now.
-fn Ear.forget(mut e: Ear) { e.known = false; e.groups.clear() }
-
 /// Has the member told anew: there is news, or it may have forgotten.
 fn Ear.tell_anew(mut e: Ear) { e.heard = .None; e.next = 0; e.tries = 0 }
 

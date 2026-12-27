@@ -232,7 +232,7 @@ cannot read traffic, no more than any heart can: `lab/cases/secrecy.sh`. Nobody 
 
 Each version is signed with a key of its own, and names the next one. So whoever steals the key of a version that is out, in `artery.json`, can sign nothing that a node takes:
 `core/hearts/versions_tests.blood`, `node/hearts/artery_file_tests.blood`. Whoever steals `artery-next.json` can sign the next version, and with that keeps the list for good. Then only a new artery helps.
-[ARTERIES.md](ARTERIES.md#two-keys) says how to keep the two. An artery or aorta from before this has one key for all versions, until its owner makes a new one.
+[ARTERIES.md](ARTERIES.md#two-keys) says how to keep the two.
 
 ## Whoever gets the disk of your machine
 

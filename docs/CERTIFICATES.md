@@ -48,7 +48,7 @@ somebody out needs no list of revoked certificates and no dates: the next head l
 ## Adding a field
 
 Ask: *is a node that skips this less safe than its administrator thinks?* If so, the kind gets the highest bit, and a node that does not know it turns
-the network off, or leaves that one member alone. If not, it gets no bit, and older nodes go on without it. Then take the next free number of
+the network off, or leaves that one member alone. If not, it gets no bit, and such nodes go on without it. Then take the next free number of
 the table in SPEC.md, write it down there, and add it to `lab/vectors/identity_wire.py`, which writes the same bytes without our code.
 
 What is waiting for a field, and what it should be:
@@ -146,7 +146,7 @@ If the old controller is on the network itself, it stays a member after the hand
 ### A new machine
 
 It knows nothing but its invite. For a network that was never handed over the ID says it all, and the invite is what it always was. After a handover the
-invite also has the key of the present controller, and is marked `vein2`, so that an older Vein says that it has to be updated. An old invite then leads to the old
+invite also has the key of the present controller, and is marked `vein2`. An old invite then leads to the old
 controller, which leads on to the new one if it is on and honest. Give out no old invites after a theft.
 
 An invite that lets in by itself has the key too, and is marked `vein2-secret`. The machine shows its ticket to that controller and to nobody else. The ones that the old
@@ -154,9 +154,9 @@ controller made are good for nothing after a handover, since the new one never h
 
 An invite never changes the controller of a network that a machine is on already. Otherwise a false invite could take over what works.
 
-### Networks from before this
+### How a network gets its key
 
-They have no handover key, and no new network has one by itself, since it must not be made on the controller. The page and `vein net handover` say so, and what follows from it:
+No network has a handover key by itself, since it must not be made on the controller. The page and `vein net handover` say so, and what follows from it:
 if the key of this controller is lost or stolen, every machine has to join a new network. To get one:
 
 1. `vein handover init`, on another machine. It writes `handover.json`, which has the secret, and prints a line with the public key. The line is signed with
@@ -164,8 +164,7 @@ if the key of this controller is lost or stolen, every machine has to join a new
 2. `vein net handover NETWORK LINE` on the controller, as an administrator. The page and the token of the controller cannot do that, since whoever has the key can take the network for good. The next charter has the key.
 
 Members write it down when they get that charter. One that is off until after a handover never saw the key, and has to join again. So has one that
-the thief reached first. An older Vein skips the field, and stays with the old controller until it is updated. Its saved charter has the key, so it can
-follow then.
+the thief reached first.
 
 ## Members pass it on
 
@@ -175,8 +174,7 @@ or let in, from a third one that can. The code is in `core/network/passing.blood
 It takes two small messages. NET_NEWS says "this is the head that I have", and NET_ASK "I have revision N: have you a newer one?". The pieces travel as they do
 from the controller. Nothing new is signed: a head proves by itself that the controller said it.
 
-**Why not NET_HELLO and NET_HEAD?** An older member answers a NET_HELLO with "no such network", since it controls none. And with messages of their own nobody can take
-what a member says for the word of the controller.
+**Why not NET_HELLO and NET_HEAD?** With messages of their own nobody can take what a member says for the word of the controller.
 
 ### What stays with the controller
 
@@ -247,7 +245,7 @@ still the newest at this time*. Members pass it on. One whose last date is older
 
 - **Why a signature.** That somebody heard from another member proves nothing: that one may be cut off as well. And `issued_at` alone does not help, since nothing is signed while nothing changes.
 - **The date needs both signatures** of the head, like everything else. So a member that hears of a later one fetches the lasting signature, and nothing else with it.
-- **The limit itself has to be known** (charter field 0x800C). An older Vein would go on where its owner thinks that it stops. So it loses the network when the limit is set, and the operator hears that before, with the names.
+- **The limit itself has to be known** (charter field 0x800C). A Vein that skips it would go on where people think that it stops. So one that does not know it loses the network when the limit is set, and the operator hears that before, with the names.
 - **The price.** While the controller is off for longer than the limit, the whole network is down, but for the controller itself. Pick days and not hours. The clocks of the members have to be right: one that is ahead by more than the
   limit stops. One that is behind counts from when it heard the last date, and so does everybody when the clock of the controller was ahead. So a wrong clock can make the limit somewhat longer, and never switches it off. The network says so where it is off.
 - **What it costs in traffic:** the date comes with the answer that members get every minute anyway, and the signature is 17 KB for each member, ten times in each limit. With seven days that is 25 KB a day. A member that is cut off looks for others in the second half of its time, two every five minutes.
@@ -268,8 +266,6 @@ A member hears about as many as it tells. Most talk to a few others only, and th
 seconds, was 13 KB with 5 members and 909 KB with 100. When the controller is out of reach, a question has 64 bytes, and the pieces come from one other member instead of from the controller:
 one packet of 272 bytes for one certificate, and about 210 KB for everything, without that signature, in a network of 1024.
 
-An older member neither says nor hears any of this. It goes on with the controller alone.
-
 ## Replace a controller
 
 There are two ways to replace a controller, for two different accidents:
@@ -280,7 +276,7 @@ There are two ways to replace a controller, for two different accidents:
 | the new one has | the same key, so it *is* the old one | a key of its own |
 | it needs | an encrypted copy, and the secret key for it | to be on the network already, and the handover key |
 | what comes along | everything: all networks, notes, whom you expected and turned away, the log | what members know: settings, members, their names and addresses |
-| members | do nothing, and notice nothing | follow by themselves, with a Vein that knows handovers |
+| members | do nothing, and notice nothing | follow by themselves |
 | the old key | still counts, so this helps nothing against a thief | counts no more |
 
 ### A copy
@@ -313,7 +309,7 @@ If the old one changes something before any member has asked it, its revision is
 
 **A controller from an old copy that hears of nobody** cannot know what is missing. Its status and its page say from when the copy is, until the first member has said that it knows nothing newer.
 
-A member with a Vein from before this cannot show the head. The controller asks five times in each session, and then answers as it always did. So update the members before you count on this.
+A member that claims a higher revision and does not show the head is asked five times in each session. After that the controller answers it as it always did.
 
 ## Later: networks where members do not hold everything
 

@@ -318,21 +318,6 @@ test "a member that is several handovers behind asks for what it misses, and a n
     assert hear(mut l.w, LAB_B, LAB_HEART, all).events == [Event.HandedOver(l.net)] && l.w.hosts[LAB_B.to_u64()].node.networks[0].reign.number() == 1
 }
 
-test "a member with an older Vein stays where it is, and follows once it is updated" {
-    let l = lab_with_key(611, 2)
-    takes_over(mut l, LAB_A, 1)
-    let i = slot_for(l.w, LAB_A, LAB_B).to_u64()
-    // As if it had not named the field in its HELLO.
-    for _k in 0..100u64 {
-        l.w.hosts[LAB_A.to_u64()].node.peers[i].hands_over = false
-        l.w.run(100 * MILLI)
-    }
-    assert boss_of(l, LAB_B) == address_of(l.w, LAB_CONTROLLER) && l.w.hosts[LAB_A.to_u64()].node.hosted[0].behind() == 1 && l.w.hosts[LAB_B.to_u64()].node.config(0) is .Some(_)
-    l.w.reboot(LAB_B)
-    l.w.run(70 * SECOND)
-    assert boss_of(l, LAB_B) == address_of(l.w, LAB_A)
-}
-
 test "a network that never named a key cannot be handed over" {
     let l = settled_lab(612, 2)
     let signed = handover_to(l, LAB_A, 1, OWNER)

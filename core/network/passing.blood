@@ -75,8 +75,8 @@ priv fn has_news(w: Network) -> bool { !w.config.is_empty() && w.signed.len() > 
 /// Whether peer `i` is another member of network `k`, and not its controller.
 priv fn is_mate(n: Node, k: u64, i: u32) -> bool { n.networks[k].seats.contains(i) && n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) }
 
-/// Whether we can talk to peer `i` about networks now.
-priv fn may_pass(n: Node, i: u32, t: u64) -> bool { n.peers[i.to_u64()].passes && usable(n, n.peers[i.to_u64()].current, t) }
+/// Whether we can talk to peer `i` about networks now. One that speaks another version has a session, which is never sealed.
+priv fn may_pass(n: Node, i: u32, t: u64) -> bool { carries(n, i, t) }
 
 /// Puts `i` at the end of `list`, once, and keeps the last `most`.
 priv fn keep_last(mut list: Vec<u32>, i: u32, most: u64) {
@@ -141,14 +141,12 @@ priv fn tell_mates(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     for i in draw(mut n, move rest, TELL_AT_MOST.saturating_sub(list.len())) { list.push(i) }
     for i in list {
         if news { send_news(mut n, k, i, .None, now, mut out) }
-            else if n.peers[i.to_u64()].hands_over { say_steps(mut n, i, .None, n.networks[k].id, n.networks[k].reign.clone(), .None, now, mut out) }
+            else { say_steps(mut n, i, .None, n.networks[k].id, n.networks[k].reign.clone(), .None, now, mut out) }
     }
 }
 
-/// Notes whether peer `i` reads what members say to each other. A session with it has just begun, so this is the moment to ask it.
-priv fn note_passes(mut n: Node, i: u32, reads: bool, now: Now, mut out: Outbox) {
-    n.peers[i.to_u64()].passes = reads
-    if !reads { return }
+/// A session with peer `i` has just begun, so this is the moment to ask it for news of the networks whose controller does not answer.
+priv fn greet_with_question(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     for k in 0..n.networks.len() {
         if n.networks[k].tag == 0 || !is_adrift(n.networks[k], now.mono) || !is_mate(n, k, i) { continue }
         n.networks[k].gossip.asked_at = now.mono

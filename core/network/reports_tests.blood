@@ -66,6 +66,20 @@ test "the member that a route leads through says whether it forwards, for each k
     assert r.nodes[3].networks[k].forwarding == NO && r.nodes[3].networks[k].reported == 0
 }
 
+test "whoever has a route to report rests while its controller speaks another version" {
+    let r = office()
+    lead(mut r, [(7, four_of(r, 2))])
+    pass(mut r, 2 * SECOND, [0, 1, 2, 3])
+    let k = network_at(r.nodes[2], r.nodes[1].hosted[0].id) ?? 9
+    assert report_due(r.nodes[2], k, r.now.mono) == r.nodes[2].networks[k].reported + REPORT_EVERY
+    // The controller starts again with a Vein that this one does not get along with. Nothing but a HELLO passes between them.
+    let who = identity_of(2)
+    assert intrude_with(mut r, 2, who, rig_endpoint(1), hello_from(200, 200, who.card(), [])).is_some()
+    assert r.nodes[2].peers[peer_no(r, 2, 1).to_u64()].fit == .WeAreTooOld
+    advance(mut r, 2 * REPORT_EVERY)
+    assert report_due(r.nodes[2], k, r.now.mono) == std.u64.MAX
+}
+
 test "what a member says counts for three minutes, and it says it every minute" {
     let r = office()
     let four = four_of(r, 2)
@@ -161,27 +175,22 @@ test "one that waits for approval is not heard" {
     assert h.forwards(six, SECOND) == .Some(false)
 }
 
-test "versions without reports: a controller gets none, and a member that sends none is not known and still works" {
+test "a controller hears a report anew with each session, and a member that sends none is not known and still works" {
     let r = office()
     let four = four_of(r, 2)
     lead(mut r, [(7, four)])
     pass(mut r, SECOND, [0, 1, 2, 3])
     assert says(r, four) == .Some(false)
-    // The controller was put back to a version whose HELLO does not name the field.
-    let card = r.nodes[1].identity.card()
-    let net_fields: [u8; 4] = [0, 3, 0, 0]
-    tell(mut r, 1, 2, hello_from(PROTOCOL_VERSION, OLDEST_VERSION, card, net_fields))
-    let net = r.nodes[1].hosted[0].id
-    let k = network_at(r.nodes[2], net) ?? 9
-    r.nodes[2].set_forwarding(net, YES)
+    // It has forgotten, as after a restart. The next report would be due much later.
+    r.nodes[1].hosted[0].heard.clear()
     pass(mut r, 5 * SECOND, [0, 1, 2, 3])
-    assert r.nodes[2].networks[k].reported == 0 && says(r, four) == .Some(false)
-    // Updated again, it hears at once.
+    assert says(r, four) is .None
     tell(mut r, 1, 2, hello_of(r, 1))
     pass(mut r, 200 * MILLI, [0, 1, 2, 3])
-    assert says(r, four) == .Some(true)
-    // A member from before reports, as one whose owner does not want them: it never says anything.
+    assert says(r, four) == .Some(false)
+    // A member whose administrator does not want reports never says anything.
     let q = office()
+    let net = q.nodes[1].hosted[0].id
     q.nodes[2].set_forwarding(net, Forwarding {})
     let via = four_of(q, 2)
     lead(mut q, [(7, via)])

@@ -79,7 +79,7 @@ An empty plaintext is a WireGuard keepalive.
 | 0x0E | ANSWER | algorithm u8, number u64be, two ciphertexts (1088 bytes each) |
 | 0x0F | KEY | the lasting ML-KEM public key of the sender (1184 bytes), or nothing to ask for that of the other one |
 | 0x10 | NET_HELLO | netid[12], have_revision u64be, fields |
-| 0x11 | NET_STATUS | netid[12], status u8, 44 zeros: to somebody who is not a member |
+| 0x11 | NET_STATUS | netid[12], status u8: to somebody who is not a member |
 | 0x12 | LONG | number u32be, size u16be, index u8, bytes: a piece of a [long message](#long-messages) |
 | 0x14 | NET_HEAD | the signed head of a network's config, 162 bytes: to a member |
 | 0x15 | NET_FETCH | netid[12], from u64be, to u64be, chunk u16be. With the top bit of `chunk` the rest of it counts quarters of 256 bytes. See [Fetching](#fetching) |
@@ -96,7 +96,7 @@ An empty plaintext is a WireGuard keepalive.
 | 0x24 | WAKE_OK | txid u64be, u8 what came of it: 0 sent, 1 not allowed, 2 too often, 3 on no LAN, all else not known, u8 on how many LANs |
 
 An endpoint is 18 bytes: ip[16] (IPv4-mapped for IPv4), port u16be.
-NET_STATUS status: 1 pending authorization, 2 denied, 3 no such network. A reader leaves a status of 0 alone.
+NET_STATUS status: 1 pending authorization, 2 denied, 3 no such network.
 The frame tag is the first 4 bytes of `BLAKE2s-256("vein tag v1" || netid)`.
 
 ### Versions and features
@@ -109,25 +109,20 @@ Fields fill the rest of the body, each kind at most once and in rising order. Ki
 |---|---|---|---|
 | 1 | CARD | card[192]: x[32], ed[32], slh[32], kem[32], signature[64] | HELLO, WHOIS_OK |
 | 2 | BOOT | u64be, random and new at each start of the node | HELLO |
-| 3 | NET_FIELDS | nothing yet: the sender reads fields in NET_HELLO | HELLO |
 | 4 | NAME | what the machine calls itself, UTF-8, at most 63 bytes | NET_HELLO |
 | 5 | SYSTEM | its operating system, UTF-8, at most 32 bytes | NET_HELLO |
 | 6 | VEIN | its version of Vein, UTF-8, at most 32 bytes | NET_HELLO |
 | 8 | PLACE | near[8], wide[8]: where the client is, as numbers of the heart. See [Strangers](#strangers-in-an-open-network) | WHOIS_OK |
-| 9 | PARTS | nothing yet: the sender puts frames together that come in two pieces | HELLO |
-| 10 | GROUPS | nothing yet: the sender hears which multicast groups we listen to | HELLO |
-| 11 | WAKE | nothing yet: the sender reads WAKE | HELLO |
-| 12 | REPORTS | nothing yet: the sender reads NET_REPORT | HELLO |
 | 13 | KNOWS | which kinds in a config that must be known the sender knows. See [What a member knows](#what-a-member-knows) | NET_HELLO |
 | 14 | EXCHANGE | one byte for each algorithm of the [second key exchange](#the-second-key-exchange) that the sender can do. 1 is ML-KEM-768 | HELLO |
-| 15 | PASSES | nothing yet: the sender reads NET_ASK and NET_NEWS, and answers NET_FETCH of other members | HELLO |
 | 16 | TICKET | 16 random bytes that let the sender into the network by itself. See [Tickets](#tickets) | NET_HELLO |
-| 17 | HANDOVER | nothing yet: the sender reads HANDOVER | HELLO |
 
 A reader **skips fields and flags it does not know**. So a new feature is a new field in HELLO, and both sides use it once both have
 named it. Never conclude from the version that a peer has a feature. Another kind of key is a field beside CARD, or instead of it.
 
-`version` is 4, and it is for changes that a node cannot leave out. Before 1.0.0 a new version may leave all older ones behind, and 4 does: `oldest` is 4 as well. `oldest` is the oldest version the sender still talks to, which
+What every node of this version can do has no field. 3, 9 to 12, 15 and 17 said such things before version 5 of the protocol. They are given out, so the next free kind is 18.
+
+`version` is 5, and it is for changes that a node cannot leave out. Before 1.0.0 a new version may leave all older ones behind, and 5 does: `oldest` is 5 as well. `oldest` is the oldest version the sender still talks to, which
 rises only when an older one is not safe any more. Two nodes fit if neither version is below the other's `oldest`. If they do not, each
 answers the HELLO of the other with its own, so both know, and takes nothing else from it until a HELLO that fits. `/peer` says which of
 the two is too old.
@@ -144,13 +139,12 @@ with the newest number. Only a machine that is on and has the key can begin a se
 
 To add a feature: take the next free kind, write it into this table, let a node act on it only when the peer has sent it too, and add a
 test with a peer that has not. `core/wire_tests.blood` has a HELLO from the future, and `core/sim/vectors_tests.blood` the exact bytes of
-today's, so that nobody changes them by accident. `lab/cases/mixed.sh` runs the program of the last release and the new one on one network.
+today's, so that nobody changes them by accident. `lab/cases/mixed.sh` runs the program of the last release and the new one on one network. When no version that we still talk to is
+without the feature, its field goes, and with it the code for those who had none.
 
-NET_HELLO had no fields at first, and a node from then drops one that has any. So a node puts them in only for a controller whose
-last HELLO has NET_FIELDS. The first NET_HELLO of a session often leaves before that HELLO is there. Then the node asks again as soon
-as it comes. And it says all of it once more when it hears of its first config, before it asks for the pieces: in an open network the controller may first have to
+A node says all that it has to say in each NET_HELLO. It says it once more when it hears of its first config, before it asks for the pieces: in an open network the controller may first have to
 [ask a heart](#strangers-in-an-open-network) where the newcomer is, and keeps nothing of a stranger meanwhile. So it knows what a member knows by the time
-that this one has the network. A new field in NET_HELLO needs none of this: every reader of NET_FIELDS skips what it does not know.
+that this one has the network.
 
 Of a HELLO with a version below 2 only that byte counts. No release had one.
 
@@ -719,11 +713,10 @@ fields which of them it knows, and the operator hears who would be left behind b
     kinds = count u8 | kind u16be [count], rising
 
 - In the first two lists are the kinds with the highest bit. In the others are all, as a rule has no kind that may be skipped.
-- Whoever has not said it knows what there was before this field: 0x8004 to 0x8007 of the charter, 0x8002 to 0x8005 and 0x8008 of a certificate, 1 to 7
+- Whoever has not said it yet counts as knowing only the first ones: 0x8004 to 0x8007 of the charter, 0x8002 to 0x8005 and 0x8008 of a certificate, 1 to 7
   of a rule, and the actions 0 and 1. A field that cannot be read, or an empty one, says the same. After the four lists there may be more one
   day, and a reader skips that.
-- A NET_HELLO without any fields, which is the first one of a session, changes nothing. One that has fields and not this one comes from an older Vein, so what
-  was said before does not count any more.
+- A NET_HELLO without any fields changes nothing. If one has fields and not this one, what was said before does not count any more.
 - The controller keeps the lowest 32 kinds of each list, and only for who is on its list. Like a name it causes no write and no revision, and is saved with the next change.
 - It is part of the protocol and not of what a machine says about itself, so it is there also when `machineName` is empty.
 
@@ -758,7 +751,7 @@ changes since it started. If there is no such chunk of everything, the answer is
 **Quarters.** A heart that others have filled drops long packets first, and a chunk is one, but a quarter of it passes as a short one. So when a chunk has not come
 within 0.2 s and the way there leads through a heart, the member asks for its quarters as well: only for the first until it knows how long all of it is, and only for one chunk
 every 0.4 s. While quarters come and no whole chunk has for a second, it asks for all the rest in quarters, and for one chunk every 0.4 s whole, to see whether that
-works again. Until quarters come it does not ask for both at once, or the short packet would go ahead and take the room that the chunk needs in a full heart. An older controller has no chunk with such a number. It answers with its head, or with chunk 0, and all goes on as before.
+works again. Until quarters come it does not ask for both at once, or the short packet would go ahead and take the room that the chunk needs in a full heart.
 
 The member puts the pieces into a copy of what it has, or takes them by themselves if they are everything. It checks the hashes and every
 limit below. Then all of it comes into force at once. If it does not fit, the member asks for everything. If that does not fit either, it goes on with what it had.
@@ -792,8 +785,7 @@ somebody who was put out, until it is updated.
 ### Members pass it on
 
 [CERTIFICATES.md](CERTIFICATES.md#members-pass-it-on) has the reasons and what it costs. The code is in `core/network/passing.blood`. A **member** is here whoever has a certificate in the config
-in force of the one who gets the message. From anybody else NET_ASK, NET_NEWS and NET_FETCH do nothing, and the last is answered as before. The messages go only to peers whose HELLO has PASSES,
-and never to the controller.
+in force of the one who gets the message. From anybody else NET_ASK, NET_NEWS and NET_FETCH do nothing, and the last is answered as before. The messages never go to the controller.
 
 **NET_NEWS.** Its number of handovers is compared first. If that is higher than ours, we answer HANDOVER with our number and nothing in it, and get those that we miss. If it is lower, we send the
 sender those that it misses. Only with the same number does the head count:
@@ -842,7 +834,7 @@ A member that gets HANDOVER without any in it, from another member that knows of
 Who sends one does not matter otherwise. A member drops what it was fetching and keeps the config in force. It compares no head with one from before, tells
 the new controller that it has revision 1, and so fetches everything. Heads, pieces and NET_STATUS count only from the present controller.
 
-HANDOVER goes to a peer only if its HELLO has the field. Its `number` is how many handovers the sender knows of.
+The `number` in HANDOVER is how many handovers the sender knows of.
 
 - The new controller calls every member that has not sent it a NET_HELLO or NET_FETCH since, and the controller before: three handshakes within seconds, and again
   every 60 s, or after half a second for each of them if that is longer. After an hour it is every 5 minutes. With a session, it sends the last five handovers.
@@ -872,7 +864,7 @@ the allowance for heads of the network.
 
 ### Two controllers with one key
 
-[CERTIFICATES.md](CERTIFICATES.md#two-controllers-with-one-key) has the reasons. The code is in `core/network/spare.blood`. A controller that gets NET_HELLO with a revision above its own, from a peer whose HELLO has PASSES, answers with
+[CERTIFICATES.md](CERTIFICATES.md#two-controllers-with-one-key) has the reasons. The code is in `core/network/spare.blood`. A controller that gets NET_HELLO with a revision above its own answers with
 NET_ASK, five times in each session at most, and then as always. NET_NEWS with a head above its own revision, of the same number of handovers and with its own signature, makes that head the **rival** of the network. From
 then on:
 
@@ -943,8 +935,7 @@ nothing said sends all three empty.
 
 ### Reports of members
 
-A member tells the controller something about itself in NET_REPORT. It sends one only to a controller whose last
-HELLO has REPORTS. The fields have numbers of their own, since no other message has them. A field that is missing says nothing, and
+A member tells the controller something about itself in NET_REPORT. The fields have numbers of their own, since no other message has them. A field that is missing says nothing, and
 changes nothing that was said before.
 
 | kind | name | value |
@@ -963,7 +954,7 @@ setting, or whose administrator set `"reports": false`. It is one bit about a jo
   answer, changes no revision, and nothing is saved for it.
 - An answer counts for 180 s. It goes at once when no route leads through that address any more, when the member is put out, and when it
   gets another address. So a route that is new or that comes back starts with *not known*.
-- Not known are also a member of an older version, and a machine behind a bridge, whose address no member has.
+- Not known is also a machine behind a bridge, whose address no member has.
 
 It is only for people. A member can lie about it, and then the operator reads something wrong, and nothing else follows from it.
 
@@ -972,7 +963,7 @@ It is only for people. A member can lie about it, and then the operator reads so
 A network may ask its members whom they talk to and how that works (`core/network/links.blood`). **It shows who talks to whom.** So it is off unless
 the operator turns it on, the setting is in the charter where every member can see it, and each machine can refuse.
 
-- **The setting** is field 11 of the charter, without the bit for what must be known: an older node that skips it says nothing, and that is
+- **The setting** is field 11 of the charter, without the bit for what must be known: a node that skips it says nothing, and that is
   safe.
 - **To refuse**, `vein.conf` has `"reportLinks": false`. `"reports": false` refuses this too, and FORWARDING with it. There are two settings, since
   whether a gateway forwards is one bit about a job, and this is about people. One who wants to keep the second back should not have to hide
@@ -1029,7 +1020,7 @@ member, only while the network asks, and at most every 10 s. In it only other me
 answered. One counts for 180 s. It goes when the member is put out or the network does not ask any more.
 
 A pair can be named by both ends, and they may disagree: each side decides for itself which path it uses, and they report at different times. So the API and the page show
-what each of the two says. If only one has spoken, the other side is *not known*. That is so for an older version, for a machine whose administrator
+what each of the two says. If only one has spoken, the other side is *not known*. That is so for a machine whose administrator
 refuses, and for one that has left the other out.
 
 It is for people, like FORWARDING. A member can lie about its own side, and nothing follows from it.
@@ -1043,9 +1034,9 @@ come, and for 1 to 2160 hours. The controller hands it out once and keeps only
 
 with its end, so nobody can use what is on its disk. The bits are random, so a hash without salt or cost is enough. In another network the same bits are no ticket.
 
-**Who sees it.** The machine puts TICKET into each NET_HELLO until there is an answer. It does that only to the peer whose own card, or a WHOIS for that address, gives the address in the
-ID of the network, and only once a HELLO of that peer has NET_FIELDS. That is inside a session, so a heart passes on what it cannot read. It keeps the ticket on its
-disk until it is in or hears that this is no use. Then the ticket goes.
+**Who sees it.** The machine puts TICKET into each NET_HELLO until there is an answer. It does that only to the controller of the network: the peer whose own card, or a WHOIS for that
+address, gives the address in the ID of the network, or after a handover the address of the new controller. That is inside a session, so a heart passes on what it cannot read. It keeps
+the ticket on its disk until it is in or hears that this is no use. Then the ticket goes.
 
 **What the controller does.** It looks at the ticket before anything else in the NET_HELLO:
 
@@ -1058,11 +1049,8 @@ disk until it is in or hears that this is no use. Then the ticket goes.
 6. The machine becomes a member with an address, and a revision with it is signed. A ticket for one machine is gone in the same step, and both are in one file, which is saved before
    anybody hears of it. So a ticket for one lets in one: whoever is second finds none, however close they come, and also after a crash.
 
-Whoever comes this way is no [stranger](#strangers-in-an-open-network), also in an open network, and the shares of places do not hold for it. There it may be in before it has shown the ticket, as its first question has no fields. So a member shows
-one too, three times at most if it hears nothing.
-
-**With an older Vein.** A controller from before this skips the field: the machine waits for approval like any other. A machine from before this cannot read such an invite and says that it
-needs an update.
+Whoever comes this way is no [stranger](#strangers-in-an-open-network), also in an open network, and the shares of places do not hold for it. There it may be in before it has shown the ticket, if it asked before it had the card of
+the controller. So a member shows one too, three times at most if it hears nothing.
 
 ### End dates
 
@@ -1082,9 +1070,6 @@ said something the clock counts.
 - **Why not while the controller answers.** It has put out everybody whose time was over. So a clock that is wrong by a year takes nobody off a network that works.
 - **What a wrong clock can still do.** A machine whose clock is far ahead, and that cannot reach the controller, loses the members with an end too early, and with an end of its own the network. One whose clock is behind keeps them
   for longer. Members without an end are never touched.
-
-**With an older Vein.** The kind has to be known. So a member with a Vein from before this has nothing to do with one that has an end, and is off the network itself when it gets one. The
-operator hears who that would be before it is signed: see [What a member knows](#what-a-member-knows).
 
 ### Strangers in an open network
 
@@ -1278,7 +1263,6 @@ A group that is not IP has no such report, and whoever joins one hears it up to 
 - What a member said counts while there is a session with it, since it could not tell of a change without one. After that the next frame
   goes to it, which opens a session, and it says it anew. So with a stream that never ends, a member that does not listen gets one frame
   every three minutes.
-- A member that has no GROUPS in its HELLO gets everything.
 
 A switch has to send 224.0.0.0/24 to everybody (RFC 4541), because not every machine reports those groups. Here the list comes from the system
 and has them, so mDNS goes to listeners only as well. Behind a bridge nobody has a list, so a bridge gets everything.
@@ -1312,8 +1296,8 @@ of a network card goes on using that one, as the node itself does when it looks 
 A network card wakes its machine when it sees a magic packet: six bytes of 0xff and then its MAC sixteen times, in any frame. Only
 somebody who is awake on that LAN can put it there (`core/switch/wake.blood`). There are two ways:
 
-- **Through a member on that LAN.** The node that wants it sends WAKE, once a second until there is an answer and for 12 s at most, and
-  only to a peer whose HELLO has the field WAKE. The one that is asked does it if somebody there has allowed it for that network
+- **Through a member on that LAN.** The node that wants it sends WAKE, once a second until there is an answer and for 12 s at most.
+  The one that is asked does it if somebody there has allowed it for that network
   (`allowWake`, off by default), if the sender is a member of it by the signed list, and within the limits of section 3. A member hears
   why not. Anybody else hears nothing. It sends the packet by UDP to port 9 of the broadcast address of each LAN on which the machine
   has an IPv4 address, without those of Vein and those on interfaces to leave alone. If both are on several networks, each is tried until
@@ -1327,7 +1311,7 @@ somebody who is awake on that LAN can put it there (`core/switch/wake.blood`). T
 The name server of a network can be the address `fdXX:XXXX:XXXX::53` in its own /48, where a member has its node address: no key that
 anybody can find hashes to it. Then the node of each member answers its own machine, inside the interface, and nothing goes on the wire
 (`core/switch/names.blood`). It is a `Dns` like any other in the config: the controller puts the address in when the operator names a domain and no
-server, and a new network gets the domain `NAME.internal`. An older node tells its system to ask there, and nobody answers.
+server, and a new network gets the domain `NAME.internal`.
 
 - A neighbour solicitation for the address is answered with the MAC that `NetId.mac` gives for it. Every other packet to it is a question
   over UDP to port 53, from this machine's own address, or it is dropped. None is sent on, not even to a bridge.
@@ -1406,8 +1390,7 @@ packet at a time, so that alone would drop the answers, too. So a packet that ge
 **A rule that names something and drops it counts for answers, too.** `drop from A to B` before the end holds for all that A sends, whoever has
 asked. So a list of rules that was written before this lets nothing more through, unless it ends with a bare `drop`.
 
-- Each end remembers by itself, and by what it sees pass. An older Vein drops the answers as before. It is stricter, so nothing on the wire
-  says that a node can do this.
+- Each end remembers by itself, and by what it sees pass. Nothing of it is on the wire.
 - For each member there are two places: for what that member opened to this machine, and for what this machine opened to it. Each has room for 1024 of
   these, and takes memory as it needs it, 64 KiB at most. When one is full, the one that would be forgotten first makes room. So **whoever fills the
   memory pushes out only their own.** Our answers, and their pieces, count for whoever asked. All machines behind one bridge or router are one member here.
@@ -1446,8 +1429,7 @@ its MTU is higher. A packet longer than the MTU goes in two pieces (`core/switch
 - At most 256 peers have places at once, which take 12 KiB each and so 3 MiB in all. One more gets those of the peer that has sent no
   piece for the longest time. After 10 seconds without a piece they are given back. Only pieces from members of the network count.
 - A frame goes through the switch when it is whole, with every check of section 5.
-- A peer without PARTS in its last HELLO gets no pieces. The frame counts as dropped for it, as before. Until its first HELLO nobody
-  knows, so pieces wait for the session as frames do, and an older node leaves out what it does not know.
+- Without a session the pieces wait for one, as frames do.
 
 The interface of a member that bridges has an MTU of at least 1500, or the system would not hand over such frames. All others keep the MTU of
 the network, so frames between them stay whole. The sender counts what is longer than all of this, and `problems` names it for ten minutes.
@@ -1597,12 +1579,11 @@ An X25519 takes 9 there, and a handshake has five of them on each side (`blood b
     // Writers append one complete, padded inner message to `out`.
     pub fn put_hello(mut out: Bytes, heart: bool, card: [u8]); put_probe(mut out, txid); put_probe_ack(mut out, txid, seen)
     put_whois(mut out, addr); put_whois_ok(mut out, card, place); put_relay(mut out, dst, packet); put_relayed(mut out, src, packet)
-    put_endpoints(mut out, list: [Endpoint]); put_unreachable(mut out, addr); put_net_hello(mut out, net, have)
-    put_net_hello_with(mut out, net, have, claim: Claim)             // only after a HELLO with FIELD_NET_FIELDS. Adds what we know
+    put_endpoints(mut out, list: [Endpoint]); put_unreachable(mut out, addr); put_net_hello(mut out, net, have, claim: Claim, more)
     put_net_status(mut out, net, status); put_net_head(mut out, signed); put_net_fetch(mut out, net, from, to, chunk)
     put_net_part(mut out, net, from, to, size, chunk, bytes); put_frame(mut out, tag, frame)
-    put_handover(mut out, net, number, signed)                       // only after a HELLO with FIELD_HANDOVER
-    put_net_report(mut out, net, is: Forwarding)                     // only after a HELLO with FIELD_REPORTS
+    put_handover(mut out, net, number, signed)
+    put_net_report(mut out, net, is: Forwarding)
     pub fn forwarding_in(fields: [u8]) -> Option<Forwarding>         // of a NetReport
     put_frame_part(mut out, tag, number, second, frame)              // one of its two pieces
     put_groups(mut out, tag, boot, number, kind, groups: Vec<u64>)

@@ -108,7 +108,7 @@ Control a network from the node that made it
   vein net owner NETWORK MEMBER NAME
                                    who answers for the machine. Members do not see it
   vein net until NETWORK MEMBER 7d|12h|forever
-                                   when it is put out by itself, from now on. Members with an older Vein cannot talk to it
+                                   when it is put out by itself, from now on
   vein net bridge NETWORK MEMBER on|off
   vein net about NETWORK "TEXT"    a note for yourself. Members do not see it
   vein net subnet NETWORK SUBNET   what another subnet would change. It prints the command that does it

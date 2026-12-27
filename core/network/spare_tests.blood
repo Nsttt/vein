@@ -223,7 +223,7 @@ test "nobody can stop a controller by saying that they have something newer" {
     let l = settled_lab(906, 2)
     let revision = boss_node(l).hosted[0].revision
     let hello = std.bytes.Bytes.new()
-    put_net_hello(mut hello, l.net, FUTURE)
+    put_question(mut hello, l.net, FUTURE)
     // It asks for proof a few times, and then answers as always.
     for _k in 0..5u64 {
         let _ = hear(mut l.w, LAB_CONTROLLER, LAB_A, hello)

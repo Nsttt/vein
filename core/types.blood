@@ -3,9 +3,9 @@ namespace vein
 
 /// Raised when a node has to know which rules the other side follows. A new feature does not raise it: it gets a field in
 /// HELLO. docs/SPEC.md says when to do which.
-pub const PROTOCOL_VERSION: u8 = 4
+pub const PROTOCOL_VERSION: u8 = 5
 /// The oldest version we still talk to. Raise it only when an older one is not safe any more.
-pub const OLDEST_VERSION: u8 = 4
+pub const OLDEST_VERSION: u8 = 5
 
 /// 80-bit node address: a truncated hash of the node's public keys.
 @derive(Copy, Eq, Ord, Hash)
