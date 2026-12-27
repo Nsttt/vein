@@ -1727,6 +1727,26 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await m.close();
   });
 
+  side("console: what somebody types about a machine stays on the network where they typed it", async () => {
+    const m = await startMock({ quick: true }), [one, two] = ["shed", "barn"].map((name, i) => m.addNetwork(name, `10.5${i}.0.0/24`));
+    const here = m.addMember(one, { name: "laptop", authorized: true, ip: one.range.at + 2, on: true }), there = m.addMember(two, { address: here.address, name: "laptop", authorized: true, ip: two.range.at + 2, on: true });
+    const v = await visit(m, "/console/"), note = what => v.eval(`(id => document.getElementById(id)${what})([...document.querySelectorAll("label")].find(x => x.innerText === "Private note")?.htmlFor)`);
+    const more = async net => { await v.to(`/console/hosted/${net.id}`); await until(net.name, () => v.eval(`document.querySelector("h1")?.innerText.includes("${net.name}")`)); const shown = await until("its row", () => v.eval(`document.querySelector('[aria-label="More about laptop"]')?.ariaExpanded`)); if (shown === "false") await v.click("More about laptop"); await v.sees("Private note"); };
+    await signIn(v, "admin");
+    await v.sees("shed");
+    await more(one);
+    await v.type("Private note", "only in the shed");
+    await more(two);
+    assert.equal(await note(".value"), "");
+    await v.type("Private note", "only in the barn");
+    await v.click("Save note");
+    await until("the note", () => there.description === "only in the barn");
+    assert.equal(here.description, "");
+    await more(one);
+    assert.equal(await note(".value"), "only in the shed", "it is still there");
+    await m.close();
+  });
+
   side("console: a controller that another one has overtaken says what differs, and goes on with either", async () => {
     const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks[0];
     n.rival = { revision: 9e12, signed: Date.now() - 3600000, known: true, changes: ["Let <b>carol</b> in, as 10.77.0.3"] }; n.copiedAt = Date.now() - 86400000;
