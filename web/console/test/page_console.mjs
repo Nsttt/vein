@@ -1781,7 +1781,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.sees("Nobody reaches anybody, but for 1 rule");
     // The first line that fits everything counts, and what comes after it does nothing.
     const { rules } = n;
-    for (const [now, says] of [[["drop udp", "accept", "drop"], "Everybody reaches everybody, but for 1 rule"], [["drop"], "Nobody reaches anybody"], [[], "Everybody reaches everybody"], [["accept"], "Everybody reaches everybody"]]) {
+    for (const [now, says] of [[["drop udp", "accept", "drop"], "Everybody reaches everybody, but for 1 rule"], [["drop"], "Nobody reaches anybody"], [[], "Everybody reaches everybody"], [["accept"], "Everybody reaches everybody"], [["accept tcp dport 443"], "Everybody reaches everybody"], [["accept tcp dport 443", "drop udp", "drop"], "Nobody reaches anybody, but for 1 rule"]]) {
       n.rules = now; n.revision++;
       await until(says, async () => (await v.eval("document.getElementById('rules').nextElementSibling.innerText")).trim() === says);
     }
