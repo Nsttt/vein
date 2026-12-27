@@ -16,8 +16,10 @@ RISKS = {
     "allowDefault": ("Send all internet traffic through “{}”?", "The machine at the other end then sees where the traffic of this machine goes.", "Send all traffic"),
 }
 NAME = "vein.App"
+# Texts that explain something are paler than the rest. GTK makes them so pale that they are hard to read, above all on light.
+STYLE = "label.dim-label { opacity: 0.75; }"
 # What went wrong, on dark. The red of GTK is the same in both schemes there, and only good to read on light.
-DARK_STYLE = "label.error { color: #ff8593; }"
+DARK_STYLE = STYLE + " label.error { color: #ff8593; }"
 
 
 def follow_colours():
@@ -40,7 +42,7 @@ def follow_colours():
     def apply(*_):
         # 1 is dark and 2 is light.
         dark = known["scheme"] == 1 or (known["scheme"] == 0 and (own or (settings.props.gtk_theme_name or "").lower().endswith("-dark")))
-        dress(DARK_STYLE if dark else "")
+        dress(DARK_STYLE if dark else STYLE)
         if not hasattr(settings.props, "gtk_interface_color_scheme"):
             settings.props.gtk_application_prefer_dark_theme = dark
         elif dark:
