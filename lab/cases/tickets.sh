@@ -31,6 +31,7 @@ check "under the name that the invite says" says "web " vein_in home net members
 check "and the log says how it came" says "an invite of the command line  Let web in" vein_in home net log home
 refute "the same invite lets nobody else in" vein_in third join "$ONCE"
 check "who tries hears why" says "it was used, is over, or was taken back" vein_in third networks
+check "and may ask without one, like anybody else" says "Whoever runs it has to let $(address_of third) in" vein_in third join "$NET"
 
 BOTH=$(invite once)
 in_ns one "$VEIN" --dir "$STATE/one" join "$BOTH" >"$STATE/one.said" 2>&1 & A=$!
