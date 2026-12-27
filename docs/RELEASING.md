@@ -60,6 +60,10 @@ change what is offered, and cannot sign it.
   Vein starts with those hearts. The file is public. `aorta.json` and `aorta-next.json`, which can change it, never go into the repository.
   **Look at the common hearts when a release raises a version in `core/types.blood`.** Two nodes talk only if the `PROTOCOL_VERSION` of each is at least the `OLDEST_VERSION` of the
   other. If the hearts would no longer reach the new release, update them together with it. Those who stay on a version that the hearts no longer take are cut off then.
+- **For the app for Android** there is one key, and there can never be another: a phone takes an update only from the key that it knows. It was made with
+  `app/android/new_key.sh app/android/signer.pem | PROGRAM`, where PROGRAM puts what it reads into a password manager. So the private key was never on a disk. `app/android/signer.pem`
+  is its certificate, which is public. Keep a second copy of the key somewhere else: without it nobody can update the app on any phone again. It is RSA, because no Android can
+  check a signature that would last against a quantum computer. [The list](#the-list) has the sum of the file, and a signature of each kind.
 - **For the Mac** you need two certificates of Apple's developer program: *Developer ID Application* and *Developer ID Installer*. Without
   them the package works only from a terminal. They show your name to everybody who installs it.
 - **On Windows** `install.ps1` is not signed, and Windows warns of it. Nothing here does that yet.
@@ -98,6 +102,16 @@ change what is offered, and cannot sign it.
    ```sh
    SIGN_APP="Developer ID Application: ..." SIGN_PKG="Developer ID Installer: ..." NOTARY=vein tools/release.sh v0.1.0 KEY
    ```
+
+   The app for Android is made in the same way, with its key in `SIGN_APK_KEY`. Without that the release has no app. Let the password manager put the key into the environment of this one
+   command, so that it is in no file and in no history. This takes the tools of Android, as [ANDROID.md](ANDROID.md#build-it) lists them. With
+   [botwarden](https://github.com/Nsttt/botwarden), where ITEM is what `botwarden find` prints for the key:
+
+   ```sh
+   botwarden run --env "SIGN_APK_KEY=ITEM" -- tools/release.sh v0.1.0 KEY
+   ```
+
+   All in one: what is made here has to be made in the same call, since each call signs the list anew.
 
 5. Install it on a machine of each kind, over the release before. Write into the notes of the draft whether old and new nodes understand each other. Then publish
    it on GitHub. That starts the workflow *image*. After the first release, make the package `vein` public in its settings on GitHub: a new one is private.
@@ -143,8 +157,8 @@ macos-arm64 4567...  vein-0.1.0.pkg
   seen a newer one. By whoever has not, too, if they look at the date: a list that is older than **three months** says that somebody forgot to
   renew it, or that somebody keeps the newer ones back.
 - **It is the only list.** There is no `SHA256SUMS` beside it: the sums are in it, and two lists could say different things.
-- **The systems** are `debian-amd64`, `debian-arm64`, `debian-app` (the app in the tray), `linux-amd64`, `linux-arm64`, `macos-arm64` and
-  `windows-amd64`. `tools/release.sh` refuses a file that belongs to none, or that has another version in its name.
+- **The systems** are `debian-amd64`, `debian-arm64`, `debian-app` (the app in the tray), `linux-amd64`, `linux-arm64`, `macos-arm64`,
+  `windows-amd64` and `android-arm64`. `tools/release.sh` refuses a file that belongs to none, or that has another version in its name.
 - **The signature** is Ed25519, as `ssh-keygen -Y sign` makes it (`SSHSIG`, with the name space `vein-release`). Behind it, in the same file, is one of SLH-DSA-SHA2-128s
   (FIPS 205) with the context `vein-release`, once `docs/release-signers` has a key for that. It rests on SHA-256 alone, so a quantum computer is not known to forge it.
   `vein check`, `vein newer` and `tools/release.sh` want both. The command with `ssh-keygen` below looks at the first one only, and so do `tools/apt.sh` and the workflow for the image.

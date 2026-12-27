@@ -3,7 +3,17 @@
 With it a phone or a tablet is a member of your networks like any other machine: it has keys of its own, and what it sends is encrypted up to the
 other member. It takes Android 9 or later and a processor with 64 bits from ARM, which nearly every phone has.
 
-There is no release with it yet. [Build it](#build-it), and copy the file to the phone.
+## Install it
+
+[Releases](https://github.com/Nsttt/vein/releases) after 0.1.0 have it as `vein-VERSION.apk`. Load that file on the phone and open it. Android asks once whether the browser may install apps. For a new version do
+the same again: the app keeps its keys, its networks and its settings.
+
+**It is signed with one key for good,** and Android takes an update only from the same key. So the first installation counts. On a computer with the tools of Android,
+`apksigner verify --print-certs vein-VERSION.apk` has to print this as the SHA-256 digest of the certificate:
+
+```
+507f334a7cfe76a94a878d886d9b2e898cb7ac39fe0f41ac5d0be373a150f4a1
+```
 
 ## Join a network
 
@@ -57,4 +67,5 @@ app/android/build.sh out/vein.apk
 adb install out/vein.apk
 ```
 
-This signs it with a key that is made on your machine, in `out/android-test.jks`. Keep that file: Android takes an update only from the same key.
+This signs it with a key that is made on your machine, in `out/android-test.jks`. Keep that file: Android takes an update only from the same key. An app from a release and one that you
+have built do not replace each other either. Remove the one before you install the other, which also removes its keys and networks.
