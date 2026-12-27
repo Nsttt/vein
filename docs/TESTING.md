@@ -58,6 +58,8 @@ To run them, build with `lab/build.sh`, then run a script as root. They need ipt
   one and have to come out of the other, two networks at once, names, and a phone that moves. It needs no root, and runs in CI on Linux. `pnpm check` and `pnpm test` in
   `app/phone/` look at the types of the screens, and at how they read what the node says. There the app is built too, but not started: what it does on Android itself is tested by hand, on an emulator with Android 16. `library.py LIBRARY serve VEIN HOST PORT` is
   the other end for that.
+- **The app for iOS.** `app/phone/ios/test.sh` uses it in the simulator as a person does, with a heart on the same Mac: it joins, turns the network off and on, and leaves.
+  CI does that too, and builds the VPN, which the simulator cannot run. So nothing has tested the VPN.
 - **Names on a Mac.** `tools/ci/names-mac.sh` runs in CI. It has macOS itself look up members by name, renames one, puts one out, and looks whether
   other names still go where they went.
 - **Broadcasts on a Mac.** `tools/ci/broadcast-mac.sh` runs in CI. A program that asks everybody at the interface of a network reaches the network, and

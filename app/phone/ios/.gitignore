@@ -1,0 +1,5 @@
+Pods/
+build/
+Vein.xcodeproj/
+Vein.xcworkspace/
+.xcode.env.local

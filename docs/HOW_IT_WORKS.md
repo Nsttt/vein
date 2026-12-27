@@ -113,7 +113,7 @@ Uninstalling takes back what Vein has set up on the machine, and changes nothing
 
 ### Not there yet
 
-- iPhones, FreeBSD and NAS systems, Intel Macs, and Windows on ARM.
+- iPhones, for which there is [an app that nobody can install yet](IOS.md), FreeBSD and NAS systems, Intel Macs, and Windows on ARM.
 - More than one path at once for the same connection.
 - Capabilities in rules, and single sign-on.
 - Signed installers.

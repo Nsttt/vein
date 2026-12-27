@@ -260,6 +260,9 @@ So whoever finds a locked phone needs a hole in Android to get at the key. Whoev
 [ANDROID.md](ANDROID.md#a-phone-that-is-lost). Another app on the phone **can** send to your networks as any program on a computer can. It cannot
 make the phone join a network: a link or a shared text only fills in the invite, and somebody has to tap *Join*. No test covers this chapter.
 
+The screens of the app are made with React Native, and while one is open its code runs in the same process as the node. So whoever could change one of its packages **could** read the keys.
+The build takes each package only with the checksum that is noted in this repository.
+
 ## A program or a user on your machine
 
 | cannot | shown by |

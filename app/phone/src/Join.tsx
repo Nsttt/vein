@@ -27,7 +27,7 @@ export function Join() {
   }
 
   return (
-    <Page>
+    <Page typing>
       <Head>Join a network</Head>
       <Words colour="soft" above={8}>Paste the invite that you got from whoever runs the network. If the network is private, they also have to approve this phone.</Words>
       <Words bold above={24}>Invite or network ID</Words>

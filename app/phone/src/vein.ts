@@ -1,5 +1,5 @@
 // What all screens know of the node, and what they can do with it. It is asked only while somebody looks.
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Alert, AppState, Platform } from 'react-native';
 import Vein, { type Answer } from '../spec/NativeVein';
 import { isDeaf, statusOf, type Net, type Status } from './status';
@@ -137,6 +137,17 @@ export const ask = (title: string, text: string, yes: string, harm = false) => n
   { text: 'Cancel', style: 'cancel', onPress: () => done(false) },
   { text: yes, style: harm ? 'destructive' : 'default', onPress: () => done(true) },
 ], { cancelable: true, onDismiss: () => done(false) }));
+
+/** Copies a text, and for a moment says so on iOS. Android does that itself. */
+export function useCopy(): [boolean, (text: string) => void] {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(t);
+  }, [copied]);
+  return [copied, text => { Vein.copy(text); setCopied(Platform.OS === 'ios'); }];
+}
 
 /** The text that opened the screen, now and whenever another one comes. */
 export function useInvite(take: (text: string) => void) {

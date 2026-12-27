@@ -1,4 +1,4 @@
-// What the screens can ask of the phone. app/android and app/ios each have a VeinModule that does it, and React Native writes the code between
+// What the screens can ask of the phone. app/android and app/phone/ios each have a VeinModule that does it, and React Native writes the code between
 // from this file. So its types have to stay as plain as these.
 import type { CodegenTypes, TurboModule } from 'react-native';
 import { TurboModuleRegistry } from 'react-native';

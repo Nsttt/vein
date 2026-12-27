@@ -2,12 +2,14 @@
 import type { ReactNode } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useColours, type Colour } from './look';
+import { useCopy } from './vein';
 
-export function Page({ children }: { children: ReactNode }) {
+/** `typing` is for a page with a field: it makes room for the keyboard. Any other page would move for one that belongs to the page above it. */
+export function Page({ children, typing = false }: { children: ReactNode; typing?: boolean }) {
   const c = useColours();
   return (
     <ScrollView style={{ flex: 1, backgroundColor: c.sheet }} contentContainerStyle={s.page} contentInsetAdjustmentBehavior="automatic"
-      automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
+      automaticallyAdjustKeyboardInsets={typing} keyboardShouldPersistTaps="handled">
       {children}
     </ScrollView>
   );
@@ -60,11 +62,18 @@ export function Row({ title, below, bad, onPress }: Row) {
   );
 }
 
+/** A row with something to copy. */
+export function CopyRow({ title, below, text }: { title: string; below: string; text: string }) {
+  const [copied, copy] = useCopy();
+  return <Row title={title} below={copied ? 'Copied' : below} onPress={() => copy(text)} />;
+}
+
 type Turn = { on: boolean; onTurn: (yes: boolean) => void };
 
 function Knob({ label, on, onTurn }: Turn & { label: string }) {
   const c = useColours();
-  return <Switch accessibilityLabel={label} value={on} onValueChange={onTurn} trackColor={{ true: c.red, false: c.edge }} thumbColor="#ffffff" />;
+  // On iOS it would go to the top of its row by itself.
+  return <Switch style={{ alignSelf: 'center' }} accessibilityLabel={label} value={on} onValueChange={onTurn} trackColor={{ true: c.red, false: c.edge }} thumbColor="#ffffff" />;
 }
 
 /** A row with a switch at its end. The row and the switch do different things. */
