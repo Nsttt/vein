@@ -6,9 +6,10 @@ import { drafts, draw, errors, keep, labels, mayChange, state, tried, typed, typ
 import { clean, plural, seen } from "../../text";
 import { Row } from "./row";
 
-const RULES = `# Laptops may open connections to the web servers, and ping them
+const RULES = `# Laptops may open connections to the web servers, and ping them by IPv4 and IPv6
 accept tcp from @laptops to @servers dport 443
 accept icmp from @laptops to @servers
+accept icmp6 from @laptops to @servers
 
 # A machine that is in no group may do nothing
 drop from @none
