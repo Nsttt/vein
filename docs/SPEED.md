@@ -122,26 +122,26 @@ The same command works on Linux, between two machines.
 
 ## The size of a network
 
-What happens when the operator changes the name of one member. The signed list goes to all of them each time, as a whole.
+What happens when the operator changes the name of one member. Each member gets the signed head of the new config, and fetches only what has changed.
 
 ```sh
 BLOOD_LINUX=DIR lab/docker.sh size
 ```
 
-| members | the list, KB | the controller sends, MB | all have it after, s | its processor, ms | memory of a member, MB | of the controller, MB |
+| members | the whole config, KB | the controller sends, MB | all have it after, s | its processor, ms | memory of a member, MB | of the controller, MB |
 |---|---|---|---|---|---|---|
-| Server: 10 | 0.9 | 0.01 | 0.01 | 1 | 7.0 | 7.1 |
-| 100 | 7.2 | 0.81 | 0.03 | 8 | 7.2 | 7.7 |
-| 1000 | 70.2 | **79** | 1.61 | 920 | 9.5 | 13.0 |
-| ARM container: 10 | 0.8 | 0.01 | 0.01 | 3 | 6.3 | 6.3 |
-| 100 | 7.2 | 0.82 | 0.02 | 8 | 6.5 | 6.9 |
-| 1000 | 70.2 | **80** | 1.33 | 526 | 8.8 | 12.0 |
+| 10 | 19.6 | 0.20 | 0.05 | 31 | 8.2 | 8.5 |
+| 100 | 38.9 | 2.0 | 0.12 | 46 | 8.4 | 9.4 |
+| 1000 | 231.5 | **32** | 1.55 | 451 | 12.7 | 21.3 |
 
-So ten times the members make a change a hundred times as dear.
+This is the server on 27 December 2026, at commit `8c96057`.
+
+So a change costs each member about 20 KB, whether there are ten of them or a hundred. Nearly all of that is one signature of 17 KB, the one that a quantum computer is not known
+to forge. For the controller, ten times the members are ten times as much. With 1000 it is 32 KB for each, and we have not looked into that yet.
 
 - One member is a real node. The others are the real engine with a socket and a session each, but many of them in one program.
 - The controller is the heart as well, as in our container, and nothing limits the links. **On a real line the time is what the line
-  needs:** 80 MB take 6 s at 100 Mbit/s, and a minute at 10.
+  needs:** 32 MB take 3 s at 100 Mbit/s, and half a minute at 10.
 - An open network lets newcomers in at most once every 3 seconds, so a crowd does not cause a change for each.
 - What idle machines cost a heart is in [ARTERIES.md](ARTERIES.md#a-heart-for-many).
 
