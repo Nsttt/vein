@@ -56,6 +56,12 @@ def find(where, secrets):
 
 def datagrams(path):
     """The UDP payloads in a capture of Ethernet frames."""
+    for _, _, payload in addressed(path):
+        yield payload
+
+
+def addressed(path):
+    """The same, each with the IPv4 addresses that it goes from and to."""
     with open(path, "rb") as f:
         data = f.read()
     order = "<" if data[:4] in (b"\xd4\xc3\xb2\xa1", b"\x4d\x3c\xb2\xa1") else ">"
@@ -65,7 +71,7 @@ def datagrams(path):
         frame = data[at + 16:at + 16 + size]
         at += 16 + size
         if frame[12:14] == b"\x08\x00" and frame[23] == 17:
-            yield frame[14 + (frame[14] & 15) * 4 + 8:]
+            yield socket.inet_ntoa(frame[26:30]), socket.inet_ntoa(frame[30:34]), frame[14 + (frame[14] & 15) * 4 + 8:]
 
 
 def pester(path, targets):

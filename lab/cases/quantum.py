@@ -1,10 +1,13 @@
-"""Somebody with a recording and a quantum computer: quantum.py FILE.pcap NAME=IDENTITY_FILE...
+"""Somebody with a recording and a quantum computer: quantum.py FILE.pcap NAME=IDENTITY_FILE[@ADDRESS]...
 
 It knows every X25519 key: the long-term ones from the files, and the others because the programs in this lab were made with `weaken.py`.
 What it does not know are preshared keys, which the second key exchange makes, so it opens each session that had none, and what a heart passed on in one. For each pair it
 prints a line: both names, `open` or `inside` (their handshake went through a heart), the types of the messages it could read, how many of
 each, how many sessions of the pair it could not open, and how many packets went through those. A session may begin through a heart and go on
 directly, so its packets count where its handshake was. What goes through a heart is there twice, on the way to it and from it.
+
+When the heart was told of the handshake in a sealed session, the recording does not show it. What then goes directly between two machines whose ADDRESS
+is given has a line with `unseen`, where nothing can be read.
 """
 import struct
 import sys
@@ -15,11 +18,14 @@ from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0] + "/../vectors")
 import wg_model as wg  # noqa: E402
-from wire import datagrams  # noqa: E402
+from wire import addressed  # noqa: E402
 
-names, secrets = {}, []
+names, secrets, homes = {}, [], {}
 for arg in sys.argv[2:]:
     name, path = arg.split("=", 1)
+    path, _, home = path.partition("@")
+    if home:
+        homes[home] = name
     with open(path) as f:
         secret = bytes.fromhex(f.read().strip())[:32]
     names[wg.public(secret)] = name
@@ -86,7 +92,10 @@ def on_packet(m, where):
         on_data(m, where)
 
 
-for d in datagrams(sys.argv[1]):
+for source, target, d in addressed(sys.argv[1]):
     on_packet(d, "open")
-for pair in sorted(set(kinds) | set(sealed)):
+    # An empty one is a keepalive here too.
+    if source in homes and target in homes and d[:4] == b"\x04\0\0\0" and len(d) > 32 and d[4:8] not in sessions and d[4:8] not in closed:
+        hidden[tuple(sorted((homes[source], homes[target]))) + ("unseen",)] += 1
+for pair in sorted(set(kinds) | set(sealed) | set(hidden)):
     print(*pair, " ".join(f"{k:02x}:{n}" for k, n in sorted(kinds[pair].items())) or "-", f"sealed:{sealed[pair]} hidden:{hidden[pair]}")
