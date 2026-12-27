@@ -1,9 +1,10 @@
 # Each member gets its part of the list
 
-This replaces [0002](0002-every-member-has-the-full-list.md), which holds until this is built.
+This replaces [0002](0002-every-member-has-the-full-list.md) for networks that hide their members.
 
-A network will be able to hide its members from each other. Then a member has the certificates of those that the rules let it talk to, and of nobody else. The controller still
-signs once for each change. All other networks stay as they are: everybody has the whole list.
+A network can hide its members from each other. Then a member has the certificates of those that the rules let it talk to, and of nobody else. The controller still
+signs once for each change. All other networks stay as they were: everybody has the whole list. New networks that are closed hide their members from the start, since whoever says what may pass has
+said who has to do with whom.
 
 We wanted to wait until somebody needs this. Two things speak against that. A guest who may use one printer gets the names, keys and IP addresses of all machines, and can
 have each of them tell its address on the internet, whatever the rules say. That is as bad with five machines as with five thousand. And there is a limit of 1024 members only
@@ -13,7 +14,7 @@ Who sees whom follows from the rules, and is no list of its own. Two lists that 
 
 It has a price. While the controller is out of reach, members can pass on less to each other, since each knows less. And a controller that is lost, without a
 [copy](../CERTIFICATES.md#replace-a-controller), can only be followed by a member that has the whole list. So whoever makes no copies has to give one member that right.
-[CERTIFICATES.md](../CERTIFICATES.md#next-a-member-gets-its-part-of-the-list) has the design.
+[CERTIFICATES.md](../CERTIFICATES.md#networks-that-hide-their-members) has the design.
 
 ## Considered options
 

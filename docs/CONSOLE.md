@@ -121,9 +121,10 @@ docker compose run --rm -T --entrypoint tar node -C /var/lib/vein -xf - <vein-no
 the line that `init` prints: `docker compose exec node vein net handover NETWORK vein-key1/...`, or `sudo vein net handover NETWORK vein-key1/...` without the container. The page cannot do that, since whoever has the key can take the network
 for good. The settings of a network show whether there is one, under *If the controller is lost*. Do this for each network. One key can serve several.
 
-<a id="another-controller"></a>**Another controller.** It has to be a member already, since the others know only who is on the network. There, run `vein net take NETWORK` and do what it says. The network keeps its
+<a id="another-controller"></a>**Another controller.** It has to be a member already, since the others know only who is on the network. If the network [hides its members](GUIDE.md#hide-machines-from-each-other), it also needs the whole
+list of them: choose one while the controller is still there, with *Can take over the network* under *More* in the list of members. The settings say so if there is none, or if it has yet to get the list. On that machine, run `vein net take NETWORK` and do what it says. The network keeps its
 ID, and nobody joins again. Members that are off follow when they are back. The page of the new controller says who has not. It does not know your notes, whom you
-expected and whom you turned away, and it starts with approval for each new machine. If the key of the old one was stolen, put it out of the network too, and give out new
+expected and whom you turned away, and it starts with approval for each new machine. If it had missed something, some machines on its list are not in. It says so, and you let in those that belong there. If the key of the old one was stolen, put it out of the network too, and give out new
 invites.
 
 **A new version.** Build the image again, or run `docker compose pull` if `VEIN_IMAGE` names one in a registry. Then `docker compose up -d`. The volumes stay.

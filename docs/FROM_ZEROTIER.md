@@ -34,7 +34,7 @@ Node, network, member, peer and controller mean the same in both.
 | The page to manage networks | a website of the company, or a program from others | your own, in a container |
 | Sessions | its own. In 1.x a key that leaks later can open old traffic | WireGuard's handshake: old keys are wiped, so it does not |
 | Address of a node | 40 bits | 80 bits |
-| Membership | each member has a certificate of its own | every member has [the certificates of all others](CERTIFICATES.md), so whoever is put out is out as soon as they hear of it |
+| Membership | each member has a certificate of its own | every member has [the certificates of all others](CERTIFICATES.md), so whoever is put out is out as soon as they hear of it. A network can also [hide its members](GUIDE.md#hide-machines-from-each-other), and then each has only those of the members that it may talk to |
 | First contact with a moon, or artery | through the planet, or with a file that you copy | directly: `vein graft ID KEY@HOST:PORT` |
 | Which server relays | the best by its measure, whoever runs it | your own before the common ones, also when they are farther away |
 | Fixed addresses for each root, or heart | 32 | 8 |

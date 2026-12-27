@@ -1,11 +1,11 @@
 # Certificates: why a network's config comes in pieces, and what comes next
 
 [SPEC.md](SPEC.md#4-networks) has the format, byte by byte. This is about the reasons, about how to add something, about how a network
-gets another controller, how members pass its config on, how to replace a controller, and about the next step, which is not built yet.
+gets another controller, how members pass its config on, how to replace a controller, and how a network hides its members from each other.
 
 Up to config version 2 the controller signed one file with the settings and every member in it. Version 3 cuts that file into pieces: a
 **charter** with the settings, a **certificate** for each member, and a **head** that says which of them count now. Everybody still holds all
-pieces, so nothing that worked before is lost. But when something changes, only the piece that changed goes out.
+pieces, unless the network [hides its members](#networks-that-hide-their-members), so nothing that worked before is lost. But when something changes, only the piece that changed goes out.
 
 ## Why
 
@@ -314,31 +314,45 @@ If the old one changes something before any member has asked it, its revision is
 
 A member that claims a higher revision and does not show the head is asked five times in each session. After that the controller answers it as it always did.
 
-## Next: a member gets its part of the list
+## Networks that hide their members
 
-This is [decided](adr/0007-each-member-gets-its-part-of-the-list.md) and not built yet. A network can then **hide** its members from each other. Each gets the certificates of those that the rules let it
-talk to, and of nobody else. All other networks stay as they are.
+A network can **hide** its members from each other. Then each gets the certificates of those that the rules let it talk to, and of nobody else: its **part** of the list. All other networks are as they were, byte for byte.
+[The decision](adr/0007-each-member-gets-its-part-of-the-list.md) says why, and what else we thought of. [SPEC.md](SPEC.md#hidden-members) has the format. A new network that is closed hides its members from the start, and
+`vein net hide` turns it on or off for any other.
 
 **Who sees whom** follows from the rules. Two members see each other if a rule lets one of them send the other something, whatever that is, and in either direction. A rule that names a range counts for whoever
 has an address in it, is the `via` of a route into it, or bridges. A rule that names nobody, such as `accept icmp`, counts for everybody, and so everybody sees everybody. That is easy to overlook, so the
-page and the commands have to say whom a machine sees, and by which rule.
+page and `vein net sees` say whom a machine sees, and by which rule.
 
-**There is one signature, as before.** `members_hash` in the head becomes the root of a tree of hashes with a leaf for each member, and the leaf stands for the list of certificates that this member gets.
+**There is one signature, as before.** `members_hash` in the head is the root of a tree of hashes with a leaf for each member, and the leaf stands for the list of certificates that this member gets.
 With its part a member gets the hashes that lead from its leaf to the root: 32 bytes for each doubling of the network, so 448 bytes with 10,000 members. Random bytes in each leaf keep others from trying out who
 is in it.
 
 **A member whose part is the same goes on with it.** Every change makes another root, and the hashes that a member got lead to the root before. So it keeps its part together with the head that it came under, and that
-stays good until the controller says otherwise. Asked for news, the controller answers a member with the last head that means something new to it, and not with the newest one.
+stays good until the controller says otherwise. Asked for news, the controller answers that nothing is new for it.
 
-Four questions were open for as long as we thought that a member would have to look for others when it needs them. When it has everybody that it may talk to, they are easy:
+**Who says which member has an IP address while the controller is off?** The member itself, as on any network. An address from the range of the network that is on nobody it sees is refused, since it may belong to
+somebody who is hidden.
 
-- **Who says which member has an IP address while the controller is off?** The member itself, as today. An address from the range of the network that is on nobody it sees is refused, since it may belong to
-  somebody who is hidden.
-- **How does a member learn that somebody was put out?** The controller tells those who saw that one. Other members tell it as well: each certificate has a random number, and the numbers of those that count no
-  more are on a short list under the head, which everybody gets and passes on. A number says nothing to whoever never saw that certificate. Those who did not see it get that list
-  within an hour, each at a moment of its own, with the head that it is under. Their part stays what it is.
-- **Do nodes have to answer the handshakes of strangers?** No. Whoever is not on the list of a member gets no answer from it. So nobody learns where a machine is on the internet that is hidden from them.
-- **Who gets a broadcast?** Those that the sender sees, if the rules let it pass.
+**How does a member learn that somebody was put out?** The controller tells those who saw that one. Other members tell it as well: each certificate has a random number, and the numbers of those that count no
+more are on a short list in the charter, which everybody may have and passes on. A number says nothing to whoever never saw that certificate. Those who did not see it get that list
+as well, once an hour and each at a moment of its own, if somebody sees them who may still need it.
+
+**A member gives nobody a certificate.** It passes on the charter with its signature, and nothing else. So no change to the program of one member can tell it who else is there. A member that hears of a later charter keeps
+it beside its own part, and works with what is left of that: under the new rules and settings, without those whose number is on the list. Both are saved, so a restart brings nobody back.
+
+**One that is cut off asks the others,** and they may not know anything new either, since the controller does not tell them what does not concern them. So they ask it on behalf of the one that cannot, and go on
+with that once a minute for a while. That way a server that cannot reach the controller hears within a minute or so that a laptop was stolen, from another laptop that never knew of that one.
+
+**What a list of numbers cannot say.** It cannot grow for ever, and there are moments when the controller does not know which certificates are out there: when the network has just begun to hide its members, or when
+the controller comes from an old copy. For these the charter names the first revision whose parts still count. A member with an older part that hears of this from another one works with nobody until it has reached the
+controller. The same goes for one that finds the number of its own certificate on the list, which may have been out for a while, and after a [handover](#another-controller-for-a-network) for all that have heard what the
+new controller says and have not reached it.
+
+**A machine that was forgotten** and comes back with its old disk is the reason for one more thing. Its part may name others who are out by now, and it has missed that. So the controller keeps the number of its last certificate, and puts it on the
+list again when it lets the machine in. Until the machine has a new part it then works with nobody.
+
+**Do nodes have to answer the handshakes of strangers?** No. Whoever is not on the list of a member gets no answer from it. So nobody learns where a machine is on the internet that is hidden from them.
 
 **What a change costs** then depends on how many see the member that changed. This is worked out with the real hashes and signatures, and not measured in a network, for 10,000 members of which 100 are servers. The others
 may talk to servers only:
@@ -349,21 +363,28 @@ may talk to servers only:
 | who has to hear when a laptop changes | 10,000 | 101 |
 | what the controller sends for that | 175 MB | 1.8 MB |
 | what it sends when a server changes | 175 MB | 179 MB |
-| what it sends to the others within the next hour, if somebody was put out | nothing more | 171 MB for one signed head each, and 0.16 MB for each number on the list |
+| what it sends to the others within the next hour, if a laptop was put out | nothing more | nothing, if all servers have heard of it. If one is away, 171 MB for one signed head each, however much changes in that hour, and 0.16 MB for each number on the list |
+
+The limit of 1024 members is the same for all networks so far.
 
 **What gets worse:**
 
-- Members can still pass on the settings, the rules and who was put out. A new member, or a new certificate, has to wait until the controller can be reached.
+- While the controller is out of reach, members can pass on the settings, the rules and who was put out. A new member, or one with new rights, has to wait until the controller can be reached.
 - Whoever takes over with a [handover](#another-controller-for-a-network) makes the network out of what it has, so that has to be a member with the whole list. To have it is a right which the operator gives, and which the
   page shows. It is there for a takeover and for nothing else: such a member talks to those that the rules allow, and answers no handshake of anybody else on its list. If there is neither such a member nor a
-  [copy](#replace-a-controller), nobody can take over.
+  [copy](#replace-a-controller), nobody can take over. The page says so, and also when that member has not said yet that it has the list.
+- What the one that takes over missed it can only guess at. Whoever's certificate counts no more by the last charter that it knows was put out or has got other rights. Those are on its list and not in, and the operator lets
+  them in again.
 - Everybody can still read the rules and the names of the groups.
+- A part always comes whole. On a network where all see all, that is more than the one certificate that has changed. There it is better not to hide anybody.
 
-It comes in three steps, each of use by itself. First the controller says who has not heard yet that somebody was put out. Then members get their part, with the limit of 1024 as it is. Then that limit goes, once a
-network of 10,000 has been tried.
+**When a network begins to hide its members,** each one has to hear from the controller once. Until then it goes on with the list that it has.
+
+**What could come later:** a member could show another one its own certificate, with the hashes that lead from its leaf to the root. That proves that it belongs under the newest head, says nothing about anybody else, and
+needs nothing new in the format. Then new members could meet the others while the controller is off, too.
 
 ## What this does not change
 
 - Whoever runs the controller decides who is in. Whoever steals its key can do the same, until the network is handed over.
-- Every member sees the names, keys and addresses of all others.
+- Every member sees the names, keys and addresses of all others that it may talk to, and of everybody unless the network [hides its members](#networks-that-hide-their-members).
 - A heart learns none of this. It does not see heads, charters or certificates.

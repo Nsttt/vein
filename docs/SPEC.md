@@ -79,7 +79,7 @@ An empty plaintext is a WireGuard keepalive.
 | 0x0E | ANSWER | algorithm u8, number u64be, two ciphertexts (1088 bytes each) |
 | 0x0F | KEY | the lasting ML-KEM public key of the sender (1184 bytes), or nothing to ask for that of the other one |
 | 0x10 | NET_HELLO | netid[12], have_revision u64be, fields |
-| 0x11 | NET_STATUS | netid[12], status u8: to somebody who is not a member |
+| 0x11 | NET_STATUS | netid[12], status u8: to somebody who is not a member, or for whom there is nothing new |
 | 0x12 | LONG | number u32be, size u16be, index u8, bytes: a piece of a [long message](#long-messages) |
 | 0x14 | NET_HEAD | the signed head of a network's config, 162 bytes: to a member |
 | 0x15 | NET_FETCH | netid[12], from u64be, to u64be, chunk u16be. With the top bit of `chunk` the rest of it counts quarters of 256 bytes. See [Fetching](#fetching) |
@@ -87,7 +87,7 @@ An empty plaintext is a WireGuard keepalive.
 | 0x17 | HANDOVER | netid[12], number u32be, 0 or 1 signed handover of 8161 bytes. See [Handovers](#handovers) |
 | 0x18 | NET_REPORT | netid[12], fields with numbers of their own: what a member tells the controller. See [Reports](#reports-of-members) |
 | 0x19 | NET_TICKET | netid[12], mark[32], u8 what came of the ticket with that mark: 0 the sender is in, 1 no such ticket, 2 not for this machine, 3 no room now, 4 and all else not known: later. See [Tickets](#tickets) |
-| 0x1A | NET_ASK | netid[12], number u32be (of handovers that the sender knows), have_revision u64be: has another member something newer? See [Members pass it on](#members-pass-it-on) |
+| 0x1A | NET_ASK | netid[12], number u32be (of handovers that the sender knows), have_revision u64be: has another member something newer? See [Members pass it on](#members-pass-it-on). Where members are [hidden](#hidden-members) it goes to the controller too |
 | 0x1B | NET_NEWS | number u32be (the same), the signed head that the sender has in force, 162 bytes: to another member |
 | 0x20 | FRAME | tag u32be, Ethernet frame without FCS |
 | 0x21 | FRAME_PART | tag u32be, number u32be, piece u8 (0 or 1), size u16be of the whole frame (at most 1522), bytes. See [Long frames](#long-frames) |
@@ -96,7 +96,7 @@ An empty plaintext is a WireGuard keepalive.
 | 0x24 | WAKE_OK | txid u64be, u8 what came of it: 0 sent, 1 not allowed, 2 too often, 3 on no LAN, all else not known, u8 on how many LANs |
 
 An endpoint is 18 bytes: ip[16] (IPv4-mapped for IPv4), port u16be.
-NET_STATUS status: 1 pending authorization, 2 denied, 3 no such network.
+NET_STATUS status: 0 a member, and what it has is all that there is for it, 1 pending authorization, 2 denied, 3 no such network.
 The frame tag is the first 4 bytes of `BLAKE2s-256("vein tag v1" || netid)`.
 
 ### Versions and features
@@ -116,11 +116,13 @@ Fields fill the rest of the body, each kind at most once and in rising order. Ki
 | 13 | KNOWS | which kinds in a config that must be known the sender knows. See [What a member knows](#what-a-member-knows) | NET_HELLO |
 | 14 | EXCHANGE | one byte for each algorithm of the [second key exchange](#the-second-key-exchange) that the sender can do. 1 is ML-KEM-768 | HELLO |
 | 16 | TICKET | 16 random bytes that let the sender into the network by itself. See [Tickets](#tickets) | NET_HELLO |
+| 18 | PART | nothing: the sender has only its own part of the list. See [Hidden members](#hidden-members) | NET_HELLO |
+| 19 | HEARD | u64be, the revision of a later charter that it has heard of from other members | NET_HELLO |
 
 A reader **skips fields and flags it does not know**. So a new feature is a new field in HELLO, and both sides use it once both have
 named it. Never conclude from the version that a peer has a feature. Another kind of key is a field beside CARD, or instead of it.
 
-What every node of this version can do has no field. 3, 9 to 12, 15 and 17 said such things before version 5 of the protocol. They are given out, so the next free kind is 18.
+What every node of this version can do has no field. 3, 9 to 12, 15 and 17 said such things before version 5 of the protocol. They are given out, so the next free kind is 20.
 
 `version` is 5, and it is for changes that a node cannot leave out. Before 1.0.0 a new version may leave all older ones behind, and 5 does: `oldest` is 5 as well. `oldest` is the oldest version the sender still talks to, which
 rises only when an older one is not safe any more. Two nodes fit if neither version is below the other's `oldest`. If they do not, each
@@ -657,7 +659,8 @@ All three begin with the same 14 bytes. Dates are Unix seconds.
                 | signature[64] over ("vein head v5" || all before it)
 
 Suite 1 is Ed25519, SLH-DSA-SHA2-128f and BLAKE2s-256. `charter_hash` is the hash of the whole charter. `members_hash` is the hash of the
-hashes of all certificates, each whole, one after the other in the order of the addresses. Without members it is the hash of nothing. A
+hashes of all certificates, each whole, one after the other in the order of the addresses. Without members it is the hash of nothing. In a network that
+[hides its members](#hidden-members) the two last fields of the head stand for something else. A
 reader checks both signatures of the head and the hashes. A charter or a certificate alone proves nothing.
 
 **The head has two signatures.** The one in it fits into a packet, and says that there is something to fetch. A quantum computer could forge it, so nothing counts by that alone. The other one is a
@@ -682,7 +685,11 @@ to write each piece. A value of another length or form than here is refused. A n
 | charter | 0x8006 | no broadcast | empty |
 | charter | 0x8007 | rules | 1 to 256 times: len u16be, rule[len] |
 | charter | 0x800C | limit | u32be, 1 to 8760: after how many hours without a later date a member stops. See [A limit for silence](#a-limit-for-silence) |
+| charter | 0x800D | hides | empty: each member gets only its part of the list. See [Hidden members](#hidden-members) |
+| charter | 0x800E | old numbers | 1 to 1024 times number[16], rising: certificates that count no more. Only with 0x800D |
+| charter | 0x800F | oldest | u64be, not 0 and not above the revision of the head: a part of an earlier revision counts no more. Only with 0x800D |
 | certificate | 1 | name | UTF-8, 1 to 63 bytes |
+| certificate | 10 | whole list | empty: this member gets the whole list, whatever it sees. Only with 0x800D in the charter |
 | certificate | 0x8002 | X25519 key | 32 bytes. Always there |
 | certificate | 0x8003 | Ed25519 key | 32 bytes. Always there |
 | certificate | 0x8004 | IPv4 address | u32be |
@@ -690,6 +697,7 @@ to write each piece. A value of another length or form than here is refused. A n
 | certificate | 0x8006 | groups | 1 to 16 numbers of groups, u16be, rising and not 0 |
 | certificate | 0x8007 | end | when it is no member any more: Unix seconds u64be, not 0. See [End dates](#end-dates) |
 | certificate | 0x8008 | lasting keys | 32 bytes: `lasting`. Always there, and `addr` follows from the three |
+| certificate | 0x8009 | number | 16 bytes. Always there with 0x800D in the charter, and never without |
 
     route = target ip[16] | prefix u8 | has_via u8 (0 or 1) | via ip[16] (zeros without one)
 
@@ -736,7 +744,8 @@ The pieces travel together, and a signed config is saved as `head || pieces`:
     entry  = len u16be | certificate[len], or 0 u16be | addr[10] for a member that is gone
 
 Entries are in the order of the addresses, each address once. `charter_len` is 0 when the charter stays. A reader takes a charter of up to
-65,535 bytes, a certificate of up to 1024, and up to 2048 entries. The charter is checked against the head and read before anything
+65,535 bytes, a certificate of up to 1024, and up to 2048 entries. In a network that hides its members a [proof](#hidden-members) follows, and
+nothing may follow anywhere else. The charter is checked against the head and read before anything
 that stands behind it. If it needs a newer Vein, the network goes down, also if the rest has a form that the reader does not know, or breaks a limit such as 1024 members.
 
 A member says which revision it has in force (NET_HELLO), and the controller answers with the head. The controller also sends the head
@@ -785,7 +794,8 @@ somebody who was put out, until it is updated.
 ### Members pass it on
 
 [CERTIFICATES.md](CERTIFICATES.md#members-pass-it-on) has the reasons and what it costs. The code is in `core/network/passing.blood`. A **member** is here whoever has a certificate in the config
-in force of the one who gets the message. From anybody else NET_ASK, NET_NEWS and NET_FETCH do nothing, and the last is answered as before. The messages never go to the controller.
+in force of the one who gets the message. From anybody else NET_ASK, NET_NEWS and NET_FETCH do nothing, and the last is answered as before. The messages never go to the controller, but
+for one case where members are [hidden](#hidden-members). There, what members give each other is less, too.
 
 **NET_NEWS.** Its number of handovers is compared first. If that is higher than ours, we answer HANDOVER with our number and nothing in it, and get those that we miss. If it is lower, we send the
 sender those that it misses. Only with the same number does the head count:
@@ -810,6 +820,68 @@ A head of the controller with the same or a higher revision ends a fetch from a 
 
 **Out of reach.** The controller counts as silent when the oldest question without an answer is 3 s old. The key that heads are checked with is then the one of the last handover, or that which signed the
 saved config.
+
+### Hidden members
+
+With field 0x800D in the charter, a member gets only its **part** of the list: its own certificate and those of the members that it **sees**. [CERTIFICATES.md](CERTIFICATES.md#networks-that-hide-their-members) has
+the reasons. The code is in `core/network/`: `sight.blood` has who sees whom, `hidden.blood` the format, `hiding.blood` the controller and `news.blood` a member.
+
+**Who sees whom** follows from the rules, and holds for both sides. Two members see each other if in one of the two directions the first rule that counts lets something pass, or if no rule counts:
+
+- A rule counts if it accepts, whatever else it says. One that drops counts only if it names groups and nothing else, or nothing at all: all others stop something and not everything.
+- It has to be about the two, one as the sender and the other as the receiver. A group is about whoever is in it. A range is about a member that has an address in it, that is the `via` of a route with a target
+  that has an address in common with it, or that bridges. A range with an address that is nobody's own is about everybody: 0.0.0.0, 169.254.0.0/16, 224.0.0.0/4, 255.255.255.255, ::, fe80::/10 and ff00::/8.
+
+**The head** has 0 as `member_count`, since how many there are is nobody's business either, and as `members_hash` the root of a tree of hashes:
+
+    leaf = H(0x00 | kind u8 | addr[10] | salt[16] | own[32] | list[32])
+    node = H(0x01 | left[32] | right[32])
+
+- Each member has a leaf with its address. `own` is the hash of its certificate, and `list` the hash of the hashes of the certificates of all that it sees, in the order of the addresses. If it would see another one
+  with the same rights, its own certificate is in `list` as well, and `kind` is 2. Otherwise `kind` is 3. So those that see the same have the same `list`.
+- One more leaf, with `kind` 1 and zeros for `addr` and `own`, has the whole list.
+- The salts are 16 bytes that nobody can guess, another one in each leaf and each revision. Without them a member could try out what is in the leaves of others.
+- The leaves are sorted as bytes. Two neighbours make a node, from the first one on, and one without a neighbour goes up as it is. So it goes on, up to the root.
+
+**The proof** stands behind the entries, and says whose list this is:
+
+    proof = kind u8 (1 to 3) | addr[10] | salt[16] | depth u8 | sides u32be | hash[32] for each step, or
+            0 u8 alone, with no entries: only the charter counts
+
+It is what the leaf needs beside the certificates, and the hashes that lead from there to the root, at most 32. Bit k of `sides` is 1 if the hash of step k is the left one. Bits above that are 0. A reader takes the certificates only if all
+of it leads to the root. So nobody can leave one out, add one, or pass off the part of somebody else.
+
+**What the controller sends.** A part always comes whole, with 0 as the revision that it builds on. The controller remembers for each member the last revision that changed its part, or the charter in anything but
+the old numbers and the date. If NET_HELLO has that revision or a later one, the answer is NET_STATUS 0, and the member goes on with what it has. It gets the head all the same, and with that its part anew, if an old number
+has come up since and somebody who sees it may not know a revision up to that of the number. This is due once an hour, for all numbers that the controller had before, by its steady clock: whenever that clock plus the first 8 bytes of the
+member's address is a multiple of 3,600 s, in nanoseconds. What members may not know the controller looks up every 10 seconds at most.
+
+**Numbers.** A certificate keeps its number for as long as it gives the same rights: keys, IPv4 address, bridge, end and groups. When its member is out or gets other rights, the number is an **old** one and goes into the
+charter. It stays there until the member whose it was, and all others, have said that they have a later revision. A machine that the controller was told to forget says nothing any more, so its number leaves the charter as
+soon as the members know. The controller keeps the last 4096 of those numbers for itself. If the machine is let in again, its number is back in the charter with the revision that lets it in, since its old part may name others who are out.
+When there are more than 1024 in the charter the older half goes, and `oldest` becomes the last of the revisions that they stood for. `oldest` is set to the present revision as well when a network begins to hide its members, and when a controller goes on with its own settings beside
+[another one](#two-controllers-with-one-key). Nobody can know then which certificates members have.
+
+**What members give each other.** NET_ASK and NET_NEWS have the last revision that the sender has heard of. To NET_FETCH a member answers with the charter alone, whoever asks. Only the controller gets all that a member
+has, and it has signed that itself. So no member learns from another one who else is there. A member that gets such a charter keeps it beside its part, saves both, and works with this:
+
+- the settings and rules of the later charter;
+- of its part the members whose number is no old one, and that it sees by those rules;
+- nobody but itself if its part is of a revision before `oldest`, if its own number is an old one, or if another controller signed its part, before a [handover](#handovers). The controller has to say then what holds for it;
+- the settings that came with its part if the later ones do not go with what is left, such as an IPv4 address of its own in the subnet from before.
+
+It tells the controller the revision of its part, with PART if that is not the whole list and HEARD for the later charter, and gets a new part as soon as it reaches it. New members, and those with new rights, it meets only then. A member that has no part yet, since the network
+began to hide its members while the controller was out of its reach, can do nothing with a charter alone, and goes on with the list that it has.
+
+**Asking for more.** A member that is told by the controller that nothing is new for it does not know what is new for others. So when another member asks it (NET_ASK) and it has nothing later, it sends the controller
+a NET_ASK of its own with the revision of its part, every 30 s at most, and again after each of its own NET_HELLO for ten minutes. To that the controller answers a member with the present head, if that one has an older one. The
+member fetches its part under it, and tells those that have asked. It does the same for itself when the network has a [limit](#a-limit-for-silence) and its date is older than a tenth of that.
+
+**Whoever has the whole list** (field 10) gets all certificates, and what has changed in them as on any other network. It works with those that it sees, like all others, and has nothing to do with the rest. Only such a member
+can make a network out of what it has and [take it over](#handovers), and only it can tell the controller what another one with [the same key](#two-controllers-with-one-key) has signed. It counts as ready to
+take over once it has sent a NET_HELLO without PART.
+
+**An address from the network itself** that is on nobody that a member sees may be on somebody who is hidden. The [switch](#5-the-switch) refuses it.
 
 ### Handovers
 
@@ -840,7 +912,9 @@ The `number` in HANDOVER is how many handovers the sender knows of.
   every 60 s, or after half a second for each of them if that is longer. After an hour it is every 5 minutes. With a session, it sends the last five handovers.
 - A member that follows tells others: see [Members pass it on](#members-pass-it-on).
 - The controller before answers HANDOVER without any in it, and stops being the controller. From then on, it answers NET_HELLO and NET_FETCH for the network with its handovers.
-- It has to be on the network, since members answer nobody else's handshake. It makes the network out of the config in force, with a first revision by its own clock.
+- It has to be on the network, since members answer nobody else's handshake. It makes the network out of the config in force, with a first revision by its own clock. Where members are
+  [hidden](#hidden-members) it needs the whole list. If it knows a later charter than the one of its list, it takes the settings from there. Whoever has an old number by that is on the list and not in: it was put out or has got other rights, and
+  the new controller cannot tell which. All others but itself are not in either if its list is of a revision before `oldest`, or of another controller than that charter.
   End dates are in there. Whoever has gone past theirs is out in that revision, and keeps name and address.
 
 Signatures of handovers cost the peer that sent them, out of the same allowance as those of vessels: 32 at once, then one a second. Without that a peer could use up
@@ -864,18 +938,20 @@ the allowance for heads of the network.
 
 ### Two controllers with one key
 
-[CERTIFICATES.md](CERTIFICATES.md#two-controllers-with-one-key) has the reasons. The code is in `core/network/spare.blood`. A controller that gets NET_HELLO with a revision above its own answers with
+[CERTIFICATES.md](CERTIFICATES.md#two-controllers-with-one-key) has the reasons. The code is in `core/network/spare.blood`. A controller that gets NET_HELLO with a revision above its own, or with one in HEARD, answers with
 NET_ASK, five times in each session at most, and then as always. NET_NEWS with a head above its own revision, of the same number of handovers and with its own signature, makes that head the **rival** of the network. From
 then on:
 
 - `publish` fails, so nothing changes, and strangers are not let in.
 - NET_HELLO and NET_FETCH for the network get no answer, but for a NET_ASK while the pieces of the rival are missing. Announcements that are under way end.
-- It fetches everything under that head from the peer that showed it. If nothing comes for 4 seconds it gives up, and the next member that shows the head is asked.
+- It fetches everything under that head from the peer that showed it. If nothing comes for 4 seconds it gives up, and the next member that shows the head is asked. Where members are
+  [hidden](#hidden-members) most of them have only a part, which says that there is a rival and no more. So it does not ask those again that send PART.
 - The rival is saved, without its pieces.
 - What it says is kept within what a controller can show: an end date is the end of the year 2200 at the latest. When its revision is the highest that there is, 2^64-1, nothing can be signed above it, and the network needs another controller.
 - Nobody is put out when their end date comes. Whoever that is, is out in the next revision, whichever of the two goes on.
 
-`Node.go_on` ends it: the next revision is above that of the rival, with the settings and members of the rival or with its own.
+`Node.go_on` ends it: the next revision is above that of the rival, with the settings and members of the rival or with its own. Where members are hidden it is news for all of them, since nobody can know which of the two each has
+its part from.
 
 ### What the pieces may say
 
@@ -1219,6 +1295,8 @@ A refused route is left out and the others stay. What is left, and what the user
   subnet. A frame from the wire is dropped if an address the config gives to **another** member is the sender of an
   ARP packet, the source of an IPv4 or IPv6 packet, or the target of a neighbour advertisement, also behind
   extension headers.
+- Where members are [hidden](#hidden-members), an address of the network's own ranges, the IPv4 subnet and its /48, that is on nobody in the config is refused in the same places. Two may use one: a member that bridges, and
+  the `via` of a route that leads to the address.
 - Linux ignores tags for VLAN 0, however many. Rules and the address guard look behind up to two tags (0x8100 or
   0x88a8), and a frame with more is dropped.
 - The daemon turns `accept_ra` off on its interface. Otherwise one router advertisement from any member would take
@@ -1743,10 +1821,24 @@ from one to another: a controller has one for each network, and so has a member.
 
 ### core/network/put_out.blood, `namespace vein`
 
-    pub struct PutOut { pub addr: Addr, pub name: str, pub revision: u64, pub at: u64, pub known: bool = false }
+    pub struct PutOut { pub addr: Addr, pub name: str, pub revision: u64, pub at: u64, pub seers: Option<Vec<Addr>> = .None }     // `.None`: everybody worked with it
     pub const MAX_PUT_OUT: u64 = 64
     pub fn Hosted.unaware(h: Hosted, o: PutOut) -> Vec<Addr>                // who has not said that it knows
-    pub fn Applicant.may_miss(a: Applicant, present: u64) -> u64            // the first revision that it may not know, or 0
+    pub fn Hosted.may_miss(h: Hosted, a: Applicant) -> u64                  // the first revision that it may not know, or 0
+
+### core/network/sight.blood, hidden.blood, hiding.blood and news.blood, `namespace vein`
+
+    @derive(Copy, Eq, Ord) pub struct Sight; @derive(Copy) pub struct Sieve               // what rules can be about for one member, and what they do
+    pub fn NetConfig.sight_of(c, m: Member) -> Sight; NetConfig.sieve(c) -> Sieve; Sieve.sees(s, a: Sight, b: Sight) -> bool
+    @derive(Copy, Eq) pub struct Reason { pub first: bool, pub rule: Option<u64> }       // by the rule at that place, about what the first one sends
+    pub fn NetConfig.why_seen(c, a: Member, b: Member) -> Option<Reason>
+    pub const MAX_VOID: u64 = 1024                                          // old numbers
+    pub fn NetConfig.is_void(c, x: [u8; 16]) -> bool; news_of(signed: [u8]) -> Option<Vec<u8>>       // the pieces that anybody may have
+    pub fn Hosted.set_hides(mut h, on: bool, by, wall) fails { HostError }; Hosted.set_whole(mut h, who: Addr, on: bool, by, wall)
+    pub fn Hosted.newest_for(h, a: Applicant) -> u64                        // the last revision with something for it
+    pub fn Hosted.seen_by(h, who: Addr) -> Vec<Seen>; Hosted.seen_counts(h) -> Map<Addr, u64>
+    pub fn Hosted.recall_numbers(mut h, c: NetConfig)                       // after a restart, with what was signed
+    pub fn Node.part_blob(n, id: NetId) -> Option<(Vec<u8>, Public)>        // to save beside `config_blob`. `restore` gets it first
 
 ### core/network/links.blood, `namespace vein`
 

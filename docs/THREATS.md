@@ -109,6 +109,8 @@ Ed25519 protect as they do elsewhere: an attacker has to break both kinds.
 | Fill the memory of another node with halves of long frames, or hold up the long frames of others | `core/switch/parts_tests.blood` |
 | Say how two others reach each other, make its controller hold more than one report with 64 names, or keep it busy with reports | `core/network/links_tests.blood` |
 | Get frames once they are put out | `lab/cases/revoke.sh`, `core/sim/attack_tests.blood` |
+| Learn that a machine is there which they may not talk to, or its name, keys, IP addresses, or where it is, if the network [hides its members](CERTIFICATES.md#networks-that-hide-their-members): not from the controller, not from another member, and not from their own disk | `lab/cases/hidden.sh`, `core/network/news_tests.blood`: "a laptop knows the servers, and nothing at all of the other laptops", "a member gives nobody a certificate, also when it has the whole list, and the controller gets what there is" |
+| There, leave somebody out of the list of another member, put somebody in, or pass off their own part as that of another one | `core/network/hidden_tests.blood`: "a part with somebody missing, added or changed does not fit, and nor does one with another proof", `core/network/news_tests.blood`: "a member that hands out its own part in place of the news is refused, and one that changes the news as well" |
 | Stay after their end date, or change it: it is in what the controller signs. Whoever keeps them from the controller too gains an hour | `core/network/ends_tests.blood`, `lab/cases/ends.sh` |
 
 They **can** say that they pass on what a route leads through them, and not do it, and say anything about how they reach others themselves. The page then shows what they say. They can also say that they have
@@ -116,7 +118,9 @@ another version of Vein than they do, and so hide that theirs is old. One of the
 
 They **can** see the name, keys and addresses of all other members, also the addresses that their machines have on the internet and on
 their LANs, over IPv4 and IPv6 and over each network card ([HOW_IT_WORKS.md](HOW_IT_WORKS.md) has the list), and reach every port of theirs that neither a rule nor a firewall
-closes. They can also see which multicast groups each of the others listens to, which tells a little about its programs.
+closes. If the network hides its members, that is so only for those that a rule lets them talk to, or that may talk to them. There they can still read the rules, with the names of the groups and every IP address in
+them, see when something changes and how many certificates have ended lately, and guess from their own IP address about how many members there are, since the controller gives out the lowest that is free. Several who work together see what each of them sees. A machine that the operator lets take over the network one day has the
+whole list on its disk. They can also see which multicast groups each of the others listens to, which tells a little about its programs.
 **A network without rules lets everything pass.** In one that closes, ARP and neighbour discovery still pass between all members, so two that work together can
 send each other a little that way. And whoever is asked something can say what it wants to the port that asked, for as long as that goes on. A member that was given the right to bridge can speak for any
 address that no member has, and for no other: `core/switch/l2_tests.blood`. Through a bridge every member can wake the machines behind it, unless a rule or the network stops broadcasts:
@@ -239,7 +243,7 @@ Each version is signed with a key of its own, and names the next one. So whoever
 The state directory can be read by the system and by administrators only (`node/state_tests.blood`, `node/system/guard_tests.blood`). In it are:
 
 - the key of the machine, with which one can be that machine;
-- the networks it is on, with the names, keys and addresses in the network of all members;
+- the networks it is on, with the names, keys and addresses in the network of all members, or of those that it sees if the network hides them;
 - **where it last reached other members directly:** `places.json` has the public or LAN IP address of up to 256 of them, and when that was. The machine needs this to find them when no heart
   answers. A member that is put out goes from it within seconds, and so do all of a network that you leave;
 - on a controller, its networks, with where each member was last heard from, and who changed what in them. Whoever can write there, or has a token, can write anything
@@ -369,6 +373,7 @@ how much got past the first check, and fail when it is too little.
 | handovers of a network | anybody with a session, before any signature is checked. The tests sign with the right key and with wrong ones | `core/network/handover_tests.blood`: "whatever handovers come, a node follows only those that the key of the owner leads to", "no bent handover makes a node trap or follow" |
 | questions and answers of members about the config of a network, in NET_ASK and NET_NEWS, and the pieces that they pass on | whoever has a session. What is in them counts only from a member, and a head only with the signature of the controller. The tests send heads that it signed and heads that it did not | `core/network/passing_tests.blood`: "random and damaged questions, news and pieces change nothing but what they may", and those for all messages above |
 | the pieces of a config, with the groups of members in the charter, in certificates and in rules | the controller. A hash in a head that it signed has to fit them. The tests sign what they damaged | `core/network/heads_tests.blood`: "random and damaged pieces of a config are refused or mean exactly their bytes", `core/network/netconf_tests.blood`: "random pieces are refused or canonical", "random signed bytes never trap". What a node then does with it: `node/random_tests.blood`: "whatever a controller signs, a member shows it, takes the network over with it, and starts again" |
+| the part of a member in a network that hides them, with what proves that it is its part, and the charter that members pass on there | the controller, and whoever has a session. All of it has to lead to a hash in a head that the controller signed | `core/network/hidden_tests.blood`, `core/network/news_tests.blood`, and the random configs of `core/network/netconf_tests.blood`, of which some hide their members |
 | lists of hearts | hearts and members, with the signature that the last one asks for. The tests sign what they damaged | `core/hearts/vessel_tests.blood`: "random and damaged vessels are refused or mean exactly their bytes", "random vessels come and go, and the tables stay whole" |
 | messages in pieces | whoever has a session, so anybody at a heart or a controller | `core/session/long_tests.blood` |
 | lasting signatures of configs, lists of hearts, handovers and releases | whoever may send those | `core/session/slhdsa_tests.blood`: "any bytes may come as a signature" |

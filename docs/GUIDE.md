@@ -108,8 +108,8 @@ and UDP and for pings, and so do large packets in pieces. Machines still find ea
 
 ```
 accept tcp from @laptops to @servers dport 443
-accept icmp from @laptops
-accept icmp6 from @laptops
+accept icmp from @laptops to @servers
+accept icmp6 from @laptops to @servers
 drop
 ```
 
@@ -122,6 +122,22 @@ such as `from 10.77.0.5` work as well.
 
 `vein net test NETWORK laptop nas tcp 22` says whether the laptop may reach port 22 of the NAS, and which rule decides. The page of the
 console has all of this too.
+
+## Hide machines from each other
+
+A network can **hide** its members. Then a machine sees only those that the rules let it talk to, or that may talk to it. Of all others it learns no name, no key and no IP address, and not even that they are there. A
+network that is closed from the start does this by itself. For any other, `vein net hide NETWORK on` turns it on.
+
+Everybody on the network can still read its rules, with the names of the groups and every IP address in them. So name groups in rules, and not single machines.
+
+The rules decide, so there is nothing else to set. `vein net sees NETWORK laptop` says whom the laptop sees, and by which rule. Look there when you have changed the rules: one that names nobody, such as `accept icmp`, lets
+everybody reach everybody, and then everybody sees everybody.
+
+Two things are different on such a network:
+
+- **New machines need the controller.** While it is off, members still tell each other of new settings and rules, and of who was put out. But only the controller can introduce a new machine to the others, or one that has got
+  other rights.
+- **Not every machine can take the network over.** For that it needs the whole list of members. `vein net whole NETWORK MEMBER on` gives it to one. Do that before the controller is lost, or keep [copies](CONSOLE.md#start).
 
 ## Update
 

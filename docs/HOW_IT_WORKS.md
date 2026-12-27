@@ -36,7 +36,8 @@
   They also learn which multicast groups its system listens to on the interface of the network, so that a stream goes only to those
   who want it.
 - **Networks.** The controller signs the settings and the rules, and a certificate with the keys of each member. Members hold all of
-  them, and fetch only what has changed. Each member decides alone whose frames to take. A heart cannot add anyone.
+  them, and fetch only what has changed. Each member decides alone whose frames to take. A heart cannot add anyone. A network can also hide its members: then
+  each gets the certificates of those that the rules let it talk to, and learns nothing of the others.
   [CERTIFICATES.md](CERTIFICATES.md) says why it is so.
 - **The switch.** A member's MAC and IPv6 address follow from its key, so nobody has to flood to find it, and nobody
   can use another member's. ARP is answered locally. Rules run at the sender and again at the receiver.
@@ -66,7 +67,7 @@ Uninstalling takes back what Vein has set up on the machine, and changes nothing
   alone the one member it cannot understand. It does not go on with half of the rules.
 - The controller tells everyone about a change at once, and repeats it to those who do not react. Members also ask
   every 60 seconds. A member that cannot reach the controller hears
-  of changes from other members. One that reaches none of them either keeps the list it has, for as long as that takes,
+  of changes from other members. On a network that hides its members it hears of settings, rules and who was put out, and of new members only from the controller. One that reaches none of them either keeps the list it has, for as long as that takes,
   or until the limit that the network sets with `vein net limit`.
 - If you join a network, its controller picks the addresses on your interface. A bad one can pick a range you use for
   something else. Join only networks whose controller you trust.
