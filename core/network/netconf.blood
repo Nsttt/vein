@@ -1,8 +1,8 @@
 /// What a controller vouches for: the settings, rules and routes of a network, and who is in it.
 ///
-/// It comes in pieces, each signed by the controller: a **charter** with the settings, a **certificate** for each member, and a
-/// **head** with the hashes of all of them. A signed config is all three in one: `head || pieces`. When something changes, a
-/// member fetches the new head and the pieces that are new, and [[patch_config]] makes the next config out of them.
+/// It comes in pieces: a **charter** with the settings, a **certificate** for each member, and a **head** with the hashes of all of
+/// them. The controller signs the head, and that vouches for the others. A signed config is all three in one: `head || pieces`. When
+/// something changes, a member fetches the new head and the pieces that are new, and [[patch_config]] makes the next config out of them.
 ///
 /// The pieces arrive from the network and `open_config` decides whether to believe them, so nothing in here may trap.
 /// docs/SPEC.md has the bytes.
@@ -39,18 +39,17 @@ pub const MAX_PIECES_LEN: u64 = LASTING_LEN + 6 + MAX_CHARTER_LEN + MAX_ENTRIES 
 /// Size of the largest signed config.
 pub const MAX_CONFIG_LEN: u64 = HEAD_LEN + MAX_PIECES_LEN
 
-priv const CONFIG_VERSION: u8 = 4
+priv const CONFIG_VERSION: u8 = 5
 /// Ed25519 and SLH-DSA-SHA2-128f, with BLAKE2s-256.
 priv const SUITE: u8 = 1
-priv const CHARTER_CONTEXT: [u8; 15] = b"vein charter v4"
-priv const MEMBER_CONTEXT: [u8; 14] = b"vein member v4"
-priv const HEAD_CONTEXT: [u8; 12] = b"vein head v4"
+priv const HEAD_CONTEXT: [u8; 12] = b"vein head v5"
 
 /// Version, suite and network, which every piece starts with.
 priv const START_LEN: u64 = 14
 /// Where the fields of a charter and of a certificate begin.
 priv const CHARTER_FIELDS: u64 = START_LEN + 8
 priv const CERTIFICATE_FIELDS: u64 = START_LEN + 10 + 8
+/// Of the signature that ends a head.
 priv const SIGNATURE_LEN: u64 = 64
 
 /// The bit of a kind that says: whoever does not know this field must not go on without it.
@@ -212,7 +211,7 @@ priv fn open_pieces(head: Head, pieces: [u8]) -> NetConfig fails { BadInput } {
     let .Some(p) = read_pieces(pieces) else { fail .Value }
     if p.charter.to == p.charter.from || std.crypto.blake2s_256(pieces[p.charter.from..p.charter.to]) != head.charter { fail .Value }
     if p.entries.len() != head.members.to_u64() || list_hash(pieces, p) != head.list { fail .Value }
-    // The hashes in the head vouch for every byte from here on, so the pieces need no look at their own signatures.
+    // The hashes in the head vouch for every byte from here on.
     let c = NetConfig {
         id: head.id, revision: head.revision, issued_at: head.issued_at, mtu: 0, v4_net: 0, v4_prefix: 0, name: "", rules: [], members: [],
     }
@@ -292,7 +291,7 @@ priv fn read_pieces(b: [u8]) -> Option<Pieces> {
         let len = r.u16_be()?.to_u64()
         let from = r.pos()
         let addr = if len == 0 { take_addr(mut r)? } else {
-            if len < CERTIFICATE_FIELDS + SIGNATURE_LEN || len > MAX_CERTIFICATE_LEN || len > r.remaining() { return .None }
+            if len < CERTIFICATE_FIELDS || len > MAX_CERTIFICATE_LEN || len > r.remaining() { return .None }
             let head = std.bytes.Reader.new(b[from + START_LEN..from + len])
             let _ = r.take(len)?
             take_addr(mut head)?
@@ -565,7 +564,7 @@ priv fn sign_unchecked(c: NetConfig, before: [u8], by: Identity) -> Vec<u8> {
     let pieces = std.bytes.Bytes.with_capacity(1024 + c.members.len() * 200)
     let one = std.bytes.Bytes.with_capacity(1024)
     write_charter(mut one, c)
-    seal_piece(mut one, held[old.charter.from..old.charter.to], CHARTER_FIELDS, CHARTER_CONTEXT, by)
+    keep_piece(mut one, held[old.charter.from..old.charter.to], CHARTER_FIELDS)
     let charter = std.crypto.blake2s_256(one)
     push_charter(mut pieces, one)
     pieces.push_u16_be(c.members.len().to_u16())
@@ -577,7 +576,7 @@ priv fn sign_unchecked(c: NetConfig, before: [u8], by: Identity) -> Vec<u8> {
         one.clear()
         write_certificate(mut one, c, c.members[at.1], at.0)
         let e = find_entry(old, at.0) ?? Entry { addr: at.0, gone: true, from: 0, to: 0 }
-        seal_piece(mut one, held[e.from..e.to], CERTIFICATE_FIELDS, MEMBER_CONTEXT, by)
+        keep_piece(mut one, held[e.from..e.to], CERTIFICATE_FIELDS)
         hashes.push_bytes(std.crypto.blake2s_256(one))
         pieces.push_u16_be(one.len().to_u16())
         pieces.push_bytes(one)
@@ -597,18 +596,15 @@ priv fn sign_unchecked(c: NetConfig, before: [u8], by: Identity) -> Vec<u8> {
     out.into_vec()
 }
 
-/// Ends `piece` with a signature. If `old` says the same and only its date differs, `piece` becomes `old`. The date is the 8 bytes
-/// before `fields`.
-priv fn seal_piece(mut piece: std.bytes.Bytes, old: [u8], fields: u64, context: [u8], by: Identity) {
+/// If `old` says the same as `piece` and only its date differs, `piece` becomes `old`, and nobody has to fetch it again. The date is the
+/// 8 bytes before `fields`.
+priv fn keep_piece(mut piece: std.bytes.Bytes, old: [u8], fields: u64) {
     let date = fields - 8
-    if old.len() == piece.len() + SIGNATURE_LEN && std.bytes.eq(old[..date], piece.view_of()[..date])
-        && std.bytes.eq(old[fields..piece.len()], piece.view_of()[fields..]) {
+    if old.len() == piece.len() && std.bytes.eq(old[..date], piece.view_of()[..date])
+        && std.bytes.eq(old[fields..], piece.view_of()[fields..]) {
         piece.clear()
         piece.push_bytes(old)
-        return
     }
-    let signature = by.sign(context, piece)
-    piece.push_bytes(signature)
 }
 
 priv fn push_start(mut out: std.bytes.Bytes, id: NetId) {
@@ -617,7 +613,7 @@ priv fn push_start(mut out: std.bytes.Bytes, id: NetId) {
     out.push_bytes(id.octets())
 }
 
-/// A charter without its signature. What is not set has no field.
+/// Writes the charter. What is not set has no field.
 priv fn write_charter(mut out: std.bytes.Bytes, c: NetConfig) {
     push_start(mut out, c.id)
     out.push_u64_be(c.issued_at)
@@ -668,7 +664,7 @@ priv fn write_charter(mut out: std.bytes.Bytes, c: NetConfig) {
     }
 }
 
-/// The certificate of `m`, whose address is `a`, without its signature.
+/// Writes the certificate of `m`, whose address is `a`.
 priv fn write_certificate(mut out: std.bytes.Bytes, c: NetConfig, m: Member, a: Addr) {
     push_start(mut out, c.id)
     out.push_bytes(a.b)
@@ -784,8 +780,8 @@ priv fn needs_newer(b: [u8], fields: Vec<Field>) -> bool {
 
 /// Puts what a charter says into `c`. `.None` if it is malformed, and `.Some(false)` if [[needs_newer]].
 priv fn read_charter(mut c: NetConfig, piece: [u8]) -> Option<bool> {
-    if piece.len() < CHARTER_FIELDS + SIGNATURE_LEN || !starts_well(piece, c.id) { return .None }
-    let b = piece[CHARTER_FIELDS..piece.len() - SIGNATURE_LEN]
+    if piece.len() < CHARTER_FIELDS || !starts_well(piece, c.id) { return .None }
+    let b = piece[CHARTER_FIELDS..]
     let fields = read_fields(b)?
     if needs_newer(b, fields) { return .Some(false) }
     let has_mtu = false
@@ -855,7 +851,7 @@ priv fn read_charter(mut c: NetConfig, piece: [u8]) -> Option<bool> {
 /// Puts what a certificate says into `c`: a member, or one we can have nothing to do with. False if it is malformed.
 priv fn read_certificate(mut c: NetConfig, piece: [u8]) -> bool {
     if !starts_well(piece, c.id) { return false }
-    let b = piece[CERTIFICATE_FIELDS..piece.len() - SIGNATURE_LEN]
+    let b = piece[CERTIFICATE_FIELDS..]
     let addr = Addr { b: [0; 10] }
     std.slice.copy_from(mut addr.b, piece[START_LEN..START_LEN + 10])
     let m = Member { key: Public { x: [0; 32], ed: [0; 32], lasting: [0; 32] }, v4: 0, bridge: false, name: "" }

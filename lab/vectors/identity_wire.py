@@ -122,25 +122,23 @@ def rule3(action, *fields):
 
 
 class Network:
-    """Config version 4: docs/SPEC.md, section 4."""
+    """Config version 5: docs/SPEC.md, section 4."""
 
     def __init__(self, by, net):
         self.by = by
-        self.start = b"\x04\x01" + net
+        self.start = b"\x05\x01" + net
 
     def charter(self, date, *fields):
-        body = self.start + struct.pack(">Q", date) + b"".join(fields)
-        return body + ed_sign(self.by.seed, b"vein charter v4" + body)
+        return self.start + struct.pack(">Q", date) + b"".join(fields)
 
     def certificate(self, date, addr, *fields):
-        body = self.start + addr + struct.pack(">Q", date) + b"".join(fields)
-        return body + ed_sign(self.by.seed, b"vein member v4" + body)
+        return self.start + addr + struct.pack(">Q", date) + b"".join(fields)
 
     def head(self, revision, date, charter, certificates):
         certificates = sorted(certificates, key=lambda c: c[14:24])
         body = (self.start + struct.pack(">QQI", revision, date, len(certificates)) + blake(charter)
                 + blake(*[blake(c) for c in certificates]))
-        return body + ed_sign(self.by.seed, b"vein head v4" + body)
+        return body + ed_sign(self.by.seed, b"vein head v5" + body)
 
     def config(self, revision, date, charter, certificates):
         return self.head(revision, date, charter, certificates) + pieces(charter, certificates)
@@ -247,7 +245,7 @@ def main():
         ("MAC", mac(net, heart.addr)), ("PEER_MAC", mac(net, peer.addr)),
         ("V6", b"\xfd" + blake(b"vein v6 v1", net)[:5] + heart.addr),
         ("TAG", blake(b"vein tag v1", net)[:4]),
-        ("HELLO", message(0x01, b"\x03\x03\x01", field(1, heart.card), field(2, txid), field(3, b""), field(9, b""), field(10, b""), field(11, b""), field(12, b""),
+        ("HELLO", message(0x01, b"\x04\x04\x01", field(1, heart.card), field(2, txid), field(3, b""), field(9, b""), field(10, b""), field(11, b""), field(12, b""),
                           field(14, b"\x01"), field(15, b""), field(17, b""))),
         ("PROBE", message(0x02, txid)),
         ("PROBE_ACK", message(0x03, txid, v4)),
@@ -285,7 +283,7 @@ def main():
         ("GROUPS", message(0x22, blake(b"vein tag v1", net)[:4], txid, struct.pack(">IB", 7, 0), bytes.fromhex("01005e0000fb3333000000fb"))),
         ("GROUPS_ALL", message(0x22, blake(b"vein tag v1", net)[:4], txid, struct.pack(">IB", 8, 1))),
         ("GROUPS_HEARD", message(0x22, blake(b"vein tag v1", net)[:4], txid, struct.pack(">IB", 7, 2))),
-        ("CONFIG", config), ("CONFIG_LASTING", hashlib.sha256(heart.lasting(b"vein head v4", config[:162])).digest()),
+        ("CONFIG", config), ("CONFIG_LASTING", hashlib.sha256(heart.lasting(b"vein head v5", config[:162])).digest()),
         ("RENAMED", renamed), ("RENAMED_NEWS", pieces(b"", [nas])), ("WITHOUT", without), ("WITHOUT_NEWS", pieces(b"", [], [peer.addr])),
         ("SKIPPABLE", skippable), ("NEW_CHARTER", new_charter), ("NEW_MEMBER", new_member), ("OTHER_KEYS", other_keys), ("ASKING", asking), ("LIMITED", limited),
         ("NEW_RULE", new_rule), ("NEW_ACTION", new_action), ("GROUPED", grouped),
