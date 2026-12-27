@@ -103,8 +103,12 @@ async function tab(b, url) {
   });
   for (const d of ["Page", "Runtime", "Network", "Log"]) await send(`${d}.enable`);
   await send("Page.addScriptToEvaluateOnNewDocument", { source: `
+    // While \`click\` presses, nothing gets to the page that lands beside what it aimed at. Where the first click lands decides, since a label
+    // passes its click on to its box.
+    const hold = (e, first) => { if (window.only && !only.contains(first.target)) { e.preventDefault(); e.stopImmediatePropagation(); } };
+    addEventListener("mousedown", e => hold(e, e), true);
     // The page refuses a click before the document hears of it.
-    addEventListener("click", e => { window.lastClick ??= e; }, true);
+    addEventListener("click", e => { window.lastClick ??= e; hold(e, lastClick); }, true);
     document.addEventListener("click", e => { window.takenClick ??= e; }, true);
     // Types as a person does. Setting \`value\` alone would go past the page, which keeps an eye on that.
     window.typeInto = (e, text, kind = "input") => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), "value").set.call(e, text); e.dispatchEvent(new Event(kind, { bubbles: true })); };` });
@@ -140,12 +144,14 @@ async function tab(b, url) {
     })()`)).catch(async e => { throw new Error(`${e.message}. The page at ${await t.path()} shows:\n${await t.eval("document.body.innerText")}`); });
   t.press = async (at, clickCount = 1) => { for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount }); };
   /** Clicks it. The page takes no click on what has just moved or appeared, and it may move before the click is there. So
-   * this tries again, as a person would. After a click that leads to another page there is nothing to ask any more. */
+   * this tries again, as a person would. On a slow machine another button may have come to that place long before the click, and
+   * the page takes that one for meant. A person would see it and not press, so the click does not get to the page then. After a
+   * click that leads to another page there is nothing to ask any more. */
   t.click = name => until(`the page takes a click on "${name}"`, async () => {
     const at = await t.spot(name);
-    await t.eval("window.lastClick = window.takenClick = null");
+    await t.eval("window.only = window.aimed; window.lastClick = window.takenClick = null");
     await t.press(at);
-    return !(await t.eval("window.aimed !== undefined && (!window.lastClick || lastClick !== window.takenClick || !aimed.contains(lastClick.target))").catch(() => false));
+    return !(await t.eval("window.only = null; window.aimed !== undefined && (!window.lastClick || lastClick !== window.takenClick || !aimed.contains(lastClick.target))").catch(() => false));
   });
   /** A double click, with the time between the two that a person needs. */
   t.twice = async name => { const at = await t.spot(name); await sleep(600); await t.press(at); await sleep(180); await t.press(at, 2); await sleep(300); };
