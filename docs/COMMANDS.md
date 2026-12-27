@@ -28,7 +28,7 @@ vein graft ID [SEED] | sever ID    (aliases orbit, deorbit)
 vein artery init [HOST:PORT]...    makes artery.json with this node as the first heart and a new signing key, and artery-next.json with the one for the next version
 vein artery sign artery.json       writes ID.artery
 vein artery init --aorta ...       makes aorta.json and aorta-next.json, and vein artery sign aorta.json writes aorta
-vein net ...                       net new, net allow, net deny, net members, net log [NET], net invite NET [once [NAME] | hour | list | take-back ID], net expect NET ADDRESS [NAME], net ignore NET ADDRESS,
+vein net ...                       net new NAME SUBNET [open] [closed], net allow, net deny, net members, net log [NET], net invite NET [once [NAME] | hour | list | take-back ID], net expect NET ADDRESS [NAME], net ignore NET ADDRESS,
                                    net about NET TEXT, net owner NET MEMBER NAME, net until NET MEMBER 7d|12h|forever, net groups NET [add|del NAME | rename NAME NEW], net group NET MEMBER [NAME...],
                                    net rules NET [FILE], net test NET FROM TO ping | tcp PORT | udp PORT,
                                    net subnet NET SUBNET [PLAN],

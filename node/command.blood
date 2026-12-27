@@ -82,7 +82,7 @@ priv fn form_of(name: str) -> Option<Form> {
         "copy now" => (2, 2, false, "copy now")
         "copy restore" => (4, 4, false, "copy restore FILE copy.key")
         "net take" => (3, 3, false, "net take NETWORK|HANDOVER")
-        "net new" => (4, 5, false, "net new NAME SUBNET [open]")
+        "net new" => (4, 6, false, "net new NAME SUBNET [open] [closed]")
         "net list" => (2, 2, true, "net list")
         "net log" => (2, 3, true, "net log [NETWORK]")
         "net invite" => (3, 5, false, "net invite NETWORK [once [NAME] | hour | list | take-back ID]")
@@ -134,7 +134,7 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
     let odd = match name {
         "console user add" => words.len() == 5 && words[4] != "viewer"
         "net broadcast" | "net links" => words.len() == 4 && words[3] != "on" && words[3] != "off"
-        "net new" => words.len() == 5 && words[4] != "open"
+        "net new" => words.len() > 4 && !((words.len() == 5 || words[4] != words[5]) && words[4..].all({ w => w == "open" || w == "closed" }))
         "net strangers" => words.len() == 4 && read_hours(words[3]) is .None
         "net limit" => words.len() == 4 && read_limit(words[3]) is .None
         "net rush" => words.len() == 4 && words[3] != "on" && words[3] != "off" && words[3] != "over"
@@ -502,6 +502,12 @@ priv fn hosted_id(dir: str, text: str) -> str needs { Native } fails { CommandEr
     found[0].clone()
 }
 
+/// What `net new` asks for. An open network lets anybody join, and in a closed one only what a rule allows gets through.
+priv fn new_network(words: Vec<str>, empty: HostBody) -> HostBody {
+    let (open, closed) = (words[4..].any({ w => w == "open" }), words[4..].any({ w => w == "closed" }))
+    HostBody { name: .Some(words[2].clone()), subnet: .Some(words[3].clone()), private: .Some(!open), rules: if closed { .Some(["drop"]) } else { .None }, ..empty.clone() }
+}
+
 priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str needs { Native } fails { CommandError, BadText } {
     let empty = HostBody { name: .None, private: .None, subnet: .None, rules: .None, routes: .None, dns: .None, enable_broadcast: .None, leave_behind: if leaves { .Some(true) } else { .None } }
     if words[1] == "take" || words[1] == "handover" { return run_take(dir, words)? }
@@ -511,8 +517,7 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str need
         return if json { "$t\n" } else { hosted_text(read_view<Vec<HostedView>>(t)?) }
     }
     if words[1] == "new" {
-        let b = HostBody { name: .Some(words[2].clone()), subnet: .Some(words[3].clone()), private: .Some(words.len() == 4), ..empty }
-        return "${read_view<HostedView>(fetch(dir, "POST", "/controller/network", std.json.encode(b))?)?.nwid}\n"
+        return "${read_view<HostedView>(fetch(dir, "POST", "/controller/network", std.json.encode(new_network(words, empty)))?)?.nwid}\n"
     }
     if words[1] == "log" {
         let t = fetch(dir, "GET", if words.len() == 2 { "/controller/change" } else { "/controller/network/${hosted_id(dir, words[2])?}/change" }, "")?
