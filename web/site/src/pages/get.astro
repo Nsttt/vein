@@ -12,7 +12,7 @@ import { RELEASE } from "../data/packages";
   </main>
 </Base>
 <script>
-  // The visitor's own system comes first, after the container that everybody needs.
+  // The visitor's own system comes first, after the container.
   const says = navigator.userAgent, mine = /Windows/.test(says) ? "windows" : /Mac OS X/.test(says) && !/iPhone|iPad/.test(says) ? "mac" : /Linux/.test(says) && !/Android/.test(says) ? "linux" : "";
   const row = document.querySelector(`[data-system="${mine}"]`);
   if (row) row.parentElement!.firstElementChild!.after(row);

@@ -14,16 +14,16 @@ const gains = [
   ["Reach them from anywhere", "Get to your home PC from a hotel, or to your server from the train. Vein finds the way, also when your machines sit behind home and office routers."],
   ["Nobody else can look in", "Everything is encrypted on one machine and only opened on the other. Nothing in between can read it."],
   ["No detours", "Your machines talk to each other directly whenever they can."],
-  ["It is all yours", "There is no account and no company in the middle. You decide which machines get in."],
+  ["It is all yours", "There is no account, and nobody in the middle can read what you send. You decide which machines get in."],
 ];
 const steps = [
-  ["Start Vein", "Pick one machine that is always on and has Docker. <a href='/docs/first-network/'>The guide</a> shows the one setting it needs.", "docker compose up -d"],
+  ["Start Vein", "Pick one machine that is always on and has Docker. It gives you a page for your networks. You can also do <a href='/docs/first-network/#without-the-container'>without it</a>.", "docker compose up -d"],
   ["Name your network", "Open the page that comes with it and make a network. You get an invite to share with your machines.", null],
   ["Add your machines", "Install Vein on each of them, click its icon, and paste the invite.", null],
   ["Let them in", "Each new machine shows up on your page. Click <b>Allow</b>, and it is connected.", null],
 ];
 ---
-<Base home title="Vein: your machines, one bloodstream" about="Vein connects your computers and servers into one private, encrypted network, wherever they are. No account, and no company in the middle.">
+<Base home title="Vein: your machines, one bloodstream" about="Vein connects your computers and servers into one private, encrypted network, wherever they are. No account, and nobody in the middle can read it.">
   <main id="content">
     <section class="hero" id="hero">
       <canvas aria-hidden="true"></canvas>
