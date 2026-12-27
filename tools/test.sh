@@ -12,8 +12,9 @@ blood test core/types_tests.blood --release >/dev/null 2>&1
 out=$(mktemp -d)
 run() { # NAME FILES...
   local name=$1; shift
-  # The limit is only there to end a test that hangs. A slow runner needs more than the usual 30 seconds for the longest one.
-  blood test "$@" --release --timeout 60 >"$out/$name" 2>&1; echo $? >"$out/$name.code"
+  # The limit is only there to end a test that hangs. The longest one takes 20 seconds on a fast machine that does nothing else, and on
+  # a slow one that runs all groups at once it has needed more than a minute.
+  blood test "$@" --release --timeout 180 >"$out/$name" 2>&1; echo $? >"$out/$name.code"
 }
 all=$(find core node web/demo lab/checks -name '*_tests.blood' | sort)
 slow='^core/sim/(liveness|soak)_' engine='^core/(sim/attack|engine|sim/sim|network/controller)_'
