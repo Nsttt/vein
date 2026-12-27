@@ -661,7 +661,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     assert.equal(await v.eval("document.activeElement.id"), "title");
     assert.equal(await v.eval("document.querySelector('.side [aria-current]').innerText.split('\\n')[0]"), "Networks");
     for (const word of ["wait for approval", "Add a machine", "laptop of Ada"]) await v.lacks(word);
-    assert.deepEqual(await v.eval("[...document.querySelectorAll('.settings h2')].map(e => e.innerText)"), ["Name", "Who gets in", "Rules", "Groups", "Routes", "Names", "IPv4 range", "Broadcasts and MTU", "Connections", "Machines out of touch", "If the controller is lost", "Changes", "Delete the network"]);
+    assert.deepEqual(await v.eval("[...document.querySelectorAll('.settings h2')].map(e => e.innerText)"), ["Name", "Who gets in", "Rules", "Groups", "Who sees whom", "Routes", "Names", "IPv4 range", "Broadcasts and MTU", "Connections", "Machines out of touch", "If the controller is lost", "Changes", "Delete the network"]);
     assert.equal(await v.eval("document.querySelectorAll('.settings form, .settings input').length"), 0, "every form is closed");
     await look(v, "console-settings");
     // A key opens a row, and closes it again.
@@ -1689,6 +1689,111 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.sees("Leave the network after 7 days");
     await look(v, "console-limit");
     await m.close();
+  });
+
+  side("console: machines can be hidden from each other unless one may reach the other, and one that may take over gets the whole list", async () => {
+    const m = await startMock(), n = m.state.networks[0], at = name => n.members.find(x => x.name === name), rule = "accept tcp from @laptops to @servers dport 443";
+    const [ada, nas, yard, printer] = ["laptop of Ada", "nas", "camera yard", "print server"].map(at);
+    for (const x of n.members) { x.on = x.authorized; x.groups = x === ada ? ["laptops"] : x === nas || x === printer ? ["servers"] : []; }
+    n.groups = ["laptops", "servers"]; n.handoverKey = "k".repeat(52);
+    const v = await visit(m, `/console/hosted/${n.id}`), row = what => v.eval(`document.getElementById(${JSON.stringify(what)}).closest("li").innerText`), more = async x => {
+      await v.people();
+      await v.sees(x.address);
+      if (!await v.eval(`document.getElementById("more-${n.id}-${x.address}").getAttribute("aria-expanded") === "true"`)) await v.click(`More about ${x.name}`);
+    };
+    await signIn(v, "admin");
+    // Where everybody sees everybody nothing is said about it.
+    await more(ada);
+    await v.lacks("Sees");
+    await v.lacks("Can take over");
+    await v.settings();
+    assert.match(await row("hide"), /Every machine sees all others/);
+    assert.doesNotMatch(await row("hide"), /need not know/);
+    // It is worth a thought once only what a rule allows passes.
+    n.rules = [rule, "drop"]; n.revision++;
+    await until("it says so", async () => /Machines that may not reach each other need not see each other either/.test(await row("hide")));
+    assert.doesNotMatch(await row("lost"), /none could take over/);
+    await v.settings("Who sees whom");
+    await v.click("Hide machines from each other unless one may reach the other");
+    await notes(v, "Two machines see each other only if one of them may reach the other now.");
+    assert.equal(n.hides, true);
+    await until("the row says it", async () => /Two machines see each other only if one of them may reach the other/.test(await row("hide")));
+    await look(v, "console-hide");
+    assert.match(await row("lost"), /No member has the whole list of members, so none could take over\./);
+    // Whom one machine sees, and why.
+    await more(ada);
+    await v.click("Show which");
+    await v.sees(`nas, because of ${rule}`);
+    await v.sees(`print server, because of ${rule}`);
+    await look(v, "console-sees");
+    // The button is the same one, so a keyboard or a screen reader stays where it is.
+    const button = JSON.stringify(`sees-${n.id}-${ada.address}`), is = () => v.eval(`(b => [document.activeElement === b, b.getAttribute("aria-expanded"), b.getAttribute("aria-label")].join())(document.getElementById(${button}))`);
+    assert.equal(await is(), "true,true,Close the list of machines laptop of Ada sees");
+    await more(nas);
+    await v.click("Show which machines nas sees");
+    await v.sees(`laptop of Ada, which may reach it because of ${rule}`);
+    await more(yard);
+    await v.sees("Nobody. No rule lets it reach another machine, or another one reach it");
+    // What is open goes with the network, and its number with it.
+    const other = "accept icmp from @laptops to @servers", facts = () => v.eval(`document.getElementById(${button}).closest("dd").innerText.replace(/\\s+/g, " ")`);
+    n.rules = [other, "drop"]; printer.groups = []; n.revision++;
+    await until("the open list is the new one", async () => (await facts()) === `1 machine Close nas, because of ${other}`);
+    n.rules = ["drop from @servers to @laptops", "drop"]; n.revision++;
+    await until("nobody is left in it", async () => (await facts()) === "Nobody. No rule lets it reach another machine, or another one reach it Close");
+    assert(!await v.eval(`document.body.innerText.includes("because of")`));
+    await v.click("Close the list of machines laptop of Ada sees");
+    await until("it is closed, and the keyboard is still in the row", () => v.eval(`!document.getElementById(${button}) && document.activeElement.id === ${JSON.stringify(`more-${n.id}-${ada.address}`)}`));
+    n.rules = [rule, "drop"]; printer.groups = ["servers"]; n.revision++;
+    // One that may be the controller one day, once it has the list.
+    yard.on = false;
+    await v.click("Can take over the network");
+    await notes(v, "camera yard gets the whole list of members now.");
+    assert.equal(yard.whole, true);
+    await v.sees("Gets the whole list");
+    await until("the settings say that it has yet to come", async () => (await v.settings(), /camera yard gets the whole list of members as soon as it is there\. Until then none could take over\./.test(await row("lost"))));
+    yard.on = true; n.revision++;
+    await until("and that it has", async () => !/none could take over/.test(await row("lost")));
+    await v.settings("If the controller is lost");
+    await v.sees("pick a member that has the whole list, and run this there");
+    // Only those who knew somebody are waited for.
+    printer.on = false; m.state.peers.delete(printer.address); printer.has = 1; yard.on = false; m.state.peers.delete(yard.address); yard.has = 1; n.revision++;
+    await more(ada);
+    await v.click("Put out laptop of Ada");
+    await v.click("Put it out");
+    await v.sees("laptop of Ada is out, but one machine may still talk to it: print server (");
+    // When the rules hide nobody it says that too.
+    n.rules = []; n.revision++;
+    await v.settings("Who sees whom");
+    await v.sees("The rules let everybody reach everybody now, so nobody is hidden.");
+    await v.click("Hide machines from each other unless one may reach the other");
+    await notes(v, "Every machine sees all others now.");
+    assert.equal(n.hides, false);
+    // A new network that is closed begins with it.
+    await v.eval(`location.assign("/console/hosted")`);
+    await v.sees("The networks of this controller");
+    await v.type("Name", "quiet");
+    await v.click("Nobody reaches anybody until a rule allows it");
+    await v.sees("Two machines see each other only if a rule lets one of them reach the other.");
+    await v.click("Make the network");
+    await until("it is there", () => m.state.networks.some(x => x.name === "quiet"));
+    assert.equal(m.state.networks.at(-1).hides, true);
+    await m.close();
+    // A viewer reads all of it and changes nothing, and an older node knows nothing of it.
+    const o = await startMock({}), w = o.state.networks[0], u = await visit(o, `/console/hosted/${w.id}`);
+    w.hides = true; w.rules = ["drop"]; w.members[0].whole = true; w.revision++;
+    await signIn(u, "viewer");
+    await u.click(`More about ${w.members[0].name}`);
+    await u.sees("It has the whole list of members");
+    w.members[0].on = false; w.revision++;
+    await u.sees("Not yet. It gets the whole list of members as soon as it is there");
+    await u.lacks("Can take over the network");
+    await o.close();
+    const x = await startMock({ old: true, access: "full" }), y = await visit(x, `/console/hosted/${x.state.networks[0].id}`);
+    await signIn(y, "admin");
+    await y.settings();
+    await y.sees("Broadcasts");
+    await y.lacks("Who sees whom");
+    await x.close();
   });
 
   side("console: what somebody has chosen does not go back for a moment after it is saved, and the last choice counts", async () => {
