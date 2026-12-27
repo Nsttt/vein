@@ -70,5 +70,5 @@ test "somebody whose end has come is let in only with a later one, or none" {
 
 test "a machine whose own time is over says so everywhere" {
     let v = a_network("ENDED", "home", "")
-    assert status_words(v).contains("end date") && watch_network(v, a_status(true, 1)).line == "The time here is over"
+    assert status_words(v).contains("end date") && watch_network(v, a_status(true, 1)).line == "Access has ended"
 }
