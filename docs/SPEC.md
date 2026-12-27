@@ -1734,7 +1734,7 @@ from one to another: a controller has one for each network, and so has a member.
     pub fn Node.is_telling_links(n: Node) -> bool
     pub fn Hosted.set_ask_links(mut h, on: bool, by: Identity, wall: u64) fails { HostError }   // signs a new revision
     pub fn Hosted.links(h: Hosted, now: u64) -> Links                       // what members said lately, by pairs
-    pub fn put_links_report(mut out, net: NetId, total: u64, links: [Link]) // only after a HELLO with FIELD_REPORTS
+    pub fn put_links_report(mut out, net: NetId, total: u64, links: [Link])
     pub fn links_in(fields: [u8]) -> Option<(u64, Vec<Link>)>               // of a NetReport
 
 ### core/paths/paths.blood and core/paths/lanes.blood, `namespace vein`
@@ -1768,7 +1768,7 @@ A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
 ### core/session/exchange.blood, `namespace vein`
 
     pub const ML_KEM_768: u8 = 1
-    pub enum Sealing { Nothing, Sealed, Waiting, Bare, Exposed }            // of a peer: PeerInfo.sealing
+    pub enum Sealing { Nothing, Sealed, Waiting }                           // of a peer: PeerInfo.sealing
     pub fn name_key(mut tai: [u8; 12], id: u16)                             // puts the id of a key into the timestamp of an initiation
 
 ### core/due.blood, `namespace vein`
