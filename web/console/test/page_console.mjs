@@ -173,11 +173,11 @@ async function story({ look, test, until, sleep, AUDIT, visit, signIn, field }) 
   await test("console: a name is changed where it stands, by Enter or by leaving it", async () => {
     const nas = member("nas"), print = member("print server");
     await t.click("nas, change the name");
-    assert.deepEqual(await t.eval("(e => [e.id, e.value, e.selectionStart, e.selectionEnd])(document.activeElement)"), [`name-${nas.address}`, "nas", 0, 3]);
+    assert.deepEqual(await t.eval("(e => [e.id, e.value, e.selectionStart, e.selectionEnd])(document.activeElement)"), [`name-${office().id}-${nas.address}`, "nas", 0, 3]);
     await t.send("Input.insertText", { text: "storage" });
     await t.key(...ENTER);
     await until("it is saved", () => nas.name === "storage");
-    await until("the focus is on the name again", async () => await t.eval("document.activeElement.id") === `name-${nas.address}-show`);
+    await until("the focus is on the name again", async () => await t.eval("document.activeElement.id") === `name-${office().id}-${nas.address}-show`);
     await t.click("print server, change the name");
     await t.send("Input.insertText", { text: "printer" });
     await t.key(...TAB);
@@ -186,18 +186,18 @@ async function story({ look, test, until, sleep, AUDIT, visit, signIn, field }) 
     await t.send("Input.insertText", { text: "nonsense" });
     await t.key(...ESCAPE);
     await t.lacks("nonsense");
-    assert.equal(await t.eval("document.activeElement.id"), `name-${print.address}-show`);
+    assert.equal(await t.eval("document.activeElement.id"), `name-${office().id}-${print.address}-show`);
     assert.equal(print.name, "printer");
     // An error stays with its row, also when the person has gone on to another one.
     await t.click("printer, change the name");
     await t.send("Input.insertText", { text: "x".repeat(64) });
     await t.click("storage, change the name");
     await t.sees("A name has 1 to 63 bytes");
-    assert.equal(await t.eval("document.activeElement.id"), `name-${nas.address}`);
-    assert.equal(await t.eval(`${field(`name-${print.address}`)}.value.length`), 64);
+    assert.equal(await t.eval("document.activeElement.id"), `name-${office().id}-${nas.address}`);
+    assert.equal(await t.eval(`${field(`name-${office().id}-${print.address}`)}.value.length`), 64);
     await look(t, "console-in-place");
     await t.key(...ESCAPE);
-    await t.eval(`${field(`name-${print.address}`)}.focus()`);
+    await t.eval(`${field(`name-${office().id}-${print.address}`)}.focus()`);
     await t.key(...ESCAPE);
     await t.lacks("A name has 1 to 63 bytes");
   });
@@ -421,9 +421,9 @@ async function story({ look, test, until, sleep, AUDIT, visit, signIn, field }) 
     await t.key(...ENTER);
     await t.sees("Members");
     const print = member("printer");
-    assert.equal(await t.eval(`${field(`name-${print.address}`)}.value`), "half a na");
+    assert.equal(await t.eval(`${field(`name-${office().id}-${print.address}`)}.value`), "half a na");
     // And when it ends just before something is sent.
-    await t.eval(`${field(`name-${print.address}`)}.focus()`);
+    await t.eval(`${field(`name-${office().id}-${print.address}`)}.focus()`);
     state.sessions.clear();
     await t.key(...ENTER);
     await t.sees("Your login has ended.");
@@ -431,7 +431,7 @@ async function story({ look, test, until, sleep, AUDIT, visit, signIn, field }) 
     await t.type("Password", PASSWORD);
     await t.key(...ENTER);
     await t.sees("Your login had ended, so this was not done.");
-    await t.eval(`${field(`name-${print.address}`)}.focus()`);
+    await t.eval(`${field(`name-${office().id}-${print.address}`)}.focus()`);
     await t.key(...ENTER);
     await until("it is saved now", () => print.name === "half a na");
     await t.settings();
@@ -980,7 +980,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
   });
 
   side("console: what is typed while a save is still on its way back is kept, also when it is what was there before", async () => {
-    const m = await startMock(), n = m.state.networks[0], v = await visit(m, `/console/hosted/${n.id}`), nas = n.members.find(x => x.name === "nas"), id = `owner-${nas.address}`;
+    const m = await startMock(), n = m.state.networks[0], v = await visit(m, `/console/hosted/${n.id}`), nas = n.members.find(x => x.name === "nas"), id = `owner-${n.id}-${nas.address}`;
     nas.owner = "ada"; n.revision++;
     await signIn(v, "admin");
     await v.click("More about nas");
@@ -1021,7 +1021,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.click("More about nas");
     const told = what => until(`the word "${what}"`, () => v.eval(`document.getElementById("note").innerText.includes(${JSON.stringify(what)})`));
     // A field for a day takes no typed text, so the value goes in as the picker does it.
-    const pick = to => v.eval(`(() => { const e = document.getElementById("until-${nas.address}"); typeInto(e, "${to}", "input"); })()`);
+    const pick = to => v.eval(`(() => { const e = document.getElementById("until-${n.id}-${nas.address}"); typeInto(e, "${to}", "input"); })()`);
     const d = new Date(Date.now() + 7 * day), text = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     await pick(text);
     await v.click("Save last day");
@@ -1179,7 +1179,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await signIn(v, "admin");
     await v.click("office");
     await v.sees("2 machines wait for approval");
-    const order = () => v.eval("[...document.querySelectorAll('[id^=allow-]')].map(e => e.id.slice(6))");
+    const order = () => v.eval(`[...document.querySelectorAll('[id^=allow-]')].map(e => e.id.split("-")[2])`);
     // Who asks last comes last, so nobody can move a row under a pointer by asking.
     const late = m.addMember(n, { on: true });
     n.revision++;
@@ -1199,13 +1199,13 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     // and then it counts.
     await v.eval(`new Promise(r => {
       const click = () => new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, clientX: ${at.x}, clientY: ${at.y} });
-      const look = () => ${field(`allow-${second.address}`)} ? requestAnimationFrame(look) : r(document.elementFromPoint(${at.x}, ${at.y}).dispatchEvent(click()));
+      const look = () => ${field(`allow-${n.id}-${second.address}`)} ? requestAnimationFrame(look) : r(document.elementFromPoint(${at.x}, ${at.y}).dispatchEvent(click()));
       look();
     })`);
     assert.match(await v.eval("document.getElementById('note').innerText"), /The page changed there just before your click/);
     assert.equal(third.authorized, false);
     // A key means what has the focus, and has to wait for nothing.
-    await v.eval(`${field(`allow-${third.address}`)}.focus()`);
+    await v.eval(`${field(`allow-${n.id}-${third.address}`)}.focus()`);
     await v.key(...ENTER);
     await until("it is in", () => third.authorized);
     // One question open, and a double click on the button for the other.
@@ -1520,7 +1520,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.click("More about nas");
     await v.click("Replace the key of nas");
     await v.sees("The old key loses the network now and stays out.");
-    assert((await v.eval(`[...document.querySelectorAll("#replace-${nas.address}-list option")].map(o => o.value)`)).includes(waits.address));
+    assert((await v.eval(`[...document.querySelectorAll("#replace-${n.id}-${nas.address}-list option")].map(o => o.value)`)).includes(waits.address));
     await look(v, "console-replace-key");
     await v.type("Address of the new machine", nas.address);
     await v.click("Replace it");
@@ -1718,7 +1718,8 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     assert.equal(await v.eval(`${box("Bridge")}.checked`), true);
     await v.to(`/console/hosted/${two.id}`);
     await until("the other network", () => v.eval(`document.querySelector("h1").innerText.includes("barn")`));
-    await until("its boxes", () => v.eval(`!!document.querySelector(".tick")`));
+    await v.click("More about laptop");
+    await v.sees("@servers");
     assert.equal(await v.eval(`${box("Bridge")}.checked`), false);
     assert.equal(here.activeBridge, false);
     await v.eval("release()");
@@ -2068,7 +2069,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await until("it says that it is not", async () => /^Not done: A name has 1 to 63 bytes/.test(await v.eval("document.getElementById('note').innerText")));
     await v.click("office");
     await v.sees("A name has 1 to 63 bytes");
-    assert.equal(await v.eval(`${field(`name-${nas.address}`)}.value.length`), 64, "it is still there, with what is wrong");
+    assert.equal(await v.eval(`${field(`name-${n.id}-${nas.address}`)}.value.length`), 64, "it is still there, with what is wrong");
     await v.type("The name", "in the attic");
     await v.settings();
     await until("that one is saved", () => nas.name === "in the attic");
@@ -2121,7 +2122,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.click(`More about ${"W".repeat(63)}`);
     await v.click("Put out and ignored (2)");
     await v.click(`Forget ${"M".repeat(63)}`);
-    assert(await v.eval(`${field(`more-${n.members[1].address}`)}.getAttribute("aria-label") === "More about ${n.members[1].address}"`));
+    assert(await v.eval(`${field(`more-${n.id}-${n.members[1].address}`)}.getAttribute("aria-label") === "More about ${n.members[1].address}"`));
     const narrow = async () => {
       for (const width of [1200, 1000, 700, 390, 375, 320]) {
         await v.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });

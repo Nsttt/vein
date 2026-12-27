@@ -206,7 +206,7 @@ export function SilentPart({ n, list }: { n: Network; list: Member[] }) {
     id = `silent-${n.id}`;
   if (!away.length) return null;
   const row = (m: Member) => {
-    const out = `silent-out-${m.address}`,
+    const out = `silent-out-${n.id}-${m.address}`,
       who = whoIs(m);
     const [press, asks] = careful({
         id: out,
@@ -269,8 +269,8 @@ export function AwayPart({ n, list }: { n: Network; list: Member[] }) {
     id = `away-${n.id}`;
   if (!away.length) return null;
   const row = (m: Member) => {
-    const back = `back-${m.address}`,
-      forget = `forget-${m.address}`,
+    const back = `back-${n.id}-${m.address}`,
+      forget = `forget-${n.id}-${m.address}`,
       path = memberPath(n.id, m.address),
       who = whoIs(m);
     const [press, asks] = careful({
