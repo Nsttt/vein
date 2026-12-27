@@ -53,7 +53,7 @@ export const PAGES = [
       ["\n\nThe core (`core/`, package `vein`) does no I/O and has no capabilities. The caller passes in datagrams,\nframes and the time, and gets back datagrams and frames to send. The same code runs in tests, in the\nsimulator, in a browser and in the daemon (`node/`, package `veind`).", ""],
     ] }] },
   { id: "certificates", group: "Inside", title: "Certificates", about: "Why the settings of a network come in pieces, and how to add one.", parts: [{ from: "docs/CERTIFICATES.md", edit: [
-    ["This is [decided](adr/0007-each-member-gets-its-part-of-the-list.md) and not built yet.", "This is decided and not built yet."],
+    ["\n[The decision](adr/0007-each-member-gets-its-part-of-the-list.md) says why, and what else we thought of. [SPEC.md]", "\n[SPEC.md]"],
   ] }] },
   { id: "testing", group: "Inside", title: "How it is tested", about: "The simulator, the labs, and breaking the code on purpose.",
     parts: [{ from: "docs/TESTING.md", edit: [[" [THREATS.md](THREATS.md#everything-that-reads-bytes-from-others) has the list.", ""], [" [SPEED.md](SPEED.md) has how fast Vein is, and where the time goes.", ""], ["\n\nAll of these tests are by the authors of Vein, and none of them is an audit. [THREATS.md](THREATS.md) says what Vein is meant to withstand, and\n[SECURITY.md](../SECURITY.md) where to report a hole.", ""]] }, { from: "docs/MUTATIONS.md", heading: "Can the tests fail?", until: "Every mutant", lift: -1, edit: [["took the network over: [THREATS.md](THREATS.md#whoever-runs-a-controller).", "took the network over."]] }] },

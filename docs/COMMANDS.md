@@ -31,6 +31,7 @@ vein artery init --aorta ...       makes aorta.json and aorta-next.json, and vei
 vein net ...                       net new NAME SUBNET [open] [closed], net allow, net deny, net members, net log [NET], net invite NET [once [NAME] | hour | list | take-back ID], net expect NET ADDRESS [NAME], net ignore NET ADDRESS,
                                    net about NET TEXT, net owner NET MEMBER NAME, net until NET MEMBER 7d|12h|forever, net groups NET [add|del NAME | rename NAME NEW], net group NET MEMBER [NAME...],
                                    net rules NET [FILE], net test NET FROM TO ping | tcp PORT | udp PORT,
+                                   net hide NET [on|off], net sees NET MEMBER, net whole NET MEMBER on|off,
                                    net subnet NET SUBNET [PLAN],
                                    net route NET add|del TARGET [via IP], net dns NET DOMAIN IP...,
                                    net broadcast NET on|off, net links NET [on|off],

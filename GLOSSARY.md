@@ -79,6 +79,11 @@ _Avoid_: public, closed
 **Closed**:
 What passes in a **network**: only what a rule allows. It says nothing about who gets in, so a **network** can be **open** and closed.
 
+**Hide**, **see**:
+A **network** can hide its **members** from each other. Then two of them see each other only if the rules let one of them send the other something. Of a **member** that it does not see, a **node** learns nothing,
+not even that it is there.
+_Avoid_: private, isolated, know of
+
 **Invite**:
 One line that a machine joins a **network** with. It says which **artery** to add, or which **aorta** the machine has to have already. Without a **ticket** it is no
 secret and no permission.
@@ -108,6 +113,11 @@ What the **controller** signs each time that something changes: which **charter*
 **Config**:
 A **head**, with the **charter** and all the **certificates** that it stands for.
 _Avoid_: member list, for all of it
+
+**Part**, **whole list**:
+What a **member** gets of the **certificates** on a **network** that **hides** its **members**: its own and those of the **members** that it sees. The **controller** has the whole list, and so has a **member** that the
+**operator** lets take over one day.
+_Avoid_: view, slice
 
 **Handover**:
 A signed statement that a **network** has another **controller** from now on, with a key of its own. It helps when a key was stolen, and also when it was lost.

@@ -10,7 +10,7 @@ What it aims for, in this order: be easy for a small team to run by itself, then
 and explain protocol choices to the maintainer in plain words, with one clear recommendation. Working together with other VPNs is no goal.
 
 Settled, so do not reopen without a reason: sessions keep WireGuard's handshake and packets, addresses keep 80 bits, a network has one controller, and it is a charter with its
-settings and a certificate for each member. Today it has at most 1024 members who all see each other. That will change: [each gets its part of the list](docs/adr/0007-each-member-gets-its-part-of-the-list.md).
+settings and a certificate for each member. It has at most 1024 members, who all see each other, or only [those that the rules let them talk to](docs/adr/0007-each-member-gets-its-part-of-the-list.md).
 `docs/adr/` has the decisions that are hard to undo, and why.
 `docs/CERTIFICATES.md` has the reasons for charter and certificates, and how to add a setting.
 

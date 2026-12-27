@@ -147,6 +147,7 @@ next version of it.
 | [Send all traffic through a member](docs/GUIDE.md#send-all-traffic-through-a-member) | use the internet from there |
 | [Wake a machine that sleeps](docs/GUIDE.md#wake-a-machine-that-sleeps) | through a member that is awake on its LAN |
 | [Names](docs/GUIDE.md#names), and [rules and groups](docs/GUIDE.md#rules) | for everybody in a network |
+| [Hide machines from each other](docs/GUIDE.md#hide-machines-from-each-other) | a guest who may use one printer does not learn what else is there |
 | [Move a network to another range](docs/GUIDE.md#move-a-network-to-another-range) | with a preview of what changes |
 | [Survive the loss of a controller](docs/CONSOLE.md#start) | with a handover key, which you make before that |
 | [Find out why a connection is slow](docs/GUIDE.md#when-a-connection-is-slow-or-missing) | `vein path NAME` says it in one sentence |
