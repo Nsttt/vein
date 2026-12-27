@@ -141,6 +141,7 @@ next version of it.
 
 | | |
 |---|---|
+| [Get from your laptop to your server](docs/LAPTOP_TO_SERVER.md) | the whole way to SSH by name, and port 22 closed to the internet |
 | [Reach a whole LAN](docs/GUIDE.md#reach-a-whole-lan) | get to machines without Vein, through one member |
 | [Bring a home LAN in](docs/BRIDGE.md) | a bridge, so that printers, media servers and games find your machines and are found |
 | [Send all traffic through a member](docs/GUIDE.md#send-all-traffic-through-a-member) | use the internet from there |
