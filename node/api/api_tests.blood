@@ -689,6 +689,7 @@ test "a user joins, leaves and grafts, and does nothing else" {
         let heart = identity(2).public
         let artery = "/artery/${heart.addr()}"
         for (line, body) in [("GET /status", ""), ("GET /network", ""), ("POST /network/$net", "{}"), ("GET /network/$net", ""), ("POST /network/$net", "{\"allowDefault\":true}"), ("PUT /network/$net", "{\"allowDefault\":false}"),
+            ("POST /network/$net", "{\"on\":false}"), ("POST /network/$net", "{\"on\":true}"),
             ("DELETE /network/$net", ""), ("GET /artery", ""), ("POST $artery", "{\"seed\":\"${heart.text()}@127.0.0.1:1\"}"), ("GET $artery", "")] { assert user_says(mut b, line, body).status == 200 }
         assert user_says(mut b, "GET /status", "").body.contains("\"access\":\"user\"")
         for line in ["GET /peer", "GET /controller", "GET /controller/network", "POST /controller/network", "GET /controller/network/$net", "DELETE /controller/network/$net", "GET /controller/network/$net/member",

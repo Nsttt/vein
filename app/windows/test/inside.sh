@@ -29,6 +29,8 @@ ask() {
     permit) lin node app allow root ;;
     waits) until_ok seen waiting ;;
     approve) lin ctl net allow home "$(lin node id | sed -n 's/^address *//p')" && until_ok seen 10.77.0. ;;
+    rests) until_ok seen "turned off" ;;
+    back) until_ok seen 10.77.0. ;;
     names) until_ok is_on allowDNS ;;
     all) until_ok is_on allowDefault ;;
     gone) until_ok eval '! seen home' ;;

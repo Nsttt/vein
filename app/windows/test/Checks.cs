@@ -19,7 +19,7 @@ static class Checks {
         public void Quit() { Done.Add("quit"); }
     }
 
-    const string One = "{\"id\":\"0123456789abcdefgh00\",\"name\":\"NAME\",\"state\":\"STATE\",\"line\":\"LINE\",\"help\":\"HELP\",\"addresses\":[\"10.77.0.2\",\"fd00::1\"],\"device\":\"vein0\",\"allowManaged\":true,\"allowGlobal\":false,\"allowDefault\":true,\"allowDNS\":false,\"later\":{\"a\":[1]}}";
+    const string One = "{\"id\":\"0123456789abcdefgh00\",\"name\":\"NAME\",\"state\":\"STATE\",\"line\":\"LINE\",\"help\":\"HELP\",\"addresses\":[\"10.77.0.2\",\"fd00::1\"],\"device\":\"vein0\",\"allowManaged\":true,\"allowGlobal\":false,\"allowDefault\":true,\"allowDNS\":false,\"on\":true,\"later\":{\"a\":[1]}}";
     static string Net(string name, string state, string line, string help) { return One.Replace("NAME", name).Replace("STATE", state).Replace("LINE", line).Replace("HELP", help); }
     static View On(params string[] networks) { return View.Read("{\"state\":\"on\",\"line\":\"Connected\",\"help\":\"\",\"address\":\"ab12\",\"problems\":[],\"new field\":7,\"networks\":[" + string.Join(",", networks) + "]}"); }
 
@@ -42,9 +42,23 @@ static class Checks {
                 var v = On(Net("home", "ok", "Connected", ""), Net("work", "wait", "Waiting for approval", "Whoever runs this network has to let this machine in. Its address is ab12."));
                 Same("menu", Texts(Words.Menu(v, false, d)), "Connected .\n-\nhome: Connected (10.77.0.2)\nwork: Waiting for approval\n-\n&Join a network…\n&Copy the address of this machine\n&Open the page of your networks…\n-\n&Quit");
                 var inside = Words.Menu(v, true, d)[3].Inside;
-                Same("inside", Texts(inside), "Waiting for approval .\nWhoever runs this network has to let this machine in. Its .\naddress is ab12. .\n-\nCopy 10.77.0.2\nCopy fd00::1\n-\nx Set an &address and routes in private ranges\nAlso use ranges on the &public internet\nx Send all &internet traffic through the network\nLook up &names of the network\nPrefer this network for &games\n-\n&Leave…");
+                Same("inside", Texts(inside), "Waiting for approval .\nWhoever runs this network has to let this machine in. Its .\naddress is ab12. .\n-\nx &On\n-\nCopy 10.77.0.2\nCopy fd00::1\n-\nx Set an &address and routes in private ranges\nAlso use ranges on the &public internet\nx Send all &internet traffic through the network\nLook up &names of the network\nPrefer this network for &games\n-\n&Leave…");
                 foreach (var e in inside.Concat(Words.Menu(v, true, d))) if (e.Do != null) e.Do();
-                Same("deeds", string.Join(";", d.Done), "copy 10.77.0.2;copy fd00::1;set 0123456789abcdefgh00 allowManaged False;set 0123456789abcdefgh00 allowGlobal True;set 0123456789abcdefgh00 allowDefault False;set 0123456789abcdefgh00 allowDNS True;set 0123456789abcdefgh00 preferForGames True;leave 0123456789abcdefgh00;join;copy ab12;page;change;quit");
+                Same("deeds", string.Join(";", d.Done), "set 0123456789abcdefgh00 on False;copy 10.77.0.2;copy fd00::1;set 0123456789abcdefgh00 allowManaged False;set 0123456789abcdefgh00 allowGlobal True;set 0123456789abcdefgh00 allowDefault False;set 0123456789abcdefgh00 allowDNS True;set 0123456789abcdefgh00 preferForGames True;leave 0123456789abcdefgh00;join;copy ab12;page;change;quit");
+            });
+            check("a network that is off, and one of a vein that cannot turn it off", () => {
+                var d = new Deeds();
+                const string settings = "x Set an &address and routes in private ranges\nAlso use ranges on the &public internet\nx Send all &internet traffic through the network\nLook up &names of the network\nPrefer this network for &games\n-\n&Leave…";
+                var v = On(Net("home", "off", "Off", "Nothing is sent, and nobody on it sees this machine. It keeps its settings.").Replace("\"on\":true", "\"on\":false").Replace("\"10.77.0.2\",\"fd00::1\"", ""));
+                var menu = Words.Menu(v, false, d);
+                Same("menu", menu[2].Text, "home: Off");
+                Same("inside", Texts(menu[2].Inside), "Off .\nNothing is sent, and nobody on it sees this machine. It keeps its .\nsettings. .\n-\n&On\n-\n" + settings);
+                menu[2].Inside.Find(e => e.Text == "&On").Do();
+                Same("deeds", string.Join(";", d.Done), "set 0123456789abcdefgh00 on True");
+                // Whoever turned it off knows, so the icon asks for nothing.
+                Same("look", Words.LookOf(v) + Words.Tip(v), "OnVein: Connected");
+                var old = On(Net("home", "ok", "Connected", "").Replace("\"on\":true,", ""));
+                Same("old", Texts(Words.Menu(old, false, d)[2].Inside), "Connected .\n-\nCopy 10.77.0.2\nCopy fd00::1\n-\n" + settings);
             });
             check("the name of a network is text and nothing else", () => {
                 var bad = On(Net("a&b\\tc\\nd\\u202Ee {0} %s", "ok", "Connected", ""));
@@ -86,7 +100,7 @@ static class Checks {
             });
             check("questions come only before what is risky", () => {
                 var n = On(Net("home", "ok", "Connected", "")).Networks[0];
-                Same("asks", string.Join(",", new[] { "allowManaged", "allowGlobal", "allowDefault", "allowDNS", "preferForGames" }.Where(s => Words.Question(n, s) != null)), "allowGlobal,allowDefault");
+                Same("asks", string.Join(",", new[] { "on", "allowManaged", "allowGlobal", "allowDefault", "allowDNS", "preferForGames" }.Where(s => Words.Question(n, s) != null)), "allowGlobal,allowDefault");
                 foreach (var s in new[] { "allowGlobal", "allowDefault" }) if (!Words.Question(n, s).Contains("home") || !Words.Question(n, s).Contains("everybody")) throw new Exception(s);
             });
             check("only web pages open", () => {

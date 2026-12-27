@@ -101,6 +101,18 @@ async function main() {
     assert.equal(JSON.parse(vein("guest", "arteries", "--json")).length, 1);
   });
 
+  await check("a network is turned off without leaving it, and on again", async () => {
+    vein("guest", "set", net, "allowDNS=1");
+    vein("guest", "set", net, "on=0");
+    await w.is("off", v => {
+      const n = v.networks[0];
+      return n.on === false && n.state === "off" && n.line === "Off" && n.help === "Nothing is sent, and nobody on it sees this machine. It keeps its settings." && n.name === "home" && n.allowDNS && n.addresses.length === 0;
+    });
+    vein("guest", "set", net, "on=1");
+    await w.is("on again", v => v.networks[0].on === true && v.networks[0].state !== "off" && v.networks[0].addresses[0] === "10.77.0.1" && v.networks[0].allowDNS);
+    vein("guest", "set", net, "allowDNS=0");
+  });
+
   await check("the four settings, and leaving", async () => {
     for (const [name, on] of [["allowDefault", "1"], ["allowGlobal", "1"], ["allowDNS", "1"], ["allowManaged", "0"]]) { vein("guest", "set", net, `${name}=${on}`); await w.is(name, v => v.networks[0][name] === (on === "1")); }
     assert.match(fails("guest", "net", "new", "mine", "10.9.0.0/24"), /takes an administrator/);

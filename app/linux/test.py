@@ -491,6 +491,27 @@ exit 1
         stop(child)
         desk.stop()
 
+    @check("a network of a Vein that cannot turn it off has no such entry, and one that stays on keeps its mark")
+    def _():
+        known = {"id": home, "name": "old", "state": "ok", "line": "Connected", "addresses": ["10.9.0.1"], "allowManaged": True}
+        with open("/tmp/old.json", "w") as f:
+            f.write(json.dumps({"state": "on", "line": "Connected", "networks": [known, {**known, "id": home[:-1] + "z", "name": "new", "on": True}]}) + "\n")
+        with open("/tmp/old", "w") as f:
+            f.write("#!/bin/sh\n[ \"$1\" != watch ] || { cat /tmp/old.json; exec sleep 30; }\necho 'vein: the disk is full' >&2\nexit 1\n")
+        os.chmod("/tmp/old", 0o755)
+        desk.start()
+        child = app(program="/tmp/old")
+        entry("new: 10.9.0.1 / On")
+        assert "old: 10.9.0.1 / On" not in desk.menu and "old: 10.9.0.1 / Leave…" in desk.menu
+        marks = lambda: [n for n in on_screen() if n.get_role_name() in CHECK and n.get_name().endswith(": On")]
+        assert [n.get_name() for n in until("the window has it", marks)] == ["new: On"]
+        space("new: On")
+        says("The disk is full")
+        press("Close")
+        until("the mark is back", lambda: marks()[0].get_state_set().contains(Atspi.StateType.CHECKED))
+        stop(child)
+        desk.stop()
+
     @check("started by hand it says why, also without a tray, and closing the window ends it")
     def _():
         child = app()
@@ -609,6 +630,37 @@ exit 1
 
     allowed = lambda setting: vein("node", "get", home, setting)
     before = "home: 10.77.0.1 / "
+
+    @check("a network is turned off and on again, from the menu and from the window, without a question")
+    def _():
+        off = "Nothing is sent, and nobody on it sees this machine. It keeps its settings."
+        labels = ["Set an address and routes in private ranges", "Also use ranges on the public internet", "Send all internet traffic through the network", "Look up names of the network"]
+        inside = lambda above: [e.removeprefix(above) for e in desk.menu if e.startswith(above)]
+        marked = lambda: find(CHECK, "home: On").get_state_set().contains(Atspi.StateType.CHECKED)
+        assert inside(before)[:3] == ["Connected", "On", "Copy 10.77.0.1"], inside(before)
+        assert desk.menu[before + "On"][1]["toggle-state"] == 1 and until("the mark", marked)
+        desk.click(before + "On")
+        entry("home: Off / On")
+        assert allowed("on") == "0" and windows() == 1
+        lines = inside("home: Off / ")
+        assert lines[0] == "Off" and " ".join(lines[1:-6]) == off and lines[-6:] == ["On", *labels, "Leave…"], lines
+        assert desk.menu["home: Off / On"][1]["toggle-state"] == 0 and desk.menu["home: Off / " + labels[0]][1]["toggle-state"] == 1
+        # Whoever turned it off knows, so the icon asks for nothing.
+        icon("vein.App", "Vein: Connected")
+        assert desk.item["ToolTip"][3] == ""
+        says(off)
+        until("the mark goes", lambda: not marked())
+        assert "10.77.0.1" not in words()
+        shot("off-network")
+        space("home: On")
+        entry(before + "On")
+        until("the mark is back", marked)
+        says("10.77.0.1")
+        assert allowed("on") == "1"
+        space("home: On")
+        entry("home: Off / On")
+        desk.click("home: Off / On")
+        entry(before + "Copy 10.77.0.1")
 
     @check("the settings, from the menu: the two that let others at the traffic ask first")
     def _():
