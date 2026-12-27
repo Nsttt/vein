@@ -8,7 +8,7 @@
     "dev": "pnpm sources && astro dev",
     "build": "pnpm sources && astro build",
     "preview": "astro preview",
-    "test": "node --test test/",
+    "test": "node --test \"test/*.test.mjs\"",
     "deploy": "pnpm build && cf deploy dist",
     "drive": "node scripts/drive.mjs"
   },

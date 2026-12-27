@@ -2,6 +2,7 @@
 // AT=ADDRESS says where the host of BASE is, for a site that is so new that its name is not known here yet.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
+import { PAGES } from "./docs.mjs";
 const base = process.env.BASE ?? "http://localhost:4321", browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=metal", "--enable-gpu", ...(process.env.AT ? [`--host-resolver-rules=MAP ${new URL(base).host} ${process.env.AT}`] : [])] });
 // The demo with a clock that `until` and `runFor` put forward, so that half a minute of it does not take half a minute. It also ticks
 // by itself: one that stands still draws no frame, and what waits for a frame would wait forever.
@@ -43,7 +44,7 @@ const checks = {
     await p.waitForSelector(".pagefind-ui__result-link"); await p.click(".pagefind-ui__result-link"); await p.waitForURL(/\/docs\/[a-z-]+\//);
   },
   "the docs have their pages, the place in the page, and the way on": async p => {
-    await p.goto(base + "/docs/console/"); assert.equal(await p.locator(".sidebar-content .top-level a").count(), 13); assert.equal((await p.textContent('.sidebar-content a[aria-current="page"]')).trim(), "Manage your networks");
+    await p.goto(base + "/docs/console/"); assert.equal(await p.locator(".sidebar-content .top-level a").count(), PAGES.length); assert.equal((await p.textContent('.sidebar-content a[aria-current="page"]')).trim(), "Manage your networks");
     assert.ok(await p.locator("starlight-toc a").count() > 5); assert.equal(await p.locator(".pagination-links a").count(), 2);
   },
   "on a phone the menu of the docs opens": async p => {
