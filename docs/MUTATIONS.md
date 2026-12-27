@@ -94,8 +94,8 @@ B09, GR10, GR18, LR05, PS23, V07, WK07 and Y06 broke what was there for older ma
 what a machine that speaks another version must not get or hold up. Both are caught.
 
 When the engine got parts, 138 mutants got a new text, and 31 of them another file. Each was tried against the test that had caught it before, or against the tests of the file that
-it changes, and what slipped through there against all of them. Those that were caught before still are, and those that survive are the ones that did before. D28 and PQ56 are
-new: what must stay when we share no network with a peer any more, and what must go with a peer whose answer nobody has used yet. Both are caught.
+it changes, and what slipped through there against all of them. Those that were caught before still are, and those that survive are the ones that did before. D28, D29 and
+PQ56 are new: what must stay when we share no network with a peer any more, and what must go with a peer whose answer nobody has used yet. All three are caught.
 
 A full run took seven minutes on ten cores once. With Blood 0.0.24 a single mutant takes two to four minutes, four of them at a time, since each has nearly everything compiled anew. So
 name the ones that you want with `--only`. The slow tests run only for mutants the others miss.

@@ -789,6 +789,8 @@ mutant('D27', 'paths', 'go along to a card that the system does not use, just af
        '!(n.peers[at].path.together && !lesser)', '!n.peers[at].path.together')
 mutant('D28', 'path', 'forget the places inside of our networks with a peer that we share none with any more',
        '    p.candidates.clear()\n}', '    let _ = p.take_places()\n}')
+mutant('D29', 'path', 'take a silent heart for a good one when we leave a network that it is in too',
+       '    if p.direct is .Some(_) { p.lose() }\n', '    p.lose()\n')
 mutant('D26', 'engine', 'use a heart until the next tick though the second path answers',
        '    if direct && p.path.is_turning(now) { return .Some(Route.Direct(p.path.spare.at?)) }\n', '')
 mutant('D17', 'paths', 'let the two sides use different paths',
