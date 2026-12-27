@@ -587,8 +587,13 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     let text = await o.text();
     await o.people();
     await o.settings();
-    text += await o.text();
-    assert.deepEqual(await o.eval("[...document.querySelectorAll('.settings h2')].map(e => e.innerText)"), ["Name", "Who gets in", "Rules", "Routes", "Names", "IPv4 range", "Broadcasts", "Changes", "Delete the network"], "no row for what it does not know");
+    text += (await o.text()).replace("Broadcasts and MTU", "");
+    // It says how long a packet can be, and takes no other value.
+    await o.sees("Passed to all members, 1320 bytes");
+    await o.settings("Broadcasts and MTU");
+    await o.sees("Pass broadcasts to all members");
+    assert.equal(await o.eval("document.querySelector('[id^=mtu-]')"), null);
+    assert.deepEqual(await o.eval("[...document.querySelectorAll('.settings h2')].map(e => e.innerText)"), ["Name", "Who gets in", "Rules", "Routes", "Names", "IPv4 range", "Broadcasts and MTU", "Changes", "Delete the network"], "no row for what it does not know");
     assert.equal(await o.eval("document.getElementById('range').closest('li').querySelector('button')"), null);
     for (const word of ["undefined", "NaN", "null", "MTU", "before it asks", "Private note"]) assert(!text.includes(word), word);
     await o.people();
@@ -1372,7 +1377,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     const o = await startMock({ old: true, access: "full" }), x = await visit(o, "/console/");
     await signIn(x, "admin");
     await x.click("office");
-    await x.settings("Broadcasts");
+    await x.settings("Broadcasts and MTU");
     await x.sees("Pass broadcasts to all members");
     await x.lacks("how they reach each other");
     await o.close();
@@ -1636,6 +1641,12 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.lacks("comes from a copy");
     await v.lacks("[object");
     await look(v, "console-rival");
+    // Who comes to change a setting has to hear why that is not possible.
+    await v.settings();
+    await v.sees("Nothing can be changed here until an admin of all networks says how to go on");
+    await look(v, "console-rival-settings");
+    await v.eval("document.querySelector('p.notice a').click()");
+    await v.sees("That was 1 h ago");
     await v.click("Go on with what the other one has");
     await v.sees("This controller takes over all of it.");
     await v.click("Yes, go on");
@@ -1767,6 +1778,14 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     assert.deepEqual(n.rules, []);
     await v.click("Save rules");
     await until("the rules", () => n.rules.length === 2);
+    await v.sees("Nobody reaches anybody, but for 1 rule");
+    // The first line that fits everything counts, and what comes after it does nothing.
+    const { rules } = n;
+    for (const [now, says] of [[["drop udp", "accept", "drop"], "Everybody reaches everybody, but for 1 rule"], [["drop"], "Nobody reaches anybody"], [[], "Everybody reaches everybody"], [["accept"], "Everybody reaches everybody"]]) {
+      n.rules = now; n.revision++;
+      await until(says, async () => (await v.eval("document.getElementById('rules').nextElementSibling.innerText")).trim() === says);
+    }
+    n.rules = rules; n.revision++;
     await v.sees("Nobody reaches anybody, but for 1 rule");
     // Another name goes into the rules too. One that a rule names stays.
     await v.click("@servers, change the name of the group servers");
