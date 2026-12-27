@@ -46,7 +46,7 @@ at home already.
 
 ## The bridge
 
-On the machine at home, with its card called `eth0`, its address 192.168.77.2 and Vein's interface `vein0`. `vein networks` says how that
+On the machine at home, with its network card called `eth0`, its address 192.168.77.2 and Vein's interface `vein0`. `vein networks` says how that
 one is called. Do this at the machine itself, or have a way to restart it: if you make a mistake, it is off the network.
 
 To try it until the next restart, as root:
@@ -61,7 +61,7 @@ ip link set br0 up
 ip route add default via 192.168.77.1
 ```
 
-The address moves from the card to the bridge. If something else on the machine looks after the card, such as NetworkManager, it may put it
+The address moves from the network card to the bridge. If something else on the machine looks after the network card, such as NetworkManager, it may put it
 back.
 
 To keep it, on a system where systemd-networkd looks after the network, make these files in `/etc/systemd/network/`, take out the file that
@@ -130,7 +130,7 @@ The machine itself has to be ready for it:
 - **Linux:** `sudo ethtool eth0` has to say `Wake-on: g`. `sudo ethtool -s eth0 wol g` turns it on until the next start.
 - **Mac:** *System Settings*, *Energy*: *Wake for network access*. A Mac wakes from sleep, and not when it is shut down.
 
-The MAC address is that of the real card, and not the one that Vein shows: `ip link` on Linux, `ipconfig /all` on Windows, and *System
+The MAC address is that of the real network card, and not the one that Vein shows: `ip link` on Linux, `ipconfig /all` on Windows, and *System
 Settings*, *Network*, *Details*, *Hardware* on a Mac. Look it up while the machine is on. `vein wake` says when nobody passes the
 packet on. Whether the machine woke, only a ping can tell.
 

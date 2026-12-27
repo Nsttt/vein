@@ -6,23 +6,21 @@ Vein joins machines on different networks into one virtual Ethernet switch, encr
 themselves: there is no company in the middle. A common heart comes with it, and everybody can run their own instead. It runs on Linux, macOS and Windows, and is written in
 [Blood](https://github.com/anomalyco/blood), a young language that changes fast.
 
-What it aims for, in this order: be as compatible and as extensible as possible, then do what ZeroTier cannot. Weigh protocol choices by
-that, and explain them to the maintainer in plain words, with one clear recommendation.
+What it aims for, in this order: be easy for a small team to run by itself, then do what ZeroTier cannot. Weigh choices by that, build nothing before somebody needs it,
+and explain protocol choices to the maintainer in plain words, with one clear recommendation. Working together with other VPNs is no goal.
 
-Settled, so do not reopen without a reason: sessions keep WireGuard's handshake and packets, addresses keep 80 bits, and a network is a
-charter with its settings and a certificate for each member. `docs/CERTIFICATES.md` says why, how to add a setting, and what comes next.
+Settled, so do not reopen without a reason: sessions keep WireGuard's handshake and packets, addresses keep 80 bits, a network has one controller and at most 1024
+members who all see each other, and it is a charter with its settings and a certificate for each member. `docs/adr/` has the decisions that are hard to undo, and why.
+`docs/CERTIFICATES.md` has the reasons for charter and certificates, and how to add a setting.
 
 **Until 1.0.0 no version has to get along with an older Vein.** Change formats outright, without fallbacks, raise both versions in `core/types.blood`, and say in the commit what people have to do again.
+From 1.0.0 on each version has to understand [the one before it](docs/adr/0004-one-version-back.md), and may leave older ones behind.
 Every key and signature has two halves, one of today's and one that a quantum computer is not known to break. Both have to hold, so nothing new may trust one alone. `docs/THREATS.md` has more.
 
 ## Words
 
-- **Node**: a machine with Vein. Its address is a hash of its keys.
-- **Heart**: a node that others can reach from the internet. It introduces nodes and forwards what it cannot read. ZeroTier's root.
-- **Artery**, **aorta**: a signed list of hearts, one's own or the common one. ZeroTier's moon and planet.
-- **Graft**: to add an artery to a node.
-- **Controller**: the node that signs the members, settings and rules of a network. Members check the signature themselves.
-- **Console**: the web page to manage networks, in a container of one's own.
+`GLOSSARY.md` has them, and which ones to avoid. Read it before you write anything that people read, and use its words in the code as well. When a word gets another
+meaning, or a new thing gets a name, change it there in the same commit.
 
 ## Where things are
 
@@ -32,7 +30,7 @@ Every key and signature has two halves, one of today's and one that a quantum co
   settings and routes. `switch/`: frames, rules, names and multicast. `sim/`: the made-up internet, and tests that need all of it.
 - `node/`: the program around it, package `veind`: the service, the commands, the local API and the console. At its top are the program, its loop and its
   state. `api/`: the local API. `console/`: the server of the console. Its page is in `web/console/page/`, and `tools/page.sh` builds it into `console/page_files.blood`.
-  `hearts/`: which hearts it uses. `networks/`: joining, and what a network may do here. `net/`: sockets, cards and the LAN. `router/`: having a router map
+  `hearts/`: which hearts it uses. `networks/`: joining, and what a network may do here. `net/`: sockets, network cards and the LAN. `router/`: having a router map
   the port. `phone/`: what an app has to do for a node that runs in it. `system/`: interfaces and services, with files for each system, such as `tap_mac.blood`.
 - A new file goes into the folder that it belongs to, with its test beside it. Folders mean nothing to Blood: the name space is the same in all of
   them, so a file can move without a change to the code. No two files of a package have the same name.
@@ -49,6 +47,7 @@ Every key and signature has two halves, one of today's and one that a quantum co
 
 ## What to read
 
+- `GLOSSARY.md`: the words. `docs/adr/`: the decisions that are hard to undo, a short file for each. A new one gets the next number.
 - `README.md`: what Vein is, install, the first network and building. `docs/GUIDE.md`: what else one can do. `docs/HOW_IT_WORKS.md`: how it works, and
   its limits. `docs/TESTING.md`: how it is tested. `docs/SPEC.md`: the protocol, and house rules for the code in section 8.
 - `docs/THREATS.md`: what Vein withstands. Read it before touching anything that a stranger's packet can reach.

@@ -25,8 +25,8 @@
   no heart answers, a node looks for the others where it last reached them, also after a restart. While
   two members talk, each keeps a second path if there is one, such as IPv6 beside IPv4. If the direct path dies, traffic goes on over that one or
   through the heart, within about a second. With a cable and Wi-Fi, or
-  with a mobile card beside, a node uses the other network card for that, without waiting for the system. `"interfacePrefixEmergency": ["wwan"]` in
-  `vein.conf` saves such a card for when nothing else works.
+  with a mobile network beside, a node uses the other network card for that, without waiting for the system. `"interfacePrefixEmergency": ["wwan"]` in
+  `vein.conf` saves such a network card for when nothing else works.
 - **What members see of your machine.** A node tells the members of its networks where it can be reached: its address as the
   hearts see it, those that `--advertise` and the router's port mapping add, and its own IPv4 and IPv6 addresses on every
   interface. So other members learn the range of your LAN. A lasting IPv6 address can name the network card. Left out are
@@ -89,7 +89,7 @@ Uninstalling takes back what Vein has set up on the machine, and changes nothing
 - Without UDP all traffic goes through a heart, over TCP. TCP inside TCP is slow when packets get lost.
 - A second network card helps only if the system has a default route over it too. On Linux, `rp_filter` must not be 1 for it, or the system
   drops the answers that come in there. With 0 or 2 it takes them. With a VPN that takes all
-  traffic of the machine, Vein goes through that and uses no other card. TCP to a heart, where UDP is
+  traffic of the machine, Vein goes through that and uses no other network card. TCP to a heart, where UDP is
   blocked, goes only where the system sends it.
 - One thread moves all the packets of a node. A second one only sets up interfaces.
 - The ML-KEM in Vein is our own code, and nobody outside has reviewed it. It passes the test vectors of NIST and agrees with OpenSSL. If it is wrong, a

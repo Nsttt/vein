@@ -215,7 +215,7 @@ With `askLinks`, each member says once a minute whom it has talked to in the las
 | field of `links` | |
 |---|---|
 | `direct`, `relayed`, `unconnected`, `mixed` | how many pairs of members talk directly, through a heart, have no connection although both are online, and do not agree on it |
-| `telling`, `silent` | how many members have said something in the last three minutes, also if that was "I talk to nobody", and how many are online and have not. Those have an older Vein or an owner who refuses, or have just come |
+| `telling`, `silent` | how many members have said something in the last three minutes, also if that was "I talk to nobody", and how many are online and have not. Those have an older Vein or an administrator who refuses, or have just come |
 | `unnamed` | how many others the members left out, since each names 64 at most |
 | `pairs` | a list of at most 1000 pairs, those with a trouble first |
 
@@ -372,8 +372,8 @@ A controller does not have to be on its own networks. It then knows its members 
 ### An invite
 
 `vein1/NETWORK/ARTERY/KEY@HOST:PORT/` says which artery to graft to, where to get that, and which network to join. A controller on no artery
-gives `vein1/NETWORK/aorta/ID/` instead, with the ID of its aorta, the common list of hearts. The other machine needs the same one, and `vein join` says so if
-it has another one, none, or `ownHeartsOnly`. For a network that was handed over it is `vein2/NETWORK/.../.../CONTROLLER/`, with the key of its controller. An invite is no secret and no permission: a private network still has to let the machine in. Take it as it
+gives `vein1/NETWORK/aorta/ID/` instead, with the ID of its aorta, the list of hearts that it started with. The other machine needs the same one, and `vein join` says so if
+it has another one, none, or `ownHeartsOnly`. For a network that was handed over it is `vein2/NETWORK/.../.../CONTROLLER/`, with the key of its controller. Such an invite, without a ticket, is no secret and no permission: a private network still has to let the machine in. Take it as it
 is, since later versions may look different.
 
 ### A secret invite

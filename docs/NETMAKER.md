@@ -13,7 +13,7 @@ worth taking:
 
 1. **Quantum protection (#7).** They shipped it two days ago, as an experiment. It is the same plan as ours, and shows a problem that #113 avoids,
    because our engine is our own.
-2. **Phones, through the ordinary WireGuard app.** New. We need no app of our own for a first version.
+2. **Phones, through the ordinary WireGuard app.** New, and [decided against](#2-phones-through-the-wireguard-app) since.
 3. **A second router for the same LAN,** that takes over when the first one is off. New.
 4. **Two LANs with the same range,** both reachable. New, and at first only a page in the guide.
 5. **What an invite can carry (#13).** Small.
@@ -29,7 +29,7 @@ worth taking:
 | No direct path | another member relays. **It decrypts and encrypts again**: the others get the relay's key in place of the peer's (`logic/peers.go`) | a heart passes on what it cannot read |
 | Finding the public address | STUN, by default from Google | one's own hearts |
 | UDP blocked | TCP with TLS to a gateway | TCP to a heart |
-| Phones | the WireGuard app, with a file or a QR code | none |
+| Phones | the WireGuard app, with a file or a QR code | [an app for Android](ANDROID.md) |
 | Only in the paid edition | relays by themselves, a second router, approving machines, networks with the same range | nothing is paid |
 
 Where Netmaker is ahead: phones, a router that sets itself up, FreeBSD, Kubernetes, logins by Google, Microsoft and Okta, and probably speed,
@@ -63,30 +63,11 @@ where we would see the same, and with #113 it runs with the exchange.
 
 ## 2. Phones, through the WireGuard app
 
-The README lists phones as something that ZeroTier has and we do not. Netmaker reaches them without an app of its own: one member is a gateway and
-the phone gets an ordinary WireGuard configuration as a QR code.
+Netmaker reaches phones without an app of its own: one member is a gateway, and the phone gets an ordinary WireGuard configuration as a QR code. Vein could do the same, since its
+packets are WireGuard's from outside.
 
-Vein is close to that. Our outer packets are WireGuard's, `lab/cases/wireguard.sh` runs them against the kernel's, and SPEC.md keeps the first byte of our
-inner format apart from an IP packet. So a node can tell a phone from a member on the same port.
-
-How it could work, with *guest* as the word for such a device:
-
-- A member that can be reached from outside opens a door: `vein guest add NETWORK phone`. It prints a QR code and keeps the guest's public key.
-- The guest gets a free address of the network. The door passes its IP packets on as frames of its own, and answers ARP for it.
-- Members need no change. A member may already speak for an address that nobody has, and a route for that one address through the door is valid today.
-
-What it costs, and what the page has to say:
-
-- **The door can read what the guest sends.** Encryption ends there. So it should run on a machine of one's own, and never on somebody else's heart.
-- IP only: no broadcasts, so no LAN games and no printers that announce themselves.
-- When the door is off, so is the guest.
-- No quantum protection beyond a fixed preshared key. `vein peers` should say so, as #113 does for a machine with an older Vein.
-- Rules see the guest's IP address and the door as the sender. #10 wants rules by member, so it needs a word for guests.
-- The controller has to keep the address for the guest, or it could give it to the next member. That is the one part that is not there.
-- Members only refuse handshakes of keys they do not know. That has to stay so: a guest is a key that the owner of the door has put in.
-
-**Before any design: try it.** A real iPhone and a real Android phone with the WireGuard app against `lab/checks/wireguard`. If that works, the rest is
-work and not risk.
+**It does not, and phones get [an app](ANDROID.md) instead.** The member in between could read everything that the phone sends, and the phone would be cut off whenever that member is off.
+[The decision](adr/0005-wireguard-packets-without-wireguard-apps.md) has the rest.
 
 ## 3. A second router for the same LAN
 
@@ -94,7 +75,7 @@ work and not risk.
 looks every 2 seconds whether its router answers, and changes to another one.
 
 A Vein network cannot have the same target twice today (`routes_ok` in `core/network/netconf.blood`), and an older member would refuse the whole charter. So it
-should be a new field: *spare routers for a route*. A node that does not know it is no less safe, so it needs no must-know bit, and older ones go on
+should be a new field: *second routers for a route*. A node that does not know it is no less safe, so it needs no must-know bit, and older ones go on
 with the first router.
 
 Where we should differ:
@@ -121,7 +102,7 @@ vein net route NETWORK add 10.90.1.0/24 via IP
 Not tried yet. `lab/cases/homes.sh` has two homes with one range already and is the place for it. Then it belongs into the README. A command can come later, if people ask.
 
 **On routers in general:** Netmaker turns on forwarding and translation by itself. #24 decided that Vein does not, and that is right as long as a
-*controller* asks for it. It would be fine if the owner of the machine does, with one command there that does all three steps and takes them back.
+*controller* asks for it. It would be fine if an administrator of the machine does, with one command there that does all three steps and takes them back.
 Even with all that, people there still report that they cannot reach the network behind a router
 ([2689](https://redirect.github.com/gravitl/netmaker/issues/2689), [2950](https://redirect.github.com/gravitl/netmaker/issues/2950)). So `vein path` for an address *behind* a
 router may help more than the command.
@@ -173,8 +154,7 @@ Nothing of this is decided.
 
 | | what | size |
 |---|---|---|
-| 1 | Try the WireGuard app of a phone against `lab/checks/wireguard`, before any design for guests | an experiment |
-| 2 | Try two homes with one range in `lab/cases/homes.sh`, then add it to the README | small |
-| 3 | Spare routers for a route | middle |
-| 4 | Groups, both limits and a new secret for the invites of #13 | small |
-| 5 | A test with foreign IDs in the body for #93, and one that searches all answers for secrets | small |
+| 1 | Try two homes with one range in `lab/cases/homes.sh`, then add it to the README | small |
+| 2 | A second router for a route | middle |
+| 3 | Groups, both limits and a new secret for the invites of #13 | small |
+| 4 | A test with foreign IDs in the body for #93, and one that searches all answers for secrets | small |
