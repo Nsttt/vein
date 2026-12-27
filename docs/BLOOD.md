@@ -49,6 +49,9 @@ there, so look at `git status` first.
   `std.crypto` for `vein.mlkem`, and let `core/session/mlkem_tests.blood` and `lab/cases/mlkem.sh` go on checking it.
 - **SLH-DSA.** Blood has none, and nobody has asked for one yet. Ours is in `core/session/slhdsa.blood`, and rests on `std.crypto.Sha256` alone. ML-DSA is in the pull request above. Its
   signatures have 3 KB in place of 17, but it takes arithmetic with secrets, which we did not want to write ourselves.
+- **Reads through two lists.** `hosts[h].peers[slot.to_u64()].line.current` is refused with `BorrowedDef`: a number or a flag, behind a second index that is a call, in a struct that is
+  not `Copy`. Bind the index to a `let` first. Inside a test only `blood test` says so, and `blood check` does not. [#1342](https://github.com/anomalyco/blood/issues/1342) is close
+  to it. 0.0.24 and 0.0.25 have it.
 
 ## What we took
 

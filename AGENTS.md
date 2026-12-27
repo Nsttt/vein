@@ -32,8 +32,11 @@ meaning, or a new thing gets a name, change it there in the same commit.
   state. `api/`: the local API. `console/`: the server of the console. Its page is in `web/console/page/`, and `tools/page.sh` builds it into `console/page_files.blood`.
   `hearts/`: which hearts it uses. `networks/`: joining, and what a network may do here. `net/`: sockets, network cards and the LAN. `router/`: having a router map
   the port. `phone/`: what an app has to do for a node that runs in it. `system/`: interfaces and services, with files for each system, such as `tap_mac.blood`.
-- A new file goes into the folder that it belongs to, with its test beside it. Folders mean nothing to Blood: the name space is the same in all of
-  them, so a file can move without a change to the code. No two files of a package have the same name.
+- What the engine knows of a peer is in parts, each with a name space of its own: `vein.session` (`line.blood`, `seal_keys.blood`), `vein.paths` (`path.blood`, `trace.blood`),
+  `vein.hearts` (`post.blood`, `dues.blood`) and `vein.network` (`dealings.blood`, `twice.blood`). Everybody may read them, and the compiler lets only the part itself write. To change
+  something, call a function of the part. If it needs a new one, let that say what has happened, and not which field to set. [Why](docs/adr/0006-parts-that-the-compiler-keeps-apart.md).
+- A new file goes into the folder that it belongs to, with its test beside it. Folders mean nothing to Blood, so a file can move without a change to the code. No two
+  files of a package have the same name.
 - `app/`: the apps in the tray, for macOS, Linux and Windows, and `android/`: the node as a library in `node/phone/`, and plain Java around it, without Gradle. `packaging/`: packages, installers and the container.
 - `lab/`: small internets of Linux network namespaces that run the real program. On a Mac, use `lab/docker.sh`.
   `lab/cases/` has what passes or fails, `lab/speed/` what measures, and `lab/checks/` programs that try one thing alone, such as our sessions against
