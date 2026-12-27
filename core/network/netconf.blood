@@ -208,17 +208,18 @@ pub fn open_config_of(signed: [u8], id: Option<NetId>, controller: Public) -> Ne
 
 /// The same for the pieces alone, under a head whose signatures are both good.
 priv fn open_pieces(head: Head, pieces: [u8]) -> NetConfig fails { BadInput } {
-    let .Some(p) = read_pieces(pieces) else { fail .Value }
-    if p.charter.to == p.charter.from || std.crypto.blake2s_256(pieces[p.charter.from..p.charter.to]) != head.charter { fail .Value }
-    if p.entries.len() != head.members.to_u64() || list_hash(pieces, p) != head.list { fail .Value }
-    // The hashes in the head vouch for every byte from here on.
+    let .Some(charter) = charter_in(pieces) else { fail .Value }
+    if charter.to == charter.from || std.crypto.blake2s_256(pieces[charter.from..charter.to]) != head.charter { fail .Value }
     let c = NetConfig {
         id: head.id, revision: head.revision, issued_at: head.issued_at, mtu: 0, v4_net: 0, v4_prefix: 0, name: "", rules: [], members: [],
     }
-    let .Some(known) = read_charter(mut c, pieces[p.charter.from..p.charter.to]) else { fail .Value }
-    // Before any look at the members or the limits: what we do not know may be the reason why the rest looks wrong to us. To refuse it
-    // would leave us with the older rules, and that is the less safe of the two.
+    let .Some(known) = read_charter(mut c, pieces[charter.from..charter.to]) else { fail .Value }
+    // Before any look at what stands behind it, at the members or the limits: what we do not know may be the reason why the rest looks wrong to us. To
+    // refuse it would leave us with the older rules and members, and that is the less safe of the two.
     if !known { fail .Unknown }
+    let .Some(p) = read_pieces(pieces) else { fail .Value }
+    if p.entries.len() != head.members.to_u64() || list_hash(pieces, p) != head.list { fail .Value }
+    // The hashes in the head vouch for every byte from here on.
     // Somebody who is gone has no certificate, and that is refused too: it belongs into news and not into a config.
     for e in p.entries { if !read_certificate(mut c, pieces[e.from..e.to]) { fail .Value } }
     c.check()?
@@ -275,14 +276,20 @@ priv struct Pieces {
     entries: Vec<Entry>
 }
 
-/// Finds the pieces in `b`, without a look at what they say.
-priv fn read_pieces(b: [u8]) -> Option<Pieces> {
+/// Where the charter is in `b`, without a look at what stands behind it.
+priv fn charter_in(b: [u8]) -> Option<Cut> {
     let r = std.bytes.Reader.new(b)
     let _ = r.take(LASTING_LEN)?
-    let charter_len = r.u32_be()?.to_u64()
-    if charter_len > MAX_CHARTER_LEN || charter_len > r.remaining() { return .None }
-    let p = Pieces { charter: Cut { from: LASTING_LEN + 4, to: LASTING_LEN + 4 + charter_len }, entries: [] }
-    let _ = r.take(charter_len)?
+    let len = r.u32_be()?.to_u64()
+    if len > MAX_CHARTER_LEN || len > r.remaining() { return .None }
+    .Some(Cut { from: LASTING_LEN + 4, to: LASTING_LEN + 4 + len })
+}
+
+/// Finds the pieces in `b`, without a look at what they say.
+priv fn read_pieces(b: [u8]) -> Option<Pieces> {
+    let p = Pieces { charter: charter_in(b)?, entries: [] }
+    let r = std.bytes.Reader.new(b)
+    let _ = r.take(p.charter.to)?
     let count = r.u16_be()?.to_u64()
     if count > MAX_ENTRIES { return .None }
     p.entries.reserve(count)
@@ -336,8 +343,14 @@ priv fn find_entry(p: Pieces, a: Addr) -> Option<Entry> {
 }
 
 /// The signed config that `news` makes out of `base`, under the signed head `head`. `base` is empty when `news` has everything.
-/// Nothing is checked but the layout: that is up to [[open_config]].
+/// Nothing is checked but the layout, and of what has everything not even that: it is up to [[open_config]].
 pub fn patch_config(base: [u8], head: [u8], news: [u8]) -> Option<Vec<u8>> {
+    if base.is_empty() {
+        let all = std.bytes.Bytes.with_capacity(head.len() + news.len())
+        all.push_bytes(head)
+        all.push_bytes(news)
+        return .Some(all.into_vec())
+    }
     let new = read_pieces(news)?
     let nothing = Vec.filled(LASTING_LEN + 6, 0u8)
     let held = if base.len() > HEAD_LEN { base[HEAD_LEN..] } else { nothing.view_of() }

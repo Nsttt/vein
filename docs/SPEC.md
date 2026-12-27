@@ -736,8 +736,8 @@ The pieces travel together, and a signed config is saved as `head || pieces`:
     entry  = len u16be | certificate[len], or 0 u16be | addr[10] for a member that is gone
 
 Entries are in the order of the addresses, each address once. `charter_len` is 0 when the charter stays. A reader takes a charter of up to
-65,535 bytes, a certificate of up to 1024, and up to 2048 entries. The limits of a network, such as 1024 members, are looked at after the
-charter: one that needs a newer Vein may have others.
+65,535 bytes, a certificate of up to 1024, and up to 2048 entries. The charter is checked against the head and read before anything
+that stands behind it. If it needs a newer Vein, the network goes down, also if the rest has a form that the reader does not know, or breaks a limit such as 1024 members.
 
 A member says which revision it has in force (NET_HELLO), and the controller answers with the head. The controller also sends the head
 when there is a new one, and repeats that for a minute to members that do not react. A member polls every 60 s, every 2 s while it waits for
