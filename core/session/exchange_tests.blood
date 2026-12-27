@@ -794,3 +794,20 @@ test "a thief who shows its own good card, with the X25519 and Ed25519 keys of a
         assert !out.datagrams.any({ d => d.to == bystander(4) })
     }
 }
+
+/// Everybody has seen the card of a member, and a thief may show it. What it has not got is the lasting secret behind it.
+test "the real card of a member does not help a thief who has another lasting key" {
+    let r = rig(2)
+    let real = identity_of(3)
+    let thief = cracked(3)
+    thief.public = real.public
+    thief.keys = real.keys
+    assert thief.card() == real.card() && thief.kem.encaps_key().to_bytes() != real.kem.encaps_key().to_bytes()
+    assert intrude(mut r, 1, thief, bystander(4)).is_none()
+    // It was let in and its card was good, so nothing but the key stopped it.
+    let i = peer_no(r, 1, 2)
+    assert r.nodes[1].peers[i.to_u64()].vouched && r.nodes[1].peers[i.to_u64()].exchange.lasting.is_empty()
+    // The real one is let in the same way.
+    let other = rig(2)
+    assert intrude(mut other, 1, real, bystander(4)).is_some()
+}
