@@ -5,7 +5,7 @@
 import type { Artery, Change, Copies, Handed, Joined, Links, Member, Network, Peer, Session, Status, User, Way } from "./api";
 import { arrival, fromBefore, goInstead, onLoginPath, onSettings, shownNetwork, viewName, wayBack } from "./place";
 import * as s from "./state";
-import { busy, drafts, draw, errors, isAdmin, labels, links, logs, members, ofSome, open, opened, cameIn, overtaken, say, state, typed, unsaved, unsettled, type Watched } from "./state";
+import { accepted, busy, drafts, draw, errors, isAdmin, labels, links, logs, members, ofSome, open, opened, cameIn, overtaken, say, state, typed, unsaved, unsettled, type Watched } from "./state";
 import { ADDRESS, clean, nameOf, NETWORK_ID, sentence, tidy, whoIs } from "./text";
 
 const EVERY = 2000;
@@ -162,6 +162,8 @@ export async function refresh() {
     state.problem = "";
     // Whatever began before the last save has not come this far.
     unsettled.clear();
+    for (const slot of accepted.keys()) if (!choosing.has(slot)) s.turned.delete(slot);
+    accepted.clear();
   } catch (e) { if (!fresh()) return; fail(e); }
   draw();
 }
@@ -215,6 +217,23 @@ export async function run<T>(form: string, work: () => T | Promise<T>, done?: st
   // Who has gone on to another view does not see the field.
   const e = errors.get(form);
   if (e && !state.problem && !document.getElementById(`${form}-error`)) say(`Not done: ${clean(e.text)}`);
+}
+
+/** The last thing that somebody has chosen in each `slot`, and how to save it, while that goes on. */
+const choosing = new Map<string, () => Promise<void>>();
+/** Saves what somebody has just ticked or chosen in `slot`, with the error at `form`. Who chooses faster than it is saved gets the last one.
+ * What was saved shows until the page has asked for how things are after that, and one that is refused goes back to what is so. Whoever
+ * signs out takes along what has not been sent yet. */
+export async function choose(slot: string, want: unknown, form: string, save: () => Promise<unknown>, done: () => string) {
+  const going = choosing.has(slot);
+  s.turned.set(slot, want);
+  choosing.set(slot, () => run(form, async () => { await save(); if (choosing.has(slot)) accepted.set(slot, want); }, done));
+  draw();
+  if (going) return;
+  for (let last, next; (next = choosing.get(slot)) !== last;) { if (!next) return; await (last = next)(); }
+  choosing.delete(slot);
+  if (accepted.has(slot)) s.turned.set(slot, accepted.get(slot)); else s.turned.delete(slot);
+  draw();
 }
 
 /** Saves a form, unless that would replace what somebody else has saved meanwhile. `get` asks the node for what it has at this moment,
@@ -284,7 +303,7 @@ export function fullLabel(id: string) {
 
 function forgetAll() {
   Object.assign(state, { status: null, users: null, networks: [], peers: [], arteries: [], hosted: [], peerAt: new Map(), ways: null, asking: "", demoted: null });
-  for (const x of [members, drafts, s.began, labels, s.turned, s.leaving, opened, cameIn, errors, open, s.cells, s.greeted, logs, s.secrets]) x.clear();
+  for (const x of [members, drafts, s.began, labels, s.turned, accepted, s.leaving, opened, cameIn, errors, open, s.cells, s.greeted, logs, s.secrets, choosing]) x.clear();
   at.peers = at.ways = at.users = -Infinity;
 }
 
