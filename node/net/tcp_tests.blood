@@ -12,7 +12,14 @@ priv linear struct Ends {
     now: u64
     /// Packets the client sent to the heart's made-up endpoint are counted by `heart.refused` when nobody can read them.
     port: u16
+    /// Something is on its way to the client, or to the heart.
+    to_client: bool = false
+    to_heart: bool = false
 }
+
+/// How long the kernel may take for what is on its way over loopback. It is nearly always there within a tenth of a millisecond, and a busy
+/// machine may need much longer.
+priv const ON_THE_WAY: u64 = 250 * vein.MILLI
 
 priv fn clock(t: u64) -> vein.Now { vein.Now { mono: t, wall: 1_800_000_000_000_000_000 + t } }
 
@@ -23,8 +30,17 @@ priv fn free_port() -> u16 needs { std.sys.Net } fails { std.sys.IoError } {
     std.sys.Net.local_port(fd)?
 }
 
+/// Two ends, of which the heart listens. Somebody else may have taken the port since we looked, and then it is another one.
 priv fn ends() -> Ends needs { Native } fails { std.sys.IoError } {
-    let port = free_port()?
+    for _ in 0..20u64 {
+        let e = ends_at(free_port()?)?
+        if e.serves.doors.len_linear() > 0 { return move e }
+        close_ends(move e)
+    }
+    ends_at(free_port()?)?
+}
+
+priv fn ends_at(port: u16) -> Ends needs { Native } fails { std.sys.IoError } {
     let t = 1000 * vein.SECOND
     let heart = vein.Node.new(identity(1), vein.Drbg.new(mut [1; 32]), true, clock(t))
     let client = vein.Node.new(identity(2), vein.Drbg.new(mut [2; 32]), false, clock(t))
@@ -40,30 +56,44 @@ priv fn close_ends(move e: Ends) needs { Native } {
     Streams.close(move dials)
 }
 
-/// Runs one end for a tick. Datagrams over UDP go nowhere.
-priv fn turn(mut n: vein.Node, mut s: Streams, mut poll: std.sys.Poller, t: u64) needs { Native } fails { std.sys.IoError } {
+/// Runs one end for a tick. Datagrams over UDP go nowhere. With `comes`, or when only a part of a packet has come, it waits until something is
+/// there. Answers whether something goes to the other end.
+priv fn turn(mut n: vein.Node, mut s: Streams, mut poll: std.sys.Poller, t: u64, comes: bool) -> bool needs { Native } fails { std.sys.IoError } {
     let out = vein.Outbox.new()
     let events: Vec<std.sys.PollEvent> = []
     n.tick(clock(t), mut out)
     s.tick(mut n, mut poll, clock(t))
-    let _ = std.sys.Poll.wait(mut poll, mut events, .Some(0))?
+    let more = comes
+    for i in 0..s.pipes.len_linear() { if !s.pipes[i].rest.is_empty() { more = true } }
+    let _ = std.sys.Poll.wait(mut poll, mut events, .Some(if more { ON_THE_WAY } else { 0 }))?
     for e in events {
         if e.token.raw >= TOKEN_DOOR { s.knock((e.token.raw - TOKEN_DOOR).to_i32(), mut n, mut poll, t) }
             else { s.ready((e.token.raw - TOKEN_PIPE).to_i32(), e, mut n, mut poll, clock(t), mut out) }
     }
     for p in out.datagrams { if p.to.is_stream() { s.queue(p.to, out.datagram(p)) } }
+    let goes = false
+    for i in 0..s.pipes.len_linear() { if s.pipes[i].connecting || s.pipes[i].out.len() != s.pipes[i].sent { goes = true } }
     s.flush(mut n, mut poll)
+    goes
 }
 
+/// Lets `span` pass for both ends. The timers need no real time, but the kernel does for what is between the two. So each waits for what the other has sent: if
+/// time went on without that, a moment in which the machine has other things to do would be seconds to them, and a connection would count for dead.
 priv fn pass_time(mut e: Ends, span: u64) needs { Native } fails { std.sys.IoError } {
     let end = e.now + span
     while e.now < end {
         e.now += 100 * vein.MILLI
-        turn(mut e.client, mut e.dials, mut e.at_client, e.now)?
-        turn(mut e.heart, mut e.serves, mut e.at_heart, e.now)?
-        // The kernel needs real time for loopback, the timers do not.
+        e.to_heart = turn(mut e.client, mut e.dials, mut e.at_client, e.now, e.to_client || is_calling(e))?
+        e.to_client = turn(mut e.heart, mut e.serves, mut e.at_heart, e.now, e.to_heart)?
+        // For whatever nobody can know to be on its way, such as a second packet behind the first.
         std.sys.Clock.sleep(std.time.nanos(200_000))
     }
+}
+
+/// Whether the client waits for a connection to be made.
+priv fn is_calling(e: Ends) -> bool {
+    for i in 0..e.dials.pipes.len_linear() { if e.dials.pipes[i].connecting { return true } }
+    false
 }
 
 /// Runs the heart alone, with somebody else's connections.
@@ -71,7 +101,7 @@ priv fn pass_heart(mut e: Ends, span: u64) needs { Native } fails { std.sys.IoEr
     let end = e.now + span
     while e.now < end {
         e.now += 100 * vein.MILLI
-        turn(mut e.heart, mut e.serves, mut e.at_heart, e.now)?
+        let _ = turn(mut e.heart, mut e.serves, mut e.at_heart, e.now, false)?
         std.sys.Clock.sleep(std.time.nanos(200_000))
     }
 }
@@ -107,7 +137,7 @@ priv fn await_closed(mut e: Ends, fd: std.os.Fd) needs { Native } fails { std.sy
 }
 
 priv fn pass_moment(mut e: Ends) needs { Native } fails { std.sys.IoError } {
-    turn(mut e.heart, mut e.serves, mut e.at_heart, e.now)?
+    let _ = turn(mut e.heart, mut e.serves, mut e.at_heart, e.now, false)?
     std.sys.Clock.sleep(std.time.nanos(200_000))
 }
 
@@ -126,6 +156,7 @@ test "a node whose UDP is lost gets a session over TCP and keeps it" {
         assert places.len() == 1 && places[0].1 == vein.Endpoint.v4(127, 0, 0, 1, e.port) && places[0].0.is_stream()
         // The heart goes away. Nobody waits for it, and it is found again.
         drop_pipe(mut e.serves, 0, mut e.heart, mut e.at_heart)
+        e.to_client = true
         pass_time(mut e, 5 * vein.SECOND)?
         assert e.serves.pipes.len_linear() == 1 && e.client.on_tcp()
     }
