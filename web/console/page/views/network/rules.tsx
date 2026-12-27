@@ -46,11 +46,11 @@ const STARTS: [closed: boolean, label: string, hint: string][] = [
   ],
 ];
 
-export const StartPart = ({ name, legend, closed, pick }: { name: string; legend: string; closed: boolean; pick: (closed: boolean) => void }) => (
+export const StartPart = ({ name, legend, closed, hides, pick }: { name: string; legend: string; closed: boolean; hides?: boolean; pick: (closed: boolean) => void }) => (
   <fieldset className="ticks">
     <legend>{legend}</legend>
     {STARTS.map(([on, label, hint]) => (
-      <Pick key={label} id={`${name}-${on ? "closed" : "open"}`} group={name} label={label} hint={hint} on={closed === on} onPick={() => pick(on)} />
+      <Pick key={label} id={`${name}-${on ? "closed" : "open"}`} group={name} label={label} hint={on && hides ? "Rules say what passes. Two machines see each other only if a rule lets one of them reach the other." : hint} on={closed === on} onPick={() => pick(on)} />
     ))}
   </fieldset>
 );

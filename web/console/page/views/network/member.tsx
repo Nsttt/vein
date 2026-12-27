@@ -1,9 +1,9 @@
 import { memo, type ReactNode } from "react";
 import type { Member, Network } from "../../api";
-import { ask, learnMember, memberPath, run, sendOver, wrong } from "../../ask";
+import { ask, learnMember, memberPath, refresh, run, sendOver, wrong } from "../../ask";
 import { Button, careful, Code, Copied, Fact, Field, Form, InPlace, type Kind, Meanwhile, Named, State, Submit, Tick, When } from "../../parts";
-import { busy, cells, drafts, draw, errors, mayChange, members, open, state, status, typed, type Watched } from "../../state";
-import { ADDRESS, clean, dayOf, delay, endOf, HERE, seen, since, tidy, untilWords, whoIs } from "../../text";
+import { busy, cells, drafts, draw, errors, mayChange, members, open, sights, state, status, typed, type Watched } from "../../state";
+import { ADDRESS, clean, dayOf, delay, endOf, HERE, plural, seen, since, tidy, untilWords, whoIs } from "../../text";
 import { asksFirst } from "./settings";
 
 /** What a machine says about itself, or nothing. Anybody can say anything, so this never stands where the name does. */
@@ -171,6 +171,61 @@ function replacePart(n: Network, m: Member): [press: ReactNode, form: ReactNode]
   ];
 }
 
+/** How many of those that a machine sees are shown. */
+const SHOWN = 100;
+
+/** Whom a machine sees where members are hidden, and by which rule. That can be a long list, so it comes when somebody asks, and stays up to date while it is open. */
+function SeesPart({ n, m }: { n: Network; m: Member }) {
+  const key = `${n.id}-${m.address}`,
+    id = `sees-${key}`,
+    on = open.has(id),
+    had = on ? sights.get(key) : undefined,
+    got = had && had.revision >= n.revision ? had.sees : null,
+    // The number is that of the list beside it.
+    count = got ? got.length : m.sees;
+  const press = () => {
+    if (!open.delete(id)) open.add(id);
+    // With nobody in the list the button goes too, so a keyboard goes back to the one that has opened all of this.
+    if (on && !count) state.focusNext = `more-${key}`;
+    draw();
+    if (!on) void refresh();
+  };
+  const said = count ? plural(count, "machine", "machines") : "Nobody. No rule lets it reach another machine, or another one reach it";
+  // Whoever has it open keeps the button, also when the last one goes.
+  if (!count && !on) return <>{said}</>;
+  return (
+    <div className="stack">
+      <span className="row">
+        {said}
+        <Button onPress={press} id={id} className="small" about={`${on ? "the list of " : ""}machines ${whoIs(m)} sees`} expanded={on}>
+          {on ? "Close" : "Show which"}
+        </Button>
+      </span>
+      {on && !got && <p className="soft">{state.problem ? "The list appears when the node answers again." : "Asking for the list…"}</p>}
+      {got && got.length > 0 && (
+        <ul className="stack">
+          {got.slice(0, SHOWN).map(x => (
+            <li key={x.address}>
+              {seen(x.name) ? <Named>{x.name}</Named> : <Code>{x.address}</Code>}
+              <span className="soft">
+                {x.rule ? (
+                  <>
+                    {x.sends ? ", because of " : ", which may reach it because of "}
+                    <Code>{x.rule}</Code>
+                  </>
+                ) : (
+                  ", because no rule stops it"
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {got && got.length > SHOWN && <span className="hint">{`And ${got.length - SHOWN} more`}</span>}
+    </div>
+  );
+}
+
 /** What is known of a member and what can be done with it, in a row of its own below it. */
 function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
   const id = `more-${n.id}-${m.address}`,
@@ -334,6 +389,11 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
               <When at={m.creationTime} />
             </Fact>
           )}
+          {n.hides && m.sees !== undefined && (
+            <Fact name="Sees">
+              <SeesPart n={n} m={m} />
+            </Fact>
+          )}
           {says(m) && <Fact name="Says about itself">{says(m)}</Fact>}
           {oldFor(m) && <Fact name="Needs an update">{oldFor(m)}</Fact>}
           {m.invitedBy && (
@@ -356,6 +416,7 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
           )}
           {!!m.until && <Fact name="Member until">{untilWords(m.until)}</Fact>}
           {!mayChange() && m.activeBridge && <Fact name="Bridge">It may bring in machines behind it</Fact>}
+          {!mayChange() && m.whole && <Fact name="Can take over">{m.canTakeOver ? "It has the whole list of members" : "Not yet. It gets the whole list of members as soon as it is there"}</Fact>}
           {!mayChange() && m.description && (
             <Fact name="Note">
               <p className="lines">{clean(m.description, 500, true)}</p>
@@ -424,6 +485,16 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
               save={on => ask<Member>("POST", path, { activeBridge: on })}
               done={on => (on ? `${who} is a bridge now.` : `${who} is no bridge any more.`)}
             />
+            {n.hides && "whole" in m && m.address !== status().address && (
+              <Tick
+                id={`whole-${n.id}-${m.address}`}
+                label="Can take over the network"
+                hint="It gets the whole list of members, also of those that it has nothing to do with. Whoever is to be the controller one day needs that before the day comes."
+                on={!!m.whole}
+                save={on => ask<Member>("POST", path, { whole: on })}
+                done={on => (on ? `${who} gets the whole list of members now.` : `${who} gets only its own part of the list now.`)}
+              />
+            )}
             <GroupTicks n={n} m={m} />
             <div className="row">
               {swapButton}
@@ -548,6 +619,7 @@ const MemberRow = memo(function MemberRow({ m, net, subnet, edits, shown, kind, 
         </span>
       )}
       {m.activeBridge && <p className="soft">Bridge</p>}
+      {m.whole && <p className="soft">{m.canTakeOver ? "Can take over" : "Gets the whole list"}</p>}
       {!!m.until && <p className="soft m-until">{`Until ${untilWords(m.until)}`}</p>}
     </td>
     <td role="cell" className="m-at">

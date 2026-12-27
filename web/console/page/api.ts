@@ -67,6 +67,8 @@ export interface Joined {
   allowDNS: boolean;
   askLinks?: boolean;
   tellsLinks?: boolean;
+  /** It hides its members, so `members` counts only this machine, those that it may reach and those that may reach it. */
+  hides?: boolean;
 }
 
 export interface Ticket { id: string; name: string; once: boolean; until: number; used: number; by: string }
@@ -91,6 +93,8 @@ export interface Network {
   enableBroadcast: boolean;
   askLinks?: boolean;
   limitHours?: number;
+  /** A machine sees only those that the rules let it reach, or be reached by. */
+  hides?: boolean;
   strangerHours?: number;
   approvalInRush?: boolean;
   approvalSince?: number;
@@ -109,8 +113,8 @@ export interface Network {
   notFollowed?: number;
   rival?: { signed: number; known: boolean; changes: string[] } | null;
   copiedAt?: number;
-  /** Who was put out, while a member has not said that it knows. */
-  putOut?: { address: string; name: string; revision: number; time: number; notHeard: number }[];
+  /** Who was put out, while a member has not said that it knows. Where members are hidden it says which ones. */
+  putOut?: { address: string; name: string; revision: number; time: number; notHeard: number; missedBy?: string[] }[];
 }
 
 export interface Member {
@@ -142,10 +146,20 @@ export interface Member {
   notFollowed?: boolean;
   /** The first revision of the network that it may not know, or 0. It may still talk to whoever was put out in that one or later. */
   mayMiss?: number;
+  /** It gets the whole list of members, whatever it may reach, so that it can take over one day, and it has said that it has it, so it could now. */
+  whole?: boolean;
+  canTakeOver?: boolean;
+  /** How many others it sees, where members are hidden. */
+  sees?: number;
   groups?: string[];
   tooOldFor?: string[];
   cutOff?: boolean;
 }
+
+/** Whom a machine sees in a revision of its network, where members are hidden. */
+export interface Sight { revision: number; sees: Seen[] }
+/** Another machine that one sees: by which rule, and whether that is about what this one sends. */
+export interface Seen { address: string; name: string; rule: string; sends: boolean }
 
 export interface Said { path: Reach; reason: string; latency: number | null; asked: number; lost: number }
 export interface Pair { members: [string, string]; names: [string, string]; path: Reach; says: (Said | null)[] }

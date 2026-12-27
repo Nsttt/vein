@@ -5,7 +5,7 @@ import type { Network } from "../../api";
 import { Button } from "../../parts";
 import { drafts, draw, errors, labels, open, say, state } from "../../state";
 
-export type Setting = "name" | "who" | "rules" | "groups" | "routes" | "names" | "range" | "broadcasts" | "connections" | "limit" | "lost" | "log";
+export type Setting = "name" | "who" | "rules" | "groups" | "hide" | "routes" | "names" | "range" | "broadcasts" | "connections" | "limit" | "lost" | "log";
 
 /** What stands in `open` for a row whose form is open. */
 export const rowOf = (what: Setting, n: Network) => (what === "log" ? `log-${n.id}` : `set-${what}-${n.id}`);

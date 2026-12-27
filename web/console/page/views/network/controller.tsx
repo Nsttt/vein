@@ -9,14 +9,22 @@ import { OnNode } from "./add";
 import { Line, Row, ToSetting } from "./row";
 
 /** Who may give the network another controller. Without a key for that, a stolen or lost controller is the end of it. */
-export function LostRow({ n }: { n: Network }) {
+export function LostRow({ n, list }: { n: Network; list: Member[] }) {
   if (!("handoverKey" in n)) return null;
-  const sudo = state.system === "windows" ? "" : "sudo ";
+  const sudo = state.system === "windows" ? "" : "sudo ",
+    // Whoever takes over needs the whole list, and where members are hidden each has only a part.
+    nobody = n.hides && !list.some(m => m.canTakeOver),
+    chosen = list.find(m => m.whole);
   const now = n.handoverKey ? (
     <>
       <span>There is a handover key</span>
       <Copied text={n.handoverKey} what="handover key" />
       {!!n.handovers && <p className="hint">{`Handed over ${n.handovers === 1 ? "once" : `${n.handovers} times`}`}</p>}
+      {nobody && (
+        <p className="hint">
+          {chosen ? `${whoIs(chosen)} gets the whole list of members as soon as it is there. Until then none could take over.` : "No member has the whole list of members, so none could take over."}
+        </p>
+      )}
     </>
   ) : (
     <>
@@ -34,7 +42,10 @@ export function LostRow({ n }: { n: Network }) {
       <p className="soft">A handover key gives the network another controller, also when this one is stolen. The ID of the network stays, and members follow by themselves.</p>
       {n.handoverKey ? (
         <div className="stack">
-          <p>To use it, pick a member that is to be the controller, and run this there. It says how to go on:</p>
+          {nobody && !chosen && (
+            <p>A member of this network knows only of those that it sees, and whoever takes over has to know all. Choose one before you need it, under “More” in the list of members.</p>
+          )}
+          <p>{`To use it, pick a member that ${n.hides ? "has the whole list" : "is to be the controller"}, and run this there. It says how to go on:`}</p>
           <Command id={`copy-take-${n.id}`} text={`${sudo}vein net take ${n.id}`} />
         </div>
       ) : (
@@ -86,7 +97,9 @@ export function RivalPart({ n }: { n: Network }) {
         </>
       )}
       {n.rival.known && !n.rival.changes.length && <p>It says the same as this one has.</p>}
-      {!n.rival.known && <p>No member has said yet what is in it. That takes a minute after one of them is on.</p>}
+      {!n.rival.known && (
+        <p>{n.hides ? "Only a member that has the whole list can say what is in it, and none has done so yet." : "No member has said yet what is in it. That takes a minute after one of them is on."}</p>
+      )}
       {!isAdmin() ? (
         <p>Only an admin of all networks can go on here.</p>
       ) : (
@@ -149,8 +162,8 @@ const SOON = 15000;
 /** Who was put out, and the machines that may still talk to it: they have not said that they know. Only the last three, since whoever missed an earlier one has
  * missed those as well. */
 export function PutOutPart({ n, list }: { n: Network; list: Member[] | null }) {
-  const late = (o: { revision: number; time: number }) =>
-    (list || []).filter(m => m.mayMiss && m.mayMiss <= o.revision && (!m.online || status().clock - o.time > SOON));
+  const late = (o: { revision: number; time: number; missedBy?: string[] }) =>
+    (list || []).filter(m => (o.missedBy ? o.missedBy.includes(m.address) : m.mayMiss && m.mayMiss <= o.revision) && (!m.online || status().clock - o.time > SOON));
   const rows = (n.putOut || []).map(o => ({ o, by: late(o) })).filter(r => r.by.length).slice(-3).reverse();
   if (!rows.length) return null;
   // One whose key was replaced has the name of the machine that has its place now.
