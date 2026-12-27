@@ -24,7 +24,7 @@ It runs on Linux, macOS and Windows, and [as an app on Android](docs/ANDROID.md)
 
 ## Install
 
-The packages of the first release are on their way. Until then you [build them](#build) with one command for each system. Each package starts a
+Each [release](https://github.com/Nsttt/vein/releases) has the packages, and you can [build them](#build) with one command for each system. Each package starts a
 service that comes back after a restart.
 
 | | install | remove, and keep the machine's identity | remove everything |
