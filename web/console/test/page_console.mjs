@@ -1408,6 +1408,8 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     m.state.problems = [`Network cameras (${n.id}) has asked for approval by itself since then`, "Another problem"];
     await v.sees("This network began to ask for approval by itself 3 min ago.");
     await v.sees("One machine waits for approval");
+    // The menu counts it, together with the two of the office.
+    await v.sees("3 waiting");
     await v.sees("By approval for now");
     await v.sees("Another problem");
     await v.lacks("by itself since then");
