@@ -1,7 +1,7 @@
 # Certificates: why a network's config comes in pieces, and what comes next
 
 [SPEC.md](SPEC.md#4-networks) has the format, byte by byte. This is about the reasons, about how to add something, about how a network
-gets another controller, how members pass its config on, how to replace a controller, and about a step that is not built yet.
+gets another controller, how members pass its config on, how to replace a controller, and about the next step, which is not built yet.
 
 Up to config version 2 the controller signed one file with the settings and every member in it. Version 3 cuts that file into pieces: a
 **charter** with the settings, a **certificate** for each member, and a **head** that says which of them count now. Everybody still holds all
@@ -311,20 +311,53 @@ If the old one changes something before any member has asked it, its revision is
 
 A member that claims a higher revision and does not show the head is asked five times in each session. After that the controller answers it as it always did.
 
-## Later: networks where members do not hold everything
+## Next: a member gets its part of the list
 
-For more than 1024 members, or for members that should not see each other. It waits [until somebody needs it](adr/0002-every-member-has-the-full-list.md). A member then shows its certificate when it opens a session,
-and has to prove with that alone that it belongs. A signature on each certificate does not do: one that a quantum computer cannot forge has 17 KB. The head could have the hash of a tree of all certificates instead
-of one list, and then a member shows its own one with the few hashes that lead up to it.
+This is [decided](adr/0007-each-member-gets-its-part-of-the-list.md) and not built yet. A network can then **hide** its members from each other. Each gets the certificates of those that the rules let it
+talk to, and of nobody else. All other networks stay as they are.
 
-This needs a design of its own. It has to answer:
+**Who sees whom** follows from the rules. Two members see each other if a rule lets one of them send the other something, whatever that is, and in either direction. A rule that names a range counts for whoever
+has an address in it, is the `via` of a route into it, or bridges. A rule that names nobody, such as `accept icmp`, counts for everybody, and so everybody sees everybody. That is easy to overlook, so the
+page and the commands have to say whom a machine sees, and by which rule.
 
-- Who says which member has an IP address while the controller is off?
-- How does a member learn that somebody was put out, when it does not hold the list? Here a list of revoked certificates is needed.
-- Nodes would have to answer handshakes of strangers, which they refuse today. What does that cost under attack?
-- Who gets a broadcast? #12 has a part of the answer.
+**There is one signature, as before.** `members_hash` in the head becomes the root of a tree of hashes with a leaf for each member, and the leaf stands for the list of certificates that this member gets.
+With its part a member gets the hashes that lead from its leaf to the root: 32 bytes for each doubling of the network, so 448 bytes with 10,000 members. Random bytes in each leaf keep others from trying out who
+is in it.
 
-A network would say in its charter that it is of this kind, in a field that must be known. All others stay as they are.
+**A member whose part is the same goes on with it.** Every change makes another root, and the hashes that a member got lead to the root before. So it keeps its part together with the head that it came under, and that
+stays good until the controller says otherwise. Asked for news, the controller answers a member with the last head that means something new to it, and not with the newest one.
+
+Four questions were open for as long as we thought that a member would have to look for others when it needs them. When it has everybody that it may talk to, they are easy:
+
+- **Who says which member has an IP address while the controller is off?** The member itself, as today. An address from the range of the network that is on nobody it sees is refused, since it may belong to
+  somebody who is hidden.
+- **How does a member learn that somebody was put out?** The controller tells those who saw that one. Other members tell it as well: each certificate has a random number, and the numbers of those that count no
+  more are on a short list under the head, which everybody gets and passes on. A number says nothing to whoever never saw that certificate. Those who did not see it get that list
+  within an hour, each at a moment of its own, with the head that it is under. Their part stays what it is.
+- **Do nodes have to answer the handshakes of strangers?** No. Whoever is not on the list of a member gets no answer from it. So nobody learns where a machine is on the internet that is hidden from them.
+- **Who gets a broadcast?** Those that the sender sees, if the rules let it pass.
+
+**What a change costs** then depends on how many see the member that changed. This is worked out with the real hashes and signatures, and not measured in a network, for 10,000 members of which 100 are servers. The others
+may talk to servers only:
+
+| | one list for everybody | a part for each |
+|---|---|---|
+| what a laptop fetches at first | 1757 KB | 35 KB |
+| who has to hear when a laptop changes | 10,000 | 101 |
+| what the controller sends for that | 175 MB | 1.8 MB |
+| what it sends when a server changes | 175 MB | 179 MB |
+| what it sends to the others within the next hour, if somebody was put out | nothing more | 171 MB for one signed head each, and 0.16 MB for each number on the list |
+
+**What gets worse:**
+
+- Members can still pass on the settings, the rules and who was put out. A new member, or a new certificate, has to wait until the controller can be reached.
+- Whoever takes over with a [handover](#another-controller-for-a-network) makes the network out of what it has, so that has to be a member with the whole list. To have it is a right which the operator gives, and which the
+  page shows. It is there for a takeover and for nothing else: such a member talks to those that the rules allow, and answers no handshake of anybody else on its list. If there is neither such a member nor a
+  [copy](#replace-a-controller), nobody can take over.
+- Everybody can still read the rules and the names of the groups.
+
+It comes in three steps, each of use by itself. First the controller says who has not heard yet that somebody was put out. Then members get their part, with the limit of 1024 as it is. Then that limit goes, once a
+network of 10,000 has been tried.
 
 ## What this does not change
 
