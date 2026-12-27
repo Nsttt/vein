@@ -140,7 +140,7 @@ priv fn why_of(code: u8) -> Obstacle {
     }
 }
 
-/// Appends a NET_REPORT with the first [[MAX_LINKS]] of `links`, for a node whose HELLO has FIELD_REPORTS. `total` is how many there are.
+/// Appends a NET_REPORT with the first [[MAX_LINKS]] of `links`. `total` is how many there are.
 pub fn put_links_report(mut out: std.bytes.Bytes, net: NetId, total: u64, links: [Link]) {
     let count = std.num.min(links.len(), MAX_LINKS)
     let len = 12 + FIELD_HEAD + 2 + count * LINK_LEN
