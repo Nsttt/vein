@@ -74,6 +74,7 @@ static class Words {
     static List<Entry> Inside(Network n, IDeeds d) {
         var menu = new List<Entry> { new Entry { Text = Label(n.Line) } };
         Say(menu, n.Help);
+        if (n.On is bool now) { menu.Add(Entry.Line); menu.Add(new Entry { Text = "&On", Ticked = now, Do = () => d.Set(n, "on", !now) }); }
         if (n.Addresses.Count > 0) menu.Add(Entry.Line);
         foreach (var a in n.Addresses) menu.Add(new Entry { Text = "Copy " + Label(a), Do = () => d.Copy(a) });
         menu.Add(Entry.Line);

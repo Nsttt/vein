@@ -52,7 +52,7 @@ static class Checks {
                 var v = On(Net("home", "off", "Off", "Nothing is sent, and nobody on it sees this machine. It keeps its settings.").Replace("\"on\":true", "\"on\":false").Replace("\"10.77.0.2\",\"fd00::1\"", ""));
                 var menu = Words.Menu(v, false, d);
                 Same("menu", menu[2].Text, "home: Off");
-                Same("inside", Texts(menu[2].Inside), "Off .\nNothing is sent, and nobody on it sees this machine. It keeps its .\nsettings. .\n-\n&On\n-\n" + settings);
+                Same("inside", Texts(menu[2].Inside), "Off .\nNothing is sent, and nobody on it sees this machine. It keeps .\nits settings. .\n-\n&On\n-\n" + settings);
                 menu[2].Inside.Find(e => e.Text == "&On").Do();
                 Same("deeds", string.Join(";", d.Done), "set 0123456789abcdefgh00 on True");
                 // Whoever turned it off knows, so the icon asks for nothing.

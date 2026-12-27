@@ -26,6 +26,8 @@ struct Status: Decodable {
         var id = "", name = "", state = "", line = "", help = ""
         var addresses: [String] = []
         var settings: [String: Bool] = [:]
+        /// Whether the user has it on here, or nil from a `vein` that cannot turn a network off.
+        var on: Bool?
 
         nonisolated init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Key.self)
@@ -35,6 +37,7 @@ struct Status: Decodable {
             line = try c.text("line")
             help = try c.text("help")
             addresses = try c.decodeIfPresent([String].self, forKey: "addresses") ?? []
+            on = try c.decodeIfPresent(Bool.self, forKey: "on")
             for s in Setting.all { settings[s.name] = try c.decodeIfPresent(Bool.self, forKey: Key(stringValue: s.name)) ?? false }
         }
     }

@@ -94,6 +94,7 @@ extension App {
     private func entries(of n: Status.Network) -> [Entry] {
         var list = [Entry.headline(plain(n.line, 80))] + Entry.note(n.help)
         list.append(.line)
+        if let on = n.on { list += [Entry(title: "On", checked: on, run: { self.turn(n, on: !on) }), .line] }
         for a in n.addresses { list.append(Entry(title: "Copy \(plain(a, 60))", run: { putOnClipboard(a) })) }
         if !n.addresses.isEmpty { list.append(.line) }
         for s in Setting.all {

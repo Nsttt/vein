@@ -24,8 +24,12 @@ It starts when you log in. If you have quit it, or cannot see the icon, open *Ve
 ## What is in the menu
 
 - **How it is.** Connected or not, and what to do if not.
-- **Each network,** with its state and your address in it. In its own menu you can copy the addresses, leave the network, and say what
-  it may do to this machine:
+- **Each network,** with its state and your address in it. In its own menu you can turn it off and on, copy the
+  addresses, leave the network, and say what it may do to this machine. *On* has a check mark while the network is on. Without it the network says
+  *Off*: nothing is sent, and nobody on it sees this machine. It keeps its settings, so you can turn it on again at any time. An invite to it turns it on, too.
+  On Linux, *On* is also in the window, at the top of each network.
+
+  What a network may do:
 
   | | |
   |---|---|
@@ -35,7 +39,7 @@ It starts when you log in. If you have quit it, or cannot see the icon, open *Ve
   | Look up names of the network | names that end in the domain of the network then lead to its members, or to what its name server says if it has one |
   | Prefer this network for games | only on Windows. For games that do not list the others: what they send to everybody then goes to this network, and no more to your LAN. One network at a time |
 
-  These count for the whole machine, so for everybody who uses it.
+  These count for the whole machine, so for everybody who uses it. So does turning a network off.
 - **Members that are reached through a heart,** which is slower, while this machine talks to them. The entry opens to the reason, and what
   would help. `vein path NAME` also lists where it looked for a direct path.
 - **Wake a machine,** once an administrator of this one has saved some: `sudo vein wake save desktop 02:11:22:33:44:55 via MEMBER`. MEMBER is another machine

@@ -198,13 +198,16 @@ class App(Gtk.Application):
         for i, part in enumerate(lines(n.help)):
             yield Item(f"{n.id} help {i}", part)
         yield Item(f"{n.id} line 1")
+        # The number of the entry says which way it goes, so a second click on an old menu does not turn it back.
+        if n.on is not None:
+            yield Item(f"{n.id} on {n.on}", "On", lambda: self.change(n, "on", not n.on), checked=n.on)
+            yield Item(f"{n.id} line on")
         for a in n.addresses:
             yield Item(f"{n.id} copy {a}", f"Copy {a}", lambda a=a: self.copy(f"This machine in {n.name}", a))
         if n.addresses:
             yield Item(f"{n.id} line 2")
         for setting, text in windows.SETTINGS:
             on = n.settings[setting]
-            # The number of the entry says which way it goes, so a second click on an old menu does not turn it back.
             yield Item(f"{n.id} {setting} {on}", text, lambda setting=setting, on=on: self.change(n, setting, not on), checked=on)
         yield Item(f"{n.id} line 3")
         yield Item(f"{n.id} leave", "Leave…", lambda: self.leave(n))
@@ -254,7 +257,7 @@ class App(Gtk.Application):
         self.show(window)
 
     def change(self, network, setting, on, undo=lambda: None):
-        """Changes one of the four settings. `undo` puts back a mark that was set already."""
+        """Changes one of the four settings, or `on`: whether the network is on here. `undo` puts back a mark that was set already."""
         def ended(why):
             if why:
                 undo()

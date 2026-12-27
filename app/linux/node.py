@@ -37,6 +37,8 @@ class Network:
     help: str
     addresses: tuple
     settings: dict = field(hash=False)
+    # Whether the user has it on here, or None from a `vein` that cannot turn a network off.
+    on: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -83,6 +85,7 @@ def read_state(line):
                 id=clean(n["id"]), name=clean(n.get("name"), 40) or clean(n["id"]), state=n.get("state", "wait"), line=clean(n.get("line")),
                 help=clean(n.get("help")), addresses=tuple(texts(n.get("addresses"))),
                 settings={s: n.get(s) is True for s in ("allowManaged", "allowGlobal", "allowDefault", "allowDNS")},
+                on=n["on"] if isinstance(n.get("on"), bool) else None,
             )
             for n in said.get("networks", [])
         ]

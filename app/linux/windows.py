@@ -1,6 +1,6 @@
 """The windows of the app. Everything the menu in the tray does is here too, since many desktops have no tray."""
 
-from gi.repository import Gdk, Gio, GLib, Gtk, Pango
+from gi.repository import Gdk, Gio, GLib, GObject, Gtk, Pango
 
 # The four settings, in the words of the guide. The first is on after joining.
 SETTINGS = (
@@ -273,6 +273,10 @@ class Card(Gtk.Frame):
         # A long name breaks, and this does not.
         self.line.set_wrap(False)
         self.help = label("", "dim-label", selectable=True)
+        self.on = Gtk.CheckButton(label="On", halign=Gtk.Align.START)
+        # The text on it would go first.
+        self.on.reset_relation(Gtk.AccessibleRelation.LABELLED_BY)
+        self.on.connect("toggled", self.toggled, "on")
         self.places = box()
         self.boxes = {}
         rights = box()
@@ -288,8 +292,10 @@ class Card(Gtk.Frame):
         self.leave = button("Leave…", lambda: app.leave(self.network), name=f"Leave {network.name}…")
         self.leave.set_halign(Gtk.Align.END)
         self.rights = Gtk.Expander(label="What it may do to this machine", child=margins(rights, 6))
+        # GTK takes the child out of the window while it is closed, but the Tab key still asks it for the focus, with a complaint in the log.
+        self.rights.bind_property("expanded", rights, "visible", GObject.BindingFlags.SYNC_CREATE)
         self.rights.update_property([Gtk.AccessibleProperty.LABEL], [self.rights.get_label()])
-        self.set_child(margins(box(box(self.name, self.line, across=True, gap=12), self.help, self.places, self.rights, self.leave, gap=8), 12))
+        self.set_child(margins(box(box(self.name, self.line, across=True, gap=12), self.help, self.on, self.places, self.rights, self.leave, gap=8), 12))
         self.update(network)
 
     def update(self, network):
@@ -299,6 +305,8 @@ class Card(Gtk.Frame):
         self.line.set_label(network.line)
         self.help.set_label(network.help)
         self.help.set_visible(bool(network.help))
+        self.on.set_visible(network.on is not None)
+        self.on.update_property([Gtk.AccessibleProperty.LABEL], [f"{network.name}: On"])
         self.id.set_label(f"The ID of this network is {network.id}.")
         self.leave.update_property([Gtk.AccessibleProperty.LABEL], [f"Leave {network.name}…"])
         self.sync()
@@ -311,6 +319,7 @@ class Card(Gtk.Frame):
     def sync(self):
         """Sets the marks to what the node says."""
         self.quiet = True
+        self.on.set_active(bool(self.network.on))
         for setting, check in self.boxes.items():
             check.set_active(self.network.settings[setting])
         self.quiet = False
