@@ -77,6 +77,30 @@ test "the list of members says what a machine calls itself, and a claim does no 
     assert members_text([MemberView { claimed_name: "anna", ..m.clone() }], 0).lines()[1].starts_with("a              anna        -   no")
 }
 
+test "it says who may still talk to somebody that was put out, and what helps against that" {
+    let h = HostedView { id: "n", nwid: "n", name: "lab", private: true, subnet: "", mtu: 1320, revision: 9, rules: [], routes: [], dns: DnsView {}, enable_broadcast: true, authorized_members: 0, waiting_members: 0, total_members: 0 }
+    let ms: u64 = 1_800_000_000_000
+    let m = MemberView { id: "a", address: "a", nwid: "n", identity: "", name: "", authorized: true, active_bridge: false, ip_assignments: [], creation_time: 0, may_miss: 8 }
+    let out = PutOutView { address: "x", name: "laptop", revision: 8, time: ms - 300_000, not_heard: 1 }
+    let nas = MemberView { name: "nas", last_seen: ms - 3 * 86_400_000, ..m.clone() }
+    let one = HostedView { put_out: [out.clone()], ..h.clone() }
+    assert unheard_note(h, [nas.clone()], ms) == ""
+    assert unheard_note(one, [nas.clone()], ms) ==
+        "\nlaptop (x) was put out 5 min ago. One member has not said yet that it knows, and may still talk to it: nas (last seen 3 days ago).\nMachines that hear nothing for long can stop by themselves: vein net limit n 7d\n"
+    // With a limit they do already.
+    assert unheard_note(HostedView { limit_hours: 168, ..one.clone() }, [nas.clone()], ms).ends_with("ago).\n")
+    // Not whoever knows, or knows of this one and not of what came later.
+    let others: Vec<MemberView> = [MemberView { may_miss: 0, ..m.clone() }, MemberView { may_miss: 9, ..m.clone() }]
+    assert unheard_note(one, others, ms) == "" && unheard_note(one, [m.clone()], ms).contains(": a (last seen never).")
+    assert unheard_text(one, one.put_out, [MemberView { may_miss: 1, online: true, last_seen: ms - 9000, ..m.clone() }, nas.clone()], ms).contains("2 members have not said yet that they know, and may still talk to it: a (last seen 0 min ago), nas (last seen 3 days ago).\n")
+    let many: Vec<MemberView> = [MemberView { address: "m$k", ..m.clone() } for k in 0..7u64]
+    assert unheard_text(one, one.put_out, many, ms).contains("m4 (last seen never), 2 more.\n")
+    // Two who are out, one of them without a name, and a name that would do something to the terminal.
+    let two = HostedView { put_out: [PutOutView { name: "a\x1b[2Jb", ..out.clone() }, PutOutView { address: "y", name: "", ..out.clone() }], ..h.clone() }
+    let text = unheard_note(two, [nas.clone()], ms)
+    assert text.lines().len() == 4 && text.contains("\na?[2Jb (x) was") && text.contains("\ny was put out")
+}
+
 test "below the members it says who was turned away from an open network" {
     let h = HostedView { id: "n", nwid: "n", name: "lab", private: false, subnet: "", mtu: 1320, revision: 1, rules: [], routes: [], dns: DnsView {}, enable_broadcast: true, authorized_members: 0, waiting_members: 0, total_members: 0 }
     let ms: u64 = 1_800_000_000_000

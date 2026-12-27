@@ -979,6 +979,65 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await m.close();
   });
 
+  side("console: whoever may still talk to a machine that was put out is named, until it says that it knows", async () => {
+    const m = await startMock(), n = m.state.networks[0], at = name => n.members.find(x => x.name === name), day = 86400000;
+    // All are there but one.
+    for (const x of n.members) if (x.authorized) x.on = true;
+    const yard = Object.assign(at("camera yard"), { on: false, lastSeen: Date.now() - 3 * day });
+    m.state.peers.delete(yard.address);
+    const v = await visit(m, `/console/hosted/${n.id}`);
+    await signIn(v, "admin");
+    await v.people();
+    await v.lacks("may still talk to it");
+    await v.click("More about laptop of Ada");
+    await v.click("Put out laptop of Ada");
+    await v.click("Put it out");
+    await until("it is out", () => !at("laptop of Ada").authorized);
+    await v.sees("laptop of Ada is out, but one machine may still talk to it: camera yard (last seen 3 days ago).");
+    await look(v, "console-put-out");
+    // What would end that by itself, unless the network does it already.
+    await v.sees("A machine that hears nothing for long can leave the network by itself: that is in the settings.");
+    n.limitHours = 168; n.revision++;
+    await v.lacks("A machine that hears nothing for long");
+    // Another one goes that has no name. Whoever missed both is named for both, the last one first.
+    const plain = n.members.find(x => x.authorized && !x.name);
+    plain.authorized = false; n.revision++; n.putOut.push({ address: plain.address, name: "", revision: n.revision, time: Date.now() });
+    await v.sees(`${plain.address} is out, but one machine may still talk to it: camera yard`);
+    assert.deepEqual(await v.eval("[...document.querySelectorAll('.notice strong')].map(e => e.textContent.split(' is out')[0])"), [plain.address, "laptop of Ada"]);
+    // One that is there hears it in a moment, so nobody has to read that it has not. One that stays silent for longer is named.
+    const phone = Object.assign(at("phone of Grace"), { mute: true, has: 1 });
+    n.revision++;
+    await sleep(2500);
+    await v.lacks("phone of Grace (last seen");
+    for (const o of n.putOut) o.time -= 60000;
+    n.revision++;
+    await v.sees("but 2 machines may still talk to it: camera yard (last seen 3 days ago), phone of Grace (last seen");
+    // Both say that they know.
+    delete phone.mute; yard.on = true; n.revision++;
+    await v.lacks("may still talk to it");
+    // A key that was replaced: the machine has the name of the one that has its place, so its address says which of the two it is.
+    yard.on = false; yard.has = n.revision;
+    const key = at("print server").address, next = n.members.find(x => !x.authorized && !x.ignored && !x.ip);
+    assert.equal(await v.eval(`fetch("/api/controller/network/${n.id}/member/${key}", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"replacedBy":"${next.address}"}' }).then(r => r.status)`), 200);
+    await v.sees(`print server (${key}) is out, but one machine may still talk to it: camera yard`);
+    await m.close();
+    // A viewer reads it, and cannot set a limit. An older node does not say it.
+    const o = await startMock({}), w = o.state.networks[0], u = await visit(o, `/console/hosted/${w.id}`), off = w.members.find(x => x.authorized && x.name && !x.on);
+    w.members[0].authorized = false; w.revision++; w.putOut.push({ address: w.members[0].address, name: "nas", revision: w.revision, time: Date.now() });
+    await signIn(u, "viewer");
+    await u.sees("nas is out, but");
+    await u.sees(off.name);
+    await u.lacks("can leave the network by itself");
+    await o.close();
+    const x = await startMock({ old: true, access: "full" }), y = await visit(x, "/console/");
+    x.state.networks[0].members[0].authorized = false; x.state.networks[0].revision++;
+    await signIn(y, "admin");
+    await y.click("office");
+    await y.people();
+    await y.lacks("may still talk to it");
+    await x.close();
+  });
+
   side("console: what is typed while a save is still on its way back is kept, also when it is what was there before", async () => {
     const m = await startMock(), n = m.state.networks[0], v = await visit(m, `/console/hosted/${n.id}`), nas = n.members.find(x => x.name === "nas"), id = `owner-${n.id}-${nas.address}`;
     nas.owner = "ada"; n.revision++;

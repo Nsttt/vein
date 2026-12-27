@@ -88,9 +88,12 @@ sleep 5
 lists() { vein_in "$1" peers | grep -q "$2"; } # NAME ADDRESS
 check "bob still knows alice" lists bob "$ALICE"
 START=$(seconds)
-check "the controller removes her" vein_in ctl net deny "$NET" "$ALICE"
+# The controller cannot know that he does, so it names him.
+check "the controller removes her, and says that bob has not told it that he knows" eval 'vein_in ctl net deny "$NET" "$ALICE" | grep -q "alice ($ALICE) was put out .* may still talk to it: bob (last seen"'
 check "bob hears of it from erin" wait_for 10 fails lists bob "$ALICE"
 echo "      $(since "$START") s after the command"
+awaited() { vein_in ctl net members "$NET" | grep -q "alice ($ALICE) was put out .*: bob (last seen"; }
+check "he cannot tell it so" awaited
 check "she still has the interface" has_interface alice
 refute "and bob does not answer her" pings alice 10.77.0.2
 crash bob; node bob --heart "$HEART" --heart "$HEART2"
@@ -108,4 +111,6 @@ check "the controller lets frank in" vein_in ctl net allow "$NET" "$(address_of 
 check "bob lets him in too, though he cannot reach the controller" wait_for 20 in_ns frank ping -c1 -W1 10.77.0.2
 echo "      $(since "$START") s after the command"
 refute "nor can he now" eval 'in_ns bob ping -c1 -W1 198.51.100.2 || in_ns bob ping -c1 -W1 198.51.100.1'
+unstrand gw2
+check "once he can, it does not wait for him any more" wait_for 90 fails awaited
 complete

@@ -86,16 +86,21 @@ const sharesName = (n, m, name) => n.members.some(x => x !== m && x.authorized &
 
 function addNetwork(state, name, subnet, more = {}) {
   const made = state.made++, id = `${state.address}00${LETTERS[made >> 5]}${LETTERS[made & 31]}`;
-  const n = { id, name, description: "", subnet, range: cidr(subnet), private: true, mtu: 1320, enableBroadcast: true, askLinks: false, limitHours: 0, strangerHours: 720, routes: [], dns: state.old ? { domain: "", servers: [] } : { domain: `${dnsLabel(name)}.internal`, servers: [OWN_DNS] }, rules: [], creationTime: Date.now(), revision: 1, members: [], ...more };
+  const n = { id, name, description: "", subnet, range: cidr(subnet), private: true, mtu: 1320, enableBroadcast: true, askLinks: false, limitHours: 0, strangerHours: 720, routes: [], dns: state.old ? { domain: "", servers: [] } : { domain: `${dnsLabel(name)}.internal`, servers: [OWN_DNS] }, rules: [], creationTime: Date.now(), revision: 1, members: [], putOut: [], ...more };
   state.networks.push(n);
   return n;
 }
 
 function addMember(state, n, more = {}) {
-  const m = { address: state.word(16), identity: state.word(52), name: "", description: "", authorized: false, ignored: false, stranger: false, expected: false, activeBridge: false, ip: 0, creationTime: Date.now(), lastSeen: 0, on: false, physicalAddress: "", claimedName: "", claimedSystem: "", claimedVersion: "", ...more };
+  const m = { address: state.word(16), identity: state.word(52), name: "", description: "", authorized: false, ignored: false, stranger: false, expected: false, activeBridge: false, ip: 0, creationTime: Date.now(), lastSeen: 0, on: false, physicalAddress: "", claimedName: "", claimedSystem: "", claimedVersion: "", has: n.revision, ...more };
   n.members.push(m);
   return m;
 }
+
+/** The first revision that a member may not know, or 0. One that is there says at once that it knows all, unless a test has it say nothing. */
+const mayMiss = (n, m) => !m.authorized || m.expected || (m.on && !m.mute) || m.has >= n.revision ? 0 : m.has + 1;
+/** Whoever was on the network until this revision is written down as out. */
+const noteOut = (n, m) => n.putOut.push({ address: m.address, name: m.name, revision: n.revision, time: Date.now() });
 
 // ---- What the node says ----
 
@@ -125,13 +130,14 @@ function networkView(state, n) {
     id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, gateways: gateways(n), dns: { ...n.dns, builtIn: n.dns.servers.includes(OWN_DNS) }, enableBroadcast: n.enableBroadcast, askLinks: n.askLinks, ...!state.old && { }, limitHours: n.limitHours, strangerHours: n.strangerHours, tickets: (n.tickets || []).filter(t => t.until > Date.now()), turnedAway: n.turnedAway || 0, lastTurnedAway: n.lastTurnedAway || 0, fullShares: n.private ? 0 : n.fullShares || 0, approvalInRush: n.approvalInRush || false, approvalSince: n.approvalSince || 0, creationTime: n.creationTime,
     authorizedMembers: count(m => m.authorized), waitingMembers: count(m => !m.authorized && !m.ip && !m.ignored), totalMembers: n.members.length, newestVersion: n.newestVersion || "0.1.0", behindMembers: count(m => m.authorized && m.behind),
     handoverKey: n.handoverKey || "", handovers: n.handovers || 0, notFollowed: count(m => m.authorized && m.notFollowed), rival: n.rival || null, copiedAt: n.copiedAt || 0,
+    putOut: n.putOut.map(o => ({ ...o, notHeard: count(m => mayMiss(n, m) && mayMiss(n, m) <= o.revision) })).filter(o => o.notHeard && !n.members.some(m => m.authorized && m.address === o.address)),
     invite: state.arteries.length ? `vein1/${n.id}/${state.arteries[0].id}/${state.arteries[0].seeds[0]}/` : state.aorta ? `vein1/${n.id}/aorta/${state.aorta}/` : "",
   };
   // The ID names another controller then, so the invite says which one it is now.
   if (v.handovers && v.invite) v.invite = v.invite.replace(/^vein1/, "vein2") + `${"c".repeat(154)}/`;
   v.groups = (n.groups || []).map(name => ({ name, members: count(m => m.authorized && m.groups?.includes(name)) }));
   v.closed = n.rules.includes("drop");
-  if (state.old) { delete v.groups; delete v.closed; delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.askLinks; delete v.limitHours; delete v.newestVersion; delete v.behindMembers; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.tickets; delete v.approvalInRush; delete v.approvalSince; delete v.strangerHours; delete v.handoverKey; delete v.handovers; delete v.notFollowed; delete v.rival; delete v.copiedAt; delete v.description; delete v.creationTime; }
+  if (state.old) { delete v.putOut; delete v.groups; delete v.closed; delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.askLinks; delete v.limitHours; delete v.newestVersion; delete v.behindMembers; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.tickets; delete v.approvalInRush; delete v.approvalSince; delete v.strangerHours; delete v.handoverKey; delete v.handovers; delete v.notFollowed; delete v.rival; delete v.copiedAt; delete v.description; delete v.creationTime; }
   return v;
 }
 
@@ -139,7 +145,7 @@ function memberView(state, n, m) {
   const v = {
     id: m.address, address: m.address, nwid: n.id, identity: m.identity, name: m.name, description: m.description, authorized: m.authorized, ignored: m.ignored, stranger: m.stranger, expected: m.expected, activeBridge: m.activeBridge,
     ipAssignments: m.ip ? [ipText(m.ip)] : [], ipv6: `fd00:7665:696e::${m.address.slice(0, 4).replace(/[^0-9a-f]/g, "0")}`, creationTime: m.creationTime, lastSeen: m.on ? Date.now() - Date.now() % 60000 : m.lastSeen, online: m.on, physicalAddress: m.on ? m.physicalAddress : "",
-    claimedName: m.claimedName, claimedSystem: m.claimedSystem, claimedVersion: m.claimedVersion, behind: !!m.behind, invitedBy: m.invitedBy || "", owner: m.owner || "", until: m.until || 0, dnsName: "", dnsNameShared: false, usedTwice: m.usedTwice || [], notFollowed: Boolean(m.authorized && m.notFollowed),
+    claimedName: m.claimedName, claimedSystem: m.claimedSystem, claimedVersion: m.claimedVersion, behind: !!m.behind, invitedBy: m.invitedBy || "", owner: m.owner || "", until: m.until || 0, dnsName: "", dnsNameShared: false, usedTwice: m.usedTwice || [], notFollowed: Boolean(m.authorized && m.notFollowed), mayMiss: mayMiss(n, m),
     // One with `old` knows no rules.
     groups: m.groups || [],
     tooOldFor: m.old && n.rules.length ? ["rules"] : [], cutOff: Boolean(m.old && n.rules.length),
@@ -148,7 +154,7 @@ function memberView(state, n, m) {
     v.dnsNameShared = sharesName(n, m, m.name);
     if (!v.dnsNameShared) v.dnsName = `${dnsLabel(m.name)}.${n.dns.domain}`;
   }
-  if (state.old) for (const f of ["description", "ignored", "stranger", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion", "behind", "invitedBy", "owner", "until", "dnsName", "dnsNameShared", "usedTwice", "notFollowed", "tooOldFor", "cutOff", "groups"]) delete v[f];
+  if (state.old) for (const f of ["description", "ignored", "stranger", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion", "behind", "invitedBy", "owner", "until", "dnsName", "dnsNameShared", "usedTwice", "notFollowed", "mayMiss", "tooOldFor", "cutOff", "groups"]) delete v[f];
   return v;
 }
 
@@ -316,11 +322,12 @@ function replaceMember(state, n, address, b) {
   if (!/^[0-9a-hjkmnp-tv-z]{16}$/.test(b.replacedBy)) refuse(400, `"${b.replacedBy}" is not a node address`);
   if (!m || !(m.authorized || m.ip)) refuse(404, "no such member: it has to ask to join first");
   if (next?.authorized) refuse(409, "that machine is a member with a name and an address of its own: put it out first, or take one that is not on the network");
-  const place = { name: m.name, ip: m.ip, activeBridge: m.activeBridge, description: m.description, owner: m.owner || "", until: m.until || 0, groups: m.groups, authorized: true, ignored: false };
+  const was = { ...m }, place = { name: m.name, ip: m.ip, activeBridge: m.activeBridge, description: m.description, owner: m.owner || "", until: m.until || 0, groups: m.groups, authorized: true, ignored: false };
   if (place.until && place.until <= Date.now()) refuse(409, "the end date of this machine has come already: give it a later one, or none, and let it in with that");
   Object.assign(m, { ip: 0, activeBridge: false, owner: "", until: 0, groups: [], authorized: false, ignored: true, description: `Replaced by ${b.replacedBy}` });
   if (next) Object.assign(next, place); else n.members.push({ ...m, address: b.replacedBy, identity: "", expected: true, creationTime: 0, lastSeen: 0, on: false, claimedName: "", claimedSystem: "", claimedVersion: "", ...place });
   n.revision++;
+  if (was.authorized) noteOut(n, was);
   return n.members.find(m => m.address === b.replacedBy);
 }
 
@@ -355,7 +362,9 @@ function changeMember(state, n, address, body) {
   if (next.authorized && (!m?.authorized || next.name !== m.name) && n.dns.servers.includes(OWN_DNS) && sharesName(n, m, next.name || "")) refuse(409, "another member has that name, or one that is the same in DNS. Give one of the two another name first");
   if (next.authorized && !next.ip) next.ip = freeIp(n);
   if (!m) m = addMember(state, n, { address, identity: "", expected: true });
+  const gone = m.authorized && !next.authorized;
   Object.assign(m, next); n.revision++;
+  if (gone) noteOut(n, m);
   return m;
 }
 
@@ -450,7 +459,7 @@ function node(state, method, path, body) {
   if (!/^[0-9a-hjkmnp-tv-z]{16}$/.test(parts[4])) refuse(400, `"${parts[4]}" is not a node address (16 characters)`);
   if (post) return memberView(state, n, changeMember(state, n, parts[4], body));
   const m = n.members.find(m => m.address === parts[4]) || refuse(404, "no such member: it has to ask to join first");
-  if (method === "DELETE") { n.members = n.members.filter(x => x !== m); n.revision++; return done; }
+  if (method === "DELETE") { n.members = n.members.filter(x => x !== m); n.revision++; if (m.authorized) noteOut(n, m); return done; }
   only(get);
   return memberView(state, n, m);
 }
