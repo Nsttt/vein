@@ -468,6 +468,44 @@ test "members show when and where they were heard last" {
     }
 }
 
+test "whoever has not said that it knows of a member that was put out is counted, and each member says what it has" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false}")?.id
+        let path = "/controller/network/$net"
+        for k in 2..6u8 { assert b.n.hosted[0].admit(identity(k).public, b.n.identity, NOW.wall) == .Ok }
+        let laptop = identity(2).public.addr()
+        assert status(mut b, "POST $path/member/$laptop", "{\"name\":\"laptop\"}") == 200
+        let before = view<HostedView>(mut b, "GET $path", "")?
+        assert before.put_out.is_empty() && view<Vec<MemberView>>(mut b, "GET $path/member", "")?.all({ m => m.may_miss == 1 })
+        // Two of them have a list, the third one has none, and the last one has not said.
+        for (i, has) in [(0u64, before.revision), (1, before.revision), (2, 0)] { b.n.hosted[0].applicants[i].has = .Some(has) }
+        assert status(mut b, "POST $path/member/$laptop", "{\"authorized\":false}") == 200
+        let h = view<HostedView>(mut b, "GET $path", "")?
+        assert h.put_out == [PutOutView { address: laptop.text(), name: "laptop", revision: h.revision, time: NOW.wall / vein.MILLI, not_heard: 2 }] && h.revision > before.revision
+        let members = view<Vec<MemberView>>(mut b, "GET $path/member", "")?
+        // The one that is out itself is nobody to wait for.
+        assert [m.may_miss for m in members] == [0, before.revision + 1, 0, 1] && members.filter({ m => has_missed(m, h.put_out[0]) }).len() == 2
+        assert say(mut b, "GET $path/member/${identity(5).public.addr()}", "").body.contains("\"mayMiss\":1,")
+        assert say(mut b, "GET $path", "").body.contains("\"putOut\":[{\"address\":\"$laptop\",\"name\":\"laptop\",\"revision\":${h.revision},\"time\":1800000000000,\"notHeard\":2}]")
+        // It is saved, and counted again after a restart.
+        let again = node(1)
+        let _ = load_networks(t.path(), mut again, NOW, mut b.out)?
+        assert hosted_view(again.hosted[0], .None, NOW).put_out == h.put_out && [(a.has, a.given) for a in again.hosted[0].applicants] == [(a.has, a.given) for a in b.n.hosted[0].applicants]
+        // Once all know, it is not shown any more.
+        for i in 1..4u64 { again.hosted[0].applicants[i].has = .Some(h.revision) }
+        assert hosted_view(again.hosted[0], .None, NOW).put_out.is_empty()
+        // Whoever is let back in is not out any more.
+        assert status(mut b, "POST $path/member/$laptop", "{\"authorized\":true}") == 200 && view<HostedView>(mut b, "GET $path", "")?.put_out.is_empty()
+        // This node has what it signs, once it is on the network itself.
+        assert status(mut b, "POST /network/$net", "") == 200
+        b.n.tick(NOW, mut b.out)
+        assert view<MemberView>(mut b, "GET $path/member/${b.n.address()}", "")?.may_miss == 0
+    }
+}
+
 test "joining and leaving change nothing when they cannot be saved" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?

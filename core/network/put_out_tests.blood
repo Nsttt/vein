@@ -1,0 +1,309 @@
+/// Who does not know yet that somebody is out: exactly those who still have a list with that one on it.
+namespace vein
+
+/// Has the operator do something to the network of the lab, which has to work, and tells its members.
+priv fn operate(mut l: vein.sim.Lab, f: (mut Hosted, Identity, u64) -> bool) needs { std.test.Asserts } {
+    let worked = false
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+        worked = f(mut n.hosted[0], n.identity, now.wall)
+        n.announce(0, now, mut out)
+    }
+    assert worked
+    l.w.run(3 * SECOND)
+}
+
+/// Three members, called m0 to m2, that all have the config.
+priv fn told_lab(seed: u64) -> vein.sim.Lab needs { std.test.Asserts } {
+    let l = vein.sim.lab(seed, [.Open, .Open, .Open])
+    l.w.run(5 * SECOND)
+    for m in 0..3u64 { let who = address_of(l.w, l.members[m]); operate(mut l, { mut h, by, wall => (try h.set_member(who, false, "m$m", by, wall)) is .Ok }) }
+    l
+}
+
+priv fn turn(mut l: vein.sim.Lab, m: u64, on: bool) { l.w.hosts[l.members[m].to_u64()].online = on }
+
+/// Of whom somebody may not know yet that they are out, and how many that are.
+priv fn out_list(l: vein.sim.Lab) -> Vec<(str, u64)> {
+    let h = l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0]
+    [(o.name.clone(), h.unaware(o).len()) for o in h.put_out if !h.unaware(o).is_empty()]
+}
+
+/// Has `who` say what it has, and answers whether whoever looks at the list has to get it anew.
+priv fn says_has(mut h: Hosted, who: Public, have: u64, wall: u64) -> bool {
+    let changes = h.changes
+    h.note_has(who, have, wall)
+    h.changes != changes
+}
+
+/// How many members of `h` may still talk to the one that was put out as number `k`.
+priv fn late(h: Hosted, k: u64) -> u64 { h.unaware(h.put_out[k]).len() }
+
+/// Whether member `m` has a config in force with member `other` in it.
+priv fn still_lists(l: vein.sim.Lab, m: u64, other: u64) -> bool {
+    let key = l.w.hosts[l.members[other].to_u64()].node.identity.public
+    l.w.hosts[l.members[m].to_u64()].node.config(0) is .Some(c) && c.members.any({ x => x.key == key })
+}
+
+test "whoever was off when somebody was put out is waited for, until it asks again" {
+    let l = told_lab(910)
+    let (laptop, nas) = (address_of(l.w, l.members[0]), address_of(l.w, l.members[2]))
+    let revision = l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].revision
+    assert l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].applicants.all({ a => a.has == .Some(revision) })
+    turn(mut l, 2, false)
+    let at = l.w.clock().wall / MILLI
+    operate(mut l, { mut h, by, wall => (try h.deauthorize(laptop, by, wall)) is .Ok })
+    let h = l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].clone()
+    assert out_list(l) == [("m0", 1)] && h.unaware(h.put_out[0]) == [nas]
+    assert h.put_out[0].addr == laptop && h.put_out[0].revision == h.revision && h.put_out[0].at == at
+    // That is the one that would still talk to it.
+    assert still_lists(l, 2, 0) && !still_lists(l, 1, 0)
+    turn(mut l, 2, true)
+    l.w.run(90 * SECOND)
+    assert out_list(l).is_empty() && !still_lists(l, 2, 0) && l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].changes > h.changes
+}
+
+test "each one who is out has its own count, and one that knows of the last knows of all" {
+    let l = told_lab(911)
+    let (a, b) = (address_of(l.w, l.members[0]), address_of(l.w, l.members[1]))
+    for m in [1u64, 2] { turn(mut l, m, false) }
+    operate(mut l, { mut h, by, wall => (try h.deauthorize(a, by, wall)) is .Ok })
+    assert out_list(l) == [("m0", 2)]
+    turn(mut l, 1, true)
+    l.w.run(90 * SECOND)
+    assert out_list(l) == [("m0", 1)]
+    // Now that one goes itself.
+    operate(mut l, { mut h, by, wall => (try h.deauthorize(b, by, wall)) is .Ok })
+    assert out_list(l) == [("m0", 1), ("m1", 1)]
+    turn(mut l, 2, true)
+    l.w.run(90 * SECOND)
+    assert out_list(l).is_empty() && !still_lists(l, 2, 0) && !still_lists(l, 2, 1)
+}
+
+test "nobody waits for one who is back, or for a member that is out itself" {
+    for back in [true, false] {
+        let l = told_lab(912)
+        let (a, b, c) = (address_of(l.w, l.members[0]), address_of(l.w, l.members[1]), address_of(l.w, l.members[2]))
+        turn(mut l, 2, false)
+        operate(mut l, { mut h, by, wall => (try h.deauthorize(a, by, wall)) is .Ok })
+        assert out_list(l) == [("m0", 1)]
+        if back { operate(mut l, { mut h, by, wall => (try h.authorize(a, 0, by, wall)) is .Ok }) } else { operate(mut l, { mut h, by, wall => (try h.deauthorize(c, by, wall)) is .Ok }) }
+        assert out_list(l).is_empty()
+        if back { continue }
+        // It has the old list all the same. So once it is let in again it is waited for, also for the one who went before.
+        operate(mut l, { mut h, by, wall => (try h.authorize(c, 0, by, wall)) is .Ok && (try h.deauthorize(b, by, wall)) is .Ok })
+        assert out_list(l) == [("m0", 1), ("m1", 1)] && still_lists(l, 2, 0) && still_lists(l, 2, 1)
+    }
+}
+
+test "whoever is forgotten, ignored or replaced is out as well, and one that was in nobody's list is not" {
+    let r = hosted_rig()?
+    let who = r.nodes[2].address()
+    let by = r.nodes[1].identity.clone()
+    let wall = r.now.wall
+    let start = r.nodes[1].hosted[0].clone()
+    let other = numbered_key(77)
+    for way in 0..6u64 {
+        let h = start.clone()
+        match way {
+            0 => h.remove_applicant(who, by, wall)?
+            1 => h.set_ignored(who, true, by, wall)?
+            2 => h.replace(who, other.addr(), by, wall)?
+            3 => { h.expect(Expected { addr: other.addr(), name: "new", v4: 0, bridge: false, description: "" })?; let _ = h.unexpect(other.addr()) }
+            // It only asked, and was never let in.
+            4 => { let _ = h.admit(other, by, wall); h.deauthorize(other.addr(), by, wall)? }
+            // Its place in an open network is in no revision yet.
+            _ => { h.set_open(true); let _ = h.ask(other, .None, by, wall); h.applicants[3].unsigned = true; h.remove_applicant(other.addr(), by, wall)? }
+        }
+        if way < 3 { assert h.put_out.len() == 1 && h.put_out[0].addr == who && h.put_out[0].name == "m2" && late(h, 0) == 2 } else { assert h.put_out.is_empty() }
+    }
+}
+
+test "one that has no list is not waited for, one that has not said is, and one that gets a piece may have one" {
+    let r = hosted_rig()?
+    let (a, b) = (r.nodes[2].address(), r.nodes[3].identity.public)
+    let by = r.nodes[1].identity.clone()
+    let wall = r.now.wall
+    let h = r.nodes[1].hosted[0].clone()
+    let new = numbered_key(78)
+    let _ = h.admit(new, by, wall)
+    h.authorize(new.addr(), 0, by, wall)?
+    // It is on the list, and nobody has heard what it has: one from before the controller kept that, or that was let in by another one with this key.
+    let start = h.clone()
+    h.deauthorize(a, by, wall)?
+    assert late(h, 0) == 3 && h.unaware(h.put_out[0]).contains(new.addr())
+    // As soon as it asks, that is known.
+    let next = start.clone()
+    let _ = says_has(mut next, new, 0, wall)
+    let given = next.clone()
+    next.deauthorize(a, by, wall)?
+    assert late(next, 0) == 2 && !next.unaware(next.put_out[0]).contains(new.addr())
+    // What it says after it got the last piece may never arrive.
+    given.note_given(new, given.revision)
+    given.deauthorize(a, by, wall)?
+    assert late(given, 0) == 3 && given.unaware(given.put_out[0]).contains(new.addr())
+    // Also if it says once more that it has none, while the last piece is on its way. Once it says what it has, that counts.
+    let _ = says_has(mut given, new, 0, wall)
+    assert late(given, 0) == 3
+    assert says_has(mut given, new, given.revision, wall) && late(given, 0) == 2
+    let _ = says_has(mut given, new, 0, wall)
+    assert late(given, 0) == 2
+    // Such a piece says nothing about one that has an older list already.
+    assert says_has(mut h, b, 5, wall) == false && late(h, 0) == 3
+    h.note_given(b, h.revision)
+    assert h.applicants[1].has == .Some(5)
+    // One that says it has none any more does not count. After its disk was put back it does again.
+    assert says_has(mut h, b, 0, wall) && late(h, 0) == 2
+    assert says_has(mut h, b, 5, wall) && late(h, 0) == 3
+    // The others come to know, and the last one as well. Then it turns up with an old disk.
+    for key in [new, r.nodes[4].identity.public, b] { assert says_has(mut h, key, h.revision, wall) }
+    assert late(h, 0) == 0 && says_has(mut h, b, 5, wall) && late(h, 0) == 1
+}
+
+test "after a handover the members that have not followed yet know nothing, also the last one of them while it follows" {
+    let r = hosted_rig()?
+    let (a, b, c) = (r.nodes[2].address(), r.nodes[3].identity.public, r.nodes[4].identity.public)
+    let by = r.nodes[1].identity.clone()
+    let h = r.nodes[1].hosted[0].clone()
+    for i in 0..3u64 { h.applicants[i].behind = true; h.applicants[i].has = .None }
+    h.deauthorize(a, by, r.now.wall)?
+    assert late(h, 0) == 2
+    for (key, left) in [(b, 2u64), (c, 1)] {
+        // It says that it has revision 1, which is none of ours, and then the present one.
+        assert !says_has(mut h, key, 1, r.now.wall)
+        h.note_seen(key, .None, r.now.wall)
+        assert late(h, 0) == left
+        assert says_has(mut h, key, h.revision, r.now.wall) && late(h, 0) == left - 1
+    }
+}
+
+test "a newcomer that has a place and no config is not waited for, and takes nobody else off the list" {
+    let r = hosted_rig()?
+    let (a, b) = (r.nodes[2].address(), r.nodes[3].identity.public)
+    let by = r.nodes[1].identity.clone()
+    let wall = r.now.wall
+    let h = r.nodes[1].hosted[0].clone()
+    h.set_open(true)
+    h.deauthorize(a, by, wall)?
+    assert says_has(mut h, b, h.revision, wall) && late(h, 0) == 1
+    // It asks, gets its place, and says that it has nothing.
+    let new = numbered_key(80)
+    let _ = h.ask(new, .None, by, wall)
+    for i in 0..h.applicants.len() { if h.applicants[i].key == new { h.applicants[i].unsigned = true } }
+    assert late(h, 0) == 1 && !says_has(mut h, new, 0, wall) && late(h, 0) == 1
+}
+
+test "nobody can say today that it knows of whoever goes tomorrow, and what one says anew each time is saved once a minute at most" {
+    let r = hosted_rig()?
+    let (a, b, c) = (r.nodes[2].address(), r.nodes[3].identity.public, r.nodes[4].identity.public)
+    let by = r.nodes[1].identity.clone()
+    let wall = r.now.wall
+    let h = r.nodes[1].hosted[0].clone()
+    for key in [b, c] { assert !says_has(mut h, key, std.u64.MAX, wall) }
+    h.deauthorize(a, by, wall)?
+    // Nor today. It can be true, if somebody put back a copy of this controller. But that other revision may well have the one that is out.
+    assert late(h, 0) == 2 && !says_has(mut h, b, h.revision + 1, wall) && late(h, 0) == 2
+    assert says_has(mut h, c, h.revision, wall)
+    let old = h.revision - 1
+    h.kept = h.awake
+    for _ in 0..5u64 {
+        assert says_has(mut h, b, h.revision, wall) && late(h, 0) == 0
+        assert says_has(mut h, b, old, wall) && late(h, 0) == 1 && !h.has_news()
+        // The same once more is no news.
+        h.unsaved = false
+        assert !says_has(mut h, b, old, wall) && !h.unsaved
+        h.unsaved = true
+        h.awake += 11
+    }
+    assert !h.has_news()
+    h.awake += 5
+    assert h.has_news()
+    // Also what matters to nobody now is saved, since somebody may be put out later, and what a member got from us.
+    h.put_out = []
+    h.unsaved = false
+    let _ = says_has(mut h, b, 0, wall)
+    assert h.unsaved
+    h.unsaved = false
+    h.note_given(b, h.revision)
+    assert h.unsaved && h.applicants[1].given == h.revision
+    // The node does it by itself, and only once.
+    r.nodes[1].hosted[0] = h
+    let times: u64 = 0
+    for _ in 0..600u64 {
+        r.now.mono += 200 * MILLI
+        let out = Outbox.new()
+        let now = r.now
+        r.nodes[1].tick(now, mut out)
+        if out.events.contains(Event.HostedChanged(r.net)) { times += 1 }
+    }
+    assert times == 1
+}
+
+test "a controller that is on its own network does not wait for itself, also when it has left it" {
+    let r = hosted_rig()?
+    let (a, me) = (r.nodes[2].address(), r.nodes[1].identity.public)
+    let net = r.net
+    let _ = r.nodes[1].hosted[0].expect(Expected { addr: me.addr(), name: "boss", v4: 0, bridge: false, description: "" })?
+    let _ = r.nodes[1].join(net)
+    pass(mut r, 5 * SECOND, [0, 1, 2, 3, 4])
+    assert r.nodes[1].hosted[0].is_member(me)
+    let by = r.nodes[1].identity.clone()
+    r.nodes[1].hosted[0].deauthorize(a, by, r.now.wall)?
+    let out = Outbox.new()
+    let now = r.now
+    r.nodes[1].announce(0, now, mut out)
+    carry(mut r, 1, move out)
+    pass(mut r, 5 * SECOND, [0, 1, 2, 3, 4])
+    assert r.nodes[1].hosted[0].put_out.len() == 1 && late(r.nodes[1].hosted[0], 0) == 0
+    r.nodes[1].leave(net, now)
+    let b = r.nodes[3].address()
+    r.nodes[1].hosted[0].deauthorize(b, by, r.now.wall)?
+    assert !r.nodes[1].hosted[0].unaware(r.nodes[1].hosted[0].put_out[1]).contains(me.addr())
+}
+
+test "one that the operator lets in and that never asks for the network again has what we gave it" {
+    // The members of a real network: the last question of one of them gets lost, after it has its list.
+    let l = told_lab(913)
+    let (a, b) = (address_of(l.w, l.members[0]), l.w.hosts[l.members[1].to_u64()].node.identity.public)
+    l.w.with_node(LAB_CONTROLLER) { mut n, _now, mut _out => for i in 0..n.hosted[0].applicants.len() { if n.hosted[0].applicants[i].key == b { n.hosted[0].applicants[i].has = .Some(0); n.hosted[0].note_given(b, n.hosted[0].revision) } } }
+    turn(mut l, 1, false)
+    operate(mut l, { mut h, by, wall => (try h.deauthorize(a, by, wall)) is .Ok })
+    assert out_list(l) == [("m0", 1)] && still_lists(l, 1, 0)
+}
+
+test "of very many who were put out the last ones stay, and the counts are right whatever happens" {
+    let r = hosted_rig()?
+    let by = r.nodes[1].identity.clone()
+    let wall = r.now.wall
+    let h = r.nodes[1].hosted[0].clone()
+    let random = std.rand.seeded(4)
+    let keys: Vec<Public> = [numbered_key(100 + n) for n in 0..30u64]
+    for k in keys { let _ = h.admit(k, by, wall) }
+    let most: u64 = 0
+    for step in 0..400u64 {
+        let k = keys[random.next() % keys.len()]
+        let there = h.is_member(k)
+        match random.next() % 4 {
+            0 => { if !there { h.authorize(k.addr(), 0, by, wall)? } }
+            1 => { if there { h.deauthorize(k.addr(), by, wall)? } }
+            2 => { let _ = says_has(mut h, k, if random.next() % 3 == 0 { 0 } else { h.revision }, wall) }
+            _ => { let _ = says_has(mut h, k, 1 + random.next() % h.revision, wall) }
+        }
+        // What it takes to be waited for, said once more in other words.
+        for o in h.put_out {
+            for a in h.applicants { assert h.unaware(o).contains(a.addr) == (a.authorized && !a.unsigned && a.has != .Some(0) && !(a.has is .Some(r) && r >= o.revision)) }
+            assert !h.applicants.any({ a => a.addr == o.addr && a.authorized })
+        }
+        most = std.num.max(most, h.put_out.len())
+        let _ = step
+    }
+    assert most > 5
+    let base = r.nodes[1].hosted[0].clone()
+    for n in 0..70u64 {
+        let k = numbered_key(500 + n)
+        let _ = base.admit(k, by, wall)
+        base.authorize(k.addr(), 0, by, wall)?
+        base.deauthorize(k.addr(), by, wall)?
+        base.applicants.retain({ a => a.addr != k.addr() })
+    }
+    assert base.put_out.len() == MAX_PUT_OUT && base.put_out[63].addr == numbered_key(569).addr() && base.put_out[0].addr == numbered_key(506).addr()
+}
