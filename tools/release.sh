@@ -4,8 +4,11 @@
 #         file has the public half of one. This takes OpenSSL 3.5 or later: OPENSSL says which, if it is not the first one.
 # release.sh renew TAG KEY: signs the list of the newest release again, with the date of today. Its files stay.
 # With SIGN_APP, SIGN_PKG and NOTARY, as packaging/macos/build.sh takes them, it also makes the package for the Mac again, signed.
+# With SIGN_APK_KEY, the key of app/android/signer.pem, it also makes the app for Android. No release has one without that.
 # With DIR=DIRECTORY it signs the files that are there, and loads and sends nothing.
 set -euo pipefail
+# Nothing that runs here has to know it but the build of the app.
+apk_key=${SIGN_APK_KEY:-}; unset SIGN_APK_KEY
 renew=; [ "${1:-}" != renew ] || { renew=yes; shift; }
 tag=${1:?usage: release.sh [renew] TAG KEY} key=${2:?usage: release.sh [renew] TAG KEY}
 case $key in /*) ;; *) key=$PWD/$key ;; esac
@@ -34,6 +37,7 @@ system_of() { # NAME
   "vein-$v-linux-amd64.tar.gz" | "vein-$v-linux-arm64.tar.gz") v=${1##*-}; echo "linux-${v%.tar.gz}" ;;
   "vein-$v.pkg") echo macos-arm64 ;;
   "vein-$v-windows-x86_64.zip") echo windows-amd64 ;;
+  "vein-$v.apk") echo android-arm64 ;;
   *) echo "$1 is no package of $tag" >&2; return 1 ;;
   esac
 }
@@ -108,18 +112,27 @@ if [ -n "${DIR:-}" ]; then dir=$DIR; else
   [ -z "$(cut -c67- <<<"$built" | sort | uniq -d)" ] || { echo "the log has two sums for one file" >&2; exit 1; }
   gh release download "$tag" -D "$dir"
   new=()
-  if [ -n "${SIGN_PKG:-}" ]; then
-    # The package for the Mac is made here, from the commit and nothing else that may lie around. What the draft has in its place does not
-    # matter: it may be from a try that broke off.
-    mac=vein-${tag#v}.pkg
-    rm -f "$dir/$mac"
-    same_files "$dir" "$(grep -v "  $mac\$" <<<"$built")" || exit 1
+  mac=vein-${tag#v}.pkg app=vein-${tag#v}.apk
+  [ -z "${SIGN_PKG:-}" ] || new+=("$mac")
+  [ -z "$apk_key" ] || new+=("$app")
+  # The package for the Mac and the app for Android are made here, from the commit and nothing else that may lie around. What the draft has in their
+  # place does not matter: it may be from a try that broke off.
+  for f in ${new[@]+"${new[@]}"}; do rm -f "$dir/$f"; built=$(grep -v "  $f\$" <<<"$built" || true); done
+  same_files "$dir" "$built" || exit 1
+  if [ ${#new[@]} -gt 0 ]; then
     source=$(mktemp -d); trap 'rm -rf "$dir" "$source"' EXIT
     git archive "$commit" | tar -xf - -C "$source"
-    if ! (cd "$source" && unset VEIN TESTING && export SOURCE_DATE_EPOCH="$(git -C "$OLDPWD" log -1 --format=%ct "$commit")" && blood pkg fetch && packaging/macos/build.sh); then echo "the package for the Mac was not made: nothing is signed" >&2; exit 1; fi
+    SOURCE_DATE_EPOCH=$(git log -1 --format=%ct "$commit"); export SOURCE_DATE_EPOCH
+    (cd "$source" && blood pkg fetch) || exit 1
+  fi
+  if [ -n "${SIGN_PKG:-}" ]; then
+    if ! (cd "$source" && unset VEIN TESTING && packaging/macos/build.sh); then echo "the package for the Mac was not made: nothing is signed" >&2; exit 1; fi
     cp "$source/out/$mac" "$dir/"
-    new+=("$mac")
-  else same_files "$dir" "$built" || exit 1; fi
+  fi
+  if [ -n "$apk_key" ]; then
+    if ! (cd "$source" && SIGN_APK_KEY=$apk_key app/android/build.sh "$source/out/$app"); then echo "the app for Android was not made: nothing is signed" >&2; exit 1; fi
+    cp "$source/out/$app" "$dir/"
+  fi
 fi
 rm -f "$dir/$list" "$dir/$list.sig"
 made=$(cd "$dir" && shopt -s dotglob && sums -- *) || { echo "not every file could be read" >&2; exit 1; }
