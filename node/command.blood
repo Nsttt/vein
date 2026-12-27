@@ -389,10 +389,8 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool, leaves: bool = false) 
                 } else { parse_network(text)? }
                 // It may be one that was turned off here.
                 by.push("\"on\":true")
-                let answer = fetch(dir, "POST", "/network/$id", "{${std.text.join(by, ",")}}")?
-                if secret { return await_ticket(dir, id)? }
-                let v = read_view<NetworkView>(answer)?
-                "joined $id on ${v.port_device_name}\n"
+                fetch(dir, "POST", "/network/$id", "{${std.text.join(by, ",")}}")?
+                await_join(dir, id, secret)?
             }
             "health" => run_health(dir)?
             "block" | "unblock" | "blocked" => run_blocked(dir, words, json)?
