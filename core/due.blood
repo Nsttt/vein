@@ -26,7 +26,7 @@ pub fn Node.next_due(n: Node, now: Now) -> u64 {
     }
     for h in n.hosted { due = std.num.min(due, std.num.min(joins_due(n, h), std.num.min(std.num.min(handover_due(h), dates_due(h, now)), rival_due(h, t)))) }
     for k in 0..n.networks.len() {
-        if n.networks[k].tag != 0 { due = std.num.min(due, std.num.min(network_due(n, k, t), std.num.min(over_due(n, k, now), std.num.min(report_due(n, k), groups_due(n, k, t))))) }
+        if n.networks[k].tag != 0 { due = std.num.min(due, std.num.min(network_due(n, k, t), std.num.min(over_due(n, k, now), std.num.min(report_due(n, k, t), groups_due(n, k, t))))) }
         if n.networks[k].tag != 0 { due = std.num.min(due, std.num.min(links_due(n, k, t), std.num.min(limit_due(n, k, now), passing_due(n, k, t)))) }
     }
     due
@@ -137,8 +137,8 @@ priv fn network_due(n: Node, k: u64, t: u64) -> u64 {
 }
 
 /// For [[tick_report]].
-priv fn report_due(n: Node, k: u64) -> u64 {
-    if to_report(n, k) is .None { return std.u64.MAX }
+priv fn report_due(n: Node, k: u64, t: u64) -> u64 {
+    if to_report(n, k, t) is .None { return std.u64.MAX }
     if n.networks[k].reported == 0 { 0 } else { n.networks[k].reported + REPORT_EVERY }
 }
 
@@ -156,7 +156,7 @@ priv fn groups_due(n: Node, k: u64, t: u64) -> u64 {
     for m in 0..n.networks[k].ears.len() {
         let i = n.networks[k].peers[m]
         // Without a session there is nothing to tell, and a new one has it told anew.
-        if i == NONE || !n.peers[i.to_u64()].takes_groups || !carries(n, i, t) { continue }
+        if i == NONE || !carries(n, i, t) { continue }
         due = std.num.min(due, n.networks[k].ears[m].due(n.networks[k].wanted.number))
     }
     due

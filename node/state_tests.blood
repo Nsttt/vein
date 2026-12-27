@@ -274,7 +274,7 @@ test "routes, DNS and the broadcast setting come back" {
     }
 }
 
-test "a hosted network of an older version loads, and what was added since comes back" {
+test "a hosted network comes back with all that was written down, and also from a file that says less" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
@@ -302,7 +302,7 @@ test "a hosted network of an older version loads, and what was added since comes
         let next = node(1)
         let _ = load_networks(t.path(), mut next, now, mut out)?
         assert next.hosted[0].applicants[0].seen_at is .None
-        // As the version before wrote it.
+        // One that has only what no network can do without.
         let old = "{\"id\":\"$id\",\"name\":\"lab\",\"open\":false,\"mtu\":1320,\"v4_net\":${0x0a4d_0000u32},\"v4_prefix\":24,\"rules\":[],\"applicants\":[{\"key\":\"${who.text()}\",\"name\":\"\",\"v4\":0,\"bridge\":false,\"authorized\":false,\"asked_at\":5}],\"revision\":${n.hosted[0].revision},\"signed\":\"${std.enc.hex_str(n.hosted[0].signed)}\"}"
         let path = t.join("hosted/$id.json")?
         std.sys.write_text(path, old)?
@@ -353,7 +353,7 @@ test "strangers, when they were heard and where they came from survive a restart
         // A restart does not end a rush, nor does it forget who came in it.
         assert h.approval_in_rush && h.held_since == 1_800_000_000_000 && h.is_holding() && h.applicants[0].came == .Some(4999) && h.applicants[1].came is .None
         assert h.applicants[2].unsigned && !h.is_member(identity(4).public) && h.standing(identity(4).public) == .Pending
-        // A file of an older version keeps everybody, whatever they are, and nobody in it counts as a stranger.
+        // A file that says nothing of strangers keeps everybody, and nobody in it counts as one.
         let path = t.join("hosted/$id.json")?
         let old = std.sys.Fs.read_text(path)?
         for gone in [",\"groups\":[]", "\"stranger_hours\":1,", "\"awake\":5000,", "\"approval_in_rush\":true,", "\"held_since\":1800000000000,", "\"tickets\":[],", ",\"invited\":\"\"", ",\"owner\":\"\"", ",\"came\":4999", ",\"came\":null", ",\"came\":0", "\"stranger\":true,", "\"stranger\":false,", "\"heard\":5000,", "\"heard\":0,"] { old = old.replace(gone, "") }

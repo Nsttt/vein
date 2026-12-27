@@ -33,7 +33,7 @@ test "pairs with a trouble come first, and where the two ends differ it shows wh
     assert v.pairs[3].says[0] is .Some(w) && w.asked == 64 && w.lost == 2 && w.latency == .Some(23.4)
     let text = links_text(HostedView { links: .Some(v.clone()), ..one_hosted() })
     assert text.contains("through a heart") && text.contains("23.4 ms") && text.contains("2 of 64") && text.contains("it has not said")
-    assert text.ends_with("Members have left out 7 others: each names at most 64.\n1 of the members that are online has not said anything: an older Vein, or the owner does not want it, or it is too early.\n")
+    assert text.ends_with("Members have left out 7 others: each names at most 64.\n1 of the members that are online has not said anything: an administrator there does not want it, or it is too early.\n")
     assert links_text(one_hosted()).contains("vein net links n1 on")
 }
 

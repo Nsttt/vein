@@ -76,8 +76,7 @@ Uninstalling takes back what Vein has set up on the machine, and changes nothing
   IPv6 /56 hold at most a quarter of the places, so whoever has more than four can still fill it. The page and `vein net members` say
   how many were turned away. With `vein net rush NETWORK on` it asks for approval by itself when strangers take half of the free places within
   a day, until you say that it is over. Honest newcomers wait then too, so it is off unless you want it. A stranger that is silent for 30 days loses its place: `vein net strangers` changes that. Whom you allow,
-  name or give a note stays. Networks made before this version keep everybody until you say otherwise, and whoever was in one by then
-  does not count as a stranger.
+  name or give a note stays.
 - The page manages the networks of one controller. It cannot make another machine join or leave: the app and the commands there do that.
   An admin of single networks has all rights in those, and cannot delete them.
 

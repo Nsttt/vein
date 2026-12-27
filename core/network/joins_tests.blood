@@ -440,7 +440,7 @@ test "a heart says where a client is only to the one it writes to" {
     }
 }
 
-test "an older heart does not say, and then all behind it count together" {
+test "a heart may not say where its clients are, and then all behind it count together" {
     let r = rig(1)
     pass(mut r, SECOND, [0, 1])
     let net = host_on(mut r, 1, true)
@@ -466,7 +466,7 @@ test "nobody takes places in the name of another address" {
     // It opens a session from its own address, and then says to be at the one of somebody else.
     let .Some(s) = intrude(mut r, 0, stranger(1), bystander(1)) else { assert false; return }
     let hello = std.bytes.Bytes.new()
-    put_net_hello(mut hello, net, 0)
+    put_question(mut hello, net, 0)
     let _ = whisper(mut r, 0, mut s, bystander(2), hello)
     let h = r.nodes[0].hosted[0]
     assert h.applicants.len() == 1 && h.is_member(stranger(1).public) && h.applicants[0].origin == .Some(origin_at(bystander(1)))
@@ -480,7 +480,7 @@ test "the machine that runs the network keeps its place, and a stranger that is 
     pass(mut r, 5 * SECOND, [0, 1])
     let .Some(s) = intrude(mut r, 0, stranger(1), bystander(1)) else { assert false; return }
     let hello = std.bytes.Bytes.new()
-    put_net_hello(mut hello, net, 0)
+    put_question(mut hello, net, 0)
     let _ = whisper(mut r, 0, mut s, bystander(1), hello)
     let .Some(i) = r.nodes[0].by_x.get_cloned(PeerKey { x: stranger(1).public.x }) else { assert false; return }
     let me = r.nodes[0].identity.public

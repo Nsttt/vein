@@ -149,22 +149,12 @@ test "what two members do on another network of theirs stays there" {
     assert heard.telling.len() == 2 && heard.pairs.is_empty() && links_at(l).telling.is_empty()
 }
 
-test "versions without it: a member that says nothing is not known and works, and a controller that reads no reports gets none" {
+test "a member that says nothing is not known, and works like any other" {
     let l = vein.sim.seen_lab(2, [.PortRestricted, .PortRestricted], true)
-    // The second one never sends the field, as one from before it.
     tells(mut l, [0])
     net_asks(mut l, true)
     vein.sim.chatter(mut l, 0, 1, 500, 2)
     assert ends_of(l, 0, 1).0.is_some() && ends_of(l, 0, 1).1.is_none() && vein.sim.got(l, 1, 2) > 480 && vein.sim.members_up(l) == 2
-    // Now the controller is put back. Its HELLO names no REPORTS any more.
-    let m = l.members[0].to_u64()
-    let c = l.w.hosts[m].node.by_addr.get_cloned(l.net.controller) ?? NONE
-    l.w.hosts[1].node.hosted[0].told.clear()
-    for _ in 0..1300u64 { l.w.hosts[m].node.peers[c.to_u64()].reports = false; l.w.run(100 * MILLI) }
-    assert l.w.hosts[1].node.hosted[0].told.is_empty()
-    // Updated again, it says so with the next session.
-    l.w.run(250 * SECOND)
-    assert links_at(l).telling.len() == 1
 }
 
 /// An open network that asks, with `count` members.

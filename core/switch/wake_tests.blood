@@ -171,16 +171,8 @@ test "all members together have twenty woken at once, and then one a second" {
     assert r.wakes.len() == 20
 }
 
-test "a member whose Vein is older is not asked, and one that is away is given up" {
+test "a member that is away is given up" {
     let r = wakers()
-    let card = r.nodes[2].identity.card()
-    tell(mut r, 2, 1, hello_from(PROTOCOL_VERSION, OLDEST_VERSION, card, []))
-    let g = ask_wake(mut r, 1, 2)?
-    assert states(r, 1, g) == [.TooOld] && r.wakes.is_empty()
-    // Updated again, it is.
-    tell(mut r, 2, 1, hello_of(r, 2))
-    let _ = ask_wake(mut r, 1, 2)?
-    assert r.wakes.len() == 1
     // Node 3 says nothing any more. The question goes out once a second.
     r.hold = .Some(3)
     let g = ask_wake(mut r, 1, 3)?

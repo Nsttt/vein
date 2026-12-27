@@ -37,7 +37,7 @@ pub fn Rival.read(proof: [u8], id: NetId, me: Public) -> Option<Rival> {
 /// Peer `i` says that it has revision `have` of hosted network `h`, which we have not signed. Asks it for the head, and says whether to leave it at that.
 priv fn doubts_us(mut n: Node, i: u32, route: Route, h: u64, have: u64, now: Now, mut out: Outbox) -> bool {
     let at = i.to_u64()
-    if have > n.hosted[h].revision && n.peers[at].passes && n.peers[at].proof_asks < PROOF_ASKS && !(n.hosted[h].has_rival() && !n.hosted[h].rival[0].config.is_empty()) {
+    if have > n.hosted[h].revision && n.peers[at].proof_asks < PROOF_ASKS && !(n.hosted[h].has_rival() && !n.hosted[h].rival[0].config.is_empty()) {
         n.peers[at].proof_asks += 1
         n.message.clear()
         put_net_ask(mut n.message, n.hosted[h].id, n.hosted[h].reign.number(), n.hosted[h].revision)

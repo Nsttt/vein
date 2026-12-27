@@ -1107,9 +1107,6 @@ mutant('V05', 'wire', 'take a card of any length',
 mutant('V06', 'engine', 'send the same number at each start',
        '    drbg.fill(mut boot)\n',
        '')
-mutant('V07', 'engine', 'send fields in NET_HELLO to a controller that did not say it reads them',
-       'if n.peers[c.to_u64()].net_fields { put_net_hello_with',
-       'if true { put_net_hello_with')
 mutant('V08', 'engine', 'have the network saved because a machine says something else about itself',
        'if n.hosted[h].note_claim(who, fields) { n.hosted[h].touch(now.wall) }',
        'if n.hosted[h].note_claim(who, fields) { note_change(mut n, h, now, mut out) }')
@@ -1218,9 +1215,6 @@ mutant('Y04', 'reports', 'believe an old answer for ever',
 mutant('Y05', 'controller', 'keep an answer when the route or the member is gone',
        '    h.drop_heard()\n',
        '')
-mutant('Y06', 'reports', 'report to a controller that does not read it',
-       'n.peers[c.to_u64()].reports && n.peers',
-       'n.peers')
 mutant('Y07', 'reports', 'keep one more answer with each report',
        '        h.heard.retain({ a => a.via != via })\n',
        '')
@@ -1247,9 +1241,6 @@ mutant('LR03', 'links', 'name those we talked to long ago',
 mutant('LR04', 'links', 'send all reports at the same moment',
        '{ n.networks[k].links_due = t + turn }',
        '{ n.networks[k].links_due = t }')
-mutant('LR05', 'links', 'report to a controller that does not read it',
-       '!n.peers[c.to_u64()].reports || ',
-       '')
 mutant('LR06', 'links', 'hear one that is not a member, or a network that does not ask',
        '    if !h.ask_links || !h.is_member(who) { return }\n',
        '')
@@ -1399,9 +1390,6 @@ mutant('WK05', 'wake', 'wake once more for each repeat of a question',
 mutant('WK06', 'wake', 'believe the answer of another member',
        '    if n.peers[i.to_u64()].addr != .Some(n.asks[a].who) { return }\n',
        '')
-mutant('WK07', 'wake', 'ask a peer that has not said that it reads WAKE',
-       '        .Some(false) => return .TooOld\n',
-       '        .Some(false) => {}\n')
 mutant('WK08', 'wake', 'remember any number of requests',
        '    let .Some(old) = n.asks.find_index({ a => a.state != .Asking }) else { return false }\n',
        '    let .Some(old) = n.asks.find_index({ a => a.state != .Asking }) else { return true }\n')
@@ -1542,9 +1530,6 @@ mutant('B07', 'parts', 'take the place of the peer that sent last',
 mutant('B08', 'engine', 'keep pieces from who is not a member',
        '    if seat_by_tag(n, i, p.tag) is .None { return }\n',
        '')
-mutant('B09', 'engine', 'send pieces to a member that cannot put them together',
-       '    if n.peers[i.to_u64()].takes_parts == .Some(false) { return false }\n',
-       '')
 mutant('B10', 'engine', 'send waiting pieces to a member that was put out',
        '|| !is_frame(plain[0]) { return true }',
        '|| plain[0] != FRAME { return true }')
@@ -1596,9 +1581,6 @@ mutant('GR08', 'groups', 'take back a group at once',
 mutant('GR09', 'groups', 'leave out the groups above the most that a message holds',
        'w.all_until > now || w.seen.len() > MAX_GROUPS',
        'w.all_until > now')
-mutant('GR10', 'engine', 'tell a member that cannot hear it',
-       'if i == NONE || !n.peers[i.to_u64()].takes_groups || ',
-       'if i == NONE || ')
 mutant('GR11', 'engine', 'mix up what members said when the list changes',
        'if kept is .Some(e) { std.mem.take(mut old_ears[e.to_u64()]) } else { Ear {} }',
        'if kept is .Some(e) && old_ears.len() > 9 { std.mem.take(mut old_ears[e.to_u64()]) } else { Ear {} }')
@@ -1620,9 +1602,6 @@ mutant('GR16', 'node/listening', 'say the groups of all interfaces of macOS',
 mutant('GR17', 'node/listening', 'leave out frames for who watches an adapter of Windows',
        'std.bytes.load_u32_le(filter, 0) & FILTER_ALL != 0 || ',
        '')
-mutant('GR18', 'engine', 'keep what a member said when it says nothing any more',
-       '{ n.networks[k].ears[m.to_u64()].forget() }',
-       '{}')
 mutant('GR19', 'engine', 'tell others of a group only at the next tick',
        '    // A program that has just joined may be asked something right away.\n    tick_groups(mut n, k, now, mut out)\n',
        '')
@@ -1806,8 +1785,8 @@ mutant('KN08', 'node/api', 'sign what some members are too old for without a wor
        '        if !leaves { check_left_behind(n.hosted[h], before.signed)? }\n', '')
 mutant('KN09', 'node/state', 'forget over a restart what machines know',
        'known: std.enc.hex_str(a.known),', 'known: "",')
-mutant('KN10', 'engine', 'leave it to the next tick to tell a controller what we know',
-       ' && a != n.addr && n.networks[k].asked != 0 { ask_controller(mut n, k, i, now, mut out) }', ' { n.networks[k].asked = 0 }')
+mutant('KN10', 'engine', 'leave it to the next question to show a ticket',
+       ' && !n.networks[k].pass.secret.is_empty() { ask_controller(mut n, k, i, now, mut out) }', ' && !n.networks[k].pass.secret.is_empty() {}')
 
 # ---- answers in a network that closes ----
 
@@ -1957,7 +1936,7 @@ mutant('HO44', 'versions', 'believe what a file says of older versions',
 mutant('HO45', 'versions', 'keep the first version that a key has signed and not the last',
        'b.1 >= o.vessel.timestamp', 'b.1 <= o.vessel.timestamp')
 mutant('HO46', 'node/artery_file', 'sign with the key that is spent',
-       '    if !spent || d.updates_must_be_signed_by == d.signing_key { return d.clone() }', '    if true { return d.clone() }')
+       '    if !spent { return d.clone() }', '    if true { return d.clone() }')
 mutant('HO47', 'node/vessels', 'forget older versions when somebody puts a new file there',
        '    all.push(move signed)\n', '    let _ = signed.len()\n')
 # ---- the list of the newest release ----
@@ -2233,7 +2212,7 @@ mutant('PQ24', 'exchange', 'go past the end of a second in the time of a handsha
 mutant('PQ25', 'noise', 'try only the first of several preshared keys',
        'mut empty)) is .Err(_) { continue }', 'mut empty)) is .Err(_) { break }')
 mutant('PQ37', 'engine', 'leave a controller without what we said before it knew where we are',
-       'if n.networks[k].revision == 0 && n.networks[k].fetch.is_empty() && n.peers[i.to_u64()].net_fields { ask_controller(mut n, k, i, now, mut out) }', '')
+       'if n.networks[k].revision == 0 && n.networks[k].fetch.is_empty() { ask_controller(mut n, k, i, now, mut out) }', '')
 mutant('PQ34', 'tolls', 'drop key exchanges like everything long when others have filled the heart',
        '\n        || owed <= now + TOLL_BURST && is_exchange(bytes) && spend(mut n.peers[at].exchanges, EXCHANGE_COST, EXCHANGE_BURST, now)', '')
 mutant('PQ35', 'tolls', 'keep room for any number of packets as long as a key exchange',
@@ -2308,8 +2287,6 @@ mutant('PS21', 'engine', 'ask no member when a stranger knocks',
        '            ask_about_stranger(mut n, k, now, mut out)\n', '')
 mutant('PS22', 'passing', 'ask no member when a session begins',
        '        send_ask(mut n, k, i, .None, now, mut out)\n    }\n}\n\n/// A stranger has knocked.', '    }\n}\n\n/// A stranger has knocked.')
-mutant('PS23', 'passing', 'tell an older member',
-       'priv fn may_pass(n: Node, i: u32, t: u64) -> bool { n.peers[i.to_u64()].passes && ', 'priv fn may_pass(n: Node, i: u32, t: u64) -> bool { ')
 mutant('PS63', 'spare', 'lose the end date of a member that this controller has as well',
        '            h.applicants[i].until = kept_end(m.until)\n', '')
 mutant('PS64', 'spare', 'let in again whose time is over, with what the other controller signed',

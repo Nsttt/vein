@@ -205,19 +205,14 @@ test "after a handover a ticket is for the new controller, and one of the old co
     assert r.nodes[4].pass_says(net) == .Some(.Gone) && !r.nodes[2].hosted[0].is_member(r.nodes[4].identity.public)
 }
 
-test "with a controller that knows no tickets a machine waits like any other, and shows it to nobody" {
+test "a member that hears nothing about its ticket shows it a few times more, and forgets it" {
     let r = rig(2)
     let net = host_on(mut r, 1, false)
     let ticket = makes(mut r, true, 24, "")?
     let _ = r.nodes[2].join(net)
     pass(mut r, 3 * SECOND, [0, 1, 2])
-    // One that reads no fields. A NET_HELLO with any would be lost on it.
-    let c = peer_no(r, 2, 1).to_u64()
-    r.nodes[2].peers[c].net_fields = false
     r.nodes[2].present(net, ticket)
-    pass(mut r, 25 * SECOND, [0, 1, 2])
-    assert !is_in(r, 2) && r.nodes[2].ticket_of(net) == ticket_text(ticket) && r.nodes[2].pass_says(net) is .None && r.nodes[1].hosted[0].tickets.len() == 1
-    // One that reads them and skips this one lets the machine in some day. Then the ticket is shown a few times more, and forgotten.
+    assert !is_in(r, 2) && r.nodes[2].ticket_of(net) == ticket_text(ticket) && r.nodes[2].pass_says(net) is .None
     let out = Outbox.new()
     for k in 0..3u64 {
         r.nodes[2].networks[network_at(r.nodes[2], net) ?? 9].state = .Ok
@@ -244,7 +239,7 @@ test "the bytes of a ticket and of the answer are what another program writes" {
     push_field_head(mut more, FIELD_TICKET, 16)
     more.push_bytes(secret)
     let out = std.bytes.Bytes.new()
-    put_net_hello_with(mut out, vector_net(), 9, Claim { name: "anna-laptop", system: "macOS", version: "0.1.0" }, more)
+    put_net_hello(mut out, vector_net(), 9, Claim { name: "anna-laptop", system: "macOS", version: "0.1.0" }, more)
     put_net_ticket(mut out, vector_net(), ticket_mark(vector_net(), secret), .Gone)
     assert std.enc.hex_str(out) == "$VEC_NET_HELLO_TICKET$VEC_NET_TICKET"
     assert read_message(unhex(VEC_NET_HELLO_TICKET)) is .Some(.NetHello { fields, .. }) && field_of(fields, FIELD_TICKET) is .Some(t) && std.bytes.eq(t, secret)

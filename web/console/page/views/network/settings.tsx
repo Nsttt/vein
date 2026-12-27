@@ -560,7 +560,7 @@ export function RoutesRow({ n, list }: { n: Network; list: Member[] }) {
       )}
       {all.includes(null) && (
         <p className="soft">
-          Where it is not known, no member with that address has said it in the last three minutes. The machine may be off, have an older Vein, or not want to
+          Where it is not known, no member with that address has said it in the last three minutes. The machine may be off, or not want to
           say. One behind a bridge never says it.
         </p>
       )}

@@ -167,29 +167,8 @@ test "a packet of a LAN goes in two pieces that fit any path, also through a hea
         send_from(mut r, 1, f)
         assert r.taps[r.taps.len() - 1].1 == f && too_long_at(r, 1) == 0
         send_from(mut r, 1, long_frame(r, 1, mac_in(r, 2), 7, 1501))
-        assert heard(r, 2, 7) == 0 && too_long_at(r, 1) == 1
+        assert heard(r, 2, 7) == 0 && too_long_at(r, 1) == 1 && r.nodes[1].network_infos()[0].long_at == r.now.mono
     }
-}
-
-test "a member with an older Vein gets no pieces, the others do, and the sender knows" {
-    let r = talking_rig(3)
-    // Node 3 says HELLO as the last version did.
-    let card = r.nodes[3].identity.card()
-    for i in [1u64, 2] { tell(mut r, 3, i, hello_from(PROTOCOL_VERSION, OLDEST_VERSION, card, [0, 2, 0, 8, 0, 0, 0, 0, 0, 0, 0, 7, 0, 3, 0, 0])) }
-    let old = rig_endpoint(3)
-    r.log = true
-    send_from(mut r, 1, long_frame(r, 1, mac_in(r, 3), 5, 1500))
-    assert r.sent.is_empty() && too_long_at(r, 1) == 1 && r.nodes[1].network_infos()[0].long_at == r.now.mono
-    // What it always could take, it still gets.
-    send_from(mut r, 1, long_frame(r, 1, mac_in(r, 3), 6, 1320))
-    assert heard(r, 3, 6) == 1 && too_long_at(r, 1) == 1
-    r.sent.clear()
-    send_from(mut r, 1, long_frame(r, 1, Mac.BROADCAST, 7, 1500))
-    assert heard(r, 2, 7) == 1 && heard(r, 3, 7) == 0 && too_long_at(r, 1) == 2 && !r.sent.any({ p => p.to == old })
-    // Updated, it says so.
-    tell(mut r, 3, 1, hello_of(r, 3))
-    send_from(mut r, 1, long_frame(r, 1, mac_in(r, 3), 8, 1500))
-    assert heard(r, 3, 8) == 1 && too_long_at(r, 1) == 2
 }
 
 test "a long frame waits for a session as others do, but not for one that is put out meanwhile" {
