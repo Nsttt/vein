@@ -55,6 +55,9 @@ There is a package for Linux on arm64 too. On Windows the processor needs AVX2, 
 Two things are needed. **One container manages the networks,** from a page in the browser. **The app in the tray joins them,** on each
 Mac, Windows PC and Linux desktop. Servers join with a command.
 
+The container is optional. [Commands](#without-the-container) do the same, on any machine with Vein. While it is off, your machines go on reaching each other, also after a restart. Only
+changes wait until it is back, such as letting somebody in.
+
 **1. Start the container** on a machine that is always on and has Docker.
 
 ```sh
@@ -91,6 +94,22 @@ the address with the one that the machine shows. Click *Allow*, and they can pin
 [docs/APP.md](docs/APP.md) has the app. `vein help` lists all commands, which can do the same without either: `vein net new`
 makes a network, and `vein net invite` prints its invite. `vein net invite NETWORK once` prints one that lets a machine in by itself.
 `vein net until NETWORK MEMBER 7d` makes a member a guest, who is off the network after a week.
+
+### Without the container
+
+Any machine with Vein can manage networks, best one that is always on. This makes a network called `home`, and prints its invite:
+
+```sh
+sudo vein net new home 10.77.0.0/24
+sudo vein net invite home
+```
+
+Join from each machine, as in step 3, and from this one too if it is to be on the network itself. Then see who asks, and let them in by their address:
+
+```sh
+sudo vein net members home
+sudo vein net allow home ADDRESS
+```
 
 ### A heart on a server of its own
 
