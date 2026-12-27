@@ -92,12 +92,13 @@ async function main() {
     for (const [bad, why] of [["vein1/x", /missing/], [invite().slice(0, -1), /missing/], ["home", /not a network id/]]) assert.match(fails("guest", "join", bad), why);
     assert.equal((await w.is("still new", v => v.state === "new")), true);
     // As a mail program may have left it.
-    assert.match(vein("guest", "join", ` "${invite().slice(0, 50)}\n  ${invite().slice(50)}"\n`), new RegExp(`^joined ${net} on vein0`));
+    assert.match(vein("guest", "join", ` "${invite().slice(0, 50)}\n  ${invite().slice(50)}"\n`), new RegExp(`^joined ${net} on vein0\\. Whoever runs it has to let ${address} in\n$`));
     await w.is("waiting", v => v.state === "on" && v.networks[0]?.state === "wait" && v.networks[0].help.includes(address));
     vein("ctl", "net", "allow", "home", address);
     // Without rights the node cannot make an interface, which is as good as it gets here.
     await w.is("in", v => v.networks[0].name === "home" && v.networks[0].addresses[0] === "10.77.0.1");
-    vein("guest", "join", invite());
+    assert.match(vein("guest", "join", invite()), new RegExp(`^joined ${net} on vein0`));
+    assert.doesNotMatch(vein("guest", "join", invite()), /has to let/);
     assert.equal(JSON.parse(vein("guest", "arteries", "--json")).length, 1);
   });
 
@@ -166,7 +167,7 @@ async function main() {
     vein("alice", "sever", id);
     vein("guest", "leave", net);
     // Whoever made it had mistyped the place of the heart.
-    vein("guest", "join", invite().replace(`:${heartPort}/`, ":1/"));
+    assert.match(vein("guest", "join", invite().replace(`:${heartPort}/`, ":1/")), /Its controller has not answered yet\. This machine goes on asking by itself\n$/);
     await w.is("lost", v => v.state === "offline" && v.networks[0]?.state === "wait");
     vein("guest", "join", invite());
     await w.is("connected", v => v.state === "on" && v.networks[0].addresses[0] === "10.77.0.1");
