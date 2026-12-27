@@ -228,19 +228,24 @@ def brightness():
     return float(subprocess.run(["convert", "/tmp/screen.png", "-format", "%[fx:mean]", "info:"], capture_output=True, text=True).stdout)
 
 
-def contrast_of_red():
-    """How well red text can be read, as WCAG counts it: 1 is not at all, and text needs 4.5. This looks into the window in front, without its
-    title and the icon there, so nothing else is red."""
+def contrast(text=None):
+    """How well text can be read, as WCAG counts it: 1 is not at all, and text needs 4.5. That of the label `text`, or without one of what is
+    red. This looks into the window in front, without its title and the icon there, so nothing else is red."""
     front = subprocess.run(["xdotool", "getactivewindow"], capture_output=True, text=True, check=True).stdout.strip()
     subprocess.run(["import", "-window", front, "/tmp/screen.png"], check=True)
-    said = subprocess.run(["convert", "/tmp/screen.png", "-alpha", "off", "-depth", "8", "-format", "%c", "histogram:info:-"], capture_output=True, text=True, check=True).stdout
+    only = []
+    if text:
+        at = find(("label",), text).get_component_iface().get_extents(Atspi.CoordType.WINDOW)
+        assert at.width > 0 and at.height > 0, "the text is nowhere"
+        only = ["-crop", f"{at.width}x{at.height}+{at.x}+{at.y}", "+repage"]
+    said = subprocess.run(["convert", "/tmp/screen.png", *only, "-alpha", "off", "-depth", "8", "-format", "%c", "histogram:info:-"], capture_output=True, text=True, check=True).stdout
     colours = {tuple(bytes.fromhex(c)): int(n) for n, c in re.findall(r"(\d+): .*?#([0-9A-F]{6})", said)}
     light = lambda c: sum(share * (v / 3294.6 if v <= 10 else ((v / 255 + 0.055) / 1.055) ** 2.4) for share, v in zip((0.2126, 0.7152, 0.0722), c)) + 0.05
     behind = light(max(colours, key=colours.get))
-    reds = [light(c) for c in colours if c[0] > max(c[1:]) + 60]
-    assert reds, "nothing is red"
+    letters = [light(c) for c in colours if text or c[0] > max(c[1:]) + 60]
+    assert letters, "nothing is red"
     # The edges of letters are paler than the letters.
-    return max(max(behind, r) / min(behind, r) for r in reds)
+    return max(max(behind, r) / min(behind, r) for r in letters)
 
 
 def tree(node, depth=0):
@@ -535,8 +540,8 @@ exit 1
         says("This is neither an invite nor the ID of a network")
 
         def can_be_read():
-            contrast = contrast_of_red()
-            assert contrast >= 4.5, f"the contrast of what went wrong is {contrast:.1f}"
+            found = contrast()
+            assert found >= 4.5, f"the contrast of what went wrong is {found:.1f}"
             return True
 
         until("the error can be read", can_be_read, 5)
@@ -548,6 +553,32 @@ exit 1
         portal.change(1)
         until("dark again", lambda: brightness() < 0.2)
         until("the error can still be read", can_be_read, 5)
+        stop(child)
+        portal.stop()
+
+    @check("the grey texts that explain something can be read, and are paler than the rest")
+    def _():
+        off = "Nothing is sent, and nobody on it sees this machine. It keeps its settings."
+        with open("/tmp/grey.json", "w") as f:
+            f.write(json.dumps({"state": "on", "line": "Connected", "networks": [{"id": home, "name": "shed", "state": "off", "line": "Off", "help": off, "addresses": [], "on": False}]}) + "\n")
+        with open("/tmp/grey", "w") as f:
+            f.write("#!/bin/sh\n[ \"$1\" != watch ] || { cat /tmp/grey.json; exec sleep 30; }\n")
+        os.chmod("/tmp/grey", 0o755)
+        portal = Portal(bus, 2)
+        child = app(program="/tmp/grey")
+        says(off)
+
+        def can_be_read():
+            grey, name = contrast(off), contrast("shed")
+            assert 4.5 <= grey < name, f"the contrast of the grey is {grey:.1f}, and that of the name {name:.1f}"
+            return True
+
+        until("the grey can be read in light", can_be_read, 5)
+        shot("grey-light")
+        portal.change(1)
+        until("dark", lambda: brightness() < 0.2)
+        until("the grey can be read in dark", can_be_read, 5)
+        shot("grey-dark")
         stop(child)
         portal.stop()
 
