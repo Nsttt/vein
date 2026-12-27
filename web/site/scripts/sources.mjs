@@ -11,3 +11,10 @@ mkdirSync(new URL("../public/", import.meta.url), { recursive: true });
 writeFileSync(new URL("../public/vein.wasm", import.meta.url), plain);
 console.log(`engine: ${Math.round(plain.length / 1024)} KB`);
 copyFileSync(new URL("../../console/page/icon.svg", import.meta.url), new URL("../public/icon.svg", import.meta.url));
+
+// The container for whoever does not build it: the same file, with the image of the release that the site offers.
+const { version } = JSON.parse(readFileSync(new URL("../src/data/release.json", import.meta.url), "utf8"));
+const compose = readFileSync(new URL("../../../packaging/container/compose.yaml", import.meta.url), "utf8"), built = "${VEIN_IMAGE:-vein}";
+const about = /^#   VEIN_IMAGE .*$/m;
+if (compose.split(built).length !== 4 || !about.test(compose)) throw new Error("packaging/container/compose.yaml names its image in another way now");
+writeFileSync(new URL("../public/compose.yaml", import.meta.url), compose.replaceAll(built, `\${VEIN_IMAGE:-ghcr.io/nsttt/vein:${version}}`).replace(about, "#   VEIN_IMAGE                         another image than the one of this release"));
