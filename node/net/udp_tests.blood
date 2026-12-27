@@ -268,13 +268,13 @@ test "nor does the system pick such a port for us" {
             }
         }
         // Without care a Mac picks one of theirs in 97 of 100 runs of this test.
-        let clashes: u64 = 0
+        let (opened, clashes) = (0u64, 0u64)
         for _ in 0..500u64 {
             let ours = try Udp.open(0)
-            if move ours is .Ok(u) { if taken.contains(u.local_port()) { clashes += 1 }; Udp.close(move u) }
+            if move ours is .Ok(u) { opened += 1; if taken.contains(u.local_port()) { clashes += 1 }; Udp.close(move u) }
         }
         Vec.drain_with(move others) { move fd => std.sys.Net.close_quiet(move fd) }
-        assert taken.len() == 120 && clashes == 0
+        assert taken.len() == 120 && opened == 500 && clashes == 0
     }
 }
 

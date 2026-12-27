@@ -297,6 +297,24 @@ priv fn ignore_icmp(socket: u64) -> bool needs { UdpSys } {
     true
 }
 
+/// Binds `fd` to `port` for IPv4 and IPv6, or to one that the system picks if it is 0.
+///
+/// A Mac looks only at the sockets for IPv6. So it gives us a port that another program has for IPv4, and that program then gets what comes to us over IPv4. We hear nothing, and nothing
+/// says why. So there a socket for IPv4 takes the port first and stands guard until ours has it. After that a Mac gives the port to nobody else.
+priv fn bind_both(fd: std.os.Fd, port: u16) needs { std.sys.Net } fails { std.sys.IoError } {
+    if std.os.target() is .MacOs {
+        for tries in 0..20u64 {
+            let guard = std.sys.bind_udp(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.UNSPECIFIED, port))?
+            let bound = try { std.sys.Net.bind(fd, std.sys.SocketAddr.unspecified_v6(std.sys.Net.local_port(guard)?))? }
+            std.sys.Net.close_quiet(move guard)
+            let .Err(e) = bound else { return }
+            // The system has picked one that somebody has for IPv6.
+            if port != 0 || tries == 19 || !is_code(e.kind, std.os.EADDRINUSE) { fail e }
+        }
+    }
+    std.sys.Net.bind(fd, std.sys.SocketAddr.unspecified_v6(port))?
+}
+
 priv fn prepare(fd: std.os.Fd, port: u16) -> u16 needs { std.sys.Net, std.os.Libc, UdpSys } fails { UdpError } {
     try { std.os.set_option(fd, std.os.IPPROTO_IPV6, std.os.IPV6_V6ONLY, 0)? } catch {
         std.os.Errno { code } => fail UdpError { step: "accept IPv4 on the IPv6 socket", port, code },
@@ -310,7 +328,7 @@ priv fn prepare(fd: std.os.Fd, port: u16) -> u16 needs { std.sys.Net, std.os.Lib
     if std.os.target() is .Windows && !ignore_icmp(windows_socket(fd)) {
         fail UdpError { step: "ignore ICMP errors", port, code: std.os.EIO }
     }
-    try { std.sys.Net.bind(fd, std.sys.SocketAddr.unspecified_v6(port))? } catch {
+    try { bind_both(fd, port)? } catch {
         e => fail UdpError { step: "bind", port, code: code_of(e) },
     }
     try { std.sys.Net.local_port(fd)? } catch {
