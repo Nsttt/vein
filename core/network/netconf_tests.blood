@@ -296,10 +296,13 @@ test "a charter or a rule that says more than we know is not taken for less" {
     for text in [VEC_NEW_CHARTER, VEC_NEW_RULE, VEC_NEW_ACTION] {
         let signed = config_vec(text)
         assert (try open_config(signed, key)) is .Err(.Unknown)
-        // It has to be sound all the same.
-        let spoilt = signed.clone()
-        spoilt[signed.len() - 1] ^= 1
-        assert (try open_config(spoilt, key)) is .Err(.Value)
+        // The charter has to be the one that the head means. What stands behind it does not matter then.
+        let .Some(charter) = charter_in(signed[HEAD_LEN..]) else { continue }
+        for (at, why) in [(HEAD_LEN + charter.from + 30, BadInput.Value), (HEAD_LEN + charter.to - 1, .Value), (signed.len() - 1, .Unknown)] {
+            let spoilt = signed.clone()
+            spoilt[at] ^= 1
+            assert (try open_config(spoilt, key)) is .Err(got) && got == why
+        }
     }
 }
 
