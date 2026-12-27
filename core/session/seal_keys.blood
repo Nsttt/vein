@@ -1,0 +1,342 @@
+/// How far the second key exchange with one peer is: the lasting key of the peer, our offer that is out, and the keys that came of all this. exchange.blood has
+/// the whole story, and sends and receives the messages.
+///
+/// Everybody may read this. Only the functions here change it, since the fields are private to this name space. So whatever writes a secret of an exchange is in
+/// this file.
+namespace vein.session
+
+/// How long a key opens sessions: as long as a session lives if frames went under it, and longer if not.
+priv const FRAMED_LIFE: u64 = 180 * vein.SECOND
+priv const QUIET_LIFE: u64 = 3600 * vein.SECOND
+/// When a key that carried no frames gets a successor.
+priv const QUIET_RENEW: u64 = 3000 * vein.SECOND
+/// How long the other side leaves it to us to offer, or to use the key that we have just got.
+const LEAVE_IT: u64 = 3 * vein.SECOND
+/// How long we wait for the lasting key of a peer before we ask again.
+priv const KEY_PATIENCE: u64 = vein.SECOND / 2
+/// Offers of one peer that we answer, and key pairs that we draw for it: four at once, then one a second.
+priv const OFFER_COST: u64 = vein.SECOND
+priv const OFFER_BURST: u64 = 4 * OFFER_COST
+
+/// A preshared key that an exchange gave us. Not `Copy`: wipe it.
+struct SealKey {
+    priv key: [u8; 32] = [0; 32]
+    /// What a handshake calls it, from 1 to 1023, or 0 for no key.
+    priv id: u16 = 0
+    priv born: u64 = 0
+    /// Frames went through a session that had it.
+    priv framed: bool = false
+}
+
+fn SealKey.new() -> SealKey { SealKey {} }
+
+priv fn SealKey.wipe(mut k: SealKey) {
+    std.mem.volatile_zero(mut k.key)
+    k.id = 0
+    k.framed = false
+}
+
+/// When its time is up, or never for no key.
+fn SealKey.ends(k: SealKey) -> u64 { if k.id == 0 { std.u64.MAX } else { k.born + (if k.framed { FRAMED_LIFE } else { QUIET_LIFE }) } }
+
+fn SealKey.is_good(k: SealKey, now: u64) -> bool { k.id != 0 && now < k.ends() }
+
+/// Makes `k` out of an exchange: `BLAKE2s-256("vein exchange v2" || algorithm || number || the three secrets || the keys of who offered || those of who
+/// answered || BLAKE2s-256(offer || answer))`.
+fn SealKey.make(mut k: SealKey, number: u64, secrets: [u8; 96], offered: vein.Public, answered: vein.Public, offer: [u8], answer: [u8], now: u64) {
+    let t = std.crypto.Blake2s.new()
+    t.update(offer)
+    t.update(answer)
+    let transcript = t.finish()
+    let head: [u8; 9] = [0; 9]
+    head[0] = vein.ML_KEM_768
+    std.bytes.store_u64_be_slice(mut head, 1, number)
+    let h = std.crypto.Blake2s.new()
+    h.update(b"vein exchange v2")
+    h.update(head)
+    h.update(secrets)
+    h.update(offered.octets())
+    h.update(answered.octets())
+    h.update(transcript)
+    h.finish_into_wipe(mut k.key)
+    let name = std.crypto.Blake2s.new()
+    name.update(b"vein exchange id v1")
+    name.update(k.key)
+    let digest: [u8; 32] = [0; 32]
+    name.finish_into_wipe(mut digest)
+    k.id = 1 + std.bytes.load_u16_be(digest, 0) % 1023
+    k.born = now
+    k.framed = false
+}
+
+/// Where we are with one peer. All of it has a place in its entry, so nobody can make us allocate for it.
+struct Exchange {
+    /// The lasting public key of the peer, which its card has the hash of, or empty. Since when we wait for it, when we last asked for it, and when
+    /// the credit for sending ours is whole.
+    priv lasting: Vec<u8> = []
+    /// One that came before the card, since packets overtake each other. Nothing uses it until the card shows that it is the right one.
+    priv early: Vec<u8> = []
+    priv awaited: u64 = 0
+    priv asked: u64 = 0
+    priv shown: u64 = 0
+    /// The key that a session in use was made with, and a later one that none has yet.
+    priv proven: SealKey = SealKey {}
+    priv fresh: SealKey = SealKey {}
+    /// We offered for `fresh`, so the peer surely has it.
+    priv ours: bool = false
+    /// A handshake that names `fresh` has come, sooner after the last one than others may.
+    priv hurried: bool = false
+    /// Our offer that is out: its number or 0, the seed of the key pair, when we first and last sent it, and how often.
+    priv number: u64 = 0
+    priv seed: [u8; 64] = [0; 64]
+    /// The random bytes for the ciphertext in it.
+    priv wrap: [u8; 32] = [0; 32]
+    priv began: u64 = 0
+    priv sent: u64 = 0
+    priv tries: u64 = 0
+    /// The last offer we answered, and the random bytes for answering it again while `fresh` is not proven.
+    priv answered: u64 = 0
+    priv random: [u8; 32] = [0; 32]
+    priv random_back: [u8; 32] = [0; 32]
+    priv again: bool = false
+    /// When the credit for its offers is whole again, and the one for ours. A peer that answers falsely gets no further than that.
+    priv credit: u64 = 0
+    priv pairs: u64 = 0
+}
+
+fn Exchange.new() -> Exchange { Exchange {} }
+
+/// Erases every secret of the exchange, for a peer that goes.
+fn Exchange.wipe(mut x: Exchange) {
+    x.proven.wipe()
+    x.fresh.wipe()
+    x.drop_offer()
+    x.forget_answer()
+}
+
+/// Nobody needs our offer any more.
+fn Exchange.drop_offer(mut x: Exchange) {
+    std.mem.volatile_zero(mut x.seed)
+    std.mem.volatile_zero(mut x.wrap)
+    x.number = 0
+    x.tries = 0
+}
+
+/// The answer to its last offer is not given again.
+fn Exchange.forget_answer(mut x: Exchange) {
+    std.mem.volatile_zero(mut x.random)
+    std.mem.volatile_zero(mut x.random_back)
+    x.again = false
+}
+
+// ---- The keys that there are ----
+
+/// A frame went through a session that was made with key `id`. It then lives no longer than a session.
+@inline
+fn Exchange.note_framed(mut x: Exchange, id: u16) {
+    if x.proven.id == id { x.proven.framed = true }
+    if x.fresh.id == id { x.fresh.framed = true }
+}
+
+/// The key that we would like for a handshake with this peer, or 0. One that both surely have comes first.
+fn Exchange.wanted(x: Exchange, now: u64) -> u16 {
+    if x.ours && x.fresh.is_good(now) { return x.fresh.id }
+    if x.proven.is_good(now) { return x.proven.id }
+    if x.fresh.is_good(now) { x.fresh.id } else { 0 }
+}
+
+/// Copies the key that the peer named into `psk`, if we have it. Returns its id, or 0.
+fn Exchange.take_named(x: Exchange, id: u16, now: u64, mut psk: [u8; 32]) -> u16 {
+    if id == 0 { return 0 }
+    if x.fresh.id == id && x.fresh.is_good(now) { psk = x.fresh.key; return id }
+    if x.proven.id == id && x.proven.is_good(now) { psk = x.proven.key; return id }
+    0
+}
+
+/// Whether a handshake that names `id` may follow the last one closely: the first one that puts a new key to use.
+fn Exchange.is_awaited(x: Exchange, id: u16) -> bool { id != 0 && x.fresh.id == id && !x.hurried }
+
+/// That one has come.
+fn Exchange.hurry(mut x: Exchange) { x.hurried = true }
+
+/// Opens the response to our handshake `h` with whichever key the other side has used.
+fn Exchange.read_response(x: Exchange, h: vein.noise.Handshake, me: vein.noise.Keypair, packet: [u8], now: u64) -> vein.noise.Response fails { vein.noise.Error } {
+    let psks: [[u8; 32]; 3] = [[0; 32]; 3]
+    // The empty one comes last.
+    let count: u64 = 0
+    if x.fresh.is_good(now) { psks[count] = x.fresh.key; count += 1 }
+    if x.proven.is_good(now) { psks[count] = x.proven.key; count += 1 }
+    let read = try vein.noise.read_response_with(h, me, psks[0..count + 1], packet)
+    for k in 0..count { std.mem.volatile_zero(mut psks[k]) }
+    match move read {
+        .Ok(r) => r
+        .Err(e) => fail e
+    }
+}
+
+/// The id of the key that [[Exchange.read_response]] tried as number `which`.
+fn Exchange.id_of(x: Exchange, which: u64, now: u64) -> u16 {
+    let at: u64 = 0
+    for k in [(x.fresh.id, x.fresh.is_good(now)), (x.proven.id, x.proven.is_good(now))] {
+        if !k.1 { continue }
+        if at == which { return k.0 }
+        at += 1
+    }
+    0
+}
+
+/// A session that was made with key `id`, or without one if that is 0, has come into use. Its handshake began at `began`. So the peer has that key, and only that
+/// one is known to be good on both sides.
+fn Exchange.settle(mut x: Exchange, id: u16, began: u64) {
+    if id != 0 && x.fresh.id == id {
+        // Bytes over bytes, so that no copy of either stays elsewhere.
+        for b in 0..32u64 { x.proven.key[b] = x.fresh.key[b] }
+        x.proven.id = id
+        x.proven.born = x.fresh.born
+        x.proven.framed = x.fresh.framed
+        x.fresh.wipe()
+        x.drop_offer()
+        x.forget_answer()
+    }
+    if id == 0 {
+        // The handshake would have had a key that the peer has too.
+        if x.proven.born <= began { x.proven.wipe() }
+        if x.fresh.born <= began { x.fresh.wipe(); x.forget_answer() }
+        // What it offers now is new, whatever number it has.
+        if !x.again { x.answered = 0 }
+    }
+}
+
+/// Wipes keys whose time is up.
+fn Exchange.drop_old(mut x: Exchange, now: u64) {
+    if x.proven.id != 0 && !x.proven.is_good(now) { x.proven.wipe() }
+    if x.fresh.id != 0 && !x.fresh.is_good(now) {
+        x.fresh.wipe()
+        x.forget_answer()
+    }
+}
+
+/// Whether it is time for a new key: there is none, or the one there is should not carry much more.
+fn Exchange.is_due(x: Exchange, now: u64) -> bool {
+    if x.lasting.is_empty() || x.fresh.is_good(now) { return false }
+    !x.proven.is_good(now) || x.proven.framed || x.proven.born + QUIET_RENEW <= now
+}
+
+// ---- The lasting keys ----
+
+/// Whether to ask the peer for its lasting public key now. It comes right behind the first HELLO, so we wait a moment for it, unless it is `overdue`.
+fn Exchange.may_ask(mut x: Exchange, overdue: bool, now: u64) -> bool {
+    if x.awaited == 0 { x.awaited = now }
+    if !overdue && x.awaited + KEY_PATIENCE > now { return false }
+    if x.asked != 0 && x.asked + KEY_PATIENCE > now { return false }
+    x.asked = now
+    true
+}
+
+/// Whether to send it ours once more.
+fn Exchange.may_show(mut x: Exchange, now: u64) -> bool { vein.spend(mut x.shown, OFFER_COST, OFFER_BURST, now) }
+
+/// Its key is `key`. Whoever calls this has checked it.
+fn Exchange.learn(mut x: Exchange, key: [u8]) { x.lasting = key.to_vec() }
+
+/// Its key has come before its card. See [[Exchange.take_early]].
+fn Exchange.keep_early(mut x: Exchange, key: [u8]) { x.early = key.to_vec() }
+fn Exchange.take_early(mut x: Exchange) -> Vec<u8> { std.mem.take(mut x.early) }
+
+// ---- Our offer ----
+
+/// How long an offer waits for its answer before it goes out again. The first ones follow quickly, since everything waits for them.
+priv fn offer_patience(tries: u64) -> u64 { if tries <= 3 { 500 * vein.MILLI } else { vein.patience(tries) } }
+
+/// Whether our offer should go out now: a new one, or again the one that has no answer yet. Then `value` has it.
+fn Exchange.offer(mut x: Exchange, mut drbg: vein.Drbg, now: u64, mut value: [u8; 2272]) -> bool {
+    if x.number == 0 {
+        if !vein.spend(mut x.pairs, OFFER_COST, OFFER_BURST, now) { return false }
+        drbg.fill(mut x.seed)
+        drbg.fill(mut x.wrap)
+        // 0 stands for no offer.
+        x.number = drbg.u64() | 1
+        x.began = now
+        x.tries = 0
+    } else if x.sent + offer_patience(x.tries) > now { return false }
+    x.sent = now
+    x.tries += 1
+    let secret: [u8; 32] = [0; 32]
+    x.write_offer(mut value, mut secret)
+    std.mem.volatile_zero(mut secret)
+    true
+}
+
+/// What our offer says: the new public key, and a ciphertext for the lasting key of the peer, whose secret goes into `secret`.
+fn Exchange.write_offer(x: Exchange, mut value: [u8], mut secret: [u8]) requires value.len == vein.OFFER_LEN && secret.len == 32 {
+    let pair = vein.mlkem.Mlkem768DecapsKey.from_seed(x.seed)
+    let _ = std.slice.copy_bytes(mut value[0..1184], pair.encaps_key().to_bytes())
+    pair.wipe()
+    // It was checked when it came.
+    let .Ok(theirs) = try vein.mlkem.Mlkem768EncapsKey.from_bytes(x.lasting) else { return }
+    vein.mlkem.mlkem768_encaps_deterministic_into(theirs, x.wrap, mut value[1184..2272], mut secret)
+}
+
+/// The peer could do nothing with it until now, so it goes out again at once.
+fn Exchange.offer_again(mut x: Exchange) { x.sent = 0 }
+
+/// The peer, whose keys are `them`, answers offer `number` with `ct`. True if both have a key now.
+fn Exchange.take_answer(mut x: Exchange, me: vein.Identity, them: vein.Public, number: u64, ct: [u8], now: u64) -> bool {
+    if x.number != number { return false }
+    let pair = vein.mlkem.Mlkem768DecapsKey.from_seed(x.seed)
+    let offer: [u8; 2272] = [0; 2272]
+    let secrets: [u8; 96] = [0; 96]
+    x.write_offer(mut offer, mut secrets[32..64])
+    x.drop_offer()
+    let opened = (try vein.mlkem.mlkem768_decaps_into(pair, ct[0..1088], mut secrets[0..32])) is .Ok
+        && (try vein.mlkem.mlkem768_decaps_into(me.kem, ct[1088..2176], mut secrets[64..96])) is .Ok
+    pair.wipe()
+    if !opened { std.mem.volatile_zero(mut secrets); return false }
+    x.fresh.make(number, secrets, me.public, them, offer, ct, now)
+    std.mem.volatile_zero(mut secrets)
+    x.ours = true
+    x.forget_answer()
+    true
+}
+
+// ---- Its offers ----
+
+/// Whether offer `number` of the peer gets an answer. `leads` says that our offer goes before one of the peer when both have made one.
+fn Exchange.may_answer(mut x: Exchange, number: u64, leads: bool, now: u64) -> bool {
+    // It is proven or gone, and this one was late.
+    if x.answered == number && !x.again { return false }
+    // Both offered. The one with the higher key goes on with its own, unless nothing comes of that.
+    if x.number != 0 && leads && x.began + LEAVE_IT > now { return false }
+    // We have its answer to ours and are about to use that key. Another one now would take its place.
+    if x.ours && x.fresh.id != 0 && x.fresh.born + LEAVE_IT > now { return false }
+    vein.spend(mut x.credit, OFFER_COST, OFFER_BURST, now)
+}
+
+/// Answers offer `number` of the peer, whose keys are `them`: `key` has its new public key, and a secret for our lasting key. The answer goes into `value`. The same
+/// offer gets the same answer. False if there is something wrong with the offer.
+fn Exchange.answer(mut x: Exchange, mut drbg: vein.Drbg, me: vein.Identity, them: vein.Public, number: u64, key: [u8], now: u64, mut value: [u8; 2176]) -> bool {
+    let again = x.answered == number
+    let .Ok(ek) = try vein.mlkem.Mlkem768EncapsKey.from_bytes(key[0..1184]) else { return false }
+    let .Ok(theirs) = try vein.mlkem.Mlkem768EncapsKey.from_bytes(x.lasting) else { return false }
+    x.drop_offer()
+    // Of the new pair, of the lasting key of who answers, and of the one of who offered.
+    let secrets: [u8; 96] = [0; 96]
+    if (try vein.mlkem.mlkem768_decaps_into(me.kem, key[1184..2272], mut secrets[32..64])) is .Err(_) { return false }
+    if !again { drbg.fill(mut x.random_back) }
+    vein.mlkem.mlkem768_encaps_deterministic_into(theirs, x.random_back, mut value[1088..2176], mut secrets[64..96])
+    // An answer that is only repeated gives the same key, and does not make it younger.
+    let born = if again { x.fresh.born } else { now }
+    for round in 0..8u64 {
+        if !again || round > 0 { drbg.fill(mut x.random) }
+        vein.mlkem.mlkem768_encaps_deterministic_into(ek, x.random, mut value[0..1088], mut secrets[0..32])
+        x.fresh.make(number, secrets, them, me.public, key, value, born)
+        // Two keys of one pair never have the same id.
+        if x.fresh.id != x.proven.id { break }
+    }
+    std.mem.volatile_zero(mut secrets)
+    if !again { x.hurried = false }
+    x.ours = false
+    x.answered = number
+    x.again = true
+    true
+}

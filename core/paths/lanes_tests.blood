@@ -324,10 +324,11 @@ test "asking a heart over another card does not lead it astray" {
 test "one lost packet does not change the way to a heart" {
     let l = two_uplinks(6, false)
     let m = l.members[0].to_u64()
+    let heart = slot_of_heart(l, 0)
     l.w.hosts[m].uplinks[0].delay = vein.MILLI
     for _k in 0..10u64 {
         // The answer to the next question gets lost, and only that.
-        while l.w.hosts[m].node.peers[slot_of_heart(l, 0)].asked == 0 { say(mut l, 0, 1); l.w.run(10 * vein.MILLI) }
+        while l.w.hosts[m].node.peers[heart].line.asked == 0 { say(mut l, 0, 1); l.w.run(10 * vein.MILLI) }
         main_uplink(mut l, true, false)
         l.w.run(150 * vein.MILLI)
         main_uplink(mut l, true, true)

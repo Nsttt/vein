@@ -73,7 +73,7 @@ priv fn slow_choice(n: Node) -> u32 {
     let (worst, oldest) = (NONE, std.u64.MAX)
     for i in 0..n.peers.len() {
         let p = n.peers[i]
-        if may_evict(p) && p.last_rx == 0 && p.last_initiation / SECOND + UNFINISHED < n.second && p.last_initiation < oldest { oldest = p.last_initiation; worst = i.to_u32() }
+        if may_evict(p) && p.line.last_rx == 0 && p.line.last_initiation / SECOND + UNFINISHED < n.second && p.line.last_initiation < oldest { oldest = p.line.last_initiation; worst = i.to_u32() }
     }
     if worst != NONE { return worst }
     let most: u64 = 0
@@ -81,7 +81,7 @@ priv fn slow_choice(n: Node) -> u32 {
         if !may_evict(n.peers[i]) { continue }
         let crowd: u64 = 0
         for p in n.peers { if may_evict(p) && p.source == n.peers[i].source { crowd += 1 } }
-        if crowd > most || (crowd == most && n.peers[i].last_rx < oldest) { most = crowd; oldest = n.peers[i].last_rx; worst = i.to_u32() }
+        if crowd > most || (crowd == most && n.peers[i].line.last_rx < oldest) { most = crowd; oldest = n.peers[i].line.last_rx; worst = i.to_u32() }
     }
     worst
 }
@@ -95,15 +95,15 @@ test "whoever has to go is the one that a look at everybody would find" {
             let i = (peer_for(mut n, stranger(k + 1).public.x) ?? NONE).to_u64()
             n.peers[i].source = Source { ip: Endpoint.v4(203, 0, 113, (random.next() % (3 + round * 20)).to_u8(), 0).ip }
             // Each time is there once, so nobody has the same claim.
-            n.peers[i].last_initiation = (900 + random.next() % 99) * SECOND + k
-            n.peers[i].last_rx = if random.next() % 8 == 0 { 0 } else { (900 + random.next() % 99) * SECOND + k }
+            n.peers[i].line.called_at((900 + random.next() % 99) * SECOND + k)
+            n.peers[i].line.hear(if random.next() % 8 == 0 { 0 } else { (900 + random.next() % 99) * SECOND + k })
             n.peers[i].net.set_member(random.next() % 10 == 0)
         }
         for step in 0..200u64 {
             let next = slow_choice(n)
             assert evict_stranger(mut n) && !n.peers[next.to_u64()].live
             // Some speak meanwhile, and are not the quietest any more.
-            if step % 3 == 0 { let i = random.next() % 300; if n.peers[i].live && n.peers[i].last_rx != 0 { n.peers[i].last_rx = 2000 * SECOND + step; n.victims.clear() } }
+            if step % 3 == 0 { let i = random.next() % 300; if n.peers[i].live && n.peers[i].line.last_rx != 0 { n.peers[i].line.hear(2000 * SECOND + step); n.victims.clear() } }
         }
         assert n.pushed_out == 200
     }
@@ -112,9 +112,9 @@ test "whoever has to go is the one that a look at everybody would find" {
 test "one that has spoken since we looked is not pushed out" {
     let n = node_of(3, true, Now { mono: SECOND, wall: SECOND })
     n.second = 1000
-    for k in 0..100u64 { let i = (peer_for(mut n, stranger(k + 1).public.x) ?? NONE).to_u64(); n.peers[i].last_rx = 900 * SECOND + k }
+    for k in 0..100u64 { let i = (peer_for(mut n, stranger(k + 1).public.x) ?? NONE).to_u64(); n.peers[i].line.hear(900 * SECOND + k) }
     assert evict_stranger(mut n) && !n.peers[0].live
-    n.peers[1].last_rx = 999 * SECOND
+    n.peers[1].line.hear(999 * SECOND)
     assert evict_stranger(mut n) && n.peers[1].live && !n.peers[2].live
     // Members and hearts stay, whatever happens.
     for i in 0..n.peers.len() { n.peers[i].net.set_member(true) }
@@ -150,7 +150,7 @@ test "a full heart takes more than 4096, and says how many had to go" {
     for k in 0..5100u64 {
         let i = peer_for(mut r.nodes[0], stranger(k + 1).public.x) ?? NONE
         assert i != NONE
-        r.nodes[0].peers[i.to_u64()].last_rx = r.now.mono + k
+        r.nodes[0].peers[i.to_u64()].line.hear(r.now.mono + k)
     }
     let info = r.nodes[0].relay_info(r.now)
     assert info.places == 5000 && info.room == 5000 && info.pushed_out == 100

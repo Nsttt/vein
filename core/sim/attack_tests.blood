@@ -148,6 +148,12 @@ priv fn peer_no(r: Rig, i: u64, j: u64) -> u32 {
     r.nodes[i].by_x.get_cloned(PeerKey { x: r.nodes[j].identity.public.x }) ?? NONE
 }
 
+/// What node `i` knows of node `j`.
+priv fn peer_to(r: Rig, i: u64, j: u64) -> view Peer {
+    let at = peer_no(r, i, j).to_u64()
+    r.nodes[i].peers[at]
+}
+
 priv fn rig_frame(r: Rig, from: u64, to: Mac, mark: u8) -> Vec<u8> {
     let f = std.bytes.Bytes.new()
     f.push_bytes(to.b)
@@ -190,7 +196,7 @@ priv fn forge(mut r: Rig, i: u64, slot: u32, plain: [u8]) -> Vec<u8> {
 
 /// Seals `plain` with the current session node `i` has with node `j`.
 priv fn forge_to(mut r: Rig, i: u64, j: u64, plain: [u8]) -> Vec<u8> {
-    let slot = r.nodes[i].peers[peer_no(r, i, j).to_u64()].current
+    let slot = peer_to(r, i, j).line.current
     forge(mut r, i, slot, plain)
 }
 
@@ -217,13 +223,13 @@ priv fn cross_handshakes(mut r: Rig) -> (u32, u32) {
     say(mut r, 1, 2, 1)
     let answer = r.held.len() - 1
     let victim = peer_no(r, 2, 1)
-    let younger = r.nodes[2].peers[victim.to_u64()].next
+    let younger = peer_to(r, 2, 1).line.next
     let out = Outbox.new()
     start_handshake(mut r.nodes[2], victim, r.now, mut out)
     carry(mut r, 2, move out)
     release(mut r, r.held.len() - 1)
     r.hold = .None
-    let older = r.nodes[2].peers[victim.to_u64()].current
+    let older = peer_to(r, 2, 1).line.current
     r.now.mono += 4 * SECOND
     release(mut r, answer)
     (older, younger)
@@ -244,10 +250,9 @@ test "a HELLO on an older session is answered when there is no current one" {
     pass(mut r, 2 * SECOND, [0, 1, 2])
     say(mut r, 1, 2, 1)
     let v = peer_no(r, 1, 2).to_u64()
-    let theirs = r.nodes[2].peers[peer_no(r, 2, 1).to_u64()].current
+    let theirs = peer_to(r, 2, 1).line.current
     // Timers normally promote the older session. This is the moment before they run.
-    r.nodes[1].peers[v].previous = r.nodes[1].peers[v].current
-    r.nodes[1].peers[v].current = NONE
+    r.nodes[1].peers[v].line.lose_current()
     let hello = forge(mut r, 2, theirs, hello_of(r, 2))
     inject(mut r, 1, rig_endpoint(2), hello)
     assert r.nodes[1].refused == 0
@@ -301,10 +306,10 @@ priv fn seal_in(mut r: Rig, i: u64, who: Identity, mut s: vein.session.Session, 
         let m = std.bytes.Bytes.new()
         put_key(mut m, who.kem.encaps_key().to_bytes())
         let _ = whisper(mut r, i, mut s, from, m)
-        let x = Exchange { number: 0x77, seed: [3; 64], wrap: [4; 32], lasting: r.nodes[i].identity.kem.encaps_key().to_bytes()[..].to_vec() }
+        let x = vein.session.offering(0x77, [3; 64], [4; 32], r.nodes[i].identity.kem.encaps_key().to_bytes())
         let offer: [u8; 2272] = [0; 2272]
         let secrets: [u8; 96] = [0; 96]
-        write_offer(x, mut offer, mut secrets[32..64])
+        x.write_offer(mut offer, mut secrets[32..64])
         m.clear()
         put_offer(mut m, x.number, offer)
         let whole: Vec<u8> = []
@@ -316,8 +321,8 @@ priv fn seal_in(mut r: Rig, i: u64, who: Identity, mut s: vein.session.Session, 
         let ct = whole[MESSAGE_HEADER + 9..]
         let _ = vein.mlkem.mlkem768_decaps_into(vein.mlkem.Mlkem768DecapsKey.from_seed(x.seed), ct[0..1088], mut secrets[0..32])?
         let _ = vein.mlkem.mlkem768_decaps_into(who.kem, ct[1088..2176], mut secrets[64..96])?
-        let k = SealKey {}
-        seal_key(mut k, x.number, secrets, who.public, r.nodes[i].identity.public, offer, ct, r.now.mono)
+        let k = vein.session.SealKey.new()
+        k.make(x.number, secrets, who.public, r.nodes[i].identity.public, offer, ct, r.now.mono)
         let packet: [u8; 148] = [0; 148]
         let tai = vein.noise.tai64n(r.now.wall)
         name_key(mut tai, k.id)
@@ -423,7 +428,7 @@ test "a crowd of strangers does not push out a heart's clients" {
     }
     assert r.nodes[0].peers.len() <= DEFAULT_ROOM
     assert r.nodes[0].by_addr.contains(client)
-    assert usable(r.nodes[0], r.nodes[0].peers[peer_no(r, 0, 1).to_u64()].current, r.now.mono)
+    assert usable(r.nodes[0], peer_to(r, 0, 1).line.current, r.now.mono)
     check_tables(r.nodes[0])
     // Someone new, from elsewhere, still gets in.
     r.nodes[0].handshakes = 0
@@ -582,7 +587,7 @@ test "a member whose frames jump from one address to another makes a node ask li
     pass(mut r, 3 * SECOND, [0, 1, 2])
     let v = peer_no(r, 1, 2)
     assert direct_alive(r.nodes[1], v, r.now.mono)
-    let slot = r.nodes[2].peers[peer_no(r, 2, 1).to_u64()].current
+    let slot = peer_to(r, 2, 1).line.current
     let elsewhere = bystander(7)
     let hits: u64 = 0
     let all: u64 = 0
@@ -744,16 +749,16 @@ test "a new config does not cost members their sessions when the table is full" 
     admit_heart(mut r, 2, [1, 2])
     pass(mut r, 2 * SECOND, [0, 1, 2])
     let two = peer_no(r, 0, 2).to_u64()
-    assert usable(r.nodes[0], r.nodes[0].peers[two].current, r.now.mono)
+    assert usable(r.nodes[0], r.nodes[0].peers[two].line.current, r.now.mono)
     // Strangers that spoke more recently than any member.
     for n in 0..DEFAULT_ROOM {
         if r.nodes[0].by_x.len() == DEFAULT_ROOM { break }
         let i = peer_for(mut r.nodes[0], stranger(n + 1).public.x) ?? NONE
-        r.nodes[0].peers[i.to_u64()].last_rx = r.now.mono + 1
+        r.nodes[0].peers[i.to_u64()].line.hear(r.now.mono + 1)
     }
-    let current = r.nodes[0].peers[two].current
+    let current = r.nodes[0].peers[two].line.current
     admit_heart(mut r, 3, [3, 4, 5, 6, 1, 2])
-    assert peer_no(r, 0, 2).to_u64() == two && r.nodes[0].peers[two].current == current
+    assert peer_no(r, 0, 2).to_u64() == two && r.nodes[0].peers[two].line.current == current
     assert usable(r.nodes[0], current, r.now.mono)
     check_tables(r.nodes[0])
     // The members that left are strangers now, and can go.
@@ -799,7 +804,7 @@ test "a heart cannot stop a node from using its other hearts" {
     let lie = unreachable_of(key.addr())
     pass(mut r, 2 * SECOND, [0, 1, 2, 3])
     tell(mut r, 0, 1, lie)
-    assert r.nodes[1].peers[peer_no(r, 1, 3).to_u64()].backoff_until == 0
+    assert peer_to(r, 1, 3).line.backoff_until == 0
     // About a peer: believed once, for the path through this heart, and not about the path that replaced it.
     say(mut r, 1, 2, 1)
     let v = peer_no(r, 1, 2).to_u64()
@@ -809,10 +814,10 @@ test "a heart cannot stop a node from using its other hearts" {
     let gone = unreachable_of(r.nodes[2].address())
     tell(mut r, 0, 1, gone)
     assert r.nodes[1].peers[v].path.via == peer_no(r, 1, 3)
-    let until = r.nodes[1].peers[v].backoff_until
+    let until = r.nodes[1].peers[v].line.backoff_until
     advance(mut r, SECOND / 2)
     tell(mut r, 0, 1, gone)
-    assert r.nodes[1].peers[v].backoff_until == until
+    assert r.nodes[1].peers[v].line.backoff_until == until
 }
 
 // ---- The wire ----
@@ -841,8 +846,8 @@ test "everything ever sent, played back from elsewhere, changes nothing" {
 priv fn snapshot(r: Rig, i: u64) -> str {
     let s: str = ""
     for p in r.nodes[i].peers {
-        s.push("${p.current} ${p.previous} ${p.next} ${p.pending} ${p.path.via} ${p.last_rx} ${p.path.direct_ack} ${p.backoff_until} ")
-        s.push("${p.net.shared} ${p.live} ${p.path.candidates.len()} ${p.waiting.len()} ")
+        s.push("${p.line.current} ${p.line.previous} ${p.line.next} ${p.line.pending} ${p.path.via} ${p.line.last_rx} ${p.path.direct_ack} ${p.line.backoff_until} ")
+        s.push("${p.net.shared} ${p.live} ${p.path.candidates.len()} ${p.line.waiting.len()} ")
         s.push("${p.exchange.proven.id} ${p.exchange.fresh.id} ${p.exchange.number} ${p.exchange.answered} ")
         if p.path.direct is .Some(e) { s.push("${e.port} ${e.ip[12]}.${e.ip[13]}.${e.ip[14]}.${e.ip[15]}") }
         s.push("\n")
@@ -875,7 +880,7 @@ priv fn check_tables(n: Node) needs { std.test.Asserts } {
         live += 1
         assert n.by_x.get_cloned(PeerKey { x: n.peers[i].x }) == .Some(i.to_u32())
         if n.peers[i].addr is .Some(a) { assert n.by_addr.get_cloned(a) == .Some(i.to_u32()) }
-        for s in [n.peers[i].current, n.peers[i].previous, n.peers[i].next, n.peers[i].pending] {
+        for s in [n.peers[i].line.current, n.peers[i].line.previous, n.peers[i].line.next, n.peers[i].line.pending] {
             if s != NONE { assert n.slots[s.to_u64()].peer == i.to_u32() }
         }
     }
@@ -888,7 +893,7 @@ priv fn check_tables(n: Node) needs { std.test.Asserts } {
         if owner == NONE { assert n.slots[s].session.is_empty() && n.slots[s].handshake.is_empty(); continue }
         used += 1
         let p = n.peers[owner.to_u64()]
-        assert p.live && (p.current == s.to_u32() || p.previous == s.to_u32() || p.next == s.to_u32() || p.pending == s.to_u32())
+        assert p.live && (p.line.current == s.to_u32() || p.line.previous == s.to_u32() || p.line.next == s.to_u32() || p.line.pending == s.to_u32())
     }
     assert n.slots.len() == used + n.free_slots.len()
     for k in n.hearts { assert n.peers[k.to_u64()].live && n.peers[k.to_u64()].post.heart }
@@ -1013,7 +1018,7 @@ test "nothing a member, a heart or a stranger can say in a session stops a node"
         let foe = [0u64, 2][t.below(2)]
         let p = peer_no(r, foe, 1).to_u64()
         // Any session it holds, on any path.
-        let slot = [r.nodes[foe].peers[p].current, r.nodes[foe].peers[p].previous, r.nodes[foe].peers[p].next][t.below(3)]
+        let slot = [r.nodes[foe].peers[p].line.current, r.nodes[foe].peers[p].line.previous, r.nodes[foe].peers[p].line.next][t.below(3)]
         if slot != NONE && r.nodes[foe].slots[slot.to_u64()].session.len() == 1 {
             let packet = forge(mut r, foe, slot, m)
             let from = [rig_endpoint(foe), bystander(3)][t.below(2)]
@@ -1031,7 +1036,7 @@ test "nothing a member, a heart or a stranger can say in a session stops a node"
             14 => { if !r.held.is_empty() { release(mut r, t.below(r.held.len())) } }
             15 => {
                 // To the moment the current session ends, when an older one may still work.
-                let b = if peer_no(r, 1, 2) == NONE { NONE } else { r.nodes[1].peers[peer_no(r, 1, 2).to_u64()].current }
+                let b = if peer_no(r, 1, 2) == NONE { NONE } else { peer_to(r, 1, 2).line.current }
                 if b != NONE && t.below(4) == 0 {
                     let end = r.nodes[1].slots[b.to_u64()].session[0].born + 180 * SECOND
                     if end > r.now.mono { pass(mut r, end - r.now.mono + 100 * MILLI, [0, 1]) }
@@ -1070,7 +1075,7 @@ test "nothing a member, a heart or a stranger can say in a session stops a node"
 
 /// `plain` from the heart to node 1, or nothing when they have no session.
 priv fn forge_or_empty(mut r: Rig, plain: [u8]) -> Vec<u8> {
-    let slot = r.nodes[0].peers[peer_no(r, 0, 1).to_u64()].current
+    let slot = peer_to(r, 0, 1).line.current
     if slot == NONE { [] } else { forge(mut r, 0, slot, plain) }
 }
 
@@ -1119,7 +1124,7 @@ priv fn hello_from(version: u8, oldest: u8, card: [u8], extra: [u8]) -> std.byte
     m
 }
 
-priv fn fit_of(r: Rig, i: u64, j: u64) -> Fit { r.nodes[i].peers[peer_no(r, i, j).to_u64()].fit }
+priv fn fit_of(r: Rig, i: u64, j: u64) -> Fit { peer_to(r, i, j).line.fit }
 
 test "a peer from the future is taken as it is" {
     let r = rig(2)
@@ -1177,13 +1182,13 @@ test "whoever opens a session with a version that is too old gets our HELLO for 
         let x = who.public.x
         let i = (r.nodes[0].by_x.get_cloned(PeerKey { x }) ?? NONE).to_u64()
         assert !is_needed(r.nodes[0].peers[i])
-        let before = r.nodes[0].peers[i].fit
+        let before = r.nodes[0].peers[i].line.fit
         // A version that fits, with somebody else's card, changes nothing.
         let _ = whisper(mut r, 0, mut s, from, hello_from(PROTOCOL_VERSION, OLDEST_VERSION, r.nodes[1].identity.card(), []))
-        assert r.nodes[0].peers[i].fit == before
+        assert r.nodes[0].peers[i].line.fit == before
         advance(mut r, SECOND)
         let _ = whisper(mut r, 0, mut s, from, hello_from(PROTOCOL_VERSION, OLDEST_VERSION, who.card(), []))
-        assert r.nodes[0].peers[i].fit == .Ok
+        assert r.nodes[0].peers[i].line.fit == .Ok
     }
 }
 

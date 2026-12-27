@@ -186,8 +186,8 @@ test "a heart forgets a client five minutes after it last heard of it" {
     let n = r.nodes[0]
     assert r.nodes[0].relay_info(r.now).places == 0 && r.nodes[0].by_x.is_empty() && r.nodes[0].by_addr.is_empty()
     for p in r.nodes[0].peers {
-        assert !p.live && p.x == [0; 32] && p.public is .None && p.addr is .None && p.card.is_empty() && p.path.direct is .None && p.dues.spoke_to is .None && p.last_rx == 0 && p.dues.carried == 0
-        assert p.source == Source { ip: [0; 16] } && p.came is .None && p.next_came is .None && p.path.last_direct is .None
+        assert !p.live && p.x == [0; 32] && p.public is .None && p.addr is .None && p.card.is_empty() && p.path.direct is .None && p.dues.spoke_to is .None && p.line.last_rx == 0 && p.dues.carried == 0
+        assert p.source == Source { ip: [0; 16] } && p.line.came is .None && p.line.next_came is .None && p.path.last_direct is .None
     }
     for s in r.nodes[0].slots { assert s.session.is_empty() && s.handshake.is_empty() }
     assert r.nodes[0].tolls.places.is_empty() && r.nodes[0].tolls.places_before.is_empty() && r.nodes[0].sources.is_empty() && r.nodes[0].probes.is_empty()

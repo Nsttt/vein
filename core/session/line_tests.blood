@@ -1,0 +1,126 @@
+/// What tests pretend about the line to a peer, since only this name space may change it, and what a line does by itself.
+namespace vein.session
+
+/// Its last initiation came at `at`.
+fn Line.called_at(mut l: Line, at: u64) { l.last_initiation = at }
+
+/// The session in use has just ended, and no timer has run since.
+fn Line.lose_current(mut l: Line) {
+    l.previous = l.current
+    l.current = vein.NONE
+}
+
+priv const T: u64 = 1000 * vein.SECOND
+
+priv fn new_line() -> Line { Line.new([7; 32]) }
+
+/// A timestamp that is later the larger `k` is.
+priv fn tai(k: u8) -> [u8; 12] { [k; 12] }
+
+test "the session before the one in use stays for what is on its way, and the one before that is over" {
+    let l = new_line()
+    l.call(1, vein.NONE, 0, T)
+    assert l.open(1) == vein.NONE && l.current == 1 && l.pending == vein.NONE
+    l.hear_hello()
+    l.call(2, vein.NONE, 0, T)
+    assert l.open(2) == vein.NONE && l.current == 2 && l.previous == 1 && !l.helloed
+    // The peer opens one. It is in nobody's way until the peer has proven that it has the keys.
+    let route = vein.Route.Direct(vein.Endpoint.v4(192, 0, 2, 1, 9))
+    assert l.prepare(3, route, true, T) == vein.NONE && l.prepare(4, route, true, T) == 3 && l.current == 2
+    l.confirm()
+    assert l.next == vein.NONE && l.came == .Some(route) && l.take_up(4) == 1 && l.current == 4 && l.previous == 2
+    // One that is older than the one in use does not take its place.
+    assert l.set_aside(5) == 2 && l.current == 4 && l.previous == 5
+    l.close(4)
+    assert l.current == vein.NONE
+    l.go_back()
+    assert l.current == 5 && l.previous == vein.NONE
+    // There is nothing to go back to now.
+    l.close(5)
+    l.go_back()
+    assert l.current == vein.NONE
+}
+
+test "a handshake waits for the answer to the last one, and for a peer that opens a session itself" {
+    let l = new_line()
+    let wait = 2 * vein.SECOND
+    let jitter = 100 * vein.MILLI
+    assert l.may_call(wait, 0)
+    l.call(1, 9, jitter, T)
+    assert l.tries == 1 && l.pending_via == 9 && !l.may_call(wait, T + wait + jitter - 1) && l.may_call(wait, T + wait + jitter)
+    l.call_soon()
+    assert l.may_call(wait, T)
+    l.hear_call(tai(1), T)
+    assert !l.may_call(wait, T + YIELD - 1) && l.may_call(wait, T + YIELD)
+    assert l.hang_up() == 1 && l.hang_up() == vein.NONE
+}
+
+test "a heart that does not know the peer ends a handshake, unless that went straight to the peer as well" {
+    for straight in [false, true] {
+        let l = new_line()
+        l.call(1, 9, 0, T)
+        if straight { l.call_straight() }
+        assert l.refuse(T + vein.SECOND) == straight && l.pending_refused == straight
+        // Whether or not, the next one waits until then, and not for an answer to this one.
+        assert !l.may_call(60 * vein.SECOND, T + vein.SECOND - 1) && l.may_call(60 * vein.SECOND, T + vein.SECOND) == straight
+        l.forget_trouble()
+        assert l.backoff_until == 0 && l.tries == 0
+    }
+}
+
+test "an initiation counts once, and an older one only when nothing else is under way" {
+    let l = new_line()
+    assert l.is_new(tai(5)) && !l.ignores(tai(5), false, T)
+    l.hear_call(tai(5), T)
+    // The same again, or one that comes too soon. One that puts a new key to use may come at once.
+    assert l.ignores(tai(5), true, T + vein.SECOND) && l.ignores(tai(6), false, T + 19 * vein.MILLI) && !l.ignores(tai(6), true, T + 1)
+    assert !l.ignores(tai(6), false, T + 20 * vein.MILLI)
+    l.hear_call(tai(6), T + vein.SECOND)
+    assert l.ignores(tai(5), false, T + 60 * vein.SECOND) && l.ignores(tai(6), false, T + 60 * vein.SECOND)
+    // The clock of the peer went back. But its last one may still be finished.
+    let route = vein.Route.Direct(vein.Endpoint.v4(192, 0, 2, 1, 9))
+    assert !l.ignores(tai(3), false, T + 2 * vein.SECOND)
+    let _ = l.prepare(1, route, true, T + 2 * vein.SECOND)
+    assert l.ignores(tai(3), false, T + 7 * vein.SECOND - 1) && !l.ignores(tai(3), false, T + 7 * vein.SECOND)
+    let _ = l.prepare(2, route, false, T + 7 * vein.SECOND)
+    assert l.ignores(tai(2), false, T + 7900 * vein.MILLI - 1) && !l.ignores(tai(2), false, T + 7900 * vein.MILLI)
+}
+
+test "32 messages wait for a session, and none for more than ten seconds" {
+    let l = new_line()
+    for k in 0..40u64 { l.wait([k.to_u8()], T + k) }
+    assert l.waiting.len() == 32 && l.waiting_since == T
+    l.drop_late(T + WAIT_FOR)
+    assert l.waiting.len() == 32
+    l.drop_late(T + WAIT_FOR + 1)
+    assert l.waiting.is_empty()
+    // The time begins with the first one that waits.
+    l.wait([1], T + 20 * vein.SECOND)
+    l.drop_late(T + 25 * vein.SECOND)
+    let list = l.take_waiting()
+    assert list.len() == 1 && list[0].view_of().eq([1]) && l.waiting.is_empty()
+}
+
+test "what has no answer counts from the first one, and anything that comes answers for frames, but not for what we asked" {
+    let l = new_line()
+    l.send(100, T)
+    l.expect(T)
+    l.expect(T + 1)
+    l.ask(T + 2)
+    l.ask(T + 3)
+    assert l.unanswered == T && l.asked == T + 2 && l.tx_bytes == 100 && l.last_tx == T
+    l.hear(T + 4)
+    l.count_in(7)
+    assert l.unanswered == 0 && l.asked == T + 2 && l.last_rx == T + 4 && l.rx_bytes == 7
+    l.hear_answer()
+    l.owe(T + 5)
+    l.owe(T + 6)
+    assert l.asked == 0 && l.owed == T + 5
+    l.pay()
+    assert l.owed == 0
+    // What we have asked since may stay without an answer.
+    let before = l.asked
+    l.ask(T + 7)
+    l.owes_since(before)
+    assert l.asked == 0
+}

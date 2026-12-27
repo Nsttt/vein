@@ -180,7 +180,7 @@ priv fn links_of(n: Node, k: u64, now: Now) -> (u64, Vec<Link>) {
         let l = link_to(n, i, n.networks[k].config[0].members[m].key.addr(), now)
         let p = n.peers[i.to_u64()]
         let rank: u8 = if !l.is_up() { 2 } else if l.why == .Nothing { 1 } else { 0 }
-        rows.push((rank, std.u64.MAX - p.rx_bytes.saturating_add(p.tx_bytes), links.len()))
+        rows.push((rank, std.u64.MAX - p.line.rx_bytes.saturating_add(p.line.tx_bytes), links.len()))
         links.push(l)
     }
     rows.sort()

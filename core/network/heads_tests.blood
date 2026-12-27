@@ -393,7 +393,8 @@ priv const OTHER: Addr = Addr { b: [2; 10] }
 
 /// What the controller has sent to A so far, in bytes.
 priv fn sent_to_a(l: vein.sim.Lab) -> u64 {
-    l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[slot_for(l.w, LAB_CONTROLLER, LAB_A).to_u64()].tx_bytes
+    let at = slot_for(l.w, LAB_CONTROLLER, LAB_A).to_u64()
+    l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[at].line.tx_bytes
 }
 
 /// Renames the member that A is, and waits until A has heard.
@@ -729,10 +730,10 @@ test "random and damaged pieces of a config are refused or mean exactly their by
 test "a member that asks for pieces notices within seconds that nobody answers" {
     let l = settled_lab(84, 1)
     let i = slot_for(l.w, LAB_A, LAB_CONTROLLER).to_u64()
-    assert l.w.hosts[LAB_A.to_u64()].node.peers[i].asked == 0
+    assert l.w.hosts[LAB_A.to_u64()].node.peers[i].line.asked == 0
     let next = next_config(l, LAB_A, FUTURE, "next")
     assert told(mut l, head_message(next)).datagrams.len() == 1
-    assert l.w.hosts[LAB_A.to_u64()].node.peers[i].asked == l.w.now
+    assert l.w.hosts[LAB_A.to_u64()].node.peers[i].line.asked == l.w.now
 }
 
 // ---- Pieces that do not get through ----

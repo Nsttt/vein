@@ -199,7 +199,7 @@ priv fn find_origin(mut n: Node, i: u32, route: Route, net: NetId, now: Now, mut
     let at = i.to_u64()
     if n.peers[at].net.origin is .Some(o) { return .Some(o) }
     // Not where this packet says it is from: only the handshake shows that its sender receives there.
-    let came = n.peers[at].came ?? route
+    let came = n.peers[at].line.came ?? route
     match came {
         .Direct(e) => .Some(origin_at(e))
         .Relay { .. } => {
@@ -261,7 +261,7 @@ priv fn turn_joins(mut n: Node, h: u64, now: Now) -> bool {
 /// Whether we would hear of members now. If not, their silence says nothing about them.
 priv fn hears(n: Node, now: u64) -> bool {
     if !n.hearts.is_empty() && !n.hearts.any({ r => heart_alive(n, r, now) }) { return false }
-    n.peers.any({ p => p.live && p.last_rx != 0 && p.last_rx + DEAF_AFTER > now })
+    n.peers.any({ p => p.live && p.line.last_rx != 0 && p.line.last_rx + DEAF_AFTER > now })
 }
 
 /// For all networks we host. Time that passed while the machine slept counts as one second.

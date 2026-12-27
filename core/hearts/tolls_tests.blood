@@ -11,7 +11,7 @@ priv fn pour(mut r: Rig, i: u64, j: u64, size: u64, count: u64) {
 }
 
 /// What the heart has passed on for node `i`.
-priv fn passed(r: Rig, i: u64) -> u64 { r.nodes[0].peers[peer_no(r, 0, i).to_u64()].dues.carried }
+priv fn passed(r: Rig, i: u64) -> u64 { peer_to(r, 0, i).dues.carried }
 
 /// A rig whose nodes the heart has heard of and knows nothing else about.
 priv fn strangers(count: u64, limits: RelayLimits) -> Rig {

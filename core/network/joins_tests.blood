@@ -431,7 +431,7 @@ test "a heart says where a client is only to the one it writes to" {
     for from in 2..=3u64 {
         let out = Outbox.new()
         let j = peer_no(r, 0, from)
-        let session = r.nodes[0].peers[j.to_u64()].current
+        let session = peer_to(r, 0, from).line.current
         let whole = read_message(ask)
         let .Some(m) = whole else { assert false; return }
         r.nodes[0].message.clear()

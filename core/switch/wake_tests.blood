@@ -106,9 +106,9 @@ test "leave given for one network is not leave for another, and the one that has
     r.log = true
     let m = std.bytes.Bytes.new()
     put_wake(mut m, other, 77, CARD_OF_PC)
-    let before = r.nodes[3].peers[peer_no(r, 3, 2).to_u64()].tx_bytes
+    let before = peer_to(r, 3, 2).line.tx_bytes
     tell(mut r, 2, 3, m)
-    assert r.wakes.len() == 1 && r.nodes[3].peers[peer_no(r, 3, 2).to_u64()].tx_bytes == before
+    assert r.wakes.len() == 1 && peer_to(r, 3, 2).line.tx_bytes == before
 }
 
 test "a stranger, and a member that was put out, get neither the packet nor an answer" {
@@ -116,9 +116,9 @@ test "a stranger, and a member that was put out, get neither the packet nor an a
     let m = std.bytes.Bytes.new()
     put_wake(mut m, r.net, 5, CARD_OF_PC)
     // The heart has a session with everybody, and is on no network.
-    let seen = r.nodes[2].peers[peer_no(r, 2, 0).to_u64()].tx_bytes
+    let seen = peer_to(r, 2, 0).line.tx_bytes
     tell(mut r, 0, 2, m)
-    assert r.wakes.is_empty() && r.nodes[2].peers[peer_no(r, 2, 0).to_u64()].tx_bytes == seen
+    assert r.wakes.is_empty() && peer_to(r, 2, 0).line.tx_bytes == seen
     tell(mut r, 1, 2, m)
     assert r.wakes.len() == 1
     let net = r.net
@@ -140,9 +140,9 @@ test "a question that comes twice wakes once, and is answered twice" {
     assert r.wakes.len() == 1
     send_it(mut r, 1)
     let at = peer_no(r, 2, 1).to_u64()
-    let (before, whole) = (r.nodes[2].peers[at].tx_bytes, r.nodes[2].peers[at].net.waked.whole)
+    let (before, whole) = (r.nodes[2].peers[at].line.tx_bytes, r.nodes[2].peers[at].net.waked.whole)
     tell(mut r, 1, 2, m)
-    assert r.wakes.len() == 1 && r.nodes[2].peers[at].tx_bytes > before && r.nodes[2].peers[at].net.waked.whole == whole
+    assert r.wakes.len() == 1 && r.nodes[2].peers[at].line.tx_bytes > before && r.nodes[2].peers[at].net.waked.whole == whole
 }
 
 test "one member has five machines woken at once, then one in ten seconds, and does not use up what others have" {

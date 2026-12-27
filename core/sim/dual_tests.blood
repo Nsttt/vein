@@ -103,11 +103,12 @@ test "IPv4 stops, and everything over IPv6 goes on" {
         assert path_is_direct(l, 0, 1) && path_is_direct(l, 0, 2)
         let home = home_of(l, 0)
         let m = l.members[0].to_u64()
-        let tries = l.w.hosts[m].node.peers[slot_of_heart(l, 0)].pending_sent
+        let heart = slot_of_heart(l, 0)
+        let tries = l.w.hosts[m].node.peers[heart].line.pending_sent
         l.w.hosts[m].v4_works = false
         assert talk_for(mut l, 0, 1, 40) <= 200 * vein.MILLI && path_is_direct(l, 0, 1)
         // No new handshake with the heart, no doubt about it, and nobody is sent to the address that is gone.
-        assert home_of(l, 0) == home && l.w.hosts[m].node.peers[slot_of_heart(l, 0)].pending_sent == tries
+        assert home_of(l, 0) == home && l.w.hosts[m].node.peers[heart].line.pending_sent == tries
         assert seen_of(l, 0, 0) is .Some(_) && seen_of(l, 0, 1) is .None
         assert !vein.our_places(l.w.hosts[m].node).any({ e => e.is_v4() && e != l.w.hosts[m].endpoint })
         // The heart passes on what IPv4 carried. After a minute the next offer is another minute away.

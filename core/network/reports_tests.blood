@@ -75,7 +75,7 @@ test "whoever has a route to report rests while its controller speaks another ve
     // The controller starts again with a Vein that this one does not get along with. Nothing but a HELLO passes between them.
     let who = identity_of(2)
     assert intrude_with(mut r, 2, who, rig_endpoint(1), hello_from(200, 200, who.card(), [])).is_some()
-    assert r.nodes[2].peers[peer_no(r, 2, 1).to_u64()].fit == .WeAreTooOld
+    assert peer_to(r, 2, 1).line.fit == .WeAreTooOld
     advance(mut r, 2 * REPORT_EVERY)
     assert report_due(r.nodes[2], k, r.now.mono) == std.u64.MAX
 }
@@ -149,7 +149,7 @@ test "nobody can speak for a gateway that no member has, or for another one" {
     let out = Outbox.new()
     let from = Route.Direct(rig_endpoint(3))
     let i = peer_no(r, 1, 3)
-    let slot = r.nodes[1].peers[i.to_u64()].current
+    let slot = peer_to(r, 1, 3).line.current
     // The other member, as often as it likes: nothing is kept, saved or sent.
     for _ in 0..500u64 { if read_message(m) is .Some(plain) { on_message(mut r.nodes[1], i, slot, from, plain, r.now, mut out) } }
     let h = r.nodes[1].hosted[0].clone()
@@ -157,7 +157,8 @@ test "nobody can speak for a gateway that no member has, or for another one" {
     assert out.events.is_empty() && out.datagrams.is_empty()
     // Nor does the gateway get more than one place by saying it again.
     let j = peer_no(r, 1, 2)
-    for _ in 0..500u64 { if read_message(m) is .Some(plain) { on_message(mut r.nodes[1], j, r.nodes[1].peers[j.to_u64()].current, from, plain, r.now, mut out) } }
+    let its = peer_to(r, 1, 2).line.current
+    for _ in 0..500u64 { if read_message(m) is .Some(plain) { on_message(mut r.nodes[1], j, its, from, plain, r.now, mut out) } }
     assert says(r, four) == .Some(true) && r.nodes[1].hosted[0].heard.len() == 1 && out.events.is_empty() && out.datagrams.is_empty()
 }
 

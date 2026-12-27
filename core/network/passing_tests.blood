@@ -188,7 +188,8 @@ test "a member that speaks another version is not among those that are told or a
         assert intrude_with(mut r, 1, old, bystander(2), hello_from(version, version, old.card(), [])).is_some()
         let .Some(i) = r.nodes[1].by_x.get_cloned(PeerKey { x: old.public.x }) else { assert false; return }
         // There is a session, but nothing but a HELLO is heard in it.
-        assert usable(r.nodes[1], r.nodes[1].peers[i.to_u64()].current, r.now.mono) && r.nodes[1].peers[i.to_u64()].fit != .Ok
+        let at = i.to_u64()
+        assert usable(r.nodes[1], r.nodes[1].peers[at].line.current, r.now.mono) && r.nodes[1].peers[at].line.fit != .Ok
         assert mates_in_reach(r.nodes[1], 0, r.now.mono) == [r.nodes[1].by_x.get_cloned(PeerKey { x: fits.public.x }) ?? NONE]
         advance(mut r, 6 * SECOND)
     }

@@ -170,15 +170,15 @@ priv fn step_wake(mut n: Node, a: u64, now: Now, mut out: Outbox) -> Woken {
     if n.asks[a].bridge && !n.networks[k].config[0].broadcast { return .NoBroadcast }
     let at = i.to_u64()
     if !carries(n, i, now.mono) {
-        n.peers[at].last_traffic = now.mono
+        n.peers[at].line.note_traffic(now.mono)
         // With a session, its exchange is under way.
-        if !usable(n, n.peers[at].current, now.mono) { start_handshake(mut n, i, now, mut out) }
+        if !usable(n, n.peers[at].line.current, now.mono) { start_handshake(mut n, i, now, mut out) }
         return .Asking
     }
     if n.asks[a].bridge { return hand_to_bridge(mut n, a, k, m, now, mut out) }
     if n.asks[a].sent != 0 && n.asks[a].sent + SECOND > now.mono { return .Asking }
     n.asks[a].sent = now.mono
-    n.peers[at].last_traffic = now.mono
+    n.peers[at].line.note_traffic(now.mono)
     n.message.clear()
     put_wake(mut n.message, n.asks[a].nets[0], n.asks[a].txid, n.asks[a].mac)
     send_message(mut n, i, .None, now, mut out)
@@ -223,7 +223,7 @@ priv fn on_wake(mut n: Node, i: u32, net: NetId, txid: u64, mac: Mac, now: Now, 
     let state: Woken = if !n.networks[k].may_wake { .NotAllowed }
         else if !spend(mut whole, WAKE_COST, WAKE_BURST, now.mono) || !spend(mut n.wake_whole, WAKE_COST_ALL, WAKE_BURST_ALL, now.mono) { .TooOften }
         else { .Asking }
-    n.peers[at].net.waked.begin(txid, state, whole)
+    n.peers[at].net.begin_wake(txid, state, whole)
     if state is .Asking {
         if n.peers[at].addr is .Some(who) { out.events.push(Event.Wake(who, txid, mac)) }
     } else { answer_wake(mut n, i, now, mut out) }
@@ -233,7 +233,7 @@ priv fn on_wake(mut n: Node, i: u32, net: NetId, txid: u64, mac: Mac, now: Now, 
 pub fn Node.wake_done(mut n: Node, who: Addr, txid: u64, lans: u64, now: Now, mut out: Outbox) {
     let .Some(i) = n.by_addr.get_cloned(who) else { return }
     if n.peers[i.to_u64()].net.waked.txid != txid || n.peers[i.to_u64()].net.waked.state != .Asking { return }
-    n.peers[i.to_u64()].net.waked.finish(lans)
+    n.peers[i.to_u64()].net.finish_wake(lans)
     answer_wake(mut n, i, now, mut out)
 }
 

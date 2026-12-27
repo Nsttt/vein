@@ -124,7 +124,7 @@ priv fn leaked(l: Line) -> u64 {
 
 priv fn seal_of(l: Line, i: u64, j: u64) -> u16 {
     let p = l.r.nodes[i].peers[peer_no(l.r, i, j).to_u64()]
-    if p.current == NONE { 0 } else { l.r.nodes[i].slots[p.current.to_u64()].sealed }
+    if p.line.current == NONE { 0 } else { l.r.nodes[i].slots[p.line.current.to_u64()].sealed }
 }
 
 /// Node `i` starts again, with the same keys and other random numbers.
@@ -276,12 +276,13 @@ test "when both offer at the same moment, one of the two exchanges is enough" {
 test "when the side that opened the session makes no offer, the other one does after three seconds" {
     let l = stage(.First)
     // Neither may draw a key, so there is a session without one. Then only the side that did not open it may.
-    for i in 1..3u64 { l.r.nodes[i].peers[peer_no(l.r, i, 3 - i).to_u64()].exchange.pairs = std.u64.MAX / 2 }
+    for i in 1..3u64 { let at = peer_no(l.r, i, 3 - i).to_u64(); l.r.nodes[i].peers[at].exchange.spend_pairs(std.u64.MAX / 2) }
     speak(mut l, 1, 2, 3)
     run(mut l, SECOND)
-    let slot = l.r.nodes[1].peers[peer_no(l.r, 1, 2).to_u64()].current
+    let slot = peer_to(l.r, 1, 2).line.current
     assert slot != NONE && l.r.nodes[1].slots[slot.to_u64()].session[0].initiator && seal_of(l, 1, 2) == 0
-    l.r.nodes[2].peers[peer_no(l.r, 2, 1).to_u64()].exchange.pairs = 0
+    let at = peer_no(l.r, 2, 1).to_u64()
+    l.r.nodes[2].peers[at].exchange.spend_pairs(0)
     run(mut l, SECOND)
     assert seal_of(l, 1, 2) == 0
     run(mut l, 2 * SECOND)
@@ -293,7 +294,7 @@ test "a session without a key says that the peer has lost it, but only if the ke
     let _ = time_to_meet(mut l, 5000)
     let i = peer_no(l.r, 1, 2)
     let at = i.to_u64()
-    let slot = l.r.nodes[1].peers[at].current
+    let slot = l.r.nodes[1].peers[at].line.current
     let born = l.r.nodes[1].peers[at].exchange.proven.born
     l.r.nodes[1].slots[slot.to_u64()].sealed = 0
     l.r.nodes[1].slots[slot.to_u64()].began = born - 1
@@ -341,7 +342,7 @@ test "a renewal waits for its new key also when a packet of the exchange is lost
             speak(mut l, 2, 1, 4)
             for _t in 0..100u64 {
                 run(mut l, TRAVEL)
-                let slot = l.r.nodes[2].slots[l.r.nodes[2].peers[peer_no(l.r, 2, 1).to_u64()].current.to_u64()]
+                let slot = l.r.nodes[2].slots[peer_to(l.r, 2, 1).line.current.to_u64()]
                 if seen.is_empty() || seen[seen.len() - 1].0 != slot.index { seen.push((slot.index, slot.sealed)) }
             }
         }
@@ -380,7 +381,7 @@ test "when no exchange works any more, frames stop after a while and do not go o
     l.r.taps.clear()
     let heard_last: u64 = 0
     for s in 0..500u64 {
-        for i in 1..3u64 { l.r.nodes[i].peers[peer_no(l.r, i, 3 - i).to_u64()].exchange.credit = l.r.now.mono + 3600 * SECOND }
+        for i in 1..3u64 { let at = peer_no(l.r, i, 3 - i).to_u64(); l.r.nodes[i].peers[at].exchange.spend_credit(l.r.now.mono + 3600 * SECOND) }
         speak(mut l, 1, 2, 3)
         speak(mut l, 2, 1, 4)
         let before = heard(l.r, 2, 3)
@@ -447,7 +448,7 @@ test "the same offer again gets the same answer until its key is proven, and the
     s.open(two[0].bytes, r.now.mono, mut b)?
     assert one.len() == 2 && two.len() == 2 && a.view_of().eq(b)
     let i = r.nodes[0].by_x.get_cloned(PeerKey { x: guest.public.x }) ?? 0
-    forget_answer(mut r.nodes[0].peers[i.to_u64()].exchange)
+    r.nodes[0].peers[i.to_u64()].exchange.forget_answer()
     advance(mut r, SECOND)
     assert whisper(mut r, 0, mut s, bystander(1), offer_of(5, 1)).is_empty()
 }
@@ -460,14 +461,15 @@ test "a peer that answers falsely does not keep us busy" {
     r.log = true
     let drawn: Set<u64> = []
     // For ten seconds the heart answers each offer with rubbish, as soon as it comes.
-    wipe_exchange(mut r.nodes[1].peers[at].exchange)
-    wipe_exchange(mut r.nodes[0].peers[peer_no(r, 0, 1).to_u64()].exchange)
+    let there = peer_no(r, 0, 1).to_u64()
+    r.nodes[1].peers[at].exchange.wipe()
+    r.nodes[0].peers[there].exchange.wipe()
     let out = Outbox.new()
-    r.nodes[1].peers[at].pending_sent = 0
+    r.nodes[1].peers[at].line.call_soon()
     start_handshake(mut r.nodes[1], heart, r.now, mut out)
     let work: u64 = 0
     for _ in 0..1000u64 {
-        r.nodes[0].peers[peer_no(r, 0, 1).to_u64()].exchange.credit = std.u64.MAX / 2
+        r.nodes[0].peers[there].exchange.spend_credit(std.u64.MAX / 2)
         carry(mut r, 1, move out)
         let number = r.nodes[1].peers[at].exchange.number
         out = Outbox.new()
@@ -478,7 +480,7 @@ test "a peer that answers falsely does not keep us busy" {
             on_answer(mut r.nodes[1], heart, number, ct, r.now, mut out)
         } else { r.nodes[1].tick(r.now, mut out) }
         // And it answers each handshake, however soon it comes.
-        r.nodes[0].peers[peer_no(r, 0, 1).to_u64()].last_initiation = 0
+        r.nodes[0].peers[there].line.called_at(0)
         advance(mut r, 10 * MILLI)
     }
     assert work >= 5 && drawn.len() <= 15
@@ -518,7 +520,7 @@ test "a peer that goes takes its keys along" {
     let gone = at.to_u64()
     offer_key(mut l.r.nodes[1], at, .None, l.r.now, mut out)
     assert l.r.nodes[1].peers[gone].exchange.seed != [0; 64] && l.r.nodes[1].peers[gone].exchange.proven.key != [0; 32]
-    wipe_exchange(mut l.r.nodes[1].peers[gone].exchange)
+    l.r.nodes[1].peers[gone].exchange.wipe()
     let x = l.r.nodes[1].peers[gone].exchange.proven.key
     assert x == [0; 32] && l.r.nodes[1].peers[gone].exchange.seed == [0; 64] && l.r.nodes[1].peers[gone].exchange.random == [0; 32]
 }
@@ -556,9 +558,9 @@ test "whatever offers, answers and greetings come, nobody traps, and a pair stil
             6 => {
                 // A handshake, which names a key of its own, one that is gone, or none.
                 let f = foe.to_u64()
-                l.r.nodes[2].peers[f].pending_sent = 0
+                l.r.nodes[2].peers[f].line.call_soon()
                 let own: u16 = l.r.nodes[2].peers[f].exchange.fresh.id
-                if t.below(2) == 0 { l.r.nodes[2].peers[foe.to_u64()].exchange.fresh.id = [0u16, 1, 1023, own][t.below(4)] }
+                if t.below(2) == 0 { l.r.nodes[2].peers[f].exchange.name_fresh([0u16, 1, 1023, own][t.below(4)]) }
                 let out = Outbox.new()
                 start_handshake(mut l.r.nodes[2], foe, l.r.now, mut out)
                 fly(mut l, 2, out)
@@ -570,7 +572,7 @@ test "whatever offers, answers and greetings come, nobody traps, and a pair stil
         if t.below(4) == 0 { for _j in 0..1 + t.below(3) { m.set(t.below(m.len()), (t.next() & 255).to_u8()) } }
         last = m.view_of().to_vec()
         let p = l.r.nodes[2].peers[foe.to_u64()]
-        let slot = [p.current, p.previous, p.next][t.below(3)]
+        let slot = [p.line.current, p.line.previous, p.line.next][t.below(3)]
         if slot == NONE || l.r.nodes[2].slots[slot.to_u64()].session.len() != 1 { continue }
         if l.r.nodes[2].slots[slot.to_u64()].sealed == 0 { bare += 1 } else { sealed += 1 }
         let packets = [forge(mut l.r, 2, slot, one) for one in cut_up(m)]
@@ -615,8 +617,8 @@ test "both sides make the same key out of an exchange, and it is the one that do
     for i in 0..96u64 { secrets[i] = i.to_u8() }
     let offer: Vec<u8> = [(i % 251).to_u8() for i in 0..OFFER_LEN]
     let answer: Vec<u8> = [(i % 241).to_u8() for i in 0..ANSWER_LEN]
-    let k = SealKey {}
-    seal_key(mut k, 0x0102030405060708, secrets, vector_identity().public, vector_peer().public, offer, answer, 5)
+    let k = vein.session.SealKey.new()
+    k.make(0x0102030405060708, secrets, vector_identity().public, vector_peer().public, offer, answer, 5)
     assert std.enc.hex_str(k.key) == VEC_SEAL_KEY && k.id == std.bytes.load_u16_be(unhex(VEC_SEAL_ID), 0)
 }
 

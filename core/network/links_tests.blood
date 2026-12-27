@@ -257,7 +257,7 @@ test "when they do not all fit, those that need a heart are named, and those tha
     for m in 0..93u64 {
         r.nodes[1].networks[0].ears[m].talked = now
         let i = r.nodes[1].networks[0].peers[m]
-        if i != NONE { r.nodes[1].peers[i.to_u64()].last_traffic = now }
+        if i != NONE { r.nodes[1].peers[i.to_u64()].line.note_traffic(now) }
     }
     let (total, links) = links_of(r.nodes[1], 0, r.now)
     assert total == 92 && links.len() == MAX_LINKS
