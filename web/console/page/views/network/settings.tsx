@@ -1,5 +1,5 @@
 import type { Member, Move, Network, Route } from "../../api";
-import { ask, learnNetwork, run, sendOver, wrong } from "../../ask";
+import { ask, choose, learnNetwork, run, sendOver, wrong } from "../../ask";
 import { Button, Cell, Code, ErrorLine, Field, Form, LabelOf, Listed, Live, Meanwhile, Named, Question, ShowAll, Submit, Table, Tick } from "../../parts";
 import { busy, cameIn, drafts, draw, errors, looks, mayChange, members, modern, open, opened, state, turned, typed, type Watched } from "../../state";
 import { cidr, clean, plural, seen, sentence, sharing } from "../../text";
@@ -16,19 +16,11 @@ export const getsIn = (n: Network) => (n.private ? "By approval" : isHolding(n) 
 
 /** A length of time that somebody chooses, and that saves itself. */
 function Hours({ id, label, hint, saved, choices, words, save, done }: { id: string; label: string; hint: string; saved: number; choices: number[]; words: (hours: number) => string; save: (hours: number) => Promise<unknown>; done: (hours: number) => string }) {
-  const chosen = () => turned.get(id) as number, now = turned.has(id) ? chosen() : saved;
-  // The arrow keys choose one after the other, faster than they are saved. The last one counts. One that is refused goes back to what is so.
-  const send = async (): Promise<void> => {
-    const want = chosen();
-    await run(id, () => save(want), done(want));
-    if (chosen() !== want) return send();
-    turned.delete(id);
-    draw();
-  };
+  const now = turned.has(id) ? turned.get(id) as number : saved;
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <select id={id} value={now} aria-describedby={`${id}-hint`} onChange={e => { turned.set(id, Number(e.target.value)); draw(); if (!busy.has(id)) void send(); }}>
+      <select id={id} value={now} aria-describedby={`${id}-hint`} onChange={e => { const want = Number(e.target.value); void choose(id, want, id, () => save(want), () => done(want)); }}>
         {(choices.includes(now) ? choices : [now, ...choices]).map(x => <option key={x} value={x}>{words(x)}</option>)}
       </select>
       <p className="hint" id={`${id}-hint`}>{hint}</p>

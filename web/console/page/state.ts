@@ -67,6 +67,8 @@ export const tried = new Map<string, { asked: string; results: Verdict[] }>(); /
 export const greeted = new Set<string>(); // networks that have been on the screen with their members
 /** Fields that were saved, until the page has asked for how things are after that. Another question may overtake the one of the save. */
 export const unsettled = new Set<string>();
+/** The same for boxes in `turned`, with what was saved. */
+export const accepted = new Map<string, unknown>();
 
 // ---- Drawing ----
 

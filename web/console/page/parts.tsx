@@ -1,7 +1,7 @@
 /** The parts that all views are made of. DESIGN.md says how they look and when to use which. */
 import { Fragment, memo, useCallback, useLayoutEffect, useRef, type ChangeEvent, type ComponentProps, type ReactNode } from "react";
 import type { Joined, Network } from "./api";
-import { run } from "./ask";
+import { choose, run } from "./ask";
 import { began, busy, cells, drafts, draw, errors, keep, labels, leaving, open, overtaken, redraw, say, state, turned, typed, unsure, type Watched } from "./state";
 import { clean, seen, sentence, since } from "./text";
 
@@ -148,8 +148,7 @@ export function Tick({ id, label, hint, on, save, done, group, ask, not }: { id:
   const pick = (want: boolean) => {
     if (ask) { state.asking = id; errors.delete(id); state.focusNext = `${id}-no`; draw(); return; }
     if (not?.()) { draw(); return; }
-    turned.set(slot, group ? id : want);
-    void run(id, () => save(want), () => done(want)).then(() => { turned.delete(slot); draw(); });
+    void choose(slot, group ? id : want, id, () => save(want), () => done(want));
   };
   return <Pick id={id} label={label} hint={hint} on={now} group={group} onPick={pick}>{state.asking !== id && errors.has(id) && <div className="hint"><ErrorLine form={id} /></div>}</Pick>;
 }
