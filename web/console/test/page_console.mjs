@@ -311,7 +311,10 @@ async function story({ look, test, until, sleep, AUDIT, visit, signIn, field }) 
 
   await test("console: the settings of a network", async () => {
     const n = office();
+    await t.settings("Name", "Broadcasts and MTU");
     await t.type("Description", "Ask Grace");
+    await t.click("Save");
+    await until("the description", () => n.description === "Ask Grace");
     await t.type("MTU", "a lot");
     await t.key(...ENTER);
     await t.sees("Type a number of bytes");
@@ -323,6 +326,7 @@ async function story({ look, test, until, sleep, AUDIT, visit, signIn, field }) 
     await until("they are saved", () => n.mtu === 1380 && n.description === "Ask Grace" && n.name === "office");
     await t.click("Pass broadcasts to all members");
     await until("they are saved", () => !n.enableBroadcast);
+    await t.settings("Routes", "Names", "Rules");
     await t.type("To", "192.168.50.0/24");
     await t.type("Through", "10.77.0.2");
     await t.click("Add route");
@@ -349,8 +353,9 @@ async function story({ look, test, until, sleep, AUDIT, visit, signIn, field }) 
 
   await test("console: another range is shown first, and then it is that", async () => {
     const n = mock.addNetwork("shed", "10.55.0.0/24", { routes: [{ target: "192.168.9.0/24", via: "10.55.0.7" }], rules: ["drop tcp to 10.55.0.7/32 dport 23"], dns: { domain: "shed.example", servers: ["10.55.0.7"] } });
-    const saw = mock.addMember(n, { name: "saw", authorized: true, ip: n.range.at + 7 }), drill = mock.addMember(n, { expected: true, authorized: true, ip: n.range.at + 40 }), v = await visit(mock, `/console/hosted/${n.id}`);
+    const saw = mock.addMember(n, { name: "saw", authorized: true, ip: n.range.at + 7 }), drill = mock.addMember(n, { expected: true, authorized: true, ip: n.range.at + 40 }), v = await visit(mock, `/console/hosted/${n.id}/settings`);
     await signIn(v, "admin");
+    await v.settings("IPv4 range");
     await v.sees("You see what changes first.");
     for (const [typed, says] of [["10.56.0.0", "Type a range such as 10.1.2.0/24."], ["10.56.0.0/31", "with a prefix from /8 to /30"]]) {
       await v.type("IPv4 range", typed);
@@ -402,7 +407,9 @@ async function story({ look, test, until, sleep, AUDIT, visit, signIn, field }) 
 
   await test("console: a login that ends takes nothing of what was typed", async () => {
     const n = office();
+    await t.settings("Name");
     await t.type("Description", "half a tho");
+    await t.people();
     await t.click("printer, change the name");
     await t.send("Input.insertText", { text: "half a na" });
     state.sessions.clear();
@@ -412,9 +419,9 @@ async function story({ look, test, until, sleep, AUDIT, visit, signIn, field }) 
     await look(t, "console-login-again");
     await t.type("Password", PASSWORD);
     await t.key(...ENTER);
-    await t.sees("Access and name");
+    await t.sees("Members");
     const print = member("printer");
-    assert.deepEqual(await t.eval(`[${field(`about-${n.id}`)}.value, ${field(`name-${print.address}`)}.value]`), ["half a tho", "half a na"]);
+    assert.equal(await t.eval(`${field(`name-${print.address}`)}.value`), "half a na");
     // And when it ends just before something is sent.
     await t.eval(`${field(`name-${print.address}`)}.focus()`);
     state.sessions.clear();
@@ -427,6 +434,8 @@ async function story({ look, test, until, sleep, AUDIT, visit, signIn, field }) 
     await t.eval(`${field(`name-${print.address}`)}.focus()`);
     await t.key(...ENTER);
     await until("it is saved now", () => print.name === "half a na");
+    await t.settings();
+    assert.equal(await t.eval(`${field(`about-${n.id}`)}.value`), "half a tho");
   });
 
   await test("console: users, and the last admin", async () => {
@@ -497,14 +506,18 @@ async function story({ look, test, until, sleep, AUDIT, visit, signIn, field }) 
     await t.click("Networks");
     await t.click("office");
     await t.sees("One machine waits for approval");
-    await t.sees("drop tcp dport 23");
-    await t.sees("office.example");
     await t.click("More about storage");
     await t.sees("Moved to the attic");
     await t.click("Put out and ignored (1)");
     await look(t, "console-viewer");
-    const controls = await t.eval("[...document.querySelectorAll('main button, main input, main textarea, main select')].map(e => e.getAttribute('aria-label') || (e.localName === 'select' ? e.id : e.innerText || e.id))");
-    for (const c of controls) assert(/^(Copy |More about |Add a machine|Name$|Address$|IPv4 address$|Status$|sort-by|find-|Less)/i.test(c), `a viewer has "${c}"`);
+    const buttons = () => t.eval("[...document.querySelectorAll('main button, main input, main textarea, main select')].map(e => e.getAttribute('aria-label') || (e.localName === 'select' ? e.id : e.innerText || e.id))");
+    for (const c of await buttons()) assert(/^(Copy |More about |Add a machine|Name$|Address$|IPv4 address$|Status$|sort-by|find-|Less)/i.test(c), `a viewer has "${c}"`);
+    await t.settings();
+    for (const word of ["Everybody reaches everybody, but for 1 rule", "drop tcp dport 23", "office.example", "192.168.60.0/24", "Not passed, other than ARP, 1380 bytes", "Stay on the network", "No handover key"]) await t.sees(word);
+    await look(t, "console-viewer-settings");
+    assert.deepEqual(await buttons(), ["Show changes"], "there is a log to look at, and nothing to change");
+    await t.settings("Changes");
+    await t.sees("Made the network");
     const before = state.asked.length;
     await t.click("Your account");
     await t.sees("Change your password");
@@ -517,9 +530,10 @@ async function story({ look, test, until, sleep, AUDIT, visit, signIn, field }) 
     state.users.get("viewer").role = "viewer";
     await t.click("Networks");
     await t.click("cameras");
+    await t.settings("Broadcasts and MTU");
     await t.click("Pass broadcasts to all members");
     await t.sees("You are a viewer now.");
-    await t.lacks("Delete this network");
+    await t.lacks("Delete the network");
   });
 
   await test("console: when the node is off, and when the console is", async () => {
@@ -570,18 +584,25 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await o.sees("Dismiss");
     await o.click("Add a machine");
     await o.sees(`sudo vein graft ${old.state.arteries[0].id} ${old.state.arteries[0].seeds[0]}`);
-    const text = await o.text();
+    let text = await o.text();
+    await o.people();
+    await o.settings();
+    text += await o.text();
+    assert.deepEqual(await o.eval("[...document.querySelectorAll('.settings h2')].map(e => e.innerText)"), ["Name", "Who gets in", "Rules", "Routes", "Names", "IPv4 range", "Broadcasts", "Changes", "Delete the network"], "no row for what it does not know");
+    assert.equal(await o.eval("document.getElementById('range').closest('li').querySelector('button')"), null);
     for (const word of ["undefined", "NaN", "null", "MTU", "before it asks", "Private note"]) assert(!text.includes(word), word);
+    await o.people();
     await o.click("nas, change the name");
     await o.send("Input.insertText", { text: "store" });
     await o.key(...ENTER);
     await until("the name", () => old.state.networks[0].members[0].name === "store");
+    await o.settings("Name");
     await o.type("Name of the network", "bureau");
     await o.key(...ENTER);
     await until("the name of the network", () => old.state.networks[0].name === "bureau");
     await o.sees("bureau");
     await look(o, "console-old-node");
-    await o.click("Show who changed what");
+    await o.settings("Changes");
     await o.sees("The node is too old to keep a log of changes.");
     await o.to(`/console/networks`);
     await o.sees("Networks the controller has joined itself.");
@@ -597,20 +618,100 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     // What somebody chose is still there after a reload.
     await v.click("Add a machine");
     await v.click("macOS");
+    await v.settings("Name");
     await v.type("Description", "Not saved yet");
     await v.click("Peers");
     await v.sees("Machines the controller talks to.");
     await at("/console/peers");
     await v.eval("history.back()");
+    await at(`/console/hosted/${id}/settings`);
+    await v.sees("Machines that hear nothing");
+    assert.equal(await v.eval("document.activeElement.id"), "title");
+    assert.equal(await v.eval(`${field(`about-${id}`)}.value`), "Not saved yet", "what somebody types stays when they go and come back");
+    await v.eval("history.back()");
     await at(`/console/hosted/${id}`);
     await v.sees("2 machines wait for approval");
     assert.equal(await v.eval("document.activeElement.id"), "title");
-    assert.equal(await v.eval(`${field(`about-${id}`)}.value`), "Not saved yet", "what somebody types stays when they go and come back");
+    await v.eval("history.forward()");
+    await at(`/console/hosted/${id}/settings`);
+    await v.sees("Machines that hear nothing");
     await v.go("about:blank");
     for (const [old, now] of [["#users", "users"], ["#networks", "networks"], ["#nothing", "hosted"], ["", "hosted"]]) { await v.go(`${m.url}/console/${old}`); await at(`/console/${now}`); await v.go("about:blank"); }
     await v.go(`${m.url}/console/hosted/${id}`);
     await v.click("Add a machine");
     await v.sees("sudo installer -pkg vein");
+    await m.close();
+  });
+
+  side("console: a network has two pages, and what is typed on one is still there after a look at the other", async () => {
+    const m = await startMock({ quick: true }), n = m.state.networks[0], v = await visit(m, `/console/hosted/${n.id}`), about = field(`about-${n.id}`);
+    const pages = () => v.eval("[...document.querySelectorAll('.pages a')].map(a => [a.innerText.replace(/\\s+/g, ' ').trim(), a.getAttribute('aria-current'), Number(getComputedStyle(a).fontWeight) >= 700])");
+    const expanded = name => v.eval(`[...document.querySelectorAll(".settings > li")].find(r => r.querySelector("h2").innerText === ${JSON.stringify(name)}).querySelector(":scope > button").getAttribute("aria-expanded")`);
+    await signIn(v, "admin");
+    await v.sees("2 machines wait for approval");
+    assert.deepEqual(await pages(), [["Members 2 waiting", "page", true], ["Settings", null, false]]);
+    assert.equal(await v.eval("document.querySelector('.settings')"), null);
+    await v.settings();
+    assert.deepEqual(await pages(), [["Members 2 waiting", null, false], ["Settings", "page", true]]);
+    assert.equal(await v.eval("document.activeElement.id"), "title");
+    assert.equal(await v.eval("document.querySelector('.side [aria-current]').innerText.split('\\n')[0]"), "Networks");
+    for (const word of ["wait for approval", "Add a machine", "laptop of Ada"]) await v.lacks(word);
+    assert.deepEqual(await v.eval("[...document.querySelectorAll('.settings h2')].map(e => e.innerText)"), ["Name", "Who gets in", "Rules", "Groups", "Routes", "Names", "IPv4 range", "Broadcasts and MTU", "Connections", "Machines that hear nothing", "If the controller is lost", "Changes", "Delete the network"]);
+    assert.equal(await v.eval("document.querySelectorAll('.settings form, .settings input').length"), 0, "every form is closed");
+    await look(v, "console-settings");
+    // A key opens a row, and closes it again.
+    await v.eval(`${field(`set-name-${n.id}-change`)}.focus()`);
+    await v.key(...ENTER);
+    assert.equal(await expanded("Name"), "true");
+    await v.key(...ENTER);
+    assert.equal(await expanded("Name"), "false");
+    // With something in it that is not saved it stays open, and says why.
+    await v.settings("Name", "Groups");
+    await v.type("Description", "half a thought");
+    await v.click("Close name");
+    await until("it says why", async () => (await v.eval("document.getElementById('note').innerText")).includes("“Description” is not saved yet"));
+    assert.deepEqual([await expanded("Name"), await v.eval("document.activeElement.id")], ["true", `about-${n.id}`]);
+    await v.people();
+    await v.sees("laptop of Ada");
+    await v.settings();
+    assert.deepEqual([await v.eval(`${about}.value`), await expanded("Name"), n.description === "half a thought"], ["half a thought", "true", false]);
+    await v.click("Sign out");
+    await v.sees("It is gone when you sign out: Description, office.");
+    await v.click("Cancel");
+    // A question is a no when somebody closes the row, and is not there when they come back.
+    await v.settings("Who gets in");
+    await v.click("Anyone with the network ID");
+    await v.sees("Whoever came in stays a member");
+    await v.click("Close who gets in");
+    await v.lacks("Whoever came in stays a member");
+    assert.equal(n.private, true);
+    // An error opens the row again, for somebody who closed it before the answer.
+    await v.settings("Broadcasts and MTU");
+    m.state.slow = 700;
+    m.addMember(n, { on: true });
+    await v.type("MTU", "900");
+    await v.key(...ENTER);
+    await v.sees("The MTU is from 1280 to 1900.");
+    m.state.slow = 0;
+    await v.type("MTU", "1320");
+    await until("it is no draft any more", async () => (await v.eval(`${field(`mtu-${n.id}`)}.value`)) === "1320");
+    await v.click("Close broadcasts and MTU");
+    assert.equal(await expanded("Broadcasts and MTU"), "false");
+    // A reload stays on the page, and so does a link that somebody keeps.
+    await v.click("Save");
+    await until("it is saved", () => n.description === "half a thought");
+    assert.equal(await expanded("Name"), "true", "the form does not go from under who has just saved it");
+    await v.eval("location.reload()");
+    await until("the page is new", () => v.eval("document.querySelector('.settings') !== null && document.querySelectorAll('.settings form').length === 0"));
+    assert.equal(await v.path(), `/console/hosted/${n.id}/settings`);
+    await v.sees("half a thought");
+    // Another network has a page of its own, with nothing of this one open.
+    await v.settings("Name");
+    await v.to(`/console/hosted/${m.state.networks[1].id}/settings`);
+    await v.sees("cameras.internal");
+    assert.equal(await expanded("Name"), "false");
+    await v.to(`/console/hosted/${"0".repeat(20)}/settings`);
+    await v.sees("This network is not here");
     await m.close();
   });
 
@@ -628,18 +729,26 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
   });
 
   side("console: the log of changes, of one network, of all, and of the users", async () => {
-    const m = await startMock({ quick: true }), n = m.state.networks[0], v = await visit(m, `/console/hosted/${n.id}`);
+    const m = await startMock({ quick: true }), n = m.state.networks[0], v = await visit(m, `/console/hosted/${n.id}/settings`);
     await signIn(v, "admin");
     await v.sees("Who let a machine in, put it out");
     assert(!m.state.asked.some(a => a.endsWith("/change")), "nobody asks for a log that is not open");
-    await v.click("Show who changed what");
+    await v.settings("Changes");
     for (const word of ["Made the network, with the range 10.77.0.0/22", "Let nas in, as 10.77.0.1", "The command line", "A program", "drop tcp dport 2311"]) await v.sees(word);
     await v.lacks("Deleted the network");
     assert.equal(await v.eval("document.querySelector('.log tbody tr').innerText.includes('Rules added')"), true, "the newest is first");
     await look(v, "console-log");
+    // Nobody sees it beside the members, so nobody asks for it there either.
+    await v.people();
+    await v.sees("camera hall");
+    const heard = () => m.state.asked.filter(a => a.endsWith("/change")).length, before = heard();
+    await sleep(600);
+    assert.equal(heard(), before);
     await v.click("nas, change the name");
     await v.send("Input.insertText", { text: "store" });
     await v.key(...ENTER);
+    await until("the name", () => n.members[0].name === "store");
+    await v.settings();
     await v.sees("Changed name of store");
     // Another network that nobody has changed, and one that is gone.
     await v.to(`/console/hosted`);
@@ -700,14 +809,17 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await look(w, "console-some-networks");
     await w.click("office");
     await w.sees("2 machines wait for approval");
+    await w.settings("Name");
     await w.type("Name of the network", "bureau");
     await w.key(...ENTER);
     await until("the new name", () => office.name === "bureau");
-    await w.lacks("Delete this network");
+    await w.lacks("Delete the network");
     // Whoever names that key can take the network for good.
-    await w.sees("Whoever runs the machine of the controller can set one.");
+    await w.sees("Whoever runs the machine of the controller can make one.");
+    assert.equal(await w.eval("document.getElementById('lost').closest('li').querySelector('button')"), null);
     await w.lacks("vein net handover");
     // They may let machines in, so they may also make an invite that does it.
+    await w.people();
     await w.click("Add a machine");
     await w.click("Make a secret invite");
     await w.sees("Keep this secret.");
@@ -715,10 +827,14 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await w.click("I have it");
     await w.click("Take back the invite for one machine");
     await until("it is taken back", () => office.tickets.length === 0);
-    await w.click("Show who changed what");
+    await w.settings("Changes");
     await w.sees("Changed name of the network");
-    await w.to(`/console/hosted/${cameras.id}`);
-    await w.sees("It is not one that you manage, or it has been deleted.");
+    for (const page of ["", "/settings"]) {
+      await w.to(`/console/hosted/${cameras.id}${page}`);
+      await w.sees("It is not one that you manage, or it has been deleted.");
+      await w.to("/console/hosted");
+      await w.sees("The networks that you manage.");
+    }
     for (const hidden of ["peers", "users", "machine"]) { await w.to(`/console/${hidden}`); await w.sees("The networks that you manage."); }
     await w.click("Your account");
     await w.sees("an admin of single networks. Another admin chooses which ones. You can sign in until");
@@ -801,7 +917,9 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     assert(!(await v.eval("document.body.innerHTML")).includes("vein1-secret"));
     // After a handover it says who the controller is.
     n.handoverKey = "k".repeat(52); n.handovers = 1; n.revision++;
-    await v.sees("Handed over");
+    await v.settings();
+    await v.sees("Handed over once");
+    await v.people();
     await v.click("Make a secret invite");
     await v.sees("Keep this secret.");
     assert.match(await v.eval(`document.getElementById("copy-secret-${n.id}").previousSibling.textContent`), /^vein2-secret\/.*\/c{154}\/$/);
@@ -864,7 +982,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.type("Owner", "bob");
     await v.click("Save owner");
     await until("bob is saved", () => nas.owner === "bob");
-    // The page says that it is done before it has asked for how things are now. And another question, here for the log, may overtake that one.
+    // The page says that it is done before it has asked for how things are now. And another question, here from somebody who comes back to the tab, may overtake that one.
     for (const overtaken of [false, true]) {
       const [was, next] = overtaken ? ["eve", "zoe"] : ["bob", "eve"];
       await until("nothing goes on", () => v.eval(`document.querySelector("#${id}").value === "${was}" && !document.querySelector("#${id}").form.querySelector("[type=submit]").hasAttribute("aria-disabled")`));
@@ -877,7 +995,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
       await v.eval(`typeInto(document.getElementById("find-${n.id}"), "nas")`);
       assert.equal(await v.eval(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(document.getElementById("${id}").value))))`), next, "the field has what was just saved");
       await v.eval(`(() => { const e = document.getElementById("${id}"); typeInto(e, "${was}", "input"); })()`);
-      if (overtaken) await v.eval(`[...document.querySelectorAll("summary")].find(x => x.innerText === "Show who changed what").click()`);
+      if (overtaken) await v.eval(`document.dispatchEvent(new Event("visibilitychange"))`);
       await until("it is no longer busy", () => v.eval(`!document.querySelector("#${id}").form.querySelector("[type=submit]").hasAttribute("aria-disabled")`));
       assert.equal(await v.eval(`document.getElementById("${id}").value`), was);
       m.state.slow = 0;
@@ -949,7 +1067,9 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
   side("console: names that programs find, and one that two machines have", async () => {
     const m = await startMock(), n = m.state.networks[0], v = await visit(m, `/console/hosted/${n.id}`), nas = n.members.find(x => x.name === "nas");
     await signIn(v, "admin");
+    await v.settings("Names");
     await v.sees("Here that is, for one, nas.office.internal");
+    await v.people();
     // A newcomer that says it is the NAS gets in, and not under that name.
     const fresh = m.addMember(n, { claimedName: "NAS" });
     n.revision++;
@@ -961,16 +1081,19 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.key(...ENTER);
     await v.sees("another member has that name");
     await v.key(...ESCAPE);
+    await v.settings();
     await v.type("Domain", "home.example");
     await v.click("Save names");
     await v.sees("nas.home.example");
     // One from before nodes answered for names.
     fresh.name = "nas"; n.revision++;
     await v.sees("so none of them is found by it");
+    await v.people();
     await v.click("More about nas");
     await v.sees("neither is found by it. Rename one of them");
     await look(v, "console-names-shared");
     nas.name = "store"; n.revision++;
+    await v.settings();
     await v.lacks("so none of them is found by it");
     await v.type("Name servers", "10.77.0.2");
     m.state.slow = 500;
@@ -993,6 +1116,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     n.routes = [{ target: "192.168.50.0/24", via: null }]; n.revision++;
     const [asks] = n.members.filter(x => !x.authorized && !x.ignored && !x.ip), route = "Remove the route to 192.168.50.0/24";
     for (const [first, second] of [["Save names", "Turn off names"], [`Allow ${asks.address}`, `Ignore ${asks.address}`], [route, route]]) {
+      if (first.startsWith("Allow")) await v.people(); else await v.settings("Names", "Routes");
       m.state.slow = 1500;
       await v.click(first);
       await until(`"${second}" waits`, () => waits(second), 1200);
@@ -1125,6 +1249,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     const m = await startMock({}), n = m.state.networks[0], v = await visit(m, "/console/");
     await signIn(v, "admin");
     await v.click("office");
+    await v.settings("Who gets in");
     await v.click("Anyone with the network ID");
     await v.sees("2 machines wait for approval now, and get in at once");
     await look(v, "console-open");
@@ -1169,6 +1294,11 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     // Its address lets one in, also here, now that asking does not.
     await v.sees("Or let it in before it asks");
     await look(v, "console-crowd");
+    // What it names is on the other page, and is open when somebody comes from here.
+    await v.eval("document.querySelector('.notice.bad a').click()");
+    await v.sees("Machines you approve");
+    assert.equal(await v.path(), `/console/hosted/${n.id}/settings`);
+    await v.people();
     n.turnedAway = 1; n.fullShares = 0;
     await v.sees("1 machine was turned away, the last one 3 min ago.");
     await v.sees("There is room again now.");
@@ -1193,10 +1323,14 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
       pair(b, c, "RELAYED", say("RELAYED", "Both routers change ports.", 48.5), say("RELAYED", "Both routers change ports.", null)), pair(a, b, "DIRECT", say("DIRECT", "", 23.4, 64, 2), say("DIRECT", "", 24.1, 60, 7))] };
     await signIn(v, "admin");
     await v.click("office");
-    await v.sees("Ask members how they reach each other");
+    await v.sees("Members");
     assert.equal(await v.eval('document.getElementById("links") === null'), true);
+    await v.settings("Connections");
+    await v.sees("Members are not asked how they reach each other");
     await v.click("Ask members how they reach each other");
     await until("it is saved", () => n.askLinks);
+    await v.sees("Members are asked how they reach each other");
+    await v.people();
     await v.sees("4 pairs talk now: 1 directly, 1 through a heart, 1 without a connection, 1 where the two do not agree.");
     await v.sees("3 of 4 not direct");
     const said = await rows();
@@ -1214,8 +1348,11 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     m.state.down = true;
     await until("nothing is known any more", async () => (await rows())[3].includes("Not known now"));
     m.state.down = false;
+    await v.settings();
     await v.click("Ask members how they reach each other");
-    await until("it is off", async () => !n.askLinks && await v.eval('document.getElementById("links") === null'));
+    await until("it is saved", () => !n.askLinks);
+    await v.people();
+    await until("it is off", async () => await v.eval('document.getElementById("links") === null'));
     await m.close();
     // In a large network those with a trouble come first, and one can look for a machine.
     const g = await startMock({ members: 500 }), w = await visit(g, "/console/");
@@ -1235,8 +1372,9 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     const o = await startMock({ old: true, access: "full" }), x = await visit(o, "/console/");
     await signIn(x, "admin");
     await x.click("office");
+    await x.settings("Broadcasts");
     await x.sees("Pass broadcasts to all members");
-    await x.lacks("Ask members how they reach each other");
+    await x.lacks("how they reach each other");
     await o.close();
   });
 
@@ -1245,13 +1383,17 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     const notice = () => v.eval("document.querySelector('.notice.bad')?.innerText || ''");
     await signIn(v, "admin");
     await v.click("office");
+    await v.settings("Who gets in");
     await v.sees("Machines you approve");
     await v.lacks("Ask for approval when it fills up quickly");
-    await v.to(`/console/hosted/${n.id}`);
+    await v.to(`/console/hosted/${n.id}/settings`);
+    await v.sees("cameras");
+    await v.settings("Who gets in");
     await v.sees("Honest newcomers wait then too.");
     assert.equal(await v.eval(`${field(`rush-${n.id}`)}.checked`), false);
     await v.click("Ask for approval when it fills up quickly");
     await until("it is on", () => n.approvalInRush === true);
+    await v.people();
     assert.equal(await notice(), "");
     // They come, and then it holds.
     const nas = m.addMember(n, { authorized: true, name: "nas", ip: n.range.at + 9, creationTime: Date.now() - 9000 * minute });
@@ -1265,6 +1407,12 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.sees("Another problem");
     await v.lacks("by itself since then");
     await look(v, "console-rush");
+    // The other page has no such notice, so there the node says it.
+    await v.settings();
+    await v.sees("by itself since then");
+    await v.sees("Machines you approve, for now");
+    await v.people();
+    await v.lacks("by itself since then");
     const shown = () => v.eval("[...document.querySelectorAll('table.people tbody tr .m-id code')].map(e => e.textContent)");
     await v.click("See who came");
     await v.sees("These got in by themselves, the last one first.");
@@ -1293,24 +1441,32 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await w.to(`/console/hosted/${n.id}`);
     await w.sees("See who came");
     await w.lacks("Let newcomers in again");
+    await w.settings();
     await w.sees("New machines wait for approval");
     await m.close();
   });
 
   side("console: a route says whether the machine it leads through forwards", async () => {
     const m = await startMock({}), n = m.state.networks[0], v = await visit(m, "/console/");
-    const at = i => `10.77.0.${1 + i}`, said = target => v.eval(`[...document.getElementById("routes").closest("section").querySelectorAll("tbody tr")].find(r => r.innerText.includes(${JSON.stringify(target)})).querySelector(".state")?.innerText || ""`);
+    const at = i => `10.77.0.${1 + i}`, said = target => v.eval(`[...document.getElementById("routes").closest("li").querySelectorAll("tbody tr")].find(r => r.innerText.includes(${JSON.stringify(target)})).querySelector(".state")?.innerText || ""`);
     n.routes = [{ target: "192.168.7.0/24", via: at(0) }, { target: "192.168.8.0/24", via: at(1) }, { target: "192.168.9.0/24", via: "10.77.3.200" }, { target: "172.20.0.0/16", via: null }];
     n.members[0].forwards = true;
     n.members[1].forwards = false;
     await signIn(v, "admin");
     await v.click("office");
+    await v.settings();
+    // It is the third one, and stands where it is seen without opening anything.
+    n.routes.unshift({ target: "192.168.5.0/24", via: at(0) }, { target: "192.168.6.0/24", via: at(0) }); n.revision++;
+    await v.sees("And 3 more");
     await v.sees("Does not forward");
+    n.routes.splice(0, 2); n.revision++;
+    await v.settings("Routes");
+    await v.lacks("192.168.5.0/24");
     assert.deepEqual([await said("192.168.7."), await said("192.168.8."), await said("192.168.9."), await said("172.20.")], ["Forwards", "Does not forward", "Forwarding not known", ""]);
     await v.sees("drops all that comes for these addresses");
     await look(v, "console-routes");
     // Only the one that does not do its job is red.
-    assert.deepEqual(await v.eval(`[...document.getElementById("routes").closest("section").querySelectorAll(".state")].map(e => e.className)`), ["state good", "state bad", "state off"]);
+    assert.deepEqual(await v.eval(`[...document.getElementById("routes").closest("li").querySelectorAll(".state")].map(e => e.className)`), ["state good", "state bad", "state off"]);
     n.members[1].forwards = true;
     await v.lacks("Does not forward");
     await v.lacks("drops all that comes");
@@ -1326,6 +1482,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     o.state.networks[0].routes = [{ target: "192.168.7.0/24", via: at(0) }];
     await signIn(w, "viewer");
     await w.click("office");
+    await w.settings();
     await w.sees("192.168.7.0/24");
     await w.lacks("Forwarding not known");
     await o.close();
@@ -1454,13 +1611,16 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks[0];
     await signIn(v, "admin");
     await v.click("office");
-    await v.sees("Machines that hear nothing");
+    await v.settings();
+    await v.sees("Stay on the network");
+    await v.settings("Machines that hear nothing");
     const shown = () => v.eval(`(s => s.selectedOptions[0]?.innerText)(document.getElementById("limit-${n.id}"))`);
     assert.equal(await shown(), "Never");
     await v.eval(`(() => { const s = document.getElementById("limit-${n.id}"); typeInto(s, "168", "change"); })()`);
     await notes(v, "A machine that hears nothing for 7 days leaves the network until it does.");
     assert.equal(n.limitHours, 168);
     assert.equal(await shown(), "7 days");
+    await v.sees("Leave the network after 7 days");
     await look(v, "console-limit");
     await m.close();
   });
@@ -1490,8 +1650,11 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks[0];
     await signIn(v, "admin");
     await v.click("office");
-    await v.sees("This network has no handover key.");
-    await v.sees("every machine has to join a new network");
+    await v.settings();
+    await v.sees("No handover key");
+    await v.sees("Every machine would have to join a new network");
+    assert.deepEqual(await v.eval("[...document.querySelectorAll('.settings .state')].map(e => e.className)"), ["state bad"], "all else is well, so nothing else is red");
+    await v.settings("If the controller is lost");
     await look(v, "console-no-handover-key");
     // Whoever has that key can take the network for good, so the page only says how the owner names it.
     await v.sees("vein handover init");
@@ -1502,14 +1665,15 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     n.handoverKey = "k".repeat(52); n.revision++;
     await v.sees(`vein net take ${n.id}`);
     await v.sees("k".repeat(52));
-    await v.lacks("This network has no handover key.");
+    await v.lacks("No handover key");
     await v.lacks("vein net handover");
     await v.lacks("Handed over");
     // This controller has taken it over, and one member is off.
     n.handovers = 1; n.members[0].notFollowed = true; n.revision++;
+    await v.sees("Handed over once");
+    await v.people();
     await v.sees("1 member has not followed yet.");
     await v.sees("Has not followed yet");
-    await v.sees("Once");
     await look(v, "console-to-follow");
     // And another one went the other way. The page asks for that when it starts.
     m.state.handed = [{ id: "0123456789abcdefgh00", name: "attic", controller: "zyxwvtsrqpnmkjhg" }];
@@ -1523,13 +1687,15 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     const o = await startMock({}), w = await visit(o, "/console/");
     await signIn(w, "viewer");
     await w.click("office");
-    await w.sees("This network has no handover key.");
-    await w.sees("Whoever runs the machine of the controller can set one.");
+    await w.settings();
+    await w.sees("No handover key");
+    await w.sees("Whoever runs the machine of the controller can make one.");
     await w.lacks("vein net handover");
     await o.close();
     const x = await startMock({ old: true, access: "full" }), u = await visit(x, "/console/");
     await signIn(u, "admin");
     await u.click("office");
+    await u.settings();
     await u.sees("Delete the network");
     await u.lacks("handover key");
     await x.close();
@@ -1539,9 +1705,12 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks.find(x => x.name === "cameras"), guest = n.members[0];
     await signIn(v, "admin");
     await v.click("office");
+    await v.settings("Who gets in");
     await v.sees("Machines you approve");
     await v.lacks("Keep the place of a machine that is silent");
-    await v.to(`/console/hosted/${n.id}`);
+    await v.to(`/console/hosted/${n.id}/settings`);
+    await v.sees("cameras");
+    await v.settings("Who gets in");
     await v.sees("Keep the place of a machine that is silent");
     const pick = `document.getElementById("stay-${n.id}")`, choose = x => v.eval(`(e => { typeInto(e, "${x}", "change"); })(${pick})`);
     assert.deepEqual(await v.eval(`[...${pick}.options].map(o => o.textContent)`), ["For 1 day", "For 7 days", "For 30 days", "For 90 days", "For 365 days", "For ever"]);
@@ -1557,6 +1726,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     // What somebody has set by hand is among them.
     n.strangerHours = 36; n.revision++;
     await until("36 hours", async () => await v.eval(`${pick}.value`) === "36" && (await v.eval(`${pick}.options[0].textContent`)) === "For 36 hours");
+    await v.people();
     await v.click(`More about ${guest.address}`);
     await v.sees("The network was open when it came");
     await m.close();
@@ -1568,7 +1738,9 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     const v = await visit(m, "/console/");
     await signIn(v, "admin");
     await v.click("shed");
+    await v.settings("Groups");
     for (const name of ["laptops", "servers"]) { await v.type("New group", name); await v.click("Add group"); await until(name, () => n.groups?.includes(name)); }
+    await v.people();
     await v.click("More about laptop");
     await v.click("@laptops");
     await until("a laptop", () => laptop.groups?.includes("laptops"));
@@ -1577,6 +1749,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.click("@servers");
     await until("a server", () => nas.groups?.includes("servers"));
     await v.click("More about nas");
+    await v.settings("Rules");
     // The choice writes the last line, and nothing is saved by it.
     await v.click("Nobody reaches anybody until a rule allows it");
     assert.deepEqual([await text(), n.rules], ["drop", []]);
@@ -1594,6 +1767,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     assert.deepEqual(n.rules, []);
     await v.click("Save rules");
     await until("the rules", () => n.rules.length === 2);
+    await v.sees("Nobody reaches anybody, but for 1 rule");
     // Another name goes into the rules too. One that a rule names stays.
     await v.click("@servers, change the name of the group servers");
     await v.type("The name of the group servers", "machines");
@@ -1623,6 +1797,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     const v = await visit(m, "/console/");
     await signIn(v, "admin");
     await v.click("shed");
+    await v.settings("Rules");
     await v.type(box, "drop tcp dport 22");
     await v.click("Save rules");
     await v.sees("old nas is too old for rules and would lose the network. Update Vein there first.");
@@ -1637,9 +1812,11 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.click("Leave them behind");
     await until("the rules", () => n.rules.length === 1);
     await v.lacks("would lose the network");
+    await v.people();
     await v.sees("Its Vein is too old");
     n.rules = []; n.revision++;
     await v.lacks("Its Vein is too old");
+    await v.settings();
     await v.type(box, "drop tcp dport 22");
     await v.click("Save rules");
     await v.sees("would lose the network");
@@ -1651,6 +1828,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     const m = await startMock({}), n = m.state.networks[0], nas = n.members[0], v = await visit(m, "/console/"), change = f => { f(); n.revision++; };
     await signIn(v, "admin");
     await v.click("office");
+    await v.settings("Rules", "Name", "Names", "Routes");
     await v.type("Rules, one on each line", "accept tcp dport 443");
     change(() => { n.rules = ["drop tcp dport 22", "drop udp dport 53"]; });
     await v.sees("Somebody else has changed this while you were typing.");
@@ -1693,6 +1871,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.click("Remove the route to 192.168.50.0/24");
     await until("only that one is gone", () => n.routes.map(r => r.target).join() === "192.168.60.0/24,192.168.70.0/24");
     // A name where it stands, and a note.
+    await v.people();
     await v.click("nas, change the name");
     await v.send("Input.insertText", { text: "mine" });
     change(() => { nas.name = "theirs"; });
@@ -1725,6 +1904,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     const m = await startMock({}), n = m.state.networks[0], nas = n.members[0], v = await visit(m, "/console/");
     await signIn(v, "admin");
     await v.click("office");
+    await v.settings("Rules");
     await v.type("Rules, one on each line", "drop tcp dport 23");
     v.stay = true;
     await v.eval("location.reload()");
@@ -1737,11 +1917,13 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.click("Cancel");
     assert.equal(m.state.sessions.size, 1);
     // The Back button leaves a field without a word.
+    await v.people();
     await v.click("nas, change the name");
     await v.send("Input.insertText", { text: "storage" });
     await v.eval("history.back()");
-    await v.sees("The networks of this controller");
+    await v.sees("Machines that hear nothing");
     await until("the name is saved", () => nas.name === "storage");
+    await v.click("Networks");
     await v.click("office");
     await v.click("storage, change the name");
     await v.send("Input.insertText", { text: "x".repeat(64) });
@@ -1752,10 +1934,13 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.sees("A name has 1 to 63 bytes");
     assert.equal(await v.eval(`${field(`name-${nas.address}`)}.value.length`), 64, "it is still there, with what is wrong");
     await v.type("The name", "in the attic");
+    await v.settings();
+    await until("that one is saved", () => nas.name === "in the attic");
     // Somebody makes a viewer of this admin, who then clicks.
     const at = await v.spot("Save rules");
     m.state.users.get("admin").role = "viewer";
-    // Once: the click also takes the name out of its field, which is refused, and that alone may take the button away before it counts.
+    await sleep(600);
+    // Once: the button is gone when the answer comes.
     await v.press(at);
     await v.sees("You are a viewer now.");
     await v.sees("drop tcp dport 23");
@@ -1788,7 +1973,8 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await signIn(v, "admin");
     await v.click(blank.id);
     await until("its page, with the ID for a name", async () => await v.eval("document.querySelector('h1').innerText") === blank.id);
-    await v.click("Delete this network");
+    await v.settings();
+    await v.click("Delete… the network");
     await v.type("ID of the network to delete", "");
     await v.click("Delete it for good");
     await v.sees("Type the ID of this network first.");
@@ -1800,22 +1986,35 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.click("Put out and ignored (2)");
     await v.click(`Forget ${"M".repeat(63)}`);
     assert(await v.eval(`${field(`more-${n.members[1].address}`)}.getAttribute("aria-label") === "More about ${n.members[1].address}"`));
+    const narrow = async () => {
+      for (const width of [1200, 1000, 700, 390, 375, 320]) {
+        await v.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+        await sleep(100);
+        assert.deepEqual(await v.eval(AUDIT), [], `${await v.path()}, ${width} wide`);
+      }
+    };
+    await narrow();
+    await look(v, "console-long");
+    n.routes = [{ target: "192.168.50.0/24", via: "10.77.0.1" }]; n.groups = ["g".repeat(32)]; n.handoverKey = "k".repeat(52); n.revision++;
+    await v.settings();
+    await v.sees("k".repeat(52));
+    // Closed, and then with everything open.
+    await narrow();
+    await v.settings("Name", "Who gets in", "Groups", "Routes", "Names", "IPv4 range", "Broadcasts and MTU", "Connections", "Machines that hear nothing", "If the controller is lost", "Changes", "Rules");
     await v.type("Rules, one on each line", "accept tcp");
     n.rules = [`drop ${"tcp ".repeat(200).trim()}`]; n.revision++;
     await v.sees("Somebody else has changed this");
-    for (const width of [1200, 1000, 700, 375, 320]) {
-      await v.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
-      await sleep(100);
-      assert.deepEqual(await v.eval(AUDIT), [], `${width} wide`);
-    }
-    await look(v, "console-long");
+    await narrow();
+    await look(v, "console-long-settings");
     await v.click("Take the new one");
     // Lines stay lines: in what is shown, in the field, and in what is saved.
     await v.type("Description", "first line\nsecond line");
     await v.click("Save");
     await until("two lines", () => n.description === "first line\nsecond line");
-    await until("they are shown", async () => (await v.eval("document.querySelector('.head .lines').innerText")) === "first line\nsecond line");
+    await until("they are shown", async () => (await v.eval("document.querySelector('.settings .lines').innerText")) === "first line\nsecond line");
     assert.equal(await v.eval(`${field(`about-${n.id}`)}.value`), "first line\nsecond line");
+    await v.people();
+    await until("they are shown there too", async () => (await v.eval("document.querySelector('.head .lines').innerText")) === "first line\nsecond line");
     await v.click("All networks");
     await v.sees("Make a network");
     assert(!(await v.text()).includes("\ufffd"));

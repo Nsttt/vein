@@ -1,57 +1,56 @@
 import type { Network } from "../../api";
 import { ask, run, wrong } from "../../ask";
-import { Button, careful, Command, Copied, Fact, Field, Form, LabelOf, When } from "../../parts";
+import { Button, careful, Command, Copied, Field, Form, LabelOf, State, When } from "../../parts";
 import { go } from "../../place";
 import { busy, drafts, draw, errors, isAdmin, state, typed } from "../../state";
 import { clean, nameOf, plural, seen, tidy } from "../../text";
 import { OnNode } from "./add";
+import { Line, Row } from "./row";
 
-/** Deleting is for good, so it takes the name of the network and not only a second click. */
 /** Who may give the network another controller. Without a key for that, a stolen or lost controller is the end of it. */
-export function ReignPart({ n }: { n: Network }) {
+export function LostRow({ n }: { n: Network }) {
   if (!("handoverKey" in n)) return null;
   const sudo = state.system === "windows" ? "" : "sudo ";
+  const now = n.handoverKey ? (
+    <>
+      <span>There is a handover key</span>
+      <Copied text={n.handoverKey} what="handover key" />
+      {!!n.handovers && <p className="hint">{`Handed over ${n.handovers === 1 ? "once" : `${n.handovers} times`}`}</p>}
+    </>
+  ) : (
+    <>
+      <span>
+        <State kind="bad">No handover key</State>
+      </span>
+      <p className="hint">
+        Every machine would have to join a new network.
+        {!isAdmin() && " Whoever runs the machine of the controller can make one."}
+      </p>
+    </>
+  );
   return (
-    <section className="rail">
-      <div className="head">
-        <h2>If this controller is lost or stolen</h2>
-        <p className="soft">A handover key gives the network another controller. Its ID stays, and members follow by themselves.</p>
-      </div>
+    <Row n={n} what="lost" name="If the controller is lost" now={() => now} change={isAdmin() && (n.handoverKey ? "How to use it" : "Make one")} about={n.handoverKey ? "the handover key" : "handover key"}>
+      <p className="soft">A handover key gives the network another controller, also when this one is stolen. The ID of the network stays, and members follow by themselves.</p>
       {n.handoverKey ? (
         <div className="stack">
-          <dl className="facts">
-            <Fact name="Handover key">
-              <Copied text={n.handoverKey} what="handover key" />
-            </Fact>
-            {!!n.handovers && <Fact name="Handed over">{n.handovers === 1 ? "Once" : `${n.handovers} times`}</Fact>}
-          </dl>
-          {isAdmin() && <p>To use it, pick a member that is to be the controller, and run this there. It says how to go on:</p>}
-          {isAdmin() && <Command id={`copy-take-${n.id}`} text={`${sudo}vein net take ${n.id}`} />}
+          <p>To use it, pick a member that is to be the controller, and run this there. It says how to go on:</p>
+          <Command id={`copy-take-${n.id}`} text={`${sudo}vein net take ${n.id}`} />
         </div>
       ) : (
         <div className="stack">
           <p>
-            <strong>This network has no handover key.</strong>
-            {" If the key of this controller is lost or stolen, every machine has to join a new network."}
-            {!isAdmin() && " Whoever runs the machine of the controller can set one."}
+            Make one on another machine, never on this controller. This writes the file handover.json, which you keep secret and safe, and prints a line with
+            the public key:
           </p>
-          {isAdmin() && (
-            <p>
-              Make one on another machine, never on this controller. This writes the file handover.json, which you keep secret and safe, and prints a line with
-              the public key:
-            </p>
-          )}
-          {isAdmin() && <Command id={`copy-heir-${n.id}`} text="vein handover init" />}
-          {isAdmin() && (
-            <p>
-              Then name it where this controller runs, with that line in place of vein-key1/… The page cannot do it, because whoever has the key can take the
-              network for good. It cannot be changed later, because members keep to the first one:
-            </p>
-          )}
-          {isAdmin() && <OnNode id={`copy-name-heir-${n.id}`} line={`net handover ${n.id} vein-key1/…`} />}
+          <Command id={`copy-heir-${n.id}`} text="vein handover init" />
+          <p>
+            Then name it where this controller runs, with that line in place of vein-key1/… The page cannot do it, because whoever has the key can take the
+            network for good. It cannot be changed later, because members keep to the first one:
+          </p>
+          <OnNode id={`copy-name-heir-${n.id}`} line={`net handover ${n.id} vein-key1/…`} />
         </div>
       )}
-    </section>
+    </Row>
   );
 }
 
@@ -143,7 +142,8 @@ export const FollowPart = ({ n }: { n: Network }) =>
     </div>
   );
 
-export function DeletePart({ n }: { n: Network }) {
+/** Deleting is for good, so it takes the name of the network and not only a second click. */
+export function DeleteRow({ n }: { n: Network }) {
   // A name that nobody can see is not one to type.
   const id = `delete-${n.id}`,
     sure = `sure-${n.id}`,
@@ -155,23 +155,16 @@ export function DeletePart({ n }: { n: Network }) {
       state.focusNext = id;
       draw();
     };
+  const asks = state.asking === id,
+    start = () => {
+      state.asking = id;
+      errors.delete(id);
+      state.focusNext = sure;
+      draw();
+    };
   return (
-    <section className="rail">
-      <h2>Delete the network</h2>
-      {state.asking !== id ? (
-        <div className="row">
-          <Button
-            onPress={() => {
-              state.asking = id;
-              errors.delete(id);
-              state.focusNext = sure;
-              draw();
-            }}
-            id={id}>
-            Delete this network
-          </Button>
-        </div>
-      ) : (
+    <Line id="delete" name="Delete the network" press={<Button onPress={asks ? stop : start} id={id} className="small" about="the network" expanded={asks}>{asks ? "Close" : "Delete…"}</Button>}>
+      {asks && (
         <div
           className="ask"
           role="group"
@@ -227,6 +220,6 @@ export function DeletePart({ n }: { n: Network }) {
           </Form>
         </div>
       )}
-    </section>
+    </Line>
   );
 }

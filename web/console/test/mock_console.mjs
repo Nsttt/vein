@@ -14,7 +14,7 @@ import { parseArgs } from "node:util";
 const PAGE = new Map([...readFileSync(join(import.meta.dirname, "../../../node/console/page_files.blood"), "utf8").matchAll(/^priv const PAGE_(\w+): str = (?:r###"([\s\S]*?)"###|"([^"]*)")$/gm)].map(([, name, text, font]) => [name, text === undefined ? Buffer.from(font, "base64") : text]));
 const PAGE_FILES = { "start.js": "START", "page.js": "JS", "page.css": "CSS", "icon.svg": "ICON", "mark.svg": "MARK", "text.woff2": "TEXT", "code.woff2": "CODE" };
 /** The addresses of the page, as node/console/page.blood has them. */
-const VIEW = /^\/console\/((login|hosted|networks|peers|arteries|machine|users|account)?|hosted\/[0-9a-z]{20})$/;
+const VIEW = /^\/console\/((login|hosted|networks|peers|arteries|machine|users|account)?|hosted\/[0-9a-z]{20}(\/settings)?)$/;
 const LETTERS = "0123456789abcdefghjkmnpqrstvwxyz";
 const KINDS = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png", ".woff2": "font/woff2" };
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";

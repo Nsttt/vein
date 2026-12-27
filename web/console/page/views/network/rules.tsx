@@ -4,6 +4,7 @@ import { ask, learnNetwork, run, sendOver, wrong } from "../../ask";
 import { belowRow, Button, careful, Cell, Code, Fact, Field, Fold, Form, InPlace, Meanwhile, Named, Pick, Submit, Table } from "../../parts";
 import { drafts, draw, errors, keep, labels, mayChange, state, tried, typed, type Watched } from "../../state";
 import { clean, plural, seen } from "../../text";
+import { Row } from "./row";
 
 const RULES = `# Laptops may open connections to the web servers, and ping them
 accept tcp from @laptops to @servers dport 443
@@ -53,8 +54,8 @@ export const StartPart = ({ name, legend, closed, pick }: { name: string; legend
   </fieldset>
 );
 
-export function GroupsPart({ n, list }: { n: Network; list: Member[] }) {
-  if (!n.groups || (!mayChange() && !n.groups.length)) return null;
+export function GroupsRow({ n, list }: { n: Network; list: Member[] }) {
+  if (!n.groups) return null;
   const path = `/controller/network/${n.id}`,
     id = `group-${n.id}`,
     name = `new-group-${n.id}`;
@@ -117,53 +118,67 @@ export function GroupsPart({ n, list }: { n: Network; list: Member[] }) {
       </Fragment>
     );
   };
+  const table = n.groups.length > 0 && (
+    <Table label="Groups" head={["Group", "Machines", ...(mayChange() ? [""] : [])]}>
+      {n.groups.map(row)}
+    </Table>
+  );
+  const some = n.groups.slice(0, 5),
+    inShort = (
+      <>
+        {some.map(g => (
+          <span key={g.name}>
+            <Code>{`@${g.name}`}</Code>
+            <span className="soft">{` ${g.members ? plural(g.members, "machine", "machines") : "nobody"}`}</span>
+          </span>
+        ))}
+        {n.groups.length > some.length && <span className="hint">{`And ${n.groups.length - some.length} more`}</span>}
+      </>
+    );
   return (
-    <section className="rail">
-      <div className="head">
-        <h2 id="groups" tabIndex={-1}>
-          Groups
-        </h2>
-        <p className="soft">
-          Rules can name a group, so a machine that comes into it needs no rule of its own. You put a machine into groups under “More” in the list of members.
-        </p>
-      </div>
-      {n.groups.length > 0 && (
-        <Table label="Groups" head={["Group", "Machines", ...(mayChange() ? [""] : [])]}>
-          {n.groups.map(row)}
-        </Table>
-      )}
-      {mayChange() && (
-        <Form
-          id={id}
-          onSend={() =>
-            run(
-              id,
-              async () => {
-                const x = typed(name).trim().replace(/^@/, "").toLowerCase();
-                if (!x) throw wrong("Type a name, such as laptops.", name);
-                if (n.groups?.some(g => g.name === x)) throw wrong("There is such a group already.", name);
-                await change(all => [...all, x]);
-              },
-              "The group is there. Put machines into it under “More” in the list of members.",
-              [name],
-              name,
-            )
-          }>
-          <div className="fields">
-            <Field form={id} id={name} label="New group" mono example="laptops" hint="Small letters, digits, - and _." />
-          </div>
-          <Submit form={id} busy="Adding…" ready={drafts.has(name)}>
-            Add group
-          </Submit>
-        </Form>
-      )}
-    </section>
+    <Row
+      n={n}
+      what="groups"
+      name="Groups"
+      now={shown => (!table ? <span className="soft">None</span> : !mayChange() ? table : shown ? <span>{plural(n.groups!.length, "group", "groups")}</span> : inShort)}
+      change={mayChange() && (table ? "Change" : "Add a group")}
+      about={table ? "groups" : undefined}
+      fields={[name, ...n.groups.map(g => `group-name-${n.id}-${g.name}`)]}
+      forms={[id, ...n.groups.flatMap(g => [`group-name-${n.id}-${g.name}`, `group-gone-${n.id}-${g.name}`])]}>
+      <p className="soft">
+        Rules can name a group, so a machine that comes into it needs no rule of its own. You put a machine into groups under “More” in the list of members.
+      </p>
+      {table}
+      <Form
+        id={id}
+        onSend={() =>
+          run(
+            id,
+            async () => {
+              const x = typed(name).trim().replace(/^@/, "").toLowerCase();
+              if (!x) throw wrong("Type a name, such as laptops.", name);
+              if (n.groups?.some(g => g.name === x)) throw wrong("There is such a group already.", name);
+              await change(all => [...all, x]);
+            },
+            "The group is there. Put machines into it under “More” in the list of members.",
+            [name],
+            name,
+          )
+        }>
+        <div className="fields">
+          <Field form={id} id={name} label="New group" mono example="laptops" hint="Small letters, digits, - and _." />
+        </div>
+        <Submit form={id} busy="Adding…" ready={drafts.has(name)}>
+          Add group
+        </Submit>
+      </Form>
+    </Row>
   );
 }
 
 /** May one machine open something to another? It goes by the rules in the box, saved or not. */
 function TryPart({ n, list, text, draft }: { n: Network; list: Member[]; text: string; draft: boolean }) {
-  if (!mayChange() || !n.groups) return null;
+  if (!n.groups) return null;
   const id = `try-${n.id}`,
     at = (x: string) => `find-try-${x}-${n.id}`,
     kind = typed(at("kind"), "tcp"),
@@ -261,7 +276,45 @@ function TryPart({ n, list, text, draft }: { n: Network; list: Member[]; text: s
   );
 }
 
-export function RulesPart({ n, list }: { n: Network; list: Member[] }) {
+/** How the rules are now, in words. A bare `drop` is what closes the network, and no exception from it. */
+function inWords(n: Network) {
+  const rules = n.rules.filter(x => ruleOf(x)),
+    closed = closes(rules.join("\n")),
+    but = rules.filter(x => ruleOf(x) !== "drop").length;
+  return `${closed ? "Nobody reaches anybody" : "Everybody reaches everybody"}${but ? `, but for ${plural(but, "rule", "rules")}` : ""}`;
+}
+
+export function RulesRow({ n, list }: { n: Network; list: Member[] }) {
+  const some = n.rules.slice(0, 3);
+  const now = (shown: boolean) => (
+    <>
+      <span>{inWords(n)}</span>
+      {!mayChange()
+        ? n.rules.length > 0 && (
+            <pre tabIndex={0} aria-label="Rules">
+              {n.rules.map(r => clean(r)).join("\n")}
+            </pre>
+          )
+        : !shown && (
+            <>
+              {some.map((r, i) => (
+                <span key={i} className="soft">
+                  <Code>{r}</Code>
+                </span>
+              ))}
+              {n.rules.length > some.length && <span className="hint">{`And ${n.rules.length - some.length} more`}</span>}
+            </>
+          )}
+    </>
+  );
+  return (
+    <Row n={n} what="rules" name="Rules" now={now} change={mayChange() && (n.groups ? "Change or try out" : "Change")} about="rules" fields={[`text-${n.id}`]} forms={[`rules-${n.id}`, `try-${n.id}`]}>
+      <RulesPart n={n} list={list} />
+    </Row>
+  );
+}
+
+function RulesPart({ n, list }: { n: Network; list: Member[] }) {
   const path = `/controller/network/${n.id}`,
     id = `rules-${n.id}`,
     box = `text-${n.id}`,
@@ -271,18 +324,6 @@ export function RulesPart({ n, list }: { n: Network; list: Member[] }) {
     bad = errors.get(id),
     line = bad && bad.line && bad.line <= count ? bad.line : 0,
     closed = closes(text);
-  if (!mayChange())
-    return (
-      n.rules.length > 0 && (
-        <section className="rail">
-          <h2>Rules</h2>
-          {closed && <p>Only what a rule allows passes, and the answers to it.</p>}
-          <pre tabIndex={0} aria-label="Rules">
-            {n.rules.map(r => clean(r)).join("\n")}
-          </pre>
-        </section>
-      )
-    );
   const fields: Watched<Network>[] = [{ id: box, label: "Rules", of: x => x.rules.join("\n") }];
   useLayoutEffect(() => { labels.set(box, "Rules"); });
   const save = () =>
@@ -313,22 +354,19 @@ export function RulesPart({ n, list }: { n: Network; list: Member[] }) {
       area.setSelectionRange(from, from + (lines[e.line - 1] || "").length);
     });
   return (
-    <section className="rail">
-      <div className="head">
-        <h2>Rules</h2>
-        <p className="soft">
-          {"What may pass between members, one rule on each line. The first one that fits decides. "}
-          {closed ? (
-            <>
-              {"What fits none before the line with only "}
-              <code>drop</code>
-              {" does not pass."}
-            </>
-          ) : (
-            "What fits none passes."
-          )}
-        </p>
-      </div>
+    <>
+      <p className="soft">
+        {"What may pass between members, one rule on each line. The first one that fits decides. "}
+        {closed ? (
+          <>
+            {"What fits none before the line with only "}
+            <code>drop</code>
+            {" does not pass."}
+          </>
+        ) : (
+          "What fits none passes."
+        )}
+      </p>
       {n.groups && (
         <StartPart
           name={`start-${n.id}`}
@@ -409,6 +447,6 @@ export function RulesPart({ n, list }: { n: Network; list: Member[] }) {
         </div>
       </Fold>
       <TryPart n={n} list={list} text={text} draft={drafts.has(box)} />
-    </section>
+    </>
   );
 }

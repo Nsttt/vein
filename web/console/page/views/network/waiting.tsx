@@ -4,6 +4,7 @@ import { Button, careful, Cell, Code, ErrorLine, Named, ShowAll, Table, When } f
 import { busy, draw, mayChange, open, state, status } from "../../state";
 import { clean, HERE, plural, seen, since } from "../../text";
 import { isWaiting, oldFor, says } from "./member";
+import { ToSetting } from "./row";
 import { asksFirst, isHolding } from "./settings";
 
 /** Lets it in. One without a name gets the one that the person saw it say, unless somebody has named it meanwhile, or another member
@@ -42,7 +43,10 @@ export function RushPart({ n, list }: { n: Network; list: Member[] | null }) {
           {" Strangers took half of its free places within a day. Whoever is new has to wait now, also those you know. Members stay in."}
         </p>
         {mayChange() && (
-          <p>Look at who came. If you know them, let newcomers in again. If not, choose “Machines you approve” below, and put out whom you do not want.</p>
+          <p>
+            {"Look at who came. If you know them, let newcomers in again. If not, choose “Machines you approve” in the "}
+            <ToSetting n={n} what="who">settings</ToSetting>, and put out whom you do not want.
+          </p>
         )}
         <div className="row">
           {list && (
@@ -89,7 +93,10 @@ export function CrowdPart({ n }: { n: Network }) {
           )}
         </p>
         {mayChange() && (
-          <p>If you know such a machine, let it in by its address, under “Add a machine”. If you do not know who comes, choose “Machines you approve” below.</p>
+          <p>
+            {"If you know such a machine, let it in by its address, under “Add a machine”. If you do not know who comes, choose “Machines you approve” in the "}
+            <ToSetting n={n} what="who">settings</ToSetting>.
+          </p>
         )}
       </div>
     </section>

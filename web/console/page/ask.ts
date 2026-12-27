@@ -3,7 +3,7 @@
  * The console has the page at /console/, behind a login, and passes on at /api/ what the page asks of the node. A viewer sees
  * everything but cannot change it. */
 import type { Artery, Change, Copies, Handed, Joined, Links, Member, Network, Peer, Session, Status, User, Way } from "./api";
-import { arrival, fromBefore, goInstead, onLoginPath, shownNetwork, viewName, wayBack } from "./place";
+import { arrival, fromBefore, goInstead, onLoginPath, onSettings, shownNetwork, viewName, wayBack } from "./place";
 import * as s from "./state";
 import { busy, drafts, draw, errors, isAdmin, labels, links, logs, members, ofSome, open, opened, cameIn, overtaken, say, state, typed, unsaved, unsettled, type Watched } from "./state";
 import { ADDRESS, clean, nameOf, NETWORK_ID, sentence, tidy, whoIs } from "./text";
@@ -78,7 +78,7 @@ function renew<T extends object>(old: T[], list: T[], key: keyof T) {
 }
 
 /** The log of changes that is open on the screen: that of a network, of all of them, or of the users of this console. */
-const openLog = () => { const id = viewName() === "users" ? "users" : viewName() !== "hosted" ? "" : shownNetwork() || "all"; return open.has(`log-${id}`) ? id : ""; };
+const openLog = () => { const id = viewName() === "users" ? "users" : viewName() !== "hosted" ? "" : !shownNetwork() ? "all" : onSettings() ? shownNetwork() : ""; return open.has(`log-${id}`) ? id : ""; };
 
 async function refreshLog(id: string, fresh: () => boolean) {
   const had = logs.get(id);

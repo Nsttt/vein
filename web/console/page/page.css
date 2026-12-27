@@ -70,12 +70,12 @@ code, .mono { font-family: var(--code); font-size: 0.9375em; overflow-wrap: anyw
 .brand img { display: block; height: 2rem; width: auto; }
 @media (prefers-color-scheme: dark) { .brand img { filter: brightness(1.25); } }
 .user { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.75rem; overflow-wrap: anywhere; }
-nav { margin: 0 calc(-1 * var(--gutter)); padding: 0 var(--gutter); order: 2; overflow-x: auto; scrollbar-width: none; }
-nav ul { display: flex; gap: 0.25rem; width: max-content; }
-nav a { display: flex; align-items: center; justify-content: space-between; gap: 0.625rem; min-height: 2.75rem; padding: 0.375rem 0.75rem; color: var(--ink); text-decoration: none; white-space: nowrap; border-radius: var(--round) var(--round) 0 0; transition: background-color 0.15s; }
-nav a:hover { background: var(--line); }
-nav a:focus-visible { outline-offset: -2px; }
-nav a[aria-current] { background: var(--sheet); font-weight: 700; }
+.side nav { margin: 0 calc(-1 * var(--gutter)); padding: 0 var(--gutter); order: 2; overflow-x: auto; scrollbar-width: none; }
+.side nav ul { display: flex; gap: 0.25rem; width: max-content; }
+.side nav a { display: flex; align-items: center; justify-content: space-between; gap: 0.625rem; min-height: 2.75rem; padding: 0.375rem 0.75rem; color: var(--ink); text-decoration: none; white-space: nowrap; border-radius: var(--round) var(--round) 0 0; transition: background-color 0.15s; }
+.side nav a:hover { background: var(--line); }
+.side nav a:focus-visible { outline-offset: -2px; }
+.side nav a[aria-current] { background: var(--sheet); font-weight: 700; }
 .count { font-variant-numeric: tabular-nums; font-weight: 400; color: var(--soft); white-space: nowrap; }
 .count.new { color: var(--alarm); font-weight: 700; }
 main { container: sheet / inline-size; padding: 1.75rem var(--gutter) 6rem; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.25rem; align-content: start; }
@@ -87,9 +87,9 @@ main:focus { outline: none; }
   .me, .user { padding: 0 0.75rem; }
   .me .brand { flex-basis: 100%; padding-bottom: 0.75rem; }
   .side code { font-size: 0.9375rem; }
-  nav { margin: 0; padding: 0; order: 0; overflow: visible; }
-  nav ul { display: grid; gap: 0.125rem; width: auto; }
-  nav a { white-space: normal; border-radius: var(--round); }
+  .side nav { margin: 0; padding: 0; order: 0; overflow: visible; }
+  .side nav ul { display: grid; gap: 0.125rem; width: auto; }
+  .side nav a { white-space: normal; border-radius: var(--round); }
   .user { margin-top: auto; }
   .user .small { margin-left: -0.375rem; }
   main { padding-top: 2rem; width: 100%; max-width: calc(72rem + 2 * var(--gutter)); }
@@ -98,14 +98,34 @@ main:focus { outline: none; }
 .head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.375rem; }
 section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.875rem; }
 .rail, .items > li + li { border-top: 1px solid var(--line); padding-top: 2rem; }
-/* The last line of the members is already there. */
-.members:has(> table:last-child) + .rail { border-top: 0; padding-top: 0.5rem; }
 /* Settings have their title beside them where there is room. */
 @container sheet (min-width: 50rem) {
   .rail { grid-template-columns: 16rem minmax(0, 1fr); gap: 0 2.5rem; align-items: start; }
   .rail > * { grid-column: 2; }
   .rail > :first-child { grid-column: 1; grid-row: 1 / span 9; }
   .rail > * + * + * { margin-top: 1.5rem; }
+}
+/* The two pages of a network, and its settings: one row for each, with the form below what is so now. */
+.pages { display: flex; gap: 1.75rem; border-bottom: 1px solid var(--edge); }
+.pages a { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; text-decoration: none; }
+.pages a:hover { box-shadow: inset 0 -3px var(--line); }
+.pages a[aria-current] { font-weight: 700; box-shadow: inset 0 -3px var(--ink); }
+/* What a page has first belongs to the line above it, so that is its line too. */
+.pages + .glance { border-top: 0; margin-top: -1.75rem; }
+.pages + .settings { margin-top: -1.75rem; }
+.settings > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.125rem 1rem; align-items: baseline; padding: 0.8125rem 0; border-bottom: 1px solid var(--line); }
+.settings > li:last-child { border-bottom: 0; }
+.settings h2 { font-size: 1.0625rem; font-weight: 600; line-height: 1.55; letter-spacing: 0; }
+.settings li > .stack { grid-column: 1 / -1; grid-row: 2; overflow-wrap: anywhere; }
+/* The row has a line of its own below it. */
+.settings li > .stack > table:last-child tr:last-child, .settings li > .stack > table:last-child tr:last-child td { border-bottom: 0; }
+.settings li > .stack .small { margin: -0.375rem 0 -0.375rem -0.375rem; }
+.settings li > button { margin: -0.375rem -0.375rem -0.375rem 0; }
+.settings .form { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; padding: 1.125rem 0 0.75rem; }
+@container sheet (min-width: 40rem) {
+  .settings > li { grid-template-columns: 14rem minmax(0, 1fr) auto; column-gap: 1.5rem; }
+  .settings li > .stack { grid-column: 2; grid-row: auto; }
+  .settings .form { grid-column: 2 / -1; }
 }
 .items { display: grid; gap: 2rem; }
 .items > li { display: grid; gap: 1rem; }
@@ -372,7 +392,7 @@ pre { margin: 0; padding: 0.75rem 1.125rem; background: var(--side); border-radi
   .head > .apart > button { order: 1; justify-self: start; margin-top: 0.5rem; }
 }
 @media (pointer: coarse) {
-  button, nav a, input:not([type=checkbox], [type=radio]), select { min-height: 2.75rem; }
+  button, .side nav a, .pages a, input:not([type=checkbox], [type=radio]), select { min-height: 2.75rem; }
   button.small, button.place, input.place:not([type=checkbox]) { min-height: 2.375rem; }
   .pick { min-height: 2.5rem; }
   th .sort { min-height: 2.25rem; }

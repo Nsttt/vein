@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import { fullLabel, signOut } from "../ask";
 import { Brand, Button, careful, Copy, Named, State } from "../parts";
-import { shownNetwork, viewName } from "../place";
+import { onSettings, shownNetwork, viewName } from "../place";
 import { draw, full, isAdmin, losing, ofSome, state, status, unsaved } from "../state";
 import { clean, HERE, sentence } from "../text";
 import { Online } from "./machine";
@@ -120,8 +120,8 @@ function Troubles() {
         </p>
       </div>
     );
-  // The network on the screen says this itself, with a button.
-  const here = state.hosted.find(n => n.id === shownNetwork() && isHolding(n)),
+  // The page of its members says this itself, with a button.
+  const here = !onSettings() && state.hosted.find(n => n.id === shownNetwork() && isHolding(n)),
     list = state.status ? status().problems.filter(t => !here || !t.includes(`(${here.id}) has asked for approval by itself`)) : [];
   return (
     list.length > 0 && (
