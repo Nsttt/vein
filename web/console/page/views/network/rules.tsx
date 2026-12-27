@@ -276,12 +276,13 @@ function TryPart({ n, list, text, draft }: { n: Network; list: Member[]; text: s
   );
 }
 
-/** How the rules are now, in words. A bare `drop` is what closes the network, and no exception from it. */
+/** How the rules are now, in words. The first bare `accept` or `drop` fits everything, so it says what holds for all, and only what comes
+ * before it is an exception. */
 function inWords(n: Network) {
-  const rules = n.rules.filter(x => ruleOf(x)),
-    closed = closes(rules.join("\n")),
-    but = rules.filter(x => ruleOf(x) !== "drop").length;
-  return `${closed ? "Nobody reaches anybody" : "Everybody reaches everybody"}${but ? `, but for ${plural(but, "rule", "rules")}` : ""}`;
+  const rules = n.rules.map(ruleOf).filter(Boolean),
+    last = rules.findIndex(x => x === "accept" || x === "drop"),
+    but = last < 0 ? rules.length : last;
+  return `${rules[last] === "drop" ? "Nobody reaches anybody" : "Everybody reaches everybody"}${but ? `, but for ${plural(but, "rule", "rules")}` : ""}`;
 }
 
 export function RulesRow({ n, list }: { n: Network; list: Member[] }) {

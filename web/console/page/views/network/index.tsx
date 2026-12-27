@@ -129,6 +129,16 @@ export function SettingsView({ id }: { id: string }) {
         </h1>
       </div>
       <Pages n={n} />
+      {n.rival && (
+        <p className="notice">
+          <strong>Another controller has the same key as this one, and has signed something newer.</strong>
+          {" Nothing can be changed here until an admin of all networks says how to go on, on the page of the "}
+          <Link to="/hosted/$id" params={{ id: n.id }}>
+            members
+          </Link>
+          .
+        </p>
+      )}
       <ul className="settings">
         <NameRow n={n} />
         <WhoRow n={n} />

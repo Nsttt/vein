@@ -224,12 +224,13 @@ export function WhoRow({ n }: { n: Network }) {
   );
 }
 
-/** What passes to all members, and how long a packet can be. An older node cannot change the second. */
+/** What passes to all members, and how long a packet can be. An older node cannot change the second, or does not say it. */
 export function BroadcastsRow({ n }: { n: Network }) {
   const path = `/controller/network/${n.id}`,
     id = `size-${n.id}`,
     mtu = `mtu-${n.id}`,
-    pass = `broadcast-${n.id}`;
+    pass = `broadcast-${n.id}`,
+    says = "mtu" in n;
   const fields: Watched<Network>[] = [{ id: mtu, label: "MTU", of: x => String(x.mtu) }];
   const save = () =>
     run(
@@ -254,10 +255,10 @@ export function BroadcastsRow({ n }: { n: Network }) {
     <Row
       n={n}
       what="broadcasts"
-      name={modern() ? "Broadcasts and MTU" : "Broadcasts"}
-      now={() => <span>{`${n.enableBroadcast ? "Passed to all members" : "Not passed, other than ARP"}${modern() ? `, ${n.mtu} bytes` : ""}`}</span>}
+      name={says ? "Broadcasts and MTU" : "Broadcasts"}
+      now={() => <span>{`${n.enableBroadcast ? "Passed to all members" : "Not passed, other than ARP"}${says ? `, ${n.mtu} bytes` : ""}`}</span>}
       change={mayChange() && "Change"}
-      about={modern() ? "broadcasts and MTU" : "broadcasts"}
+      about={says ? "broadcasts and MTU" : "broadcasts"}
       fields={[mtu]}
       forms={[id, pass]}>
       <Tick
