@@ -1700,6 +1700,31 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await m.close();
   });
 
+  side("console: groups that are ticked at once are all saved, and only on the network where they were", async () => {
+    const m = await startMock({ quick: true }), [one, two] = ["shed", "barn"].map((name, i) => m.addNetwork(name, `10.5${i}.0.0/24`, { groups: ["laptops", "servers"] }));
+    const here = m.addMember(one, { name: "laptop", authorized: true, ip: one.range.at + 2, on: true }), there = m.addMember(two, { address: here.address, name: "laptop", authorized: true, ip: two.range.at + 2, on: true });
+    const v = await visit(m, "/console/"), box = what => `[...document.querySelectorAll(".tick")].find(x => x.querySelector("label").innerText === "${what}").querySelector("input")`;
+    await signIn(v, "admin");
+    await v.click("shed");
+    await v.click("More about laptop");
+    await v.sees("@servers");
+    await v.eval(`(() => { const real = window.fetch; window.fetch = async (path, o) => { if (window.hold && o?.method === "POST") await new Promise(r => setTimeout(r, 1500)); return real(path, o); }; })()`);
+    await v.eval(`${box("@laptops")}.click(); ${box("@servers")}.click()`);
+    await until("both groups", () => here.groups?.length === 2);
+    assert.deepEqual([here.groups, there.groups ?? []], [["laptops", "servers"], []]);
+    // While it is being saved for one network, the other one shows what it has itself.
+    await v.eval(`window.hold = true; ${box("Bridge")}.click()`);
+    assert.equal(await v.eval(`${box("Bridge")}.checked`), true);
+    await v.to(`/console/hosted/${two.id}`);
+    await until("the other network", () => v.eval(`document.querySelector("h1").innerText.includes("barn")`));
+    await until("its boxes", () => v.eval(`!!document.querySelector(".tick")`));
+    assert.equal(await v.eval(`${box("Bridge")}.checked`), false);
+    assert.equal(here.activeBridge, false);
+    await until("a bridge on the first", () => here.activeBridge);
+    assert(!there.activeBridge);
+    await m.close();
+  });
+
   side("console: a controller that another one has overtaken says what differs, and goes on with either", async () => {
     const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks[0];
     n.rival = { revision: 9e12, signed: Date.now() - 3600000, known: true, changes: ["Let <b>carol</b> in, as 10.77.0.3"] }; n.copiedAt = Date.now() - 86400000;
