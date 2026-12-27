@@ -1678,7 +1678,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.settings("Machines that hear nothing");
     await v.eval(`(() => { const real = window.fetch; window.sent = []; window.fetch = async (path, o) => {
       const hours = o?.body?.includes("limitHours") && JSON.parse(o.body).limitHours, r = await real(path, o);
-      if (hours) { sent.push(hours); if (hours === 168) { await new Promise(r => setTimeout(r, 3500)); window.answered = true; } }
+      if (hours) { sent.push(hours); if (hours === 168) { await new Promise(r => { window.release = r; }); window.answered = true; } }
       return r;
     }; })()`);
     for (const hours of [168, 24]) await v.eval(`typeInto(${field(`limit-${n.id}`)}, "${hours}", "change")`);
@@ -1690,7 +1690,8 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     // What is chosen now has nothing to do with the choices of before, whose answer is still on its way.
     await v.settings("Machines that hear nothing");
     await v.eval(`typeInto(${field(`limit-${n.id}`)}, "720", "change")`);
-    assert.equal(await v.eval("!!window.answered"), false);
+    assert.equal(n.limitHours, 168);
+    await v.eval("release()");
     await until("the first is answered", () => v.eval("window.answered"));
     await until("the node has what was chosen after signing in again", () => n.limitHours === 720);
     await v.sees("Leave the network after 30 days");
@@ -1708,18 +1709,19 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.click("shed");
     await v.click("More about laptop");
     await v.sees("@servers");
-    await v.eval(`(() => { const real = window.fetch; window.fetch = async (path, o) => { if (window.hold && o?.method === "POST") await new Promise(r => setTimeout(r, 1500)); return real(path, o); }; })()`);
+    await v.eval(`(() => { const real = window.fetch; window.fetch = async (path, o) => { if (o?.method === "POST") await window.held; return real(path, o); }; })()`);
     await v.eval(`${box("@laptops")}.click(); ${box("@servers")}.click()`);
     await until("both groups", () => here.groups?.length === 2);
     assert.deepEqual([here.groups, there.groups ?? []], [["laptops", "servers"], []]);
     // While it is being saved for one network, the other one shows what it has itself.
-    await v.eval(`window.hold = true; ${box("Bridge")}.click()`);
+    await v.eval(`window.held = new Promise(r => { window.release = r; }); ${box("Bridge")}.click()`);
     assert.equal(await v.eval(`${box("Bridge")}.checked`), true);
     await v.to(`/console/hosted/${two.id}`);
     await until("the other network", () => v.eval(`document.querySelector("h1").innerText.includes("barn")`));
     await until("its boxes", () => v.eval(`!!document.querySelector(".tick")`));
     assert.equal(await v.eval(`${box("Bridge")}.checked`), false);
     assert.equal(here.activeBridge, false);
+    await v.eval("release()");
     await until("a bridge on the first", () => here.activeBridge);
     assert(!there.activeBridge);
     await m.close();
