@@ -15,7 +15,7 @@ const repo = new URL("../../../", import.meta.url), target = new URL("../.docs/"
 export const PAGES = [
   { id: "install", group: "Start", title: "Install", about: "Put Vein on Linux, macOS or Windows, and take it off again.",
     parts: [{ from: "README.md", section: "Install", bare: true, edit: [
-      ["The packages of the first release are on their way. Until then you [build them](#build) with one command for each system. Each package starts a\nservice", "The packages are on [Get Vein](/get/). Each one starts a service"],
+      ["Each [release](https://github.com/Nsttt/vein/releases) has the packages, and you can [build them](#build) with one command for each system. Each package starts a\nservice", "The packages are on [Get Vein](/get/). Each one starts a service"],
     ] }] },
   { id: "first-network", group: "Start", title: "Your first network", about: "Start the container, make a network, and let your machines in.",
     parts: [{ from: "README.md", section: "Set up your first network", bare: true, lift: 1, edit: [
@@ -42,7 +42,7 @@ export const PAGES = [
     parts: [{ from: "docs/COMMANDS.md" }] },
   { id: "api", group: "Reference", title: "The local API", about: "Write a program or a page of your own.", parts: [{ from: "docs/API.md" }] },
   { id: "how-it-works", group: "Inside", title: "How it works", about: "Identity, sessions, paths, networks and the switch, and what Vein cannot do.",
-    parts: [{ from: "docs/HOW_IT_WORKS.md", edit: [[" [THREATS.md](THREATS.md#somebody-who-records-traffic) has more.", ""]] }] },
+    parts: [{ from: "docs/HOW_IT_WORKS.md", edit: [[" [THREATS.md](THREATS.md#somebody-with-a-quantum-computer) has more.", ""]] }] },
   { id: "protocol", group: "Inside", title: "The protocol", about: "Every byte on the wire, for people who want to check.",
     parts: [{ from: "docs/SPEC.md", until: "7. Module contract", edit: [
       ["\n\nWhat it costs, in nanoseconds for one packet through the switches of both ends, is in [SPEED.md](SPEED.md).", ""],
