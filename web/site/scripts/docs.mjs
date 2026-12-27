@@ -43,7 +43,10 @@ export const PAGES = [
     parts: [{ from: "docs/COMMANDS.md" }] },
   { id: "api", group: "Reference", title: "The local API", about: "Write a program or a page of your own.", parts: [{ from: "docs/API.md" }] },
   { id: "how-it-works", group: "Inside", title: "How it works", about: "Identity, sessions, paths, networks and the switch, and what Vein cannot do.",
-    parts: [{ from: "docs/HOW_IT_WORKS.md", edit: [[" [THREATS.md](THREATS.md#somebody-with-a-quantum-computer) has more.", ""]] }] },
+    parts: [{ from: "docs/HOW_IT_WORKS.md", edit: [
+      [" [THREATS.md](THREATS.md#somebody-with-a-quantum-computer) has more.", ""],
+      ["iPhones, for which there is [an app that nobody can install yet](IOS.md), FreeBSD", "iPhones, FreeBSD"],
+    ] }] },
   { id: "protocol", group: "Inside", title: "The protocol", about: "Every byte on the wire, for people who want to check.",
     parts: [{ from: "docs/SPEC.md", until: "7. Module contract", edit: [
       ["\n\nWhat it costs, in nanoseconds for one packet through the switches of both ends, is in [SPEED.md](SPEED.md).", ""],

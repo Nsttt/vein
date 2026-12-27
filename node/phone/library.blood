@@ -83,3 +83,7 @@ priv fn say_wrong(fd: i32, what: str) -> i32 needs { std.os.Libc } {
 /// `static native int call(int fd)` of the class `vein.app.Node`.
 @export("Java_vein_app_Node_call")
 pub fn call_from_java(_env: u64, _class: u64, fd: i32) -> i32 { provide { Native } { serve_call(fd) } }
+
+/// The same for Swift, which app/phone/ios/Shared/vein.h declares.
+@export("vein_call")
+pub fn call_from_c(fd: i32) -> i32 { provide { Native } { serve_call(fd) } }

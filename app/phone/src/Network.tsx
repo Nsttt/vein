@@ -1,6 +1,6 @@
 // One network: our addresses there, what it may do to this phone, and how to leave it.
 import { Fragment, useEffect } from 'react';
-import { Button, Flag, Head, Line, Page, Part, Row, TurnRow, Words } from './parts';
+import { Button, CopyRow, Flag, Head, Line, Page, Part, TurnRow, Words } from './parts';
 import { isDeaf, type Net, type Permission } from './status';
 import { ask, change, isOn, moving, say, stopIfIdle, tell, useKnown, Vein } from './vein';
 
@@ -41,7 +41,7 @@ export function Network({ id }: { id?: string }) {
       <Line />
       {on && !waits && n.state !== 'ok' ? <Flag>{n.help || n.line}</Flag> : null}
       {n.addresses.length > 0 ? <Part>IP addresses of this phone</Part> : null}
-      {n.addresses.map(a => <Fragment key={a}><Row title={a} below="Tap to copy" onPress={() => Vein.copy(a)} /><Line /></Fragment>)}
+      {n.addresses.map(a => <Fragment key={a}><CopyRow title={a} below="Tap to copy" text={a} /><Line /></Fragment>)}
       <Part>Permissions</Part>
       {SETTINGS.map(w => (
         <Fragment key={w.id}>

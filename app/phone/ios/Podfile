@@ -1,0 +1,15 @@
+# React Native for the app. The tunnel needs none of it, and has little memory.
+require_relative "project"
+phone = File.expand_path("..", __dir__)
+require File.join(phone, "node_modules/react-native/scripts/react_native_pods.rb")
+
+platform :ios, "17.4"
+project "Vein.xcodeproj"
+prepare_react_native_project!
+
+target "Vein" do
+  # It looks for the packages in the folder where it is started.
+  config = use_native_modules!(["/bin/sh", "-c", "cd .. && exec node node_modules/@react-native-community/cli/build/bin.js config"])
+  use_react_native!(path: config[:reactNativePath], app_path: phone)
+  post_install { |installer| react_native_post_install(installer, config[:reactNativePath], mac_catalyst_enabled: false) }
+end

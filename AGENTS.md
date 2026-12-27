@@ -38,7 +38,7 @@ meaning, or a new thing gets a name, change it there in the same commit.
 - A new file goes into the folder that it belongs to, with its test beside it. Folders mean nothing to Blood, so a file can move without a change to the code. No two
   files of a package have the same name.
 - `app/`: the apps in the tray, for macOS, Linux and Windows. `phone/`: the screens for phones, in React Native. `android/`: the node as a library in `node/phone/`, plain Java
-  for the VPN around it, and an activity for each screen. After a new package or a new React Native, `docs/ANDROID.md` says how its checksums get in. `packaging/`: packages, installers and the container.
+  for the VPN around it, and an activity for each screen. `phone/ios/`: the same in Swift. The VPN is a program of its own there, and `project.rb` describes the project for Xcode. After a new package or a new React Native, `docs/ANDROID.md` says how its checksums get in. `packaging/`: packages, installers and the container.
 - `lab/`: small internets of Linux network namespaces that run the real program. On a Mac, use `lab/docker.sh`.
   `lab/cases/` has what passes or fails, `lab/speed/` what measures, and `lab/checks/` programs that try one thing alone, such as our sessions against
   the kernel's WireGuard. `lab/docker.sh` takes the names without the folder.

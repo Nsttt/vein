@@ -7,8 +7,8 @@ What has to run without a screen stays out of it: the VPN, the node and the star
 only keeps its networks does not carry it. Each screen is an activity on Android and a view controller on iOS. So going back, links and shared texts are the system's own, and no
 package for them is needed.
 
-It costs a larger app, 21 MB instead of 5, a longer build with Gradle and Node.js, and the code of others in the process that holds the keys of the phone. So the packages are few, and each
-is named with its checksum.
+It costs a larger app, 21 MB instead of 5, a longer build with Gradle and Node.js, and the code of others in the process that holds the keys of the phone. So the packages are few. On
+Android each is named with its checksum. On iOS that is still to do for the libraries of React Native itself.
 
 ## Considered options
 

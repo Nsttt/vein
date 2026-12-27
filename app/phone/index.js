@@ -1,4 +1,4 @@
-// The screens. app/android opens each in an activity, and app/ios in a view controller, by these names.
+// The screens. app/android opens each in an activity, and app/phone/ios in a view controller, by these names.
 import { AppRegistry } from 'react-native';
 import { Join } from './src/Join';
 import { Log } from './src/Log';

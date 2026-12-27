@@ -1,6 +1,6 @@
 // The first screen: whether this phone is connected, and its networks, each with a switch.
 import { Fragment } from 'react';
-import { Button, Flag, Head, Line, Page, Part, Row, SwitchRow, Words } from './parts';
+import { Button, CopyRow, Flag, Head, Line, Page, Part, Row, SwitchRow, Words } from './parts';
 import { howIs, isDeaf } from './status';
 import { change, isOn, useKnown, Vein } from './vein';
 
@@ -28,7 +28,7 @@ export function Main() {
       {s.slow.length > 0 ? <Part above={32}>Slow connections</Part> : null}
       {s.slow.map(w => <Words key={w} size={15} colour="soft" above={8}>{w}</Words>)}
       <Part above={32}>This phone</Part>
-      {s.address ? <><Row title="Address" below={`${s.address} · tap to copy`} onPress={() => Vein.copy(s.address)} /><Line /></> : null}
+      {s.address ? <><CopyRow title="Address" below={`${s.address} · tap to copy`} text={s.address} /><Line /></> : null}
       <Row title="Log" below="For when something does not work" onPress={() => Vein.open('Log', '')} />
     </Page>
   );
