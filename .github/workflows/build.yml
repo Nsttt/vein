@@ -77,7 +77,7 @@ jobs:
           - { part: 5, labs: exit loss lan6 wake recovery }
           - { part: 6, labs: own range both bridge handover }
           - { part: 7, labs: map revoke tickets groups subnet ends }
-          - { part: 8, labs: rules alone symmetric secrecy names }
+          - { part: 8, labs: rules alone symmetric secrecy names hidden }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }

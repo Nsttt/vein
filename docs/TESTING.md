@@ -18,7 +18,7 @@ thing. GitHub runs nearly all of this for every pull request, and `.github/workf
 
 ## The program in small internets
 
-The labs in `lab/cases/` build small internets from Linux network namespaces and run the real program in them. `lab/all.sh` runs forty of them
+The labs in `lab/cases/` build small internets from Linux network namespaces and run the real program in them. `lab/all.sh` runs more than forty of them
 side by side.
 
 | what | labs |
@@ -32,6 +32,7 @@ side by side.
 | Every command and its errors, nodes killed in the middle of changes, a full disk | `cli.sh` |
 | A machine and a copy of it, a controller that is stolen, one that breaks and goes on from an encrypted copy, and invites that let in by themselves | `twins.sh`, `handover.sh`, `spare.sh`, `tickets.sh` |
 | A member whose end date comes, also while the controller is off | `ends.sh` |
+| A network that hides its members: what is on a laptop's disk, who hears of a stolen one, and who can take over | `hidden.sh` |
 | UDP blocked and allowed again | `tcp.sh` |
 | Routers that map ports, keep them open forever, or lie | `map.sh` |
 | IPv4, IPv6 or both, a LAN without IPv4, and one of the two dying | `dual.sh`, `lan6.sh`, `both.sh` |
