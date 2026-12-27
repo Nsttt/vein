@@ -1601,7 +1601,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await w.sees("Choose the file with the copy.");
     await w.eval(`(() => { const t = new DataTransfer(); t.items.add(new File(["x".repeat(300000)], "vein.age")); document.getElementById("restore-file").files = t.files; })()`);
     await w.click("Put it back");
-    await notes(w, "This is controller 0123456789abcdef in a moment, with 2 networks");
+    await notes(w, "This node becomes controller 0123456789abcdef in a moment, with 2 networks");
     await notes(w, "The old machine was on 1 network itself.");
     assert.equal(o.state.sent, "x".repeat(300000));
     await look(w, "console-restore");
