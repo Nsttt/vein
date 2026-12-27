@@ -35,8 +35,6 @@ priv const SHORT_PACKET: u64 = 400
 /// falls silent when its key is too old. A heart cannot read them, but they always have these lengths. A frame can have one too, so of each
 /// key only a few may use all of an allowance: 16 at once, then four a second.
 priv const EXCHANGE_PACKETS: [u64; 4] = [1232, 1200, 1184, 1088]
-priv const EXCHANGE_COST: u64 = SECOND / 4
-priv const EXCHANGE_BURST: u64 = 16 * EXCHANGE_COST
 /// Addresses to remember. With more than these at once the limit for all of them has to do.
 priv const MAX_PLACES: u64 = 4096
 
@@ -67,7 +65,7 @@ priv fn new_tolls(key: std.crypto.SipKey) -> Tolls {
 pub fn Node.set_relay(mut n: Node, limits: RelayLimits) { n.tolls.limits = limits }
 
 /// Whether `p` is on a network that we control or are on.
-priv fn is_ours(p: Peer) -> bool { p.member || p.shared }
+priv fn is_ours(p: Peer) -> bool { p.net.member || p.net.shared }
 
 /// Whether anything from peer `i` to peer `j` may pass at all.
 priv fn serves(n: Node, i: u32, j: u32) -> bool {
@@ -118,7 +116,7 @@ priv fn pays(mut n: Node, i: u32, route: Route, bytes: u64, now: u64) -> bool {
     let at = i.to_u64()
     if is_ours(n.peers[at]) { return true }
     let limits = n.tolls.limits
-    let mine = std.num.max(n.peers[at].toll, now) + toll(bytes, limits.client)
+    let mine = std.num.max(n.peers[at].dues.toll, now) + toll(bytes, limits.client)
     let all = std.num.max(n.tolls.all, now) + toll(bytes, limits.total)
     let place = toll_place(route)
     if n.tolls.places_since + TOLL_BURST <= now {
@@ -129,12 +127,12 @@ priv fn pays(mut n: Node, i: u32, route: Route, bytes: u64, now: u64) -> bool {
     let here = std.num.max(known ?? n.tolls.places_before.get_cloned(place) ?? 0, now) + toll(bytes, limits.client * KEYS_PER_PLACE)
     let owed = std.num.max(mine, std.num.max(all, here))
     let fits = owed <= now + toll_room(bytes)
-        || owed <= now + TOLL_BURST && is_exchange(bytes) && spend(mut n.peers[at].exchanges, EXCHANGE_COST, EXCHANGE_BURST, now)
+        || owed <= now + TOLL_BURST && is_exchange(bytes) && n.peers[at].dues.may_exchange(now)
     if !fits {
         n.tolls.refused += bytes
         return false
     }
-    n.peers[at].toll = mine
+    n.peers[at].dues.pay(mine)
     n.tolls.all = all
     if limits.client != 0 && (known is .Some(_) || n.tolls.places.len() < MAX_PLACES) { n.tolls.places.insert(place, here) }
     true
@@ -144,7 +142,7 @@ priv fn pays(mut n: Node, i: u32, route: Route, bytes: u64, now: u64) -> bool {
 /// what passes for them.
 priv fn may_answer(mut n: Node, i: u32, bytes: u64, now: u64) -> bool {
     let at = i.to_u64()
-    if !spend(mut n.peers[at].answers, ANSWER_COST, ANSWER_BURST, now) { return false }
+    if !n.peers[at].dues.may_answer(now) { return false }
     is_ours(n.peers[at]) || spend(mut n.tolls.all, toll(bytes, n.tolls.limits.total), toll_room(bytes), now)
 }
 

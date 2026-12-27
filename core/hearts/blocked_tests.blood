@@ -97,7 +97,7 @@ test "whoever has to go is the one that a look at everybody would find" {
             // Each time is there once, so nobody has the same claim.
             n.peers[i].last_initiation = (900 + random.next() % 99) * SECOND + k
             n.peers[i].last_rx = if random.next() % 8 == 0 { 0 } else { (900 + random.next() % 99) * SECOND + k }
-            n.peers[i].member = random.next() % 10 == 0
+            n.peers[i].net.set_member(random.next() % 10 == 0)
         }
         for step in 0..200u64 {
             let next = slow_choice(n)
@@ -117,7 +117,7 @@ test "one that has spoken since we looked is not pushed out" {
     n.peers[1].last_rx = 999 * SECOND
     assert evict_stranger(mut n) && n.peers[1].live && !n.peers[2].live
     // Members and hearts stay, whatever happens.
-    for i in 0..n.peers.len() { n.peers[i].member = true }
+    for i in 0..n.peers.len() { n.peers[i].net.set_member(true) }
     assert !evict_stranger(mut n) && n.pushed_out == 2
 }
 

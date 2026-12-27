@@ -222,7 +222,7 @@ priv fn on_net_news(mut n: Node, i: u32, route: Route, number: u32, signed: [u8]
     let at = n.networks[k].gossip.offers.find_index({ o => o.peer == i })
     if at is .Some(o) && (n.networks[k].gossip.offers[o].rest > now.mono || std.bytes.eq(n.networks[k].gossip.offers[o].signed, signed)) { return }
     let .Some(key) = checking_key(n, k) else { return }
-    if !spend(mut n.peers[i.to_u64()].proofs, PROOF_COST, PROOF_BURST, now.mono) { return }
+    if !n.peers[i.to_u64()].net.may_prove(now.mono) { return }
     let .Some(head) = open_head_of(signed, .Some(net), key) else { return }
     let w = n.networks[k]
     let torn = (w.head is .Some(h) && contradicts(h, head)) || (!w.fetch.is_empty() && contradicts(w.fetch[0].head, head)) || w.gossip.offers.any({ o => contradicts(o.head, head) })

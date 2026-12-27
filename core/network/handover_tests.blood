@@ -287,9 +287,9 @@ test "false handovers cost a node a bounded number of checks, and do not use up 
     let bad = handover_to(l, LAB_A, 1, OWNER)
     bad[HANDOVER_LEN - 1] ^= 1
     let slot = slot_for(l.w, LAB_B, LAB_HEART).to_u64()
-    for _k in 0..PROOF_BURST / PROOF_COST + 5 { let _ = hear(mut l.w, LAB_B, LAB_HEART, says_handover(l.net, 1, bad)) }
-    let spent = l.w.hosts[LAB_B.to_u64()].node.peers[slot].proofs
-    assert spent <= l.w.now + PROOF_BURST && spent > l.w.now + PROOF_BURST - 2 * PROOF_COST
+    for _k in 0..vein.network.PROOF_BURST / vein.network.PROOF_COST + 5 { let _ = hear(mut l.w, LAB_B, LAB_HEART, says_handover(l.net, 1, bad)) }
+    let spent = l.w.hosts[LAB_B.to_u64()].node.peers[slot].net.proofs
+    assert spent <= l.w.now + vein.network.PROOF_BURST && spent > l.w.now + vein.network.PROOF_BURST - 2 * vein.network.PROOF_COST
     // From there not even a good one is looked at for a moment. From anybody else it is.
     assert hear(mut l.w, LAB_B, LAB_HEART, says_handover(l.net, 1, handover_to(l, LAB_A, 1, OWNER))).events.is_empty()
     assert hear(mut l.w, LAB_B, LAB_CONTROLLER, says_handover(l.net, 1, handover_to(l, LAB_A, 1, OWNER))).events.len() == 1

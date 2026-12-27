@@ -11,7 +11,7 @@ priv fn pour(mut r: Rig, i: u64, j: u64, size: u64, count: u64) {
 }
 
 /// What the heart has passed on for node `i`.
-priv fn passed(r: Rig, i: u64) -> u64 { r.nodes[0].peers[peer_no(r, 0, i).to_u64()].carried }
+priv fn passed(r: Rig, i: u64) -> u64 { r.nodes[0].peers[peer_no(r, 0, i).to_u64()].dues.carried }
 
 /// A rig whose nodes the heart has heard of and knows nothing else about.
 priv fn strangers(count: u64, limits: RelayLimits) -> Rig {
@@ -89,7 +89,7 @@ test "a full heart passes on key exchanges, and only a few for each key" {
     assert !pays(mut r.nodes[0], peer_no(r, 0, 2), far, EXCHANGE_PACKETS[0], now) && !pays(mut r.nodes[0], peer_no(r, 0, 2), far, 100, now)
     // Where there is room nobody needs this, and nothing of it is used up.
     for _k in 0..50u64 { r.nodes[0].tolls.all = 0; assert pays(mut r.nodes[0], i, far, EXCHANGE_PACKETS[0], now) }
-    assert r.nodes[0].peers[at].exchanges <= now
+    assert r.nodes[0].peers[at].dues.exchanges <= now
 }
 
 test "a thousand keys at one address are one stranger" {
@@ -129,19 +129,19 @@ test "a crowd of addresses does not wipe out what one of them owes" {
     let foe: Route = .Direct(bystander(1))
     let start = r.now.mono
     // It uses up the allowance of its address, as another key each time.
-    for _k in 0..1000u64 { r.nodes[0].peers[i.to_u64()].toll = 0; let _ = pays(mut r.nodes[0], i, foe, 1000, start) }
-    r.nodes[0].peers[i.to_u64()].toll = 0
+    for _k in 0..1000u64 { r.nodes[0].peers[i.to_u64()].dues.pay(0); let _ = pays(mut r.nodes[0], i, foe, 1000, start) }
+    r.nodes[0].peers[i.to_u64()].dues.pay(0)
     assert !pays(mut r.nodes[0], i, foe, 1000, start)
     // More addresses than there is room for, just before and just after a second is over.
     for late in [0u64, 200 * MILLI] {
         for k in 0..5000u64 {
-            r.nodes[0].peers[i.to_u64()].toll = 0
+            r.nodes[0].peers[i.to_u64()].dues.pay(0)
             assert pays(mut r.nodes[0], i, .Direct(Endpoint.v4(100, 1, (k >> 8).to_u8(), (k & 255).to_u8(), 1)), 1000, start + late)
         }
-        r.nodes[0].peers[i.to_u64()].toll = 0
+        r.nodes[0].peers[i.to_u64()].dues.pay(0)
         // In that time it has earned 100 kB of the 500 a second.
         let more: u64 = 0
-        for _k in 0..1000u64 { r.nodes[0].peers[i.to_u64()].toll = 0; if pays(mut r.nodes[0], i, foe, 1000, start + late) { more += 1 } }
+        for _k in 0..1000u64 { r.nodes[0].peers[i.to_u64()].dues.pay(0); if pays(mut r.nodes[0], i, foe, 1000, start + late) { more += 1 } }
         assert more == late / (2 * MILLI)
     }
 }
@@ -150,8 +150,8 @@ test "large answers leave the room that short packets have" {
     let r = strangers(1, RelayLimits { client: 0, total: MBIT, strangers: true })
     let i = peer_no(r, 0, 1)
     let now = r.now.mono
-    while may_answer(mut r.nodes[0], i, 900, now) { r.nodes[0].peers[i.to_u64()].answers = 0 }
-    r.nodes[0].peers[i.to_u64()].answers = 0
+    while may_answer(mut r.nodes[0], i, 900, now) { r.nodes[0].peers[i.to_u64()].dues.forgive() }
+    r.nodes[0].peers[i.to_u64()].dues.forgive()
     assert may_answer(mut r.nodes[0], i, 100, now) && pays(mut r.nodes[0], i, .Direct(bystander(1)), 180, now)
 }
 

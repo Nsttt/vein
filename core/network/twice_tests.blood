@@ -27,7 +27,7 @@ test "the controller notices two machines with one key within a minute, though n
         assert l.w.hosts[LAB_CONTROLLER.to_u64()].node.twice_of(who, l.w.clock()) is .Some(_)
         // The heart is on no network with them, so it keeps nothing.
         let h = l.w.hosts[LAB_HEART.to_u64()].node
-        assert twice_at(l, LAB_HEART).is_empty() && !h.peers.any({ p => p.live && !p.starts.list.is_empty() })
+        assert twice_at(l, LAB_HEART).is_empty() && !h.peers.any({ p => p.live && !p.net.starts.list.is_empty() })
         // Ten minutes after one of them is off, it is over.
         l.w.hosts[LAB_C.to_u64()].online = false
         l.w.run(660 * SECOND)
@@ -65,13 +65,13 @@ test "a controller that is on the network says where both say they are, and leav
     // An address in a LAN would say nothing to anybody else.
     let i = slot_for(l.w, LAB_CONTROLLER, LAB_A)
     let at = i.to_u64()
-    for k in 0..l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[at].starts.list.len() { l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[at].starts.list[k].relayed = true; l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[at].starts.list[k].at = .None }
+    l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[at].net.starts.lose_places()
     let (home, out) = (Endpoint.v4(192, 168, 1, 2, 9), Endpoint.v4(203, 0, 113, 9, 9))
     for (named, wanted) in [([home, home], Option<Endpoint>.None), ([home, out], .Some(out))] {
         let m = std.bytes.Bytes.new()
         put_endpoints(mut m, named)
         if read_message(m) is .Some(.Endpoints { raw }) { note_where(mut l.w.hosts[LAB_CONTROLLER.to_u64()].node, i, raw) }
-        assert l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[at].starts.list.any({ s => s.at == wanted }) && (wanted is .Some(_) || !l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[at].starts.list.any({ s => s.at is .Some(_) }))
+        assert l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[at].net.starts.list.any({ s => s.at == wanted }) && (wanted is .Some(_) || !l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[at].net.starts.list.any({ s => s.at is .Some(_) }))
     }
     for e in [Endpoint.v4(192, 168, 9, 9, 1), Endpoint.v4(10, 0, 0, 1, 1), Endpoint.v4(172, 31, 0, 1, 1), Endpoint.v4(100, 64, 0, 1, 1), Endpoint.v4(169, 254, 0, 1, 1)] { assert in_a_lan(e) }
     for e in [Endpoint.v4(172, 32, 0, 1, 1), Endpoint.v4(100, 128, 0, 1, 1), Endpoint.v4(192, 167, 0, 1, 1)] { assert !in_a_lan(e) }
@@ -79,23 +79,23 @@ test "a controller that is on the network says where both say they are, and leav
 
 test "what decides: an older start opens a session after a newer one was heard" {
     let (a, b): (Endpoint, Endpoint) = (Endpoint.v4(203, 0, 113, 1, 1), Endpoint.v4(203, 0, 113, 2, 2))
-    let s = Starts {}
-    hear_start(mut s, 1, 10 * SECOND, .Some(a), 10 * SECOND)
-    hear_start(mut s, 2, 20 * SECOND, .Some(b), 20 * SECOND)
+    let s = vein.network.Starts.new()
+    s.hear(1, 10 * SECOND, .Some(a), 10 * SECOND)
+    s.hear(2, 20 * SECOND, .Some(b), 20 * SECOND)
     assert s.twice == 0
     // Held back on the way, by whoever can do that: the session is from before, however late this comes.
-    hear_start(mut s, 1, 10 * SECOND, .Some(a), 100 * SECOND)
-    hear_start(mut s, 1, 20 * SECOND + START_MARGIN - 1, .Some(a), 100 * SECOND)
+    s.hear(1, 10 * SECOND, .Some(a), 100 * SECOND)
+    s.hear(1, 20 * SECOND + vein.network.START_MARGIN - 1, .Some(a), 100 * SECOND)
     assert s.twice == 0
-    hear_start(mut s, 2, 110 * SECOND, .Some(b), 110 * SECOND)
+    s.hear(2, 110 * SECOND, .Some(b), 110 * SECOND)
     assert s.twice == 0
-    hear_start(mut s, 1, 120 * SECOND, .None, 120 * SECOND)
-    assert s.twice == 120 * SECOND && s.pair == [2, 1] && place_in(s, 2) == .Some(b) && place_in(s, 1) == .Some(a)
+    s.hear(1, 120 * SECOND, .None, 120 * SECOND)
+    assert s.twice == 120 * SECOND && s.pair == [2, 1] && s.place(2) == .Some(b) && s.place(1) == .Some(a)
     // Nine that come and go: what we hold has a limit, and one that is still heard from is not what goes.
-    let c = Starts {}
-    hear_start(mut c, 1, 0, .Some(a), 0)
-    for k in 2..40u64 { hear_start(mut c, k, k * 60 * SECOND, .Some(b), k * 60 * SECOND); assert c.list.len() <= MAX_STARTS }
-    hear_start(mut c, 39, 3000 * SECOND, .Some(b), 3000 * SECOND)
+    let c = vein.network.Starts.new()
+    c.hear(1, 0, .Some(a), 0)
+    for k in 2..40u64 { c.hear(k, k * 60 * SECOND, .Some(b), k * 60 * SECOND); assert c.list.len() <= vein.network.MAX_STARTS }
+    c.hear(39, 3000 * SECOND, .Some(b), 3000 * SECOND)
     assert c.twice == 0
 }
 

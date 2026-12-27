@@ -79,14 +79,7 @@ priv const MAX_SOURCES: u64 = 4096
 priv const UNFINISHED: u64 = 5
 /// A handshake nobody has answered for this long gives up its secret.
 priv const PENDING_TTL: u64 = 30 * SECOND
-/// Probes to places a peer merely named: 160 at once, then 5 a second. The peer could name anyone.
-priv const GUESS_COST: u64 = 200 * MILLI
-priv const GUESS_BURST: u64 = 160 * GUESS_COST
 priv const MAX_GUESSES: u64 = 1024
-/// Answers much longer than their question: 300 at once, enough for the largest config, then 30 a second. The
-/// question may carry someone else's address.
-priv const ANSWER_COST: u64 = SECOND / 30
-priv const ANSWER_BURST: u64 = 300 * ANSWER_COST
 /// How often one peer may have a card checked that does not hold up.
 priv const CARD_CHECK: u64 = 200 * MILLI
 /// How often a node asks each of its hearts for newer vessels.
@@ -95,9 +88,6 @@ priv const VESSEL_POLL: u64 = 600 * SECOND
 priv const SEED_POLL: u64 = 10 * SECOND
 /// A seed with nothing for us is silent, so only a new session shows whether it has restarted.
 priv const SEED_RENEW: u64 = 30 * SECOND
-/// Vessels from one heart whose signature gets checked: 32 at once, then one a second.
-priv const PROOF_COST: u64 = SECOND
-priv const PROOF_BURST: u64 = 32 * PROOF_COST
 
 /// Changes of one network: 40 at once, then one every 5 seconds. Each has the system set up an interface again, which
 /// holds up every other network.
@@ -271,33 +261,14 @@ priv struct Peer {
     /// may only suggest them.
     vouched: bool = false
     card_checked: u64 = 0
+    /// What it is to us because of networks, and what we do for it. Each is changed only in its own file: see dealings.blood and dues.blood.
+    net: vein.network.Dealings = vein.network.Dealings.new()
+    dues: vein.hearts.Dues = vein.hearts.Dues.new()
     /// Where its first handshake came from.
     source: Source = Source { ip: [0; 16] }
-    /// In a network we host.
-    member: bool = false
-    /// When the credit for guessed endpoints and for long answers is whole again.
-    guesses: u64 = 0
-    answers: u64 = 0
-    /// The same for tickets that it shows us. See tickets.blood.
-    tickets: u64 = 0
-    /// The same for what we pass on for it as a heart, and how many bytes that were. See tolls.blood.
-    toll: u64 = 0
-    /// And for the key exchanges among it that need the room for short packets.
-    exchanges: u64 = 0
-    carried: u64 = 0
-    /// The last one it sent something through us. Only that one hears from us where it is, as [[place_tags]].
-    spoke_to: Option<Addr> = .None
     /// Where the handshake of the session in use came from, and that of `next`. Whoever finished it receives there.
     came: Option<Route> = .None
     next_came: Option<Route> = .None
-    /// Where it is, once we know, for a stranger that wants to join. Until then what it asked for, and when we last asked its heart.
-    origin: Option<Origin> = .None
-    seeks: Option<(NetId, Route)> = .None
-    sought: u64 = 0
-    /// How often we have asked it for this.
-    seek_tries: u8 = 0
-    /// The numbers of our networks that had no place left for whoever comes from there.
-    turned_away: Vec<u16> = []
     /// Someone set it as a heart by hand, or a vessel we hold lists it. `settle_hearts` decides.
     heart: bool = false
     aorta: bool = false
@@ -306,10 +277,6 @@ priv struct Peer {
     arrived: u64 = 0
     /// We want an artery from it.
     seed: bool = false
-    /// Shares a network with us.
-    shared: bool = false
-    /// Controls a network we joined.
-    controller: bool = false
     /// Endpoints set by hand, for a heart.
     hand: Vec<Endpoint>
     /// Every endpoint a heart may be at, and the one in use, with its lane. A seed can have a home too.
@@ -337,8 +304,6 @@ priv struct Peer {
     vessels_sent: u64 = 0
     /// How many times it was asked for the aorta since no heart answers. See alone.blood.
     aorta_asks: u8 = 0
-    /// When the credit for checking vessels it sends is whole again.
-    proofs: u64 = 0
     jar: vein.noise.CookieJar
     /// The timestamps of its last two initiations. A session starts with two of them: see exchange.blood.
     last_tai: [u8; 12] = [0; 12]
@@ -430,12 +395,6 @@ priv struct Peer {
     helloed: bool = false
     /// Anything but `Ok` and we take nothing from it but a new HELLO.
     fit: Fit = .Ok
-    /// The start numbers it has shown. See twice.blood.
-    starts: Starts = Starts {}
-    /// How often we have asked it for proof of a revision that we have not signed. See spare.blood.
-    proof_asks: u8 = 0
-    /// The last WAKE it sent us.
-    waked: WakeDone = WakeDone {}
     /// Long frames sent to it, which numbers them, and its place in `Node.shelves`.
     split: u32 = 0
     shelf: u32 = NONE
@@ -820,7 +779,7 @@ priv fn name_peer(mut n: Node, i: u32, key: Public, vouched: bool) {
     n.by_addr.insert(a, i)
 }
 
-priv fn is_needed(p: Peer) -> bool { p.heart || p.shared || p.controller || p.seed }
+priv fn is_needed(p: Peer) -> bool { p.heart || p.net.shared || p.net.controller || p.seed }
 
 /// Forgets peer `i`. Nothing of it stays in its place in the table, since a heart says that it keeps nothing of clients that are gone.
 priv fn drop_peer(mut n: Node, i: u32) {
@@ -840,11 +799,11 @@ priv fn drop_peer(mut n: Node, i: u32) {
 /// Whether we have dealings with `who` beside being its heart: it is a heart, seed or controller of ours, or on a network that we are on or
 /// control, or expected there. All others are strangers, and their addresses are not for a log.
 pub fn Node.knows(n: Node, who: Addr) -> bool {
-    if n.by_addr.get_cloned(who) is .Some(i) && (is_needed(n.peers[i.to_u64()]) || n.peers[i.to_u64()].member) { return true }
+    if n.by_addr.get_cloned(who) is .Some(i) && (is_needed(n.peers[i.to_u64()]) || n.peers[i.to_u64()].net.member) { return true }
     n.hosted.any({ h => h.applicants.any({ a => a.authorized && a.addr == who }) || h.expected.any({ e => e.addr == who }) })
 }
 
-priv fn may_evict(p: Peer) -> bool { p.live && !is_needed(p) && !p.member }
+priv fn may_evict(p: Peer) -> bool { p.live && !is_needed(p) && !p.net.member }
 
 /// A stranger that goes when there is no place, as it was when we looked. One that has spoken since stays.
 @derive(Copy)
@@ -1029,7 +988,7 @@ priv fn route_to(n: Node, i: u32, now: u64) -> Option<Route> { route_through(n, 
 priv fn route_through(n: Node, i: u32, prefer: u32, now: u64) -> Option<Route> {
     let p = n.peers[i.to_u64()]
     // A member that is also a seed has better paths than the endpoint someone typed.
-    if outlet(p) is .Some(e) && (p.heart || !p.shared) { return .Some(Route.Direct(e)) }
+    if outlet(p) is .Some(e) && (p.heart || !p.net.shared) { return .Some(Route.Direct(e)) }
     let direct = p.direct is .Some(_) && direct_alive(n, i, now)
     if direct && !is_doubted(p, now) { return .Some(Route.Direct(p.direct?)) }
     if direct && is_turning(p, now) { return .Some(Route.Direct(p.spare.at?)) }
@@ -1059,10 +1018,10 @@ priv fn next_heart(n: Node, last: u32, now: u64) -> u32 {
 /// can answer us and still have lost the peer, or never have had it: it may be one of our own, and not of the peer's.
 priv fn handshake_route(n: Node, i: u32, now: u64) -> Option<Route> {
     let p = n.peers[i.to_u64()]
-    if p.fallen && (p.heart || !p.shared) && outlet(p) is .Some(e) { return .Some(Route.Direct(e)) }
+    if p.fallen && (p.heart || !p.net.shared) && outlet(p) is .Some(e) { return .Some(Route.Direct(e)) }
     if p.heart && p.trying is .Some(e) { return .Some(Route.Direct(e)) }
     if p.tries == 0 { return route_through(n, i, opening_heart(n, i, now), now) }
-    if p.heart || (p.home is .Some(_) && !p.shared) { return route_to(n, i, now) }
+    if p.heart || (p.home is .Some(_) && !p.net.shared) { return route_to(n, i, now) }
     let .Some(addr) = p.addr else { return route_to(n, i, now) }
     let heart = next_heart(n, p.pending_via, now)
     if heart == NONE { route_to(n, i, now) } else { .Some(Route.Relay { heart, addr }) }
@@ -1270,7 +1229,7 @@ priv fn start_handshake(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     if n.peers[at].tries > 1 && punches(n, i) && is_on_its_own(n, i, now.mono) {
         for c in 0..n.peers[at].candidates.len() {
             let e = n.peers[at].candidates[c]
-            if route == .Direct(e) || n.peers[at].last_direct == .Some(e) || !spend(mut n.peers[at].guesses, GUESS_COST, GUESS_BURST, now.mono) { continue }
+            if route == .Direct(e) || n.peers[at].last_direct == .Some(e) || !n.peers[at].dues.may_guess(now.mono) { continue }
             let _ = send_packet(mut n, Route.Direct(e), packet, now.mono, mut out)
         }
     }
@@ -1296,7 +1255,7 @@ priv fn source_of(route: Route) -> Source {
 }
 
 /// Takes `cost` from an allowance that is whole again at time `whole`. False when that would exceed `burst`.
-priv fn spend(mut whole: u64, cost: u64, burst: u64, now: u64) -> bool {
+pub fn spend(mut whole: u64, cost: u64, burst: u64, now: u64) -> bool {
     let next = std.num.max(whole, now) + cost
     if next > now + burst { return false }
     whole = next
@@ -1441,7 +1400,7 @@ priv fn is_away(n: Node, i: u32, now: u64) -> bool { !usable(n, n.peers[i.to_u64
 priv fn session_ready(mut n: Node, i: u32, returned: bool, now: Now, mut out: Outbox) {
     let at = i.to_u64()
     n.peers[at].tries = 0
-    n.peers[at].proof_asks = 0
+    n.peers[at].net.begin()
     n.peers[at].yield_until = 0
     n.peers[at].asked = 0
     n.peers[at].probed = 0
@@ -1457,7 +1416,7 @@ priv fn session_ready(mut n: Node, i: u32, returned: bool, now: Now, mut out: Ou
     flush_waiting(mut n, i, now, mut out)
     tell_groups_anew(mut n, i)
     n.peers[at].next_probe = now.mono
-    if n.peers[at].shared && !(direct_alive(n, i, now.mono)) { offer_endpoints(mut n, i, now, mut out) }
+    if n.peers[at].net.shared && !(direct_alive(n, i, now.mono)) { offer_endpoints(mut n, i, now, mut out) }
 }
 
 /// Whether a message of this type has a frame, or a piece of one, for a network.
@@ -1568,8 +1527,7 @@ priv fn accept_plain(mut n: Node, i: u32, slot: u32, route: Route, plain: [u8], 
         n.peers[at].next = NONE
         n.slots[slot.to_u64()].session[0].confirmed = true
         n.peers[at].came = n.peers[at].next_came
-        n.peers[at].origin = .None
-        n.peers[at].seeks = .None
+        n.peers[at].net.forget_place()
         free_slot(mut n, n.peers[at].previous)
         if usable(n, current, now.mono) && n.slots[current.to_u64()].session[0].born > n.slots[slot.to_u64()].session[0].born {
             // We finished a newer one while this was on its way. The peer will move to it.
@@ -1700,7 +1658,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
             let found = n.by_addr.get_cloned(addr)
             if found is .Some(j) && !n.peers[j.to_u64()].card.is_empty() {
                 // The heart repeats the card it was given. It could not sign one for its client.
-                let near = n.peers[j.to_u64()].spoke_to is .Some(a) && n.peers[at].addr == .Some(a)
+                let near = n.peers[j.to_u64()].dues.spoke_to is .Some(a) && n.peers[at].addr == .Some(a)
                 let place: Option<[u8; 16]> = if near && known_endpoint(n, j) is .Some(e) && n.peers[at].addr is .Some(a) { .Some(place_tags(n.identity, a, e)) } else { .None }
                 put_whois_ok(mut n.message, n.peers[j.to_u64()].card, place)
             } else {
@@ -1726,8 +1684,7 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
                 // A full heart drops packets, as a full link does.
                 if !pays(mut n, i, route, packet.len, now.mono) { return }
                 if forward(mut n, j, src, packet, now.mono, mut out) {
-                    n.peers[at].carried += packet.len
-                    n.peers[at].spoke_to = .Some(dst)
+                    n.peers[at].dues.carry(packet.len, dst)
                     n.tolls.carried += packet.len
                     return
                 }
@@ -1798,7 +1755,7 @@ priv fn direct_alive(n: Node, i: u32, now: u64) -> bool {
 }
 
 /// Whether we look for a direct path to peer `i`. A heart needs none: its clients come to it.
-priv fn punches(n: Node, i: u32) -> bool { n.peers[i.to_u64()].shared && !n.peers[i.to_u64()].heart && !n.is_heart }
+priv fn punches(n: Node, i: u32) -> bool { n.peers[i.to_u64()].net.shared && !n.peers[i.to_u64()].heart && !n.is_heart }
 
 /// Whether probes may be sent to `e`. A peer picks these, so keep them away from groups and ourselves.
 pub fn may_probe(e: Endpoint) -> bool {
@@ -1850,7 +1807,7 @@ priv fn open_nat(mut n: Node, i: u32, to: Endpoint, now: Now, mut out: Outbox) {
 priv fn probe(mut n: Node, i: u32, to: Endpoint, now: Now, mut out: Outbox) {
     let at = i.to_u64()
     if n.peers[at].home != .Some(to) && n.peers[at].direct != .Some(to) && !n.peers[at].homes.contains(on_main(to)) && n.peers[at].spare.at != .Some(to)
-        && (n.probes.len() >= MAX_GUESSES || !spend(mut n.peers[at].guesses, GUESS_COST, GUESS_BURST, now.mono)) { return }
+        && (n.probes.len() >= MAX_GUESSES || !n.peers[at].dues.may_guess(now.mono)) { return }
     let txid = n.drbg.u64()
     n.probes.push(Probe { txid, to, sent: now.mono })
     expect_answer(mut n, i, to, now.mono)
@@ -2143,7 +2100,7 @@ priv fn may_free_us(n: Node, p: Peer) -> bool { p.addr is .Some(a) && n.networks
 
 /// Recomputes which peers we share a network with, and forgets sessions with those we no longer do.
 priv fn settle_peers(mut n: Node, now: Now) {
-    let was: Vec<bool> = [p.shared for p in n.peers]
+    let was: Vec<bool> = [p.net.shared for p in n.peers]
     // Old marks stay until the end, so making room for a new member cannot drop another one.
     let marks: Vec<bool> = Vec.filled(n.peers.len(), false)
     for k in 0..n.networks.len() {
@@ -2162,7 +2119,7 @@ priv fn settle_peers(mut n: Node, now: Now) {
                     name_peer(mut n, i, key, false)
                     // It has shown its card, and is not the one in the certificate. Until then nobody has a sealed session, so nothing passes.
                     if n.peers[i.to_u64()].vouched && n.peers[i.to_u64()].public != .Some(key) { n.networks[k].peers.push(NONE); n.networks[k].ears.push(Ear {}); continue }
-                    n.peers[i.to_u64()].shared = true
+                    n.peers[i.to_u64()].net.set_shared(true)
                     while marks.len() <= i.to_u64() { marks.push(false) }
                     marks[i.to_u64()] = true
                     n.networks[k].seats.insert(i, m.to_u32())
@@ -2174,12 +2131,12 @@ priv fn settle_peers(mut n: Node, now: Now) {
             n.networks[k].ears.push(if kept is .Some(e) { std.mem.take(mut old_ears[e.to_u64()]) } else { Ear {} })
         }
     }
-    for i in 0..marks.len() { n.peers[i].shared = marks[i] }
+    for i in 0..marks.len() { n.peers[i].net.set_shared(marks[i]) }
     for i in 0..was.len() {
         // One that has yet to hear that its network is gone can only hear it in the session we have.
         if was[i] && n.peers[i].live && !is_needed(n.peers[i]) && !n.is_heart && n.hosted.is_empty() && !n.notices.any({ w => w.key.x == n.peers[i].x }) {
             drop_peer(mut n, i.to_u32())
-        } else if (was[i] || n.peers[i].last_direct is .Some(_)) && !n.peers[i].shared && !n.is_heart {
+        } else if (was[i] || n.peers[i].last_direct is .Some(_)) && !n.peers[i].net.shared && !n.is_heart {
             n.peers[i].direct = .None
             n.peers[i].spare = Spare {}
             if !may_free_us(n, n.peers[i]) { n.peers[i].last_direct = .None }
@@ -2355,7 +2312,7 @@ priv fn on_whois_answer(mut n: Node, key: Public) {
 priv fn found_wanted(mut n: Node, w: u64, i: u32) {
     let a = n.wanted[w].0
     let _ = try n.wanted.swap_remove(w)
-    if n.networks.any({ k => k.tag != 0 && k.controller == a }) { n.peers[i.to_u64()].controller = true }
+    if n.networks.any({ k => k.tag != 0 && k.controller == a }) { n.peers[i.to_u64()].net.set_controller(true) }
     if n.grafts.any({ o => is_waiting_for(o, a) }) { settle_hearts(mut n) }
 }
 
@@ -2498,7 +2455,7 @@ priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, f
     note_current(mut n, i, h, have, now, mut out)
     let from: Option<Origin> = .None
     if lets_in(n.hosted[h], who) {
-        let again = n.peers[i.to_u64()].seeks is .Some(_)
+        let again = n.peers[i.to_u64()].net.seeks is .Some(_)
         from = find_origin(mut n, i, route, net, now, mut out)
         if from is .None {
             // Its heart answers in a moment, and that brings us back here.
@@ -2514,7 +2471,7 @@ priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, f
     // Whoever looks at the list gets it anew. It is saved with the next thing that is worth it.
     if n.hosted[h].note_claim(who, fields) { n.hosted[h].touch(now.wall) }
     if turn_joins(mut n, h, now) && state is .Pending { state = n.hosted[h].standing(who) }
-    n.peers[i.to_u64()].member = state is .Ok
+    n.peers[i.to_u64()].net.set_member(state is .Ok)
     if !(state is .Ok) || have >= n.hosted[h].revision { noticed(mut n, net, who) }
     put_standing(mut n, h, state)
     send_message(mut n, i, .Some(route), now, mut out)
@@ -2523,7 +2480,7 @@ priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, f
 
 priv fn on_net_fetch(mut n: Node, i: u32, route: Route, net: NetId, from: u64, to: u64, chunk: u16, now: Now, mut out: Outbox) {
     let .Some(who) = n.peers[i.to_u64()].public else { return }
-    if !spend(mut n.peers[i.to_u64()].answers, ANSWER_COST, ANSWER_BURST, now.mono) { return }
+    if !n.peers[i.to_u64()].dues.may_answer(now.mono) { return }
     let .Some(h) = hosted_at(n, net) else {
         if !give_part(mut n, i, route, net, from, to, chunk, now, mut out) { answer_unhosted(mut n, i, route, net, now, mut out) }
         return
@@ -2570,7 +2527,7 @@ pub fn Node.unhost(mut n: Node, h: u64, now: Now, mut out: Outbox) {
     for a in gone.applicants {
         let .Some(i) = n.by_x.get_cloned(PeerKey { x: a.key.x }) else { continue }
         // If another network of ours has it, it is a member again when it asks for news of that.
-        n.peers[i.to_u64()].member = false
+        n.peers[i.to_u64()].net.set_member(false)
         if !carries(n, i, now.mono) || n.peers[i.to_u64()].public != .Some(a.key) { continue }
         put_gone(mut n, gone.id)
         send_message(mut n, i, .None, now, mut out)
@@ -2996,7 +2953,7 @@ priv fn on_vessel(mut n: Node, i: u32, signed: [u8], now: Now, mut out: Outbox) 
     } else {
         if !(n.grafts[k].vessel[0].hearts.any({ w => w.key.x == x }) || may_share(n, i, n.grafts[k])) || !follows(n.grafts[k].vessel[0], r) { return }
     }
-    if !spend(mut n.peers[i.to_u64()].proofs, PROOF_COST, PROOF_BURST, now.mono) || !signature_holds(signed, r.signer) { return }
+    if !n.peers[i.to_u64()].net.may_prove(now.mono) || !signature_holds(signed, r.signer) { return }
     out.events.push(Event.VesselChanged(r.vessel.kind, r.vessel.id))
     let w = r.vessel.clone()
     put_vessel_in_force(mut n, k, move w, signed)
@@ -3466,7 +3423,7 @@ pub enum PeerRole {
 }
 
 priv fn role_of(p: Peer) -> PeerRole {
-    if p.aorta { .Aorta } else if p.artery { .Artery } else if p.heart { .Heart } else if p.shared { .Member } else { .Other }
+    if p.aorta { .Aorta } else if p.artery { .Artery } else if p.heart { .Heart } else if p.net.shared { .Member } else { .Other }
 }
 
 /// What the operator sees of one peer.
@@ -3502,12 +3459,12 @@ pub fn Node.peer_infos(n: Node, now: Now) -> Vec<PeerInfo> {
         if !n.peers[i].live { continue }
         let up = usable(n, n.peers[i].current, now.mono)
         list.push(PeerInfo {
-            addr: n.peers[i].addr, role: role_of(n.peers[i]), heart: n.peers[i].heart, shared: n.peers[i].shared, up, answers: heart_answers(n, i.to_u32(), now.mono),
+            addr: n.peers[i].addr, role: role_of(n.peers[i]), heart: n.peers[i].heart, shared: n.peers[i].net.shared, up, answers: heart_answers(n, i.to_u32(), now.mono),
             path: if up { route_to(n, i.to_u32(), now.mono) } else { .None },
             second: if n.peers[i].direct is .Some(_) && is_fresh(n.peers[i].spare, now.mono) { n.peers[i].spare.at } else { .None },
             rtt_ns: n.peers[i].rtt, rx_bytes: n.peers[i].rx_bytes, tx_bytes: n.peers[i].tx_bytes,
             idle_ns: if n.peers[i].last_rx == 0 { 0 } else { now.mono - n.peers[i].last_rx },
-            fit: n.peers[i].fit, needed: is_needed(n.peers[i]) || n.peers[i].member, carried: n.peers[i].carried, busy: is_busy(n, i.to_u32(), now.mono),
+            fit: n.peers[i].fit, needed: is_needed(n.peers[i]) || n.peers[i].net.member, carried: n.peers[i].dues.carried, busy: is_busy(n, i.to_u32(), now.mono),
             sealing: sealing_of(n, i.to_u32(), now.mono),
         })
     }

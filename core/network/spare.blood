@@ -6,9 +6,6 @@
 /// has the reasons.
 namespace vein
 
-/// How often in one session with a peer we ask it for proof that there is a newer revision than ours. After that it is told what we know, like anybody else.
-priv const PROOF_ASKS: u8 = 5
-
 /// What another controller with our key has signed for a network of ours.
 pub struct Rival {
     pub head: Head
@@ -37,8 +34,7 @@ pub fn Rival.read(proof: [u8], id: NetId, me: Public) -> Option<Rival> {
 /// Peer `i` says that it has revision `have` of hosted network `h`, which we have not signed. Asks it for the head, and says whether to leave it at that.
 priv fn doubts_us(mut n: Node, i: u32, route: Route, h: u64, have: u64, now: Now, mut out: Outbox) -> bool {
     let at = i.to_u64()
-    if have > n.hosted[h].revision && n.peers[at].proof_asks < PROOF_ASKS && !(n.hosted[h].has_rival() && !n.hosted[h].rival[0].config.is_empty()) {
-        n.peers[at].proof_asks += 1
+    if have > n.hosted[h].revision && !(n.hosted[h].has_rival() && !n.hosted[h].rival[0].config.is_empty()) && n.peers[at].net.ask_proof() {
         n.message.clear()
         put_net_ask(mut n.message, n.hosted[h].id, n.hosted[h].reign.number(), n.hosted[h].revision)
         send_message(mut n, i, .Some(route), now, mut out)
@@ -59,7 +55,7 @@ priv fn on_rival_head(mut n: Node, i: u32, h: u64, number: u32, signed: [u8], no
         let r = n.hosted[h].rival[0]
         if r.head.revision > revision || (r.head.revision == revision && !r.config.is_empty()) { return }
     }
-    if !spend(mut n.peers[at].proofs, PROOF_COST, PROOF_BURST, now.mono) { return }
+    if !n.peers[at].net.may_prove(now.mono) { return }
     let .Some(head) = open_head_of(signed, .Some(n.hosted[h].id), n.identity.public) else { return }
     n.hosted[h].claims.push(RivalClaim { fetch: Fetch { head, signed_head: signed.to_vec(), from: 0, size: 0, bytes: [], asked: [0], got: [false], left: 1, quarters: [0], heard: now.mono, moved: now.mono, giver: i, began: now.mono } })
     pump_rival(mut n, h, now, mut out)

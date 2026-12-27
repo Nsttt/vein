@@ -208,7 +208,7 @@ priv fn walk(mut n: Node, i: u32, mut r: Reign, net: NetId, raw: [u8], first_wor
         if step is .Refused || (step is .Other && r.split) { return moved }
         // Ourselves, and we do not host it: whoever restored an old copy of this machine has to take over anew.
         if step is .Next && read_handover(one) is .Some(h) && h.to == n.identity.public { return moved }
-        if !spend(mut n.peers[i.to_u64()].proofs, PROOF_COST, PROOF_BURST, now) || !handover_holds(one) { return moved }
+        if !n.peers[i.to_u64()].net.may_prove(now) || !handover_holds(one) { return moved }
         if step is .Other { r.split = true; continue }
         r.follow(one)
         moved = true
@@ -298,15 +298,16 @@ priv fn set_reign(mut n: Node, k: u64, move r: Reign) {
     let key = r.controller
     n.networks[k].reign = move r
     for i in 0..n.peers.len() {
-        if !n.peers[i].live || !n.peers[i].controller { continue }
+        if !n.peers[i].live || !n.peers[i].net.controller { continue }
         let a = n.peers[i].addr
-        n.peers[i].controller = a is .Some(_) && n.networks.any({ w => w.tag != 0 && a == .Some(w.controller) })
+        let still = a is .Some(_) && n.networks.any({ w => w.tag != 0 && a == .Some(w.controller) })
+        n.peers[i].net.set_controller(still)
     }
     if key is .Some(c) && c != n.identity.public {
         if peer_for(mut n, c.x) is .Some(i) {
             // Whoever signs handovers of some network could pair a key with a false signing key. The peer's own card settles it.
             name_peer(mut n, i, c, false)
-            n.peers[i.to_u64()].controller = true
+            n.peers[i.to_u64()].net.set_controller(true)
         } else if !n.wanted.any({ w => w.0 == c.addr() }) { n.wanted.push((c.addr(), 0)) }
     }
     drop_wanted(mut n)
@@ -444,7 +445,7 @@ priv fn retire(mut n: Node, h: u64, move r: Reign, now: Now, mut out: Outbox) {
     let .Some(gone) = n.hosted.try_remove(h) else { return }
     n.notices.retain({ w => w.net != gone.id })
     // If another network of ours has them, they are members again when they ask for news of that.
-    for a in gone.applicants { if n.by_x.get_cloned(PeerKey { x: a.key.x }) is .Some(i) { n.peers[i.to_u64()].member = false } }
+    for a in gone.applicants { if n.by_x.get_cloned(PeerKey { x: a.key.x }) is .Some(i) { n.peers[i.to_u64()].net.set_member(false) } }
     n.handed.retain({ o => o.id != gone.id })
     n.handed.push(Handed { id: gone.id, name: gone.name.clone(), reign: r.clone() })
     out.events.push(Event.Retired(gone.id))

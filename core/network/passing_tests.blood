@@ -353,7 +353,7 @@ test "heads from one member cost a bounded number of checks, and use up nothing 
     let b = slot_for(l.w, LAB_A, LAB_B).to_u64()
     let boss = l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity
     let head = open_head(net_of(l, LAB_A).signed[..HEAD_LEN], boss.public) ?? head_for([])
-    l.w.hosts[LAB_A.to_u64()].node.peers[b].proofs = 0
+    l.w.hosts[LAB_A.to_u64()].node.peers[b].net.forgive()
     for k in 0..100u64 {
         head.revision = FUTURE + k
         let _ = hear(mut l.w, LAB_A, LAB_B, news_message(0, vouched_by(boss, head, [])))
@@ -396,7 +396,7 @@ test "pieces for all members together have a limit, and what waits for one is ke
     let b = slot_for(l.w, LAB_A, LAB_B).to_u64()
     for _k in 0..1000u64 {
         // As if each of many asked once.
-        l.w.hosts[LAB_A.to_u64()].node.peers[b].answers = 0
+        l.w.hosts[LAB_A.to_u64()].node.peers[b].dues.forgive()
         given += hear(mut l.w, LAB_A, LAB_B, fetch).datagrams.len()
     }
     assert given == 600 && net_of(l, LAB_A).gossip.past.transfers.len() <= 4

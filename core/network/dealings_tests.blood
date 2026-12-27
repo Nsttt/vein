@@ -1,0 +1,46 @@
+/// What tests pretend about a peer, since only this name space may change it.
+namespace vein.network
+
+/// All allowances of it are whole again.
+pub fn Dealings.forgive(mut d: Dealings) {
+    d.tickets = 0
+    d.proofs = 0
+}
+
+/// Nobody knows any more where the starts are that it has shown: all came through a heart.
+pub fn Starts.lose_places(mut s: Starts) { for k in 0..s.list.len() { s.list[k].relayed = true; s.list[k].at = .None } }
+
+test "a peer is asked for proof five times in a session, and again in the next one" {
+    let d = Dealings.new()
+    assert [d.ask_proof() for _ in 0..7u64] == [true, true, true, true, true, false, false]
+    d.begin()
+    assert d.ask_proof()
+}
+
+test "a network that has no place for a peer counts it once, and at most eight networks do" {
+    let d = Dealings.new()
+    assert d.turn_away(7) && !d.turn_away(7)
+    assert [d.turn_away(k) for k in 10..18u16] == [true, true, true, true, true, true, true, false]
+}
+
+test "the heart of a stranger is asked where that is once a second, five times, and anew when the stranger asks again" {
+    let d = Dealings.new()
+    let net = vein.NetId { controller: vein.Addr { b: [1; 10] }, number: 1 }
+    let route = vein.Route.Relay { heart: 1, addr: vein.Addr { b: [2; 10] } }
+    assert d.place_due() == std.u64.MAX
+    let t = 100 * vein.SECOND
+    assert d.seek_place(net, route, t)
+    for k in 0..5u64 {
+        let now = t + k * vein.SECOND
+        assert d.place_due() <= now
+        d.ask_place(now)
+        assert d.place_due() == if k < 4 { now + vein.SECOND } else { std.u64.MAX }
+    }
+    // It asks again, so it is still there.
+    assert d.seek_place(net, route, t + 9 * vein.SECOND) && d.place_due() <= t + 9 * vein.SECOND
+    let at = vein.Origin { wide: [3; 16], near: [4; 16] }
+    d.learn_place(at)
+    assert d.origin == .Some(at) && d.seeks is .None && d.place_due() == std.u64.MAX
+    d.forget_place()
+    assert d.origin is .None
+}

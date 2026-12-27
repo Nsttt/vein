@@ -426,7 +426,8 @@ test "a heart says where a client is only to the one it writes to" {
     let ask = std.bytes.Bytes.new()
     put_whois(mut ask, r.nodes[1].address())
     let i = peer_no(r, 0, 1).to_u64()
-    r.nodes[0].peers[i].spoke_to = .Some(r.nodes[2].address())
+    let last = r.nodes[2].address()
+    r.nodes[0].peers[i].dues.carry(0, last)
     for from in 2..=3u64 {
         let out = Outbox.new()
         let j = peer_no(r, 0, from)
@@ -450,13 +451,14 @@ test "a heart may not say where its clients are, and then all behind it count to
     let heart = peer_no(r, 1, 0)
     let out = Outbox.new()
     let route = Route.Relay { heart, addr: who.addr() }
-    r.nodes[1].peers[i.to_u64()].origin = .None
-    r.nodes[1].peers[i.to_u64()].seeks = .Some((net, route))
+    let at = i.to_u64()
+    r.nodes[1].peers[at].net.forget_place()
+    let _ = r.nodes[1].peers[at].net.seek_place(net, route, r.now.mono)
     // Only the heart that was asked is believed.
     hear_origin(mut r.nodes[1], i, who, [], r.now, mut out)
-    assert r.nodes[1].peers[i.to_u64()].origin is .None
+    assert r.nodes[1].peers[at].net.origin is .None
     hear_origin(mut r.nodes[1], heart, who, [], r.now, mut out)
-    assert r.nodes[1].peers[i.to_u64()].origin == .Some(heart_origin(r.nodes[0].address())) && r.nodes[1].peers[i.to_u64()].seeks is .None
+    assert r.nodes[1].peers[at].net.origin == .Some(heart_origin(r.nodes[0].address())) && r.nodes[1].peers[at].net.seeks is .None
 }
 
 test "nobody takes places in the name of another address" {
@@ -484,11 +486,12 @@ test "the machine that runs the network keeps its place, and a stranger that is 
     let _ = whisper(mut r, 0, mut s, bystander(1), hello)
     let .Some(i) = r.nodes[0].by_x.get_cloned(PeerKey { x: stranger(1).public.x }) else { assert false; return }
     let me = r.nodes[0].identity.public
-    assert r.nodes[0].peers[i.to_u64()].member && r.nodes[0].hosted[0].is_member(stranger(1).public) && r.nodes[0].hosted[0].is_member(me)
+    let at = i.to_u64()
+    assert r.nodes[0].peers[at].net.member && r.nodes[0].hosted[0].is_member(stranger(1).public) && r.nodes[0].hosted[0].is_member(me)
     r.nodes[0].hosted[0].awake += 721 * HOUR
     pass(mut r, 5 * SECOND, [0, 1])
     // What a heart passes on for members has no limit, so this one may not count as one any longer.
-    assert !r.nodes[0].peers[i.to_u64()].member && r.nodes[0].hosted[0].applicants.len() == 1 && r.nodes[0].hosted[0].is_member(me)
+    assert !r.nodes[0].peers[at].net.member && r.nodes[0].hosted[0].applicants.len() == 1 && r.nodes[0].hosted[0].is_member(me)
     assert r.nodes[0].network_infos()[0].up
 }
 

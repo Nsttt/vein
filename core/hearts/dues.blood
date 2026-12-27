@@ -1,0 +1,48 @@
+/// What one peer may have this node do: how much we still send, check or pass on because of it. Each allowance is a time at which it is whole
+/// again, so nothing has to run to fill it up.
+///
+/// Everybody may read this. Only the functions here change it, since the fields are private to this name space.
+namespace vein.hearts
+
+/// Probes to places that a peer merely named: 160 at once, then 5 a second. The peer could name anyone.
+priv const GUESS_COST: u64 = 200 * vein.MILLI
+priv const GUESS_BURST: u64 = 160 * GUESS_COST
+/// Answers much longer than their question: 300 at once, enough for the largest config, then 30 a second. The question may carry someone
+/// else's address.
+priv const ANSWER_COST: u64 = vein.SECOND / 30
+priv const ANSWER_BURST: u64 = 300 * ANSWER_COST
+/// Packets as long as those of the second key exchange that may use all of an allowance: 16 at once, then four a second. See tolls.blood.
+priv const EXCHANGE_COST: u64 = vein.SECOND / 4
+priv const EXCHANGE_BURST: u64 = 16 * EXCHANGE_COST
+
+pub struct Dues {
+    priv guesses: u64 = 0
+    priv answers: u64 = 0
+    /// The same for what we pass on for it as a heart, and for the key exchanges among that. See tolls.blood.
+    priv toll: u64 = 0
+    priv exchanges: u64 = 0
+    /// Bytes that we have passed on for it.
+    priv carried: u64 = 0
+    /// The last one that it sent something through us. Only that one hears from us where it is, as [[vein.place_tags]].
+    priv spoke_to: Option<vein.Addr> = .None
+}
+
+pub fn Dues.new() -> Dues { Dues {} }
+
+/// Whether we send one more probe to a place that it named.
+pub fn Dues.may_guess(mut d: Dues, now: u64) -> bool { vein.spend(mut d.guesses, GUESS_COST, GUESS_BURST, now) }
+
+/// Whether it gets one more long answer.
+pub fn Dues.may_answer(mut d: Dues, now: u64) -> bool { vein.spend(mut d.answers, ANSWER_COST, ANSWER_BURST, now) }
+
+/// Whether one more key exchange of it may use the room for short packets.
+pub fn Dues.may_exchange(mut d: Dues, now: u64) -> bool { vein.spend(mut d.exchanges, EXCHANGE_COST, EXCHANGE_BURST, now) }
+
+/// It has used up its allowance as a client until then.
+pub fn Dues.pay(mut d: Dues, until: u64) { d.toll = until }
+
+/// We passed on `bytes` from it to `to`.
+pub fn Dues.carry(mut d: Dues, bytes: u64, to: vein.Addr) {
+    d.carried += bytes
+    d.spoke_to = .Some(to)
+}

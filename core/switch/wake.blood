@@ -95,15 +95,6 @@ pub enum WakeError {
     Busy
 }
 
-/// What a member asked for last, and what came of it. It asks again when it hears nothing.
-@derive(Copy)
-priv struct WakeDone {
-    txid: u64 = 0
-    state: Woken = .Unknown
-    /// When its allowance is whole again.
-    whole: u64 = 0
-}
-
 /// Lets members of network `id` wake machines on the LANs of this one, or stops that.
 pub fn Node.let_wake(mut n: Node, id: NetId, on: bool) { if network_at(n, id) is .Some(k) { n.networks[k].may_wake = on } }
 
@@ -223,16 +214,16 @@ priv fn on_wake(mut n: Node, i: u32, net: NetId, txid: u64, mac: Mac, now: Now, 
     let at = i.to_u64()
     let .Some(k) = network_at(n, net) else { return }
     if n.networks[k].config.is_empty() || !n.networks[k].seats.contains(i) || !mac.is_card() { return }
-    if n.peers[at].waked.txid == txid {
+    if n.peers[at].net.waked.txid == txid {
         // It did not hear the answer. Without one yet, it comes by itself.
-        if n.peers[at].waked.state != .Asking { answer_wake(mut n, i, now, mut out) }
+        if n.peers[at].net.waked.state != .Asking { answer_wake(mut n, i, now, mut out) }
         return
     }
-    let whole = n.peers[at].waked.whole
+    let whole = n.peers[at].net.waked.whole
     let state: Woken = if !n.networks[k].may_wake { .NotAllowed }
         else if !spend(mut whole, WAKE_COST, WAKE_BURST, now.mono) || !spend(mut n.wake_whole, WAKE_COST_ALL, WAKE_BURST_ALL, now.mono) { .TooOften }
         else { .Asking }
-    n.peers[at].waked = WakeDone { txid, state, whole }
+    n.peers[at].net.waked.begin(txid, state, whole)
     if state is .Asking {
         if n.peers[at].addr is .Some(who) { out.events.push(Event.Wake(who, txid, mac)) }
     } else { answer_wake(mut n, i, now, mut out) }
@@ -241,13 +232,13 @@ priv fn on_wake(mut n: Node, i: u32, net: NetId, txid: u64, mac: Mac, now: Now, 
 /// The daemon did what `Event.Wake` asked for: the packet went out on `lans` LANs.
 pub fn Node.wake_done(mut n: Node, who: Addr, txid: u64, lans: u64, now: Now, mut out: Outbox) {
     let .Some(i) = n.by_addr.get_cloned(who) else { return }
-    if n.peers[i.to_u64()].waked.txid != txid || n.peers[i.to_u64()].waked.state != .Asking { return }
-    n.peers[i.to_u64()].waked.state = if lans == 0 { .NoLan } else { .Sent(std.num.min(lans, 255).to_u8()) }
+    if n.peers[i.to_u64()].net.waked.txid != txid || n.peers[i.to_u64()].net.waked.state != .Asking { return }
+    n.peers[i.to_u64()].net.waked.finish(lans)
     answer_wake(mut n, i, now, mut out)
 }
 
 priv fn answer_wake(mut n: Node, i: u32, now: Now, mut out: Outbox) {
-    let w = n.peers[i.to_u64()].waked
+    let w = n.peers[i.to_u64()].net.waked
     n.message.clear()
     put_wake_ok(mut n.message, w.txid, wake_code(w.state), if w.state is .Sent(lans) { lans } else { 0 })
     send_message(mut n, i, .None, now, mut out)
