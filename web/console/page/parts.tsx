@@ -142,13 +142,13 @@ export const Pick = ({ id, label, hint, on, group, onPick, children }: { id: str
   </div>;
 
 /** A box that saves itself. Of a `group` only one is on, and `ask` stops for a question before anything is saved. `not` says that this
- * time there is nothing to save. */
-export function Tick({ id, label, hint, on, save, done, group, ask, not }: { id: string; label: string; hint: ReactNode; on: boolean; save: (on: boolean) => Promise<unknown>; done: (on: boolean) => string; group?: string; ask?: boolean; not?: () => boolean }) {
+ * time there is nothing to save. Boxes with the same `line` are saved one after the other. */
+export function Tick({ id, label, hint, on, save, done, group, ask, not, line }: { id: string; label: string; hint: ReactNode; on: boolean; save: (on: boolean) => Promise<unknown>; done: (on: boolean) => string; group?: string; ask?: boolean; not?: () => boolean; line?: string }) {
   const slot = group || id, now = turned.has(slot) ? turned.get(slot) === (group ? id : true) : on;
   const pick = (want: boolean) => {
     if (ask) { state.asking = id; errors.delete(id); state.focusNext = `${id}-no`; draw(); return; }
     if (not?.()) { draw(); return; }
-    void choose(slot, group ? id : want, id, () => save(want), () => done(want));
+    void choose(slot, group ? id : want, id, () => save(want), () => done(want), line);
   };
   return <Pick id={id} label={label} hint={hint} on={now} group={group} onPick={pick}>{state.asking !== id && errors.has(id) && <div className="hint"><ErrorLine form={id} /></div>}</Pick>;
 }

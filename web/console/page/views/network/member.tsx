@@ -417,7 +417,7 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
               </Form>
             )}
             <Tick
-              id={`bridge-${m.address}`}
+              id={`bridge-${n.id}-${m.address}`}
               label="Bridge"
               hint="It may bring in machines behind it that do not run Vein, such as a whole LAN."
               on={m.activeBridge}
@@ -451,10 +451,11 @@ function GroupTicks({ n, m }: { n: Network; m: Member }) {
       <legend>Groups</legend>
       {n.groups.map(g => (
         <Tick
-          id={`in-${m.address}-${g.name}`}
+          id={`in-${n.id}-${m.address}-${g.name}`}
           label={`@${g.name}`}
           hint=""
           on={groups.includes(g.name)}
+          line={`groups-${path}`}
           save={async on => {
             const now = await ask<Member>("GET", path);
             return ask<Member>("POST", path, { groups: on ? [...(now.groups ?? []), g.name] : (now.groups ?? []).filter(x => x !== g.name) });
