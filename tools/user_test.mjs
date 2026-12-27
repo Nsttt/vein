@@ -107,7 +107,7 @@ async function main() {
     vein("guest", "set", net, "on=0");
     await w.is("off", v => {
       const n = v.networks[0];
-      return n.on === false && n.state === "off" && n.line === "Off" && n.help === "Nothing is sent, and nobody on it sees this machine. It keeps its settings." && n.name === "home" && n.allowDNS && n.addresses.length === 0;
+      return n.on === false && n.state === "off" && n.line === "Off" && n.help === "Nothing is sent or received, and nobody on the network sees this machine. Its settings are kept." && n.name === "home" && n.allowDNS && n.addresses.length === 0;
     });
     vein("guest", "set", net, "on=1");
     await w.is("on again", v => v.networks[0].on === true && v.networks[0].state !== "off" && v.networks[0].addresses[0] === "10.77.0.1" && v.networks[0].allowDNS);

@@ -133,11 +133,11 @@ priv fn look_at(dir: str) -> (WatchView, bool) needs { Native } {
         v
     } catch {
         AskError { message, why } => match why {
-            .Denied => WatchView { state: "denied", line: "You may not use Vein yet", help: "An administrator of this machine can allow it. In a terminal: ${admin_command("vein app allow ${own_name()}")}" }
-            .Off => WatchView { state: "off", line: "Vein is not running", help: "It starts with the machine. In a terminal: ${admin_command("vein service start")}" }
+            .Denied => WatchView { state: "denied", line: "You are not allowed to use Vein yet", help: "An administrator of this machine can allow it. In a terminal: ${admin_command("vein app allow ${own_name()}")}" }
+            .Off => WatchView { state: "off", line: "Vein is not running", help: "It normally starts with the machine. To start it now, in a terminal: ${admin_command("vein service start")}" }
             .Other => WatchView { state: "off", line: "Vein does not answer", help: sentence_of(message) }
         }
-        std.json.Bad { .. } => WatchView { state: "off", line: "Vein gives an answer that makes no sense", help: "Restart the machine after an update of Vein." }
+        std.json.Bad { .. } => WatchView { state: "off", line: "Vein gave an answer that cannot be read", help: "If Vein was just updated, restart the machine." }
     }
     (view, due)
 }
@@ -184,7 +184,7 @@ priv fn watch_view(s: StatusView, networks: Vec<NetworkView>) -> WatchView {
         "on" => v.line = "Connected"
         _ => {
             v.line = "Not connected"
-            v.help = if s.hearts == 0 { "This machine does not know how to find others. Join with an invite, which says that too." } else { "" }
+            v.help = if s.hearts == 0 { "This machine has no way to find others yet. Join with an invite, which brings one." } else { "" }
         }
     }
     v
@@ -199,12 +199,14 @@ priv fn watch_slow(p: SlowView) -> WatchSlow {
 priv fn watch_network(n: NetworkView, s: StatusView) -> WatchNetwork {
     let (state, line, help): (str, str, str) = match n.status {
         "OK" => if n.port_error.is_empty() { ("ok", "Connected", "") } else { ("wait", "Connected, with a problem", sentence_of(n.port_error)) }
-        "AUTHORIZATION_PENDING" => ("wait", "Waiting for approval", "${sentence_of(pass_text(n.invite))}${if pass_text(n.invite).is_empty() { "" } else { " " }}Whoever runs this network has to let this machine in. Its address is ${s.address}.")
-        "ENDED" => ("bad", "The time here is over", "Whoever runs this network gave this machine an end date, and that has come. Ask them for a later one.")
-        "ACCESS_DENIED" => ("bad", "Refused", "The network does not take this machine. Ask whoever runs it.")
+        "AUTHORIZATION_PENDING" => ("wait", "Waiting for approval", "${sentence_of(pass_text(n.invite))}${if pass_text(n.invite).is_empty() { "" } else { " " }}Whoever runs this network has to approve this machine. Its address is ${s.address}.")
+        "ENDED" => ("bad", "Access has ended", "Whoever runs this network gave this machine an end date, and it has passed. Ask them for a later one.")
+        "VEIN_TOO_OLD" => ("bad", "Needs a newer Vein", "This network has a setting that the Vein on this machine is too old for. Update Vein, and the network comes back by itself.")
+        "OUT_OF_TOUCH" => ("bad", "Off, out of touch", "This machine has heard from nobody on this network for longer than the network allows. It comes back by itself when somebody answers. If it does not, check the date and time of this machine.")
+        "ACCESS_DENIED" => ("bad", "Refused", "The network refused this machine. Ask whoever runs it.")
         "REQUESTING_CONFIGURATION" => ("wait", "Looking for the network", if s.online { "The controller of the network has not answered yet. It may be off, or the network may be gone." } else { "" })
         "PORT_STARTING" => ("wait", "Connecting", "")
-        "OFF" => ("off", "Off", "Nothing is sent, and nobody on it sees this machine. It keeps its settings.")
+        "OFF" => ("off", "Off", "Nothing is sent or received, and nobody on the network sees this machine. Its settings are kept.")
         "PORT_ERROR" => ("bad", "No interface", sentence_of(n.port_error))
         _ => ("wait", shown(n.status), "")
     }

@@ -38,8 +38,8 @@ test "watch names the members that are reached through a heart, and why" {
 
 test "watch knows every state a network can have" {
     let s = a_status(true, 1)
-    for c in [("OK", "too big", "wait", "Too big."), ("AUTHORIZATION_PENDING", "", "wait", "Its address is 0123456789abcdef."), ("ACCESS_DENIED", "", "bad", "does not take"), ("REQUESTING_CONFIGURATION", "", "wait", "controller"), ("PORT_STARTING", "", "wait", ""),
-        ("PORT_ERROR", "it was deleted", "bad", "It was deleted."), ("OFF", "", "off", "Nothing is sent, and nobody on it sees this machine. It keeps its settings."), ("NEW_THING", "", "wait", "")] {
+    for c in [("OK", "too big", "wait", "Too big."), ("AUTHORIZATION_PENDING", "", "wait", "Its address is 0123456789abcdef."), ("ACCESS_DENIED", "", "bad", "refused"), ("REQUESTING_CONFIGURATION", "", "wait", "controller"), ("PORT_STARTING", "", "wait", ""),
+        ("PORT_ERROR", "it was deleted", "bad", "It was deleted."), ("OFF", "", "off", "Nothing is sent or received, and nobody on the network sees this machine. Its settings are kept."), ("NEW_THING", "", "wait", "")] {
         let v = watch_network(a_network(c.0, "home", c.1), s)
         assert v.state == c.2 && v.help.contains(c.3) && !v.line.is_empty()
     }
