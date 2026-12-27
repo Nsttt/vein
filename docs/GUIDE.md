@@ -109,8 +109,11 @@ and UDP and for pings, and so do large packets in pieces. Machines still find ea
 ```
 accept tcp from @laptops to @servers dport 443
 accept icmp from @laptops
+accept icmp6 from @laptops
 drop
 ```
+
+`icmp` is a ping over IPv4 and `icmp6` one over IPv6, and names lead to the IPv6 address first.
 
 `@laptops` is a **group**. `vein net groups NETWORK add laptops` makes it, and `vein net group NETWORK MEMBER laptops` puts a machine into it, so a new laptop needs no
 new rule. `@none` stands for all machines that are in no group. A group is about the machine that sends or gets something, whatever
