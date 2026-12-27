@@ -5,7 +5,7 @@ const made = (key: keyof typeof release.files, name: string, file: string): Pack
 /** The systems that have a package. The names of the packages are the ones that the scripts in packaging/ give them. scripts/sources.mjs makes the compose.yaml. */
 export const SYSTEMS = [
   { id: "container", name: "The container", needs: "Docker, on a machine that is always on", files: [made("container", "compose.yaml", "compose.yaml")],
-    command: "docker compose up -d", note: "In the directory with that file. One for all your machines. It has the page where you make networks and let machines in." },
+    command: "docker compose up -d", note: "In the directory with that file. One for all your machines. It has the page where you make networks and let machines in. Commands do the same without it." },
   { id: "linux", name: "Debian and Ubuntu", needs: "Debian 12, Ubuntu 24.04 or later", files: [made("deb-amd64", "x86-64", `vein_${v}_amd64.deb`), made("deb-arm64", "arm64", `vein_${v}_arm64.deb`), made("deb-app", "The app for desktops", `vein-app_${v}_all.deb`)],
     command: "sudo apt install ./vein_*.deb ./vein-app_*.deb", note: "A server does without the app." },
   { id: "other", name: "Other Linux", needs: "Anything with systemd", files: [made("tar-x86_64", "x86-64", `vein-${v}-linux-amd64.tar.gz`), made("tar-aarch64", "arm64", `vein-${v}-linux-arm64.tar.gz`)],
