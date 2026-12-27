@@ -1,0 +1,2 @@
+# The tools of Android and iOS look for packages in one flat folder.
+nodeLinker: hoisted
