@@ -291,6 +291,46 @@ priv fn members_text(members: Vec<MemberView>, now: u64) -> str {
     table(head, rows)
 }
 
+/// Whether `m` may still talk to `o`.
+priv fn has_missed(m: MemberView, o: PutOutView) -> bool { m.may_miss != 0 && m.may_miss <= o.revision }
+
+/// How many machines that have not said it are named.
+priv const NAMED_LATE: u64 = 5
+
+/// Who of `members` may still talk to somebody in `out`, since they have not said that they know. Empty when all have. They can have heard of it from
+/// another member, so nobody here can say that they do not know.
+priv fn unheard_text(h: HostedView, out: Vec<PutOutView>, members: Vec<MemberView>, now: u64) -> str {
+    let text: str = ""
+    for o in out {
+        let late: Vec<str> = []
+        for m in members { if has_missed(m, o) { late.push("${if m.name.is_empty() { m.address.clone() } else { shown(m.name) }} (last seen ${since_text(m.last_seen, now)})") } }
+        if late.is_empty() { continue }
+        let count = late.len()
+        if count > NAMED_LATE { late.truncate(NAMED_LATE); late.push("${count - NAMED_LATE} more") }
+        text.push("${if o.name.is_empty() { o.address.clone() } else { "${shown(o.name)} (${o.address})" }} was put out ${since_text(o.time, now)}. ${if count == 1 { "One member has" } else { "$count members have" }} not said yet that ${if count == 1 { "it knows" } else { "they know" }}, and may still talk to it: ${std.text.join(late, ", ")}.\n")
+    }
+    if text.is_empty() || h.limit_hours != 0 { return text }
+    "${text}Machines that hear nothing for long can stop by themselves: vein net limit ${h.nwid} 7d\n"
+}
+
+/// Who may still talk to `who`, which has just been put out of the network at `path`. Whoever is there says within a moment that it knows, so this waits for
+/// that. The others are who has to be thought of.
+priv fn missed_by(dir: str, path: str, who: str) -> str needs { Native } fails { CommandError } {
+    for _ in 0..20u64 {
+        if !read_view<HostedView>(fetch(dir, "GET", path, "")?)?.put_out.any({ o => o.address == who }) { return "" }
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+    let h = read_view<HostedView>(fetch(dir, "GET", path, "")?)?
+    let members = read_view<Vec<MemberView>>(fetch(dir, "GET", "$path/member", "")?)?
+    unheard_text(h, h.put_out.filter({ o => o.address == who }), members, std.sys.Clock.wall().ns.to_u64() / vein.MILLI)
+}
+
+/// The same below the list of members.
+priv fn unheard_note(h: HostedView, members: Vec<MemberView>, now: u64) -> str {
+    let text = unheard_text(h, h.put_out, members, now)
+    if text.is_empty() { "" } else { "\n$text" }
+}
+
 /// Below the members of an open network: who is not among them because the share of its place is full. Empty when there is nothing to say.
 priv fn turned_away_text(h: HostedView, now: u64) -> str {
     if h.private || (h.turned_away == 0 && h.full_shares == 0) { return "" }
@@ -529,7 +569,8 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str need
             if json { return "$t\n" }
             let now = std.sys.Clock.wall().ns.to_u64() / vein.MILLI
             let h = read_view<HostedView>(fetch(dir, "GET", path, "")?)?
-            return "${members_text(read_view<Vec<MemberView>>(t)?, now)}${older_text(h)}${rush_note(h, now)}${turned_away_text(h, now)}"
+            let members = read_view<Vec<MemberView>>(t)?
+            return "${members_text(members, now)}${older_text(h)}${unheard_note(h, members, now)}${rush_note(h, now)}${turned_away_text(h, now)}"
         }
         "invite" => {
             if words.len() > 3 { return run_tickets(dir, path, words)? }
@@ -658,6 +699,8 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str need
                 _ => b.name = .Some(words[4].clone())
             }
             let _ = fetch(dir, "POST", "$path/member/$who", std.json.encode(b))?
+            // That is done, so what follows can only add to it.
+            if !json && (words[1] == "deny" || words[1] == "ignore" || words[1] == "replace") { return "ok\n${missed_by(dir, path, who.text()) catch { _ => "" }}" }
         }
     }
     "ok\n"

@@ -1753,6 +1753,7 @@ pub fn Node.join(mut n: Node, id: NetId) -> u32 {
 /// Leaves `id`. Its number is not reused until every later network has left too.
 pub fn Node.leave(mut n: Node, id: NetId, now: Now) {
     let .Some(k) = network_at(n, id) else { return }
+    if hosted_at(n, id) is .Some(h) { n.hosted[h].note_own(n.identity.public, false) }
     n.networks[k].ends.clear()
     n.networks[k].config.clear()
     n.networks[k].signed.clear()
@@ -2200,6 +2201,7 @@ priv fn tick_notices(mut n: Node, now: Now, mut out: Outbox) {
 priv fn note_change(mut n: Node, h: u64, now: Now, mut out: Outbox) {
     n.hosted[h].touch(now.wall)
     n.hosted[h].kept = n.hosted[h].awake
+    n.hosted[h].unsaved = false
     let e = Event.HostedChanged(n.hosted[h].id)
     if !out.events.contains(e) { out.events.push(e) }
 }
@@ -2277,6 +2279,8 @@ priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, f
     let state = ask_in(mut n, h, who, from, now, mut out)
     // It waits and is not on the list, so the operator would not see it.
     if from is .Some(_) && state is .Pending && seat_of(n.hosted[h], who) is .None { note_turned_away(mut n, i, h, now) }
+    // Before it counts as one that has followed a handover: it may say that it has only what the controller before us signed.
+    n.hosted[h].note_has(who, have, now.wall)
     n.hosted[h].note_seen(who, place_of(route), now.wall)
     // Whoever looks at the list gets it anew. It is saved with the next thing that is worth it.
     if n.hosted[h].note_claim(who, fields) { n.hosted[h].touch(now.wall) }
@@ -2305,7 +2309,7 @@ priv fn on_net_fetch(mut n: Node, i: u32, route: Route, net: NetId, from: u64, t
     n.hosted[h].note_seen(who, place_of(route), now.wall)
     if n.hosted[h].revision == to { noticed(mut n, net, who) }
     n.message.clear()
-    if !n.hosted[h].put_part(who.addr(), from, to, chunk, now.mono, mut n.message) { put_standing(mut n, h, .Ok) }
+    if n.hosted[h].put_part(who.addr(), from, to, chunk, now.mono, mut n.message) { n.hosted[h].note_given(who, to) } else { put_standing(mut n, h, .Ok) }
     send_message(mut n, i, .Some(route), now, mut out)
 }
 
@@ -2348,7 +2352,9 @@ pub fn Node.unhost(mut n: Node, h: u64, now: Now, mut out: Outbox) {
 
 /// A controller that is also a member takes its config straight from itself.
 priv fn install_own(mut n: Node, h: u64, now: Now, mut out: Outbox) {
-    let .Some(k) = network_at(n, n.hosted[h].id) else { return }
+    let place = network_at(n, n.hosted[h].id)
+    n.hosted[h].note_own(n.identity.public, place is .Some(_))
+    let .Some(k) = place else { return }
     if !n.hosted[h].is_member(n.identity.public) { take_down(mut n, k, n.hosted[h].standing(n.identity.public), now, mut out); return }
     let signed = n.hosted[h].signed.clone()
     let me = n.identity.public

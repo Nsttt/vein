@@ -240,6 +240,9 @@ A member learns from another one no more than before: all of them have the whole
 **No, unless the network wants it.** A machine that is cut off from the controller and from all members with news goes on with the list that it has, for as long as that takes. Usually that is right: a network has to work while
 its controller is off. But whoever has just put out a stolen laptop may want to be sure that every other machine stops talking to it some time.
 
+The controller can at least say which machines those are, since a member says with every question which revision it has. `vein net deny` names the ones that are not there, and `vein net members` and the page do so
+until all have said that they know. That is all that the controller can tell: one that cannot reach it may have heard of it from another member.
+
 So a network can have a **limit**, in hours: `vein net limit NETWORK 7d`, or on its page. Then the controller signs the head of the present revision anew ten times in each limit, with nothing new in it but the date. That says: *revision N was
 still the newest at this time*. Members pass it on. One whose last date is older than the limit takes the network down, and looks for news. It comes back as soon as it hears a later date.
 

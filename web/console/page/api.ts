@@ -109,6 +109,8 @@ export interface Network {
   notFollowed?: number;
   rival?: { signed: number; known: boolean; changes: string[] } | null;
   copiedAt?: number;
+  /** Who was put out, while a member has not said that it knows. */
+  putOut?: { address: string; name: string; revision: number; time: number; notHeard: number }[];
 }
 
 export interface Member {
@@ -138,6 +140,8 @@ export interface Member {
   dnsNameShared?: boolean;
   usedTwice?: string[];
   notFollowed?: boolean;
+  /** The first revision of the network that it may not know, or 0. It may still talk to whoever was put out in that one or later. */
+  mayMiss?: number;
   groups?: string[];
   tooOldFor?: string[];
   cutOff?: boolean;

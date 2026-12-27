@@ -1,11 +1,12 @@
-import type { Network } from "../../api";
+import { Fragment } from "react";
+import type { Member, Network } from "../../api";
 import { ask, run, wrong } from "../../ask";
 import { Button, careful, Command, Copied, Field, Form, LabelOf, State, When } from "../../parts";
 import { go } from "../../place";
-import { busy, drafts, draw, errors, isAdmin, state, typed } from "../../state";
-import { clean, nameOf, plural, seen, tidy } from "../../text";
+import { busy, drafts, draw, errors, isAdmin, mayChange, state, status, typed } from "../../state";
+import { clean, nameOf, plural, seen, tidy, whoIs } from "../../text";
 import { OnNode } from "./add";
-import { Line, Row } from "./row";
+import { Line, Row, ToSetting } from "./row";
 
 /** Who may give the network another controller. Without a key for that, a stolen or lost controller is the end of it. */
 export function LostRow({ n }: { n: Network }) {
@@ -141,6 +142,46 @@ export const FollowPart = ({ n }: { n: Network }) =>
       </p>
     </div>
   );
+
+/** A machine that is there hears of it within seconds, and nobody has to know that it has not yet. */
+const SOON = 15000;
+
+/** Who was put out, and the machines that may still talk to it: they have not said that they know. Only the last three, since whoever missed an earlier one has
+ * missed those as well. */
+export function PutOutPart({ n, list }: { n: Network; list: Member[] | null }) {
+  const late = (o: { revision: number; time: number }) =>
+    (list || []).filter(m => m.mayMiss && m.mayMiss <= o.revision && (!m.online || status().clock - o.time > SOON));
+  const rows = (n.putOut || []).map(o => ({ o, by: late(o) })).filter(r => r.by.length).slice(-3).reverse();
+  if (!rows.length) return null;
+  // One whose key was replaced has the name of the machine that has its place now.
+  const called = (o: { address: string; name: string }) => (!seen(o.name) ? o.address : `${clean(o.name)}${list!.some(m => m.authorized && m.name === o.name) ? ` (${o.address})` : ""}`);
+  return (
+    <div className="notice">
+      {rows.map(({ o, by }) => (
+        <p key={o.address}>
+          <strong>{`${called(o)} is out, but ${by.length === 1 ? "one machine" : `${by.length} machines`} may still talk to it: `}</strong>
+          {by.slice(0, 5).map((m, i) => (
+            <Fragment key={m.address}>
+              {i > 0 && ", "}
+              {whoIs(m)}
+              {m.lastSeen ? <> (last seen <When at={m.lastSeen} />)</> : " (never seen)"}
+            </Fragment>
+          ))}
+          {by.length > 5 && ` and ${by.length - 5} more`}.
+        </p>
+      ))}
+      <p>
+        {"It hears of it once it reaches this controller, or another member that knows. "}
+        {!n.limitHours && n.limitHours !== undefined && mayChange() && (
+          <>
+            {"A machine that hears nothing for long can leave the network by itself: that is in the "}
+            <ToSetting n={n} what="limit">settings</ToSetting>.
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
 
 /** Deleting is for good, so it takes the name of the network and not only a second click. */
 export function DeleteRow({ n }: { n: Network }) {

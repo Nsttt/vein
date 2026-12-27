@@ -44,6 +44,10 @@ pub struct Applicant {
     pub came: Option<u64> = .None
     /// The network was handed over to us, and this member has not asked us anything yet. See handover.blood.
     pub behind: bool = false
+    /// The revision that it last said it has, 0 for none, and nothing if it has not said. And the first one that it got pieces of since then, or 0. See
+    /// put_out.blood.
+    pub has: Option<u64> = .None
+    pub given: u64 = 0
 }
 
 /// Someone the operator let in before they asked. A config lists keys, and so far we know an address only.
@@ -126,6 +130,10 @@ pub struct Hosted {
     priv calls: u64 = 0
     /// What lets machines in by themselves. See tickets.blood.
     pub tickets: Vec<Ticket> = []
+    /// Whom the operator put out last. See put_out.blood.
+    pub put_out: Vec<PutOut> = []
+    /// Something is new that is not urgent enough to save at once.
+    priv unsaved: bool = false
 }
 
 @derive(Copy, Eq, Show)
@@ -334,6 +342,7 @@ pub fn Hosted.publish(mut h: Hosted, by: Identity, wall: u64) fails { HostError 
     for i in 0..h.applicants.len() { h.applicants[i].unsigned = false }
     h.drop_heard()
     h.drop_told()
+    h.drop_returned()
 }
 
 /// The signed head of the present config.
@@ -404,9 +413,11 @@ pub fn Hosted.set_ignored(mut h: Hosted, who: Addr, on: bool, by: Identity, wall
 pub fn Hosted.deauthorize(mut h: Hosted, who: Addr, by: Identity, wall: u64) fails { HostError } {
     let .Some(i) = h.find(who) else { fail .NoMember }
     let was = h.applicants[i].authorized
+    let known = is_known(h.applicants[i])
     h.applicants[i].authorized = false
     h.applicants[i].stranger = false
     h.publish(by, wall) catch { e => { h.applicants[i].authorized = was; fail e } }
+    if known { h.note_out(who, h.applicants[i].name.clone(), wall) }
 }
 
 /// Forgets someone and frees their address. In an open network they can come straight back: deauthorize them instead.
@@ -414,7 +425,10 @@ pub fn Hosted.remove_applicant(mut h: Hosted, who: Addr, by: Identity, wall: u64
     let .Some(i) = h.find(who) else { fail .NoMember }
     let .Some(gone) = h.applicants.try_remove(i) else { fail .NoMember }
     if !gone.authorized { return }
+    let known = is_known(gone)
+    let name = gone.name.clone()
     h.publish(by, wall) catch { e => { h.applicants.insert(i, move gone) ?? {}; fail e } }
+    if known { h.note_out(who, name, wall) }
 }
 
 /// Changes what a member may do or is called.

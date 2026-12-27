@@ -7,7 +7,7 @@ import { isAdmin, mayChange, members, modern, ofSome, state } from "../../state"
 import { clean, HERE, sharing } from "../../text";
 import { LogList } from "../log";
 import { AddButton, AddPart } from "./add";
-import { CopiedPart, DeleteRow, FollowPart, LostRow, RivalPart } from "./controller";
+import { CopiedPart, DeleteRow, FollowPart, LostRow, PutOutPart, RivalPart } from "./controller";
 import { LinksGlance, LinksPart } from "./links";
 import { howIs } from "./member";
 import { AwayPart, MembersPart, SilentPart } from "./members";
@@ -96,6 +96,7 @@ export function NetworkView({ id }: { id: string }) {
       <RivalPart n={n} />
       <CopiedPart n={n} />
       <FollowPart n={n} />
+      <PutOutPart n={n} list={list} />
       <AddPart n={n} list={list} />
       <RushPart n={n} list={list} />
       <CrowdPart n={n} />
