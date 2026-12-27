@@ -16,6 +16,8 @@ RISKS = {
     "allowDefault": ("Send all internet traffic through “{}”?", "The machine at the other end then sees where the traffic of this machine goes.", "Send all traffic"),
 }
 NAME = "vein.App"
+# What went wrong, on dark. The red of GTK is the same in both schemes there, and only good to read on light.
+DARK_STYLE = "label.error { color: #ff8593; }"
 
 
 def follow_colours():
@@ -25,10 +27,20 @@ def follow_colours():
     known = {"scheme": 0}
     # What the settings of GTK say. A theme of the desktop with such a name says the same.
     own = settings.props.gtk_application_prefer_dark_theme
+    style = Gtk.CssProvider()
+    Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), style, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    def dress(css):
+        # GTK before 4.12, as in Debian 12, has only the other one, and takes bytes there.
+        if hasattr(style, "load_from_string"):
+            style.load_from_string(css)
+        else:
+            style.load_from_data(css.encode())
 
     def apply(*_):
         # 1 is dark and 2 is light.
         dark = known["scheme"] == 1 or (known["scheme"] == 0 and (own or (settings.props.gtk_theme_name or "").lower().endswith("-dark")))
+        dress(DARK_STYLE if dark else "")
         if not hasattr(settings.props, "gtk_interface_color_scheme"):
             settings.props.gtk_application_prefer_dark_theme = dark
         elif dark:
