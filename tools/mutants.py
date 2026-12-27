@@ -71,7 +71,7 @@ mutant('DU08', 'due', 'forget the strangers of our networks',
        'std.num.min(joins_due(n, h), std.num.min(std.num.min(handover_due(h), dates_due(h, now)), rival_due(h, t)))',
        'handover_due(h)')
 mutant('DU09', 'due', 'forget reports',
-       'std.num.min(report_due(n, k), groups_due(n, k, t))',
+       'std.num.min(report_due(n, k, t), groups_due(n, k, t))',
        'groups_due(n, k, t)')
 mutant('DU10', 'due', 'forget to ask controllers',
        'std.num.min(network_due(n, k, t), std.num.min(over_due', 'std.num.min(std.u64.MAX, std.num.min(over_due')
@@ -205,8 +205,8 @@ mutant('DU50', 'due', 'forget to move to our own heart',
        '    if busy { due = std.num.min(due, home_turn(n, i, t)) }\n',
        '')
 mutant('DU51', 'due', 'forget to tell again which groups we listen to',
-       'std.num.min(report_due(n, k), groups_due(n, k, t))',
-       'report_due(n, k)')
+       'std.num.min(report_due(n, k, t), groups_due(n, k, t))',
+       'report_due(n, k, t)')
 mutant('DU52', 'due', 'forget the memory for pieces',
        'std.num.min(std.num.min(alone_due(n, t), places_due(n)), n.shelves.due())',
        'std.num.min(alone_due(n, t), places_due(n))')
@@ -2114,7 +2114,7 @@ mutant('ED37', 'controller', 'forget the end of a machine that was let in ahead'
        'owner: x.owner.clone(), until: x.until,\n    })\n    try { h.publish', 'owner: x.owner.clone(),\n    })\n    try { h.publish')
 mutant('ED38', 'controller', 'let an open network take in one that waited with an end',
        ' && a.owner.is_empty() && a.until == 0', ' && a.owner.is_empty()')
-mutant('ED39', 'due', 'sleep past the end of a member', 'std.num.min(over_due(n, k, now), std.num.min(report_due(n, k), groups_due(n, k, t)))', 'std.num.min(report_due(n, k), groups_due(n, k, t))',
+mutant('ED39', 'due', 'sleep past the end of a member', 'std.num.min(over_due(n, k, now), std.num.min(report_due(n, k, t), groups_due(n, k, t)))', 'std.num.min(report_due(n, k, t), groups_due(n, k, t))',
        equivalent='a member whose controller does not answer never rests: a question or a handshake is under way')
 mutant('ED40', 'netconf', 'take an end date of nothing',
        '                if m.until == 0 { return false }\n', '')
@@ -2395,3 +2395,10 @@ mutant('PS41', 'node/age', 'take a key with a wrong letter',
        '    if sum != 1 || at != 32', '    if at != 32')
 mutant('PS42', 'node/state', 'forget over a restart that another controller is ahead',
        'rival: if h.has_rival() { std.enc.hex_str(h.rival[0].proof) } else { "" }', 'rival: ""')
+
+# ---- machines that speak another version ----
+
+mutant('OV01', 'passing', 'tell and ask members that speak another version',
+       'priv fn may_pass(n: Node, i: u32, t: u64) -> bool { carries(n, i, t) }', 'priv fn may_pass(n: Node, i: u32, t: u64) -> bool { usable(n, n.peers[i.to_u64()].current, t) }')
+mutant('OV02', 'reports', 'stay awake for a controller that speaks another version',
+       '    if carries(n, c, t) { .Some(is) } else { .None }\n', '    if n.peers[c.to_u64()].current != NONE { .Some(is) } else { .None }\n')
