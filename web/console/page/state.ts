@@ -6,7 +6,7 @@
 import { useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { jumped } from "./clicks";
-import type { Artery, Change, Copies, Handed, Joined, Links, Member, Move, Network, Peer, SecretInvite, Session, Status, User, Verdict, Way } from "./api";
+import type { Artery, Change, Copies, Handed, Joined, Links, Member, Move, Network, Peer, SecretInvite, Session, Sight, Status, User, Verdict, Way } from "./api";
 
 export type System = "linux" | "mac" | "windows";
 
@@ -64,6 +64,7 @@ export const secrets = new Map<string, SecretInvite>(); // network id -> an invi
 export const logs = new Map<string, { at: number; list: Change[] | null }>(); // a network id, "all" or "users" -> what was changed there
 export const looks = new Map<string, { range: string; says: Move }>(); // network id -> what the node says that another range would change
 export const tried = new Map<string, { asked: string; results: Verdict[] }>(); // network id -> what became of a rule that somebody tried out
+export const sights = new Map<string, Sight>(); // a network id and an address -> whom that machine sees, as long as somebody looks at it
 export const greeted = new Set<string>(); // networks that have been on the screen with their members
 /** Fields that were saved, until the page has asked for how things are after that. Another question may overtake the one of the save. */
 export const unsettled = new Set<string>();

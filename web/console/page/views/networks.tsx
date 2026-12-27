@@ -185,7 +185,7 @@ function JoinedItem({ n }: { n: Joined }) {
             <Code>{n.portDeviceName}</Code>
           </Fact>
         )}
-        {n.members > 0 && <Fact name="Members">{String(n.members)}</Fact>}
+        {n.members > 0 && <Fact name="Members">{n.hides ? `${n.members}, with this machine. It sees only those that it may reach, or that may reach it` : String(n.members)}</Fact>}
         {n.routes.length > 0 && (
           <Fact name="Routes used">
             <div className="stack">

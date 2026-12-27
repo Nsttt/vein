@@ -13,7 +13,7 @@ import { howIs } from "./member";
 import { AwayPart, MembersPart, SilentPart } from "./members";
 import { Row, ToSetting } from "./row";
 import { GroupsRow, RulesRow } from "./rules";
-import { BroadcastsRow, ConnectionsRow, getsIn, LimitRow, NameRow, NamesRow, RangeRow, RoutesRow, WhoRow } from "./settings";
+import { BroadcastsRow, ConnectionsRow, getsIn, HideRow, LimitRow, NameRow, NamesRow, RangeRow, RoutesRow, WhoRow } from "./settings";
 import { CrowdPart, RushPart, WaitingPart } from "./waiting";
 
 const Back = () => (
@@ -145,13 +145,14 @@ export function SettingsView({ id }: { id: string }) {
         <WhoRow n={n} />
         <RulesRow n={n} list={list} />
         <GroupsRow n={n} list={list} />
+        <HideRow n={n} list={list} />
         <RoutesRow n={n} list={list} />
         <NamesRow n={n} list={list} />
         <RangeRow n={n} />
         <BroadcastsRow n={n} />
         <ConnectionsRow n={n} />
         <LimitRow n={n} />
-        <LostRow n={n} />
+        <LostRow n={n} list={list} />
         <Row n={n} what="log" name="Changes" now={() => <span>Who let machines in, put them out, or changed something here</span>} change="Show" about="changes" onOpen={refresh}>
           <LogList id={n.id} title="Changes" />
         </Row>

@@ -300,6 +300,38 @@ export function ConnectionsRow({ n }: { n: Network }) {
   );
 }
 
+/** Whether two machines see each other that may not reach each other. */
+export function HideRow({ n, list }: { n: Network; list: Member[] }) {
+  const id = `hide-${n.id}`,
+    counts = list.map(m => m.sees).filter(x => x !== undefined);
+  if (n.hides === undefined) return null;
+  return (
+    <Row
+      n={n}
+      what="hide"
+      name="Who sees whom"
+      now={() => (
+        <>
+          <span>{n.hides ? "Two machines see each other only if one of them may reach the other" : "Every machine sees all others"}</span>
+          {n.hides && counts.length > 1 && counts.every(x => x === counts.length - 1) && <p className="hint">The rules let everybody reach everybody now, so nobody is hidden.</p>}
+          {!n.hides && n.closed && <p className="hint">Only what a rule allows passes here. Machines that may not reach each other need not see each other either.</p>}
+        </>
+      )}
+      change={mayChange() && "Change"}
+      about="who sees whom"
+      forms={[id]}>
+      <Tick
+        id={id}
+        label="Hide machines from each other unless one may reach the other"
+        hint="The rules decide, so there is nothing else to set. Of any other machine one learns no name, no address, and not even that it is there. Everybody can still read the rules, and a machine that can take over the network has the whole list."
+        on={n.hides}
+        save={on => ask("POST", `/controller/network/${n.id}`, { hides: on })}
+        done={on => (on ? "Two machines see each other only if one of them may reach the other now." : "Every machine sees all others now.")}
+      />
+    </Row>
+  );
+}
+
 /** After how long without news a member stops, in hours. */
 const LIMITS = [0, 24, 168, 720];
 const limitText = (hours: number) => !hours ? "Never" : hours % 24 ? plural(hours, "hour", "hours") : plural(hours / 24, "day", "days");

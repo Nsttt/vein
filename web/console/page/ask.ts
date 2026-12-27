@@ -2,10 +2,10 @@
  *
  * The console has the page at /console/, behind a login, and passes on at /api/ what the page asks of the node. A viewer sees
  * everything but cannot change it. */
-import type { Artery, Change, Copies, Handed, Joined, Links, Member, Network, Peer, Session, Status, User, Way } from "./api";
+import type { Artery, Change, Copies, Handed, Joined, Links, Member, Network, Peer, Session, Sight, Status, User, Way } from "./api";
 import { arrival, fromBefore, goInstead, onLoginPath, onSettings, shownNetwork, viewName, wayBack } from "./place";
 import * as s from "./state";
-import { accepted, busy, drafts, draw, errors, isAdmin, labels, links, logs, members, ofSome, open, opened, cameIn, overtaken, say, state, typed, unsaved, unsettled, type Watched } from "./state";
+import { accepted, busy, drafts, draw, errors, isAdmin, labels, links, logs, members, ofSome, open, opened, cameIn, overtaken, say, sights, state, typed, unsaved, unsettled, type Watched } from "./state";
 import { ADDRESS, clean, nameOf, NETWORK_ID, sentence, tidy, whoIs } from "./text";
 
 const EVERY = 2000;
@@ -93,6 +93,22 @@ async function refreshLog(id: string, fresh: () => boolean) {
   }
 }
 
+/** Whom the members see whose list of that is open on the screen. It comes with the rest, so the two do not contradict each other. */
+async function refreshSights(net: Network, fresh: () => boolean) {
+  for (const x of open) {
+    const key = x.startsWith(`sees-${net.id}-`) && open.has(x.replace("sees-", "more-")) ? x.slice(5) : "";
+    if (!key || sights.get(key)?.revision === net.revision) continue;
+    try {
+      const now = await ask<Sight>("GET", `/controller/network/${net.id}/member/${key.slice(net.id.length + 1)}/sees`);
+      if (fresh()) sights.set(key, now);
+    } catch (e) {
+      // It is out by now, or nobody is hidden any more.
+      if (!(e instanceof Refused)) throw e;
+      if (fresh()) sights.delete(key);
+    }
+  }
+}
+
 /** What the console says for itself, which it can do without the node. */
 async function refreshConsole(fresh: () => boolean) {
   if (older(at.session, 60000)) {
@@ -130,6 +146,7 @@ export async function refresh() {
         list = { mark, at: performance.now(), list: renew(old ? old.list : [], now, "address") };
       }
       if (openLog() === id) await refreshLog(id, fresh);
+      await refreshSights(net, fresh);
       if (modern && !("invite" in net) && older(at.ways, 30000)) ways = (await ask<{ arteries?: Way[] }>("GET", "/controller")).arteries || [];
     }
     if (openLog() === "all" && !ofSome()) await refreshLog("all", fresh);
@@ -314,7 +331,7 @@ export function fullLabel(id: string) {
 
 function forgetAll() {
   Object.assign(state, { status: null, users: null, networks: [], peers: [], arteries: [], hosted: [], peerAt: new Map(), ways: null, asking: "", demoted: null });
-  for (const x of [members, drafts, s.began, labels, s.turned, accepted, s.leaving, opened, cameIn, errors, open, s.cells, s.greeted, logs, s.secrets, choosing]) x.clear();
+  for (const x of [members, drafts, s.began, labels, s.turned, accepted, s.leaving, opened, cameIn, errors, open, s.cells, s.greeted, logs, sights, s.secrets, choosing]) x.clear();
   at.peers = at.ways = at.users = -Infinity;
 }
 

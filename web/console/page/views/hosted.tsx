@@ -78,6 +78,7 @@ function CreateForm() {
           name="new-start"
           legend="Who reaches whom"
           closed={closed}
+          hides={state.hosted.every(n => "hides" in n)}
           pick={on => {
             if (on) drafts.set("new-start", "closed");
             else drafts.delete("new-start");
