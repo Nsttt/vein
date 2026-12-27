@@ -417,7 +417,7 @@ def main():
         missing.watch(True)
         assert said == ["Vein is not installed"]
         missing.watch(False)
-        for script, why in (("echo 'vein: no permission\n' >&2; exit 1", "No permission"), ("exit 1", "Vein stopped without saying why."), ("exec sleep 30", "Vein did not answer in time. Try again."), ("exit 0", None)):
+        for script, why in (("echo 'vein: no permission\n' >&2; exit 1", "No permission"), ("exit 1", "Vein did not say what went wrong."), ("exec sleep 30", "Vein did not answer in time. Try again."), ("exit 0", None)):
             one, _ = fake(script)
             one.watch(False)
             said = []
