@@ -83,6 +83,8 @@ pub enum HandoverError {
     NotOnIt
     /// The config has something that this Vein does not know.
     TooOld
+    /// The network hides its members, and this node has only its own part of the list.
+    PartOnly
     /// It is the controller already.
     Ours
     /// The network has never named a handover key.
@@ -281,6 +283,7 @@ priv fn follow(mut n: Node, k: u64, move r: Reign, now: Now, mut out: Outbox) {
     n.networks[k].head = .None
     // Below any revision that a controller signs.
     n.networks[k].revision = std.num.min(n.networks[k].revision, 1)
+    if !n.networks[k].part.is_empty() { n.networks[k].part[0].revision = 1 }
     n.networks[k].refused = false
     n.networks[k].torn = false
     n.networks[k].settled = false
@@ -337,8 +340,10 @@ pub fn Node.take_over(n: Node, signed: [u8], now: Now) -> Hosted fails { Handove
     if h.to != n.identity.public { fail .OtherNode }
     if w.state is .Outdated { fail .TooOld }
     if w.config.is_empty() { fail .NotOnIt }
-    // The one in force is without those whose time is over. They keep their names and addresses.
-    let c = if w.over == 0 { w.config[0].clone() } else { signed_config(n, k) ?? fail .TooOld }
+    // The one in force is without those whose time is over, and without those that we do not see.
+    let nobody: Vec<Addr> = []
+    let (c, lost) = if w.over == 0 && !w.config[0].hides { (w.config[0].clone(), move nobody) } else { list_to_go_on_with(n, k) ?? fail .TooOld }
+    if c.part_of is .Some(_) { fail .PartOnly }
     // Whoever we cannot read would be put out.
     if !c.barred.is_empty() { fail .TooOld }
     let .Some(heir) = w.reign.heir else { fail .NoKey }
@@ -346,8 +351,14 @@ pub fn Node.take_over(n: Node, signed: [u8], now: Now) -> Hosted fails { Handove
     if h.by != heir.key { fail .OtherKey }
     if !handover_holds(signed) { fail .Broken }
     let made = hosted_from(c, n.identity.public, now.wall) catch { _ => fail .TooOld }
+    // They keep their names and addresses, for the operator to let them in again.
+    for a in mut made.applicants { if a.addr != n.addr && lost.contains(a.addr) { a.authorized = false } }
     made.reign = w.reign.clone()
     made.reign.follow(signed)
+    // Nobody goes by a part of the old one any more once they have heard what we say. See [[NetConfig.under]].
+    made.void.clear()
+    made.gone.clear()
+    made.oldest = 0
     // It may have been off since we started. Then only what it signed says its key.
     made.owed = if n.controller_key(h.id) is .Some(key) { .Some(key) } else { n.signer(h.id) }
     made.publish(n.identity, now.wall) catch { _ => fail .TooOld }

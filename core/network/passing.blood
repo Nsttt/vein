@@ -33,6 +33,9 @@ priv const GIFT_COST: u64 = SECOND / 100
 priv const GIFT_BURST: u64 = 600 * GIFT_COST
 /// Sets of pieces that a member keeps for others.
 priv const GIFT_SETS: u64 = 4
+/// How often a member asks the controller for somebody who cannot reach it, and for how long after that one has asked. It asks again every five minutes.
+priv const ASK_FOR_OTHERS: u64 = 30 * SECOND
+priv const ASKED_LATELY: u64 = 600 * SECOND
 
 /// What a member says that it can give us. The signature of the head is good.
 priv struct Offer {
@@ -58,6 +61,9 @@ priv struct Gossip {
     mute: u64 = 0
     asked: bool = false
     asked_at: u64 = 0
+    /// When another member asked us last, and when we last asked the controller for one.
+    wanted_at: u64 = 0
+    asked_for: u64 = 0
     /// When the credit for fetches from members is whole again, and that for what we give.
     tries: u64 = 0
     gifts: u64 = 0
@@ -179,6 +185,7 @@ priv fn note_question(mut n: Node, k: u64, now: Now, mut out: Outbox) {
 
 /// Another member asks whether we have something newer than revision `have` of handover `number`.
 priv fn on_net_ask(mut n: Node, i: u32, route: Route, net: NetId, number: u32, have: u64, now: Now, mut out: Outbox) {
+    if hosted_at(n, net) is .Some(h) { answer_for_others(mut n, i, route, h, number, have, now, mut out); return }
     let .Some(k) = network_at(n, net) else { return }
     if n.networks[k].controller == n.addr { return }
     // The controller was started from an old copy, and we have something that it has signed and does not know.
@@ -188,11 +195,43 @@ priv fn on_net_ask(mut n: Node, i: u32, route: Route, net: NetId, number: u32, h
     }
     if !is_mate(n, k, i) { return }
     keep_last(mut n.networks[k].gossip.askers, i, MAX_ASKERS)
+    n.networks[k].gossip.wanted_at = now.mono
     if !may_answer(mut n, i, HEAD_LEN, now.mono) { return }
     let ours = n.networks[k].reign.number()
     if number > ours || (number == ours && have > n.networks[k].revision) { send_ask(mut n, k, i, .Some(route), now, mut out); return }
     if number < ours { say_steps(mut n, i, .Some(route), net, n.networks[k].reign.clone(), .Some(number), now, mut out) }
     if has_news(n.networks[k]) && (number < ours || have < n.networks[k].revision || has_dates(n.networks[k])) { send_news(mut n, k, i, .Some(route), now, mut out) }
+    if number == ours && have == n.networks[k].revision { ask_for(mut n, k, now, mut out) }
+}
+
+/// Asks the controller for the newest that there is, also if it is not about us, on a network that hides its members. Once we have it we tell whoever has asked us.
+priv fn ask_for(mut n: Node, k: u64, now: Now, mut out: Outbox) {
+    let w = n.networks[k]
+    if !hides(w) || is_adrift(w, now.mono) || (w.gossip.asked_for != 0 && w.gossip.asked_for + ASK_FOR_OTHERS > now.mono) { return }
+    let .Some(c) = n.by_addr.get_cloned(w.controller) else { return }
+    if !may_pass(n, c, now.mono) { return }
+    // What we have from the controller itself, so that we get a part of our own with it.
+    let (id, number, have) = (w.id, w.reign.number(), own_revision(w))
+    n.networks[k].gossip.asked_for = now.mono
+    n.message.clear()
+    put_net_ask(mut n.message, id, number, have)
+    send_message(mut n, c, .None, now, mut out)
+}
+
+/// We have just asked the controller for ourselves, and where members are hidden it says that nothing is new when nothing is about us. That is not enough for those who
+/// have asked us lately, since they still cannot reach it, nor for us when our date is no late one any more.
+priv fn ask_for_more(mut n: Node, k: u64, now: Now, mut out: Outbox) {
+    let at = n.networks[k].gossip.wanted_at
+    if (at != 0 && at + ASKED_LATELY > now.mono) || wants_date(n.networks[k], now.wall) { ask_for(mut n, k, now, mut out) }
+}
+
+/// The controller's side of [[ask_for]]: the head for a member that has an older one, though nothing in it may be about that member.
+priv fn answer_for_others(mut n: Node, i: u32, route: Route, h: u64, number: u32, have: u64, now: Now, mut out: Outbox) {
+    let .Some(who) = n.peers[i.to_u64()].public else { return }
+    if number != n.hosted[h].reign.number() || have >= n.hosted[h].revision || n.hosted[h].has_rival() || !n.hosted[h].is_member(who) { return }
+    if !may_answer(mut n, i, HEAD_LEN, now.mono) { return }
+    put_standing(mut n, h, .Ok)
+    send_message(mut n, i, .Some(route), now, mut out)
 }
 
 /// Whether somebody has signed two different things as one revision.
@@ -224,6 +263,8 @@ priv fn on_net_news(mut n: Node, i: u32, route: Route, number: u32, signed: [u8]
     let .Some(key) = checking_key(n, k) else { return }
     if !n.peers[i.to_u64()].net.may_prove(now.mono) { return }
     let .Some(head) = open_head_of(signed, .Some(net), key) else { return }
+    // Whoever has no part yet can do nothing with the charter alone.
+    if head.hides() && !hides(n.networks[k]) { return }
     let w = n.networks[k]
     let torn = (w.head is .Some(h) && contradicts(h, head)) || (!w.fetch.is_empty() && contradicts(w.fetch[0].head, head)) || w.gossip.offers.any({ o => contradicts(o.head, head) })
     if torn { report_torn(mut n, k, mut out) }
@@ -293,8 +334,7 @@ priv fn fetch_offer(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     let peer = n.networks[k].gossip.offers[b].peer
     let head = n.networks[k].gossip.offers[b].head
     let signed = n.networks[k].gossip.offers[b].signed.clone()
-    let from = if n.networks[k].head is .Some(_) { n.networks[k].revision } else { 0 }
-    start_fetch(mut n, k, head, signed, from, peer, now, mut out)
+    start_fetch(mut n, k, head, signed, builds_on(n.networks[k]), peer, now, mut out)
 }
 
 /// Whether the member that we fetch network `k` from has had its time.
@@ -313,7 +353,8 @@ priv fn fail_giver(mut n: Node, k: u64, i: u32, now: Now, mut out: Outbox) {
     fetch_offer(mut n, k, now, mut out)
 }
 
-/// Answers a NET_FETCH for a network that we are on and do not control. False if peer `i` has no business asking.
+/// Answers a NET_FETCH for a network that we are on and do not control. False if peer `i` has no business asking. Where members are hidden nobody gets a
+/// certificate from us but the controller, which has signed them all.
 priv fn give_part(mut n: Node, i: u32, route: Route, net: NetId, from: u64, to: u64, chunk: u16, now: Now, mut out: Outbox) -> bool {
     let .Some(k) = network_at(n, net) else { return false }
     if n.networks[k].controller == n.addr || !(is_mate(n, k, i) || n.peers[i.to_u64()].addr == .Some(n.networks[k].controller)) { return false }
@@ -322,7 +363,14 @@ priv fn give_part(mut n: Node, i: u32, route: Route, net: NetId, from: u64, to: 
     let revision = n.networks[k].revision
     let signed = std.mem.take(mut n.networks[k].signed)
     n.message.clear()
-    let has = n.networks[k].gossip.past.put_part(net, signed, revision, Wish { who, from, to, chunk }, now.mono, mut n.message)
+    let has = false
+    if !hides(n.networks[k]) { has = n.networks[k].gossip.past.put_part(net, signed, revision, Wish { who, from, to, chunk }, now.mono, mut n.message) } else if to == revision {
+        let whose = if who == n.networks[k].controller { who } else { Addr { b: [0; 10] } }
+        if !n.networks[k].gossip.past.has_part(whose, to) {
+            n.networks[k].gossip.past.keep_part(whose, to, if whose == who { signed[HEAD_LEN..].to_vec() } else { news_of(signed) ?? [] }, now.mono)
+        }
+        has = n.networks[k].gossip.past.put_own(net, whose, to, chunk, now.mono, mut n.message)
+    }
     n.networks[k].signed = move signed
     if has { send_message(mut n, i, .Some(route), now, mut out) } else if from < revision { send_news(mut n, k, i, .Some(route), now, mut out) }
     true
@@ -330,14 +378,16 @@ priv fn give_part(mut n: Node, i: u32, route: Route, net: NetId, from: u64, to: 
 
 // ---- What the rest of the engine tells us ----
 
-/// Config `signed` comes into force on network `k` as revision `revision`, in place of the one that is there now.
-priv fn note_revision(mut n: Node, k: u64, signed: [u8], signer: Public, revision: u64, now: Now) {
+/// Config `signed`, which says `c`, comes into force on network `k` in place of the one that is there now.
+priv fn note_revision(mut n: Node, k: u64, signed: [u8], signer: Public, c: NetConfig, now: Now) {
     if n.networks[k].controller == n.addr { return }
-    let before = std.mem.take(mut n.networks[k].signed)
-    // What an earlier controller signed has revisions of its own.
-    let follows = n.networks[k].signer == .Some(signer) && n.networks[k].head is .Some(_)
-    n.networks[k].gossip.past.note(if follows { before.view_of() } else { before.view_of()[..0] }, n.networks[k].revision, signed, revision)
-    n.networks[k].signed = move before
+    if c.hides { n.networks[k].gossip.past = Ledger { room: GIFT_SETS, gaps: true } } else {
+        let before = std.mem.take(mut n.networks[k].signed)
+        // What an earlier controller signed has revisions of its own, and a part does not say what others have.
+        let follows = n.networks[k].signer == .Some(signer) && n.networks[k].head is .Some(h) && !h.hides()
+        n.networks[k].gossip.past.note(if follows { before.view_of() } else { before.view_of()[..0] }, n.networks[k].revision, signed, c.revision)
+        n.networks[k].signed = move before
+    }
     n.networks[k].gossip.holders.clear()
     if n.networks[k].gossip.tell_at == 0 { n.networks[k].gossip.tell_at = now.mono + 1 + n.drbg.u64() % TELL_WITHIN }
 }

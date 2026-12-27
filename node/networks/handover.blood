@@ -229,6 +229,7 @@ priv fn take_refusal(e: vein.HandoverError) -> Refusal {
     let (status, message): (u16, str) = match e {
         .NotOnIt => (409, "this machine is not on the network, or has no settings of it yet. Its members know only who is on it, so let it in first")
         .TooOld => (409, "the network has something that this Vein does not know: update it first")
+        .PartOnly => (409, "this network hides its members, and this machine has only its own part of the list. Whoever takes over needs all of it. The controller gives that to a machine beforehand: vein net whole NETWORK MEMBER on. Without one, put the controller back from a copy: vein copy restore")
         .Ours => (409, "this node controls that network already")
         .NoKey => (409, "this network has no handover key, so nobody can hand it over. The controller names one, before it is needed")
         .Broken => (400, "this is not a signed handover")
@@ -248,6 +249,8 @@ priv fn ask_view(id: vein.NetId, n: vein.Node) -> AskView fails { Refusal } {
         if w.state is .Outdated { fail take_refusal(.TooOld) }
         let .Some(c) = n.last_config(w.number) else { fail take_refusal(.NotOnIt) }
         let .Some(heir) = r.heir else { fail take_refusal(.NoKey) }
+        // Before somebody goes and gets the key for it.
+        if n.has_only_part(id) { fail take_refusal(.PartOnly) }
         return AskView { id: id.text(), name: c.name.clone(), request: ask_line(id, heir.number, n.identity.public) }
     }
     fail take_refusal(.OtherNetwork)
@@ -283,6 +286,15 @@ pub fn reign_problem(w: vein.NetworkInfo) -> str {
 
 // ---- Commands ----
 
+/// Who was on the list of a network that this node has just taken over, and is not in. Empty if that is nobody.
+priv fn not_in_text(v: HostedView) -> str {
+    let count = v.total_members.saturating_sub(v.authorized_members)
+    if count == 0 { return "" }
+    let who = if count == 1 { "One machine on its list is not in: its time is over, or the controller before had put it out or given it other rights." }
+        else { "$count machines on its list are not in: their time is over, or the controller before had put them out or given them other rights." }
+    "$who This node cannot tell which. To let in one that belongs here: vein net allow ${v.nwid} MEMBER\n"
+}
+
 /// `vein net handover` and `vein net take`.
 pub fn run_take(dir: str, words: Vec<str>) -> str needs { Native } fails { CommandError, BadText } {
     if words[1] == "take" {
@@ -291,7 +303,7 @@ pub fn run_take(dir: str, words: Vec<str>) -> str needs { Native } fails { Comma
             return "To control network ${v.id} from here, sign this on the machine with the handover key:\n  vein handover sign $KEY_FILE ${v.request}\n"
         }
         let v = read_view<HostedView>(fetch(dir, "POST", "/controller/handover", std.json.encode(TakeBody { handover: words[2].clone() }))?)?
-        return "this node controls network ${v.nwid} now. ${v.not_followed} members have to follow, which they do by themselves: vein net members ${v.nwid}\nThe network is closed: who is not on it has to wait for approval. Notes, owners, and who was expected or turned away, only the controller before knew. Its secret invites are over: make new ones.\nIf the key of that one was stolen, put it out of the network as well: vein net deny ${v.nwid} MEMBER\n"
+        return "this node controls network ${v.nwid} now. ${v.not_followed} members have to follow, which they do by themselves: vein net members ${v.nwid}\n${not_in_text(v)}The network is closed: who is not on it has to wait for approval. Notes, owners, and who was expected or turned away, only the controller before knew. Its secret invites are over: make new ones.\nIf the key of that one was stolen, put it out of the network as well: vein net deny ${v.nwid} MEMBER\n"
     }
     let path = "/controller/network/${hosted_id(dir, words[2])?}"
     if words.len() == 4 {

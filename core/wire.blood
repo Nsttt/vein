@@ -21,6 +21,10 @@ pub const VESSEL_REF_LEN: u64 = 19
 pub const FIELD_CARD: u16 = 1
 /// The field of HELLO with a random u64 that is new at each start of a node.
 pub const FIELD_BOOT: u16 = 2
+/// Fields of NET_HELLO from a member of a network that hides its members. It has only its own part of the list: no bytes. And it has heard of a later charter than the one
+/// that its part is of: the revision of that, 8 bytes. See news.blood.
+pub const FIELD_PART: u16 = 18
+pub const FIELD_HEARD: u16 = 19
 // 3, 9 to 12, 15 and 17 are given out. A HELLO had them for what every node can do now.
 /// The fields of NET_HELLO with what the asking machine says about itself, in UTF-8. See [[Claim]].
 pub const FIELD_NAME: u16 = 4
@@ -484,9 +488,9 @@ pub fn put_net_hello(mut out: std.bytes.Bytes, net: NetId, have: u64, claim: Cla
 /// The start of `text` that fits into `most` bytes.
 priv fn cut(text: str, most: u64) -> view str { if text.len() <= most { text } else { text[0..text.floor_char_boundary(most)] } }
 
-/// Appends a NET_STATUS. Nothing is written for a member: that gets a head.
+/// Appends a NET_STATUS. A member hears it only when nothing has changed for it. Nothing is written for what a node can only say to itself.
 pub fn put_net_status(mut out: std.bytes.Bytes, net: NetId, status: NetState) {
-    let code: u8 = match status { .Pending => 1, .Denied => 2, .Unknown => 3, .Ok | .Outdated | .Over | .Stale => return }
+    let code: u8 = match status { .Ok => 0, .Pending => 1, .Denied => 2, .Unknown => 3, .Outdated | .Over | .Stale => return }
     if !open_message(mut out, MSG_NET_STATUS, 13) { return }
     out.push_bytes(net.octets())
     out.push_byte(code)
@@ -666,6 +670,7 @@ priv fn push_endpoint(mut out: std.bytes.Bytes, e: Endpoint) {
 
 priv fn net_state(code: u8) -> Option<NetState> {
     match code {
+        0 => .Some(.Ok)
         1 => .Some(.Pending)
         2 => .Some(.Denied)
         3 => .Some(.Unknown)

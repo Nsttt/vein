@@ -87,6 +87,7 @@ priv fn over_now(w: Network, now: Now) -> u64 {
 /// Has network `k` work by `c`, which is what the controller has signed, without the members whose time is over. Nobody else gets their addresses.
 priv fn bring_up(mut n: Node, k: u64, move c: NetConfig, now: Now, mut out: Outbox) {
     n.networks[k].reign.hear(c.heir)
+    if c.hides { c.keep_seen(n.addr) }
     n.networks[k].ends = end_list(c)
     let over = over_now(n.networks[k], now)
     n.networks[k].over = over
@@ -122,14 +123,6 @@ priv fn bring_up(mut n: Node, k: u64, move c: NetConfig, now: Now, mut out: Outb
 priv fn tick_over(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     if n.networks[k].ends.is_empty() || over_now(n.networks[k], now) == n.networks[k].over { return }
     if signed_config(n, k) is .Some(c) { bring_up(mut n, k, move c, now, mut out) }
-}
-
-/// What the controller has signed for network `k`, with those whose time is over. After a handover that is the one before, for a moment.
-priv fn signed_config(n: Node, k: u64) -> Option<NetConfig> {
-    let id = n.networks[k].id
-    let key = n.signer(id)?
-    let read = try open_config_of(n.networks[k].signed, .Some(id), key)
-    if move read is .Ok(c) { .Some(move c) } else { .None }
 }
 
 /// For [[tick_over]]: when it has something to do.

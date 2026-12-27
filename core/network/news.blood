@@ -1,0 +1,135 @@
+/// What a member of a network that hides its members does when somebody else than the controller tells it of a newer revision.
+///
+/// Only the controller gives certificates to anybody there. Members pass on the charter with its signature, which all of them may have, and nothing else, so nobody
+/// learns from another member who is on the network. That is enough to go on safely while the controller is away: the charter has the settings, the rules, and the
+/// numbers of the certificates that count no more. Whoever gets it keeps it beside its own part, and works with what is left of that. New members, and those with
+/// new rights, it meets when it reaches the controller again.
+namespace vein
+
+/// The part of a member that knows the charter of a later revision.
+priv struct OwnPart {
+    signed: Vec<u8>
+    signer: Public
+    /// What the member tells the controller that it has: see [[follow]].
+    revision: u64
+}
+
+/// Whether network `w` hides its members, by what is in force here.
+priv fn hides(w: Network) -> bool { !w.config.is_empty() && w.config[0].hides }
+
+/// The last revision that the controller gave us something of.
+priv fn own_revision(w: Network) -> u64 { if w.part.is_empty() { w.revision } else { w.part[0].revision } }
+
+/// The revision that what comes next may build on, or 0 if all of it has to come. A part always comes whole.
+priv fn builds_on(w: Network) -> u64 {
+    if w.head is .None || !w.part.is_empty() || has_only_part(w) { 0 } else { w.revision }
+}
+
+/// Whose certificates in `part` count no more once `news` is there: a charter of a later revision. Nothing that one controller has given out compares with what
+/// another one says, so if they are not the `same` none counts.
+priv fn NetConfig.lost_to(part: NetConfig, news: NetConfig, same: bool) -> Vec<Addr> {
+    let all = !same || part.revision < news.oldest
+    [m.key.addr() for m in part.members if all || (m.number is .Some(x) && news.is_void(x))]
+}
+
+/// The members of `part` with the settings of `news`.
+priv fn NetConfig.with_settings_of(part: NetConfig, news: NetConfig) -> NetConfig {
+    let c = NetConfig { members: part.members.clone(), barred: part.barred.clone(), part_of: part.part_of, void: [], ..news.clone() }
+    // What we have of the members may not fit them, such as an address of the subnet from before. Then the settings have to wait as well.
+    if (try c.check()) is .Err(_) { return part.clone() }
+    c.void = news.void.clone()
+    c
+}
+
+/// What is left of `part`, which belongs to `me`, once `news` is there.
+fn NetConfig.under(part: NetConfig, news: NetConfig, me: Addr, same: bool) -> NetConfig {
+    let lost = part.lost_to(news, same)
+    // If our own certificate counts no more we may have been out for a while, and nobody has kept for us what happened then. Whether we are in now is for the
+    // controller to say. The others go by the same charter, and leave us alone until then.
+    let counts = !lost.contains(me)
+    let left = part.clone()
+    left.members.retain({ m => { let a = m.key.addr(); a == me || (counts && !lost.contains(a)) } })
+    left.with_settings_of(news)
+}
+
+/// Leaves `me` and those that it sees by the rules. The controller has done that for a part, but not for the whole list, and not with rules that came later.
+fn NetConfig.keep_seen(mut c: NetConfig, me: Addr) {
+    let .Some(i) = c.members.find_index({ m => m.key.addr() == me }) else { return }
+    let sieve = c.sieve()
+    let mine = c.sight_of(c.members[i])
+    let seen = [k == i || sieve.sees(mine, c.sight_of(c.members[k])) for k in 0..c.members.len()]
+    let all = std.mem.take(mut c.members)
+    for k in 0..all.len() { if seen[k] { c.members.push(all[k].clone()) } }
+}
+
+/// Takes the charter `c` of a later revision, which has come without any member. False if it is of no use here: whoever has no part yet has to wait for the
+/// controller, and goes on with the list that it had.
+priv fn take_news(mut n: Node, k: u64, move c: NetConfig, head: Option<Head>, signed: [u8], signer: Public, now: Now, mut out: Outbox) -> bool {
+    if c.revision <= n.networks[k].revision { return false }
+    let .Some(part) = own_part(n, k) else { return false }
+    if !part.hides { return false }
+    note_revision(mut n, k, signed, signer, c, now)
+    if n.networks[k].part.is_empty() {
+        n.networks[k].part.push(OwnPart { signed: std.mem.take(mut n.networks[k].signed), signer: n.networks[k].signer ?? signer, revision: n.networks[k].revision })
+    }
+    hold(mut n, k, c.revision, head, signed, signer, now)
+    bring_up(mut n, k, part.under(c, n.addr, n.networks[k].part[0].signer == signer), now, mut out)
+    sort_offers(mut n, k, now.mono)
+    true
+}
+
+/// What the controller gave to us: our part, or the whole list.
+priv fn own_part(n: Node, k: u64) -> Option<NetConfig> {
+    let w = n.networks[k]
+    let read = if w.part.is_empty() { try open_config_of(w.signed, .Some(w.id), w.signer?) } else { try open_config_of(w.part[0].signed, .Some(w.id), w.part[0].signer) }
+    if move read is .Ok(c) { .Some(move c) } else { .None }
+}
+
+/// The later charter that is in force for network `k` beside our own part, and whether both are of one controller.
+priv fn news_in_force(n: Node, k: u64) -> Option<(NetConfig, bool)> {
+    let w = n.networks[k]
+    let read = try open_config_of(w.signed, .Some(w.id), w.signer?)
+    if move read is .Ok(c) { .Some((move c, w.signer == .Some(w.part[0].signer))) } else { .None }
+}
+
+/// What the controller has signed for network `k`, as far as we know it, with those whose time is over. After a handover that is the one before, for a moment.
+priv fn signed_config(n: Node, k: u64) -> Option<NetConfig> {
+    let part = own_part(n, k)?
+    if n.networks[k].part.is_empty() { return .Some(move part) }
+    let (news, same) = news_in_force(n, k)?
+    .Some(part.under(news, n.addr, same))
+}
+
+/// Everybody whom we know to be on network `k`, for taking it over, and whose certificates among them count no more. Each of those was put out or has got other
+/// rights since then, and which of the two is nothing that we could know. If our own is among them that says nothing about the others: whoever holds the
+/// handover key wants us to go on with what we have.
+priv fn list_to_go_on_with(n: Node, k: u64) -> Option<(NetConfig, Vec<Addr>)> {
+    let part = own_part(n, k)?
+    if n.networks[k].part.is_empty() { return .Some((move part, [])) }
+    let (news, same) = news_in_force(n, k)?
+    .Some((part.with_settings_of(news), part.lost_to(news, same)))
+}
+
+/// Whether all that we have of network `id` is our own part of its list, so that we could not take it over.
+pub fn Node.has_only_part(n: Node, id: NetId) -> bool { network_at(n, id) is .Some(k) && has_only_part(n.networks[k]) }
+
+priv fn has_only_part(w: Network) -> bool { hides(w) && w.config[0].part_of is .Some(_) }
+
+/// What we say about our list in a NET_HELLO: that it is only our part, and which later charter we have heard of from others.
+priv fn list_fields(w: Network) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    if has_only_part(w) { push_field_head(mut out, FIELD_PART, 0) }
+    if w.revision > own_revision(w) {
+        push_field_head(mut out, FIELD_HEARD, 8)
+        out.push_u64_be(w.revision)
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Our own part of network `id` and who signed it, to save, while [[Node.config_blob]] is a later charter without members. After a restart
+/// [[Node.restore]] gets this one first.
+pub fn Node.part_blob(n: Node, id: NetId) -> Option<(Vec<u8>, Public)> {
+    let .Some(k) = network_at(n, id) else { return .None }
+    if n.networks[k].part.is_empty() { return .None }
+    .Some((n.networks[k].part[0].signed.clone(), n.networks[k].part[0].signer))
+}

@@ -45,6 +45,11 @@ priv fn runs_out(w: Network, wall: u64) -> bool {
     end != std.u64.MAX && wall.saturating_add(w.config[0].limit.to_u64() * LIMIT_HOUR / 2) > end
 }
 
+/// Whether the date in force on `w` is old enough to ask for a later one, which is there ten times in each limit.
+priv fn wants_date(w: Network, wall: u64) -> bool {
+    !w.config.is_empty() && w.config[0].limit != 0 && date_of(w, wall).saturating_add(w.config[0].limit.to_u64() * LIMIT_HOUR / DATES_IN_LIMIT) <= wall
+}
+
 /// Turns networks off when their time is up, and on again.
 priv fn tick_limit(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     if n.networks[k].config.is_empty() || n.networks[k].controller == n.addr { return }
@@ -90,18 +95,18 @@ priv fn seek_date(mut n: Node, k: u64, head: Head, signed: [u8], giver: u32, now
         if f.head.revision > head.revision && giver != NONE { return }
     }
     if giver == NONE { n.networks[k].asked = now.mono }
-    start_fetch(mut n, k, head, signed, n.networks[k].revision, giver, now, mut out)
+    start_fetch(mut n, k, head, signed, builds_on(n.networks[k]), giver, now, mut out)
 }
 
 /// The config in force has come with a later date, and both signatures are good. It takes the place of ours, and whoever asked us hears of it.
 priv fn take_date(mut n: Node, k: u64, head: Head, signed: [u8], now: Now, mut out: Outbox) {
     if !is_later(n.networks[k], head, now.wall) { return }
-    n.networks[k].signed = signed.to_vec()
+    // Nothing else differs, and where members are hidden it may have come without them.
+    for b in 0..HEAD_LEN + LASTING_LEN { n.networks[k].signed[b] = signed[b] }
     n.networks[k].head = .Some(head)
     n.networks[k].heard_at = now.wall
     n.networks[k].gossip.holders.clear()
-    let revision = head.revision
-    n.networks[k].gossip.past.transfers.retain({ t => t.to != revision })
+    n.networks[k].gossip.past.drop_to(head.revision)
     out.events.push(Event.Dated(n.networks[k].id))
     tick_limit(mut n, k, now, mut out)
     for i in n.networks[k].gossip.askers.clone() { if may_pass(n, i, now.mono) && is_mate(n, k, i) { send_news(mut n, k, i, .None, now, mut out) } }
@@ -154,8 +159,7 @@ fn Hosted.redate(mut h: Hosted, by: Identity, wall: u64) {
     out.push_bytes(lasting)
     for b in 0..HEAD_LEN + LASTING_LEN { h.signed[b] = out.view_of()[b] }
     // What we have cut for somebody has the signature of before.
-    let revision = h.revision
-    h.past.transfers.retain({ t => t.to != revision })
+    h.past.drop_to(h.revision)
 }
 
 /// Members hear the new date when they next ask, which is within a minute.

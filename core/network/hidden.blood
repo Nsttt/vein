@@ -1,0 +1,350 @@
+/// Networks that hide their members from each other: what a head stands for there, and how each member gets its part of the list.
+///
+/// On other networks a head has the hash of all certificates, so whoever wants to check it needs all of them. Here it has the root of a tree of hashes
+/// instead, with a leaf for each member. The leaf stands for the certificates that this one gets: its own, and those of all that it sees (sight.blood). With them
+/// comes the way from the leaf to the root, which proves that the controller meant exactly these for exactly this member. One more leaf stands for the whole
+/// list. The controller has that one, and whoever may take over from it.
+///
+///     proof = kind u8 | addr[10] | salt[16] | depth u8 | sides u32be | hash[32] for each step
+///     leaf  = H(0 | kind | addr | salt | own[32] | list[32])
+///     node  = H(1 | left[32] | right[32])
+///
+/// `own` is the hash of the certificate of the member `addr`, and `list` the hash of the hashes of the certificates of those that it sees, by address. Bit k of
+/// `sides` says that the hash of step k is on the left. The salt is new in each revision, so nobody can try out what the leaves of others stand for, or see
+/// that one has changed. docs/CERTIFICATES.md has the reasons.
+namespace vein
+
+/// What comes with the certificates in a proof. No certificates at all: only the charter counts, and that is the same for everybody.
+priv const PROOF_NONE: u8 = 0
+/// The whole list. `addr` and `own` are zeros.
+priv const PROOF_ALL: u8 = 1
+/// The part of a member that sees others of its kind, so the list has itself as well. And of one that does not, where it stands beside the list.
+priv const PROOF_AMONG: u8 = 2
+priv const PROOF_BESIDE: u8 = 3
+
+/// Bytes of a proof before the steps, and the most steps: enough for more members than there can be.
+priv const PROOF_START: u64 = 32
+priv const MAX_DEPTH: u64 = 32
+pub const MAX_PROOF_LEN: u64 = PROOF_START + 32 * MAX_DEPTH
+/// How many numbers of certificates that count no more a charter can have.
+pub const MAX_VOID: u64 = 1024
+
+/// Whether `b` has the form of a proof. This says nothing about what it proves.
+priv fn is_proof(b: [u8]) -> bool {
+    if b.is_empty() || b[0] > PROOF_BESIDE { return false }
+    if b[0] == PROOF_NONE { return b.len() == 1 }
+    if b.len() < PROOF_START { return false }
+    let depth = b[27].to_u64()
+    depth <= MAX_DEPTH && b.len() == PROOF_START + 32 * depth && (depth == 32 || std.bytes.load_u32_be(b, 28) >> depth.to_u32() == 0)
+}
+
+priv fn hash_leaf(kind: u8, addr: Addr, salt: [u8; 16], own: [u8; 32], list: [u8; 32]) -> [u8; 32] {
+    let b = std.bytes.Bytes.with_capacity(92)
+    b.push_byte(0)
+    b.push_byte(kind)
+    b.push_bytes(addr.b)
+    b.push_bytes(salt)
+    b.push_bytes(own)
+    b.push_bytes(list)
+    std.crypto.blake2s_256(b)
+}
+
+priv fn hash_node(left: [u8; 32], right: [u8; 32]) -> [u8; 32] {
+    let b = std.bytes.Bytes.with_capacity(65)
+    b.push_byte(1)
+    b.push_bytes(left)
+    b.push_bytes(right)
+    std.crypto.blake2s_256(b)
+}
+
+/// Checks the proof in `pieces` against `head`, and says in `c` whose part this is. It fails unless the entries are exactly those that the controller meant.
+priv fn read_proof(mut c: NetConfig, head: Head, pieces: [u8], p: Pieces) fails { BadInput } {
+    let b = pieces[p.proof.from..p.proof.to]
+    if b.is_empty() || head.members != 0 { fail .Value }
+    let nobody = Addr { b: [0; 10] }
+    c.part_of = .Some(nobody)
+    if b[0] == PROOF_NONE { if p.entries.is_empty() { return } else { fail .Value } }
+    let addr = nobody
+    std.slice.copy_from(mut addr.b, b[1..11])
+    let salt: [u8; 16] = [0; 16]
+    std.slice.copy_from(mut salt, b[11..27])
+    if (b[0] == PROOF_ALL) != (addr == nobody) { fail .Value }
+    let own: [u8; 32] = [0; 32]
+    let is_there = b[0] == PROOF_ALL
+    let list = std.bytes.Bytes.with_capacity(32 * p.entries.len())
+    for e in p.entries {
+        let hash = std.crypto.blake2s_256(pieces[e.from..e.to])
+        if e.addr == addr {
+            own = hash
+            is_there = true
+            if b[0] == PROOF_BESIDE { continue }
+        }
+        list.push_bytes(hash)
+    }
+    if !is_there { fail .Value }
+    let at = hash_leaf(b[0], addr, salt, own, std.crypto.blake2s_256(list))
+    let sides = std.bytes.load_u32_be(b, 28)
+    for k in 0..b[27].to_u64() {
+        let other: [u8; 32] = [0; 32]
+        std.slice.copy_from(mut other, b[PROOF_START + 32 * k..PROOF_START + 32 * k + 32])
+        at = if (sides >> k.to_u32()) & 1 == 1 { hash_node(other, at) } else { hash_node(at, other) }
+    }
+    if at != head.list { fail .Value }
+    if b[0] == PROOF_ALL { c.part_of = .None } else { c.part_of = .Some(addr) }
+}
+
+/// Whether the numbers of a config are as they should be: each member of a network that hides them has one that counts, and nobody else has any.
+priv fn numbers_ok(c: NetConfig) -> bool {
+    if !c.hides { return c.void.is_empty() && c.oldest == 0 && !c.members.any({ m => m.number is .Some(_) || m.whole }) }
+    if c.void.len() > MAX_VOID || c.oldest > c.revision { return false }
+    for i in 1..c.void.len() { if !(std.bytes.cmp(c.void[i - 1], c.void[i]) is .Less) { return false } }
+    !c.members.any({ m => if m.number is .Some(x) { c.is_void(x) } else { true } })
+}
+
+/// The ranges that are this network's own: every address in there that a machine has is one that the controller gave to it, or that is behind a bridge or a
+/// route.
+pub fn NetConfig.own_ranges(c: NetConfig) -> [Cidr; 2] {
+    // Without an IPv4 subnet only what nobody has.
+    [if c.v4_net == 0 { Cidr { ip: mapped_v4(0), prefix: 128 } } else { v4_subnet(c.v4_net, c.v4_prefix) }, v6_subnet(c.id)]
+}
+
+/// Whether a head is of a network that hides its members. It does not say how many they are, and of any other network nobody who has a head is alone on it.
+fn Head.hides(h: Head) -> bool { h.members == 0 }
+
+/// Whether this is only what everybody may know: the charter, without any member.
+fn NetConfig.is_news(c: NetConfig) -> bool { c.part_of == .Some(Addr { b: [0; 10] }) }
+
+/// Whether the certificate with number `x` counts no more.
+pub fn NetConfig.is_void(c: NetConfig, x: [u8; 16]) -> bool {
+    let from: u64 = 0
+    let to = c.void.len()
+    while from < to {
+        let mid = (from + to) / 2
+        match std.bytes.cmp(c.void[mid], x) {
+            .Less => from = mid + 1,
+            .Greater => to = mid,
+            .Equal => return true,
+        }
+    }
+    false
+}
+
+// ---- The controller ----
+
+/// The part of one member, as far as the head stands for it.
+priv struct Share {
+    addr: Addr
+    /// Those who see the same others: see [[Shares.view]].
+    class: u32
+    salt: [u8; 16]
+    own: [u8; 32]
+    list: [u8; 32]
+    /// Its leaf.
+    leaf: KeyBytes
+}
+
+/// What a controller knows about the parts of all members in one revision.
+pub struct Shares {
+    /// By address, for all who are on the network.
+    priv rows: Vec<Share>
+    /// Whether the members of one class see those of another one: `classes` rows of as many.
+    priv view: Vec<bool>
+    priv classes: u64
+    /// The whole list: its salt and its leaf.
+    priv salt: [u8; 16]
+    priv leaf: KeyBytes
+    /// From the leaves to the root. The leaves are sorted, so the place of one says nothing about its member.
+    priv tree: Vec<Vec<KeyBytes>>
+}
+
+/// Random bytes for the leaf of `who` in this revision, or for that of the whole list. Nobody else can make them up, and the controller need not keep them.
+priv fn salt_for(secret: [u8; 32], c: NetConfig, who: Addr) -> [u8; 16] {
+    let b = std.bytes.Bytes.with_capacity(64)
+    b.push_bytes(secret)
+    b.push_bytes(c.id.octets())
+    b.push_u64_be(c.revision)
+    b.push_bytes(who.b)
+    let out: [u8; 16] = [0; 16]
+    std.slice.copy_from(mut out, std.crypto.blake2s_256(b)[0..16])
+    out
+}
+
+/// Works out the parts. `order` has the places of the members in `c`, by address, `each` the hash of the certificate of each of them, and `all` the hash of those.
+fn Shares.new(c: NetConfig, order: Vec<u64>, each: Vec<[u8; 32]>, all: [u8; 32], by: Identity) -> Shares {
+    let secret = by.secret_of(b"hidden members")
+    defer std.mem.volatile_zero(mut secret)
+    let nobody = Addr { b: [0; 10] }
+    let s = Shares { rows: Vec.with_capacity(order.len()), view: [], classes: 0, salt: salt_for(secret, c, nobody), leaf: KeyBytes { b: [0; 32] }, tree: [] }
+    // Whoever sees the same shares the work. With ten thousand machines there are a few kinds of them, and not ten thousand.
+    let kinds: Vec<Sight> = [c.sight_of(c.members[i]) for i in order]
+    let known = kinds.clone()
+    known.sort()
+    known.dedup()
+    let sieve = c.sieve()
+    s.classes = known.len()
+    for a in known { for b in known { s.view.push(sieve.sees(a, b)) } }
+    let class_of: Vec<u64> = [place_of_sight(known, k) for k in kinds]
+    let lists: Vec<[u8; 32]> = Vec.with_capacity(known.len())
+    let list = std.bytes.Bytes.with_capacity(32 * order.len())
+    for k in 0..known.len() {
+        list.clear()
+        for j in 0..order.len() { if s.view[k * known.len() + class_of[j]] { list.push_bytes(each[j]) } }
+        lists.push(std.crypto.blake2s_256(list))
+    }
+    let leaves: Vec<KeyBytes> = Vec.with_capacity(order.len() + 1)
+    for j in 0..order.len() {
+        let addr = c.members[order[j]].key.addr()
+        let k = class_of[j]
+        let salt = salt_for(secret, c, addr)
+        let leaf = KeyBytes { b: hash_leaf(if s.view[k * known.len() + k] { PROOF_AMONG } else { PROOF_BESIDE }, addr, salt, each[j], lists[k]) }
+        leaves.push(leaf)
+        s.rows.push(Share { addr, class: k.to_u32(), salt, own: each[j], list: lists[k], leaf })
+    }
+    s.leaf = KeyBytes { b: hash_leaf(PROOF_ALL, nobody, s.salt, [0; 32], all) }
+    leaves.push(s.leaf)
+    leaves.sort()
+    s.tree.push(move leaves)
+    while s.tree[s.tree.len() - 1].len() > 1 {
+        let low = s.tree.len() - 1
+        let next: Vec<KeyBytes> = Vec.with_capacity(s.tree[low].len() / 2 + 1)
+        let i: u64 = 0
+        while i + 1 < s.tree[low].len() {
+            next.push(KeyBytes { b: hash_node(s.tree[low][i].b, s.tree[low][i + 1].b) })
+            i += 2
+        }
+        // One without a neighbour goes up as it is.
+        if i < s.tree[low].len() { next.push(s.tree[low][i]) }
+        s.tree.push(move next)
+    }
+    s
+}
+
+/// The parts of the signed config `signed`, which `c` was read from: it has all members.
+fn Shares.of(c: NetConfig, signed: [u8], by: Identity) -> Option<Shares> {
+    if signed.len() <= HEAD_LEN || c.part_of is .Some(_) || !c.barred.is_empty() { return .None }
+    let held = signed[HEAD_LEN..]
+    let p = read_pieces(held)?
+    if p.entries.len() != c.members.len() { return .None }
+    let each = [std.crypto.blake2s_256(held[e.from..e.to]) for e in p.entries]
+    .Some(Shares.new(c, [i for i in 0..c.members.len()], each, list_hash(held, p), by))
+}
+
+/// The first place in sorted `list` that is not before `x`, which is in there.
+priv fn place_of_sight(list: Vec<Sight>, x: Sight) -> u64 {
+    let from: u64 = 0
+    let to = list.len()
+    while from < to {
+        let mid = (from + to) / 2
+        if list[mid] < x { from = mid + 1 } else { to = mid }
+    }
+    from
+}
+
+/// What the head stands for.
+fn Shares.root(s: Shares) -> [u8; 32] { s.tree[s.tree.len() - 1][0].b }
+
+/// The proof for the leaf `leaf`.
+priv fn Shares.proof(s: Shares, kind: u8, addr: Addr, salt: [u8; 16], leaf: KeyBytes) -> Vec<u8> {
+    let from: u64 = 0
+    let to = s.tree[0].len()
+    while from < to {
+        let mid = (from + to) / 2
+        if s.tree[0][mid] < leaf { from = mid + 1 } else { to = mid }
+    }
+    let steps = std.bytes.Bytes.with_capacity(32 * s.tree.len())
+    let sides: u32 = 0
+    let depth: u8 = 0
+    let at = from
+    for low in 0..s.tree.len() - 1 {
+        let other = at ^ 1
+        if other < s.tree[low].len() {
+            if other < at { sides |= 1u32 << depth.to_u32() }
+            steps.push_bytes(s.tree[low][other].b)
+            depth += 1
+        }
+        at /= 2
+    }
+    let out = std.bytes.Bytes.with_capacity(PROOF_START + steps.len())
+    out.push_byte(kind)
+    out.push_bytes(addr.b)
+    out.push_bytes(salt)
+    out.push_byte(depth)
+    out.push_u32_be(sides)
+    out.push_bytes(steps)
+    out.into_vec()
+}
+
+fn Shares.proof_of_all(s: Shares) -> Vec<u8> { s.proof(PROOF_ALL, Addr { b: [0; 10] }, s.salt, s.leaf) }
+
+priv fn Shares.find(s: Shares, who: Addr) -> Option<u64> {
+    let from: u64 = 0
+    let to = s.rows.len()
+    while from < to {
+        let mid = (from + to) / 2
+        match std.bytes.cmp(s.rows[mid].addr.b, who.b) {
+            .Less => from = mid + 1,
+            .Greater => to = mid,
+            .Equal => return .Some(mid),
+        }
+    }
+    .None
+}
+
+/// Whether the members at places `a` and `b` see each other.
+priv fn Shares.sees(s: Shares, a: u64, b: u64) -> bool { s.view[s.rows[a].class.to_u64() * s.classes + s.rows[b].class.to_u64()] }
+
+/// Whose class it is, or nothing for somebody who is not on the network.
+fn Shares.class_of(s: Shares, who: Addr) -> Option<u64> { if s.find(who) is .Some(i) { .Some(s.rows[i].class.to_u64()) } else { .None } }
+
+/// For each class the least of the numbers in `list` that belong to members whom those of the class see, or 0 where there is none.
+fn Shares.least_for_each(s: Shares, list: Vec<(Addr, u64)>) -> Vec<u64> {
+    let own: Vec<u64> = Vec.filled(s.classes, std.u64.MAX)
+    for x in list { if s.class_of(x.0) is .Some(k) { own[k] = std.num.min(own[k], x.1) } }
+    let out: Vec<u64> = []
+    for k in 0..s.classes {
+        let least = std.u64.MAX
+        for j in 0..s.classes { if s.view[k * s.classes + j] { least = std.num.min(least, own[j]) } }
+        out.push(if least == std.u64.MAX { 0 } else { least })
+    }
+    out
+}
+
+/// The addresses of those that `who` sees, without itself.
+pub fn Shares.seen_by(s: Shares, who: Addr) -> Vec<Addr> {
+    let .Some(i) = s.find(who) else { return [] }
+    [s.rows[j].addr for j in 0..s.rows.len() if j != i && s.sees(i, j)]
+}
+
+/// Whether `who` gets the same certificates in `s` as in `before`. The charter is another matter.
+fn Shares.is_same_for(s: Shares, before: Shares, who: Addr) -> bool {
+    let .Some(i) = s.find(who) else { return before.find(who) is .None }
+    let .Some(k) = before.find(who) else { return false }
+    s.rows[i].own == before.rows[k].own && s.rows[i].list == before.rows[k].list
+}
+
+/// The pieces for `who`, made from the signed config that `s` is of: all of its part. Nothing if it is not on the network.
+fn Shares.part(s: Shares, signed: [u8], who: Addr) -> Option<Vec<u8>> {
+    let i = s.find(who)?
+    let held = signed[HEAD_LEN..]
+    let p = read_pieces(held)?
+    if p.entries.len() != s.rows.len() { return .None }
+    let out = std.bytes.Bytes.with_capacity(LASTING_LEN + 8192)
+    // The signature and the charter are the same for all.
+    out.push_bytes(held[..p.charter.to])
+    let seen = [j for j in 0..s.rows.len() if j == i || s.sees(i, j)]
+    out.push_u16_be(seen.len().to_u16())
+    for j in seen { push_entry(mut out, held, p.entries[j]) }
+    let row = s.rows[i]
+    out.push_bytes(s.proof(if s.sees(i, i) { PROOF_AMONG } else { PROOF_BESIDE }, who, row.salt, row.leaf))
+    .Some(out.into_vec())
+}
+
+/// What everybody may have of the signed config `signed`: the signature and the charter, without any member.
+pub fn news_of(signed: [u8]) -> Option<Vec<u8>> {
+    if signed.len() <= HEAD_LEN { return .None }
+    let held = signed[HEAD_LEN..]
+    let charter = charter_in(held)?
+    let out = held[..charter.to].to_vec()
+    for b in [0u8, 0, PROOF_NONE] { out.push(b) }
+    .Some(out)
+}

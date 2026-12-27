@@ -441,6 +441,7 @@ pub fn World.reboot(mut w: World, host: u32) {
     for n in w.hosts[i].node.network_infos() {
         joined.push((n.id, w.hosts[i].node.config_blob(n.id) ?? [], w.hosts[i].node.signer(n.id), w.hosts[i].node.reign(n.id) ?? vein.Reign {}, w.hosts[i].node.heard_at(n.id)))
     }
+    let parts = [w.hosts[i].node.part_blob(j.0) for j in joined]
     let hosted = std.mem.take(mut w.hosts[i].node.hosted)
     let handed = std.mem.take(mut w.hosts[i].node.handed)
     let places = w.hosts[i].node.remembered()
@@ -465,9 +466,11 @@ pub fn World.reboot(mut w: World, host: u32) {
     let hearts = w.hosts[i].hearts.clone()
     for r in hearts { w.introduce(host, r) }
     w.with_node(host) { mut n, now, mut out =>
-        for j in joined {
+        for k in 0..joined.len() {
+            let j = joined[k]
             let _ = n.join(j.0)
             n.resume(j.0, j.3.clone())
+            if parts[k] is .Some((part, by)) { let _ = n.restore(part, by, now, mut out) }
             if j.2 is .Some(key) && !j.1.is_empty() { let _ = n.restore(j.1, key, now, mut out) }
             n.recall(j.0, j.4, now, mut out)
         }

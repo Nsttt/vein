@@ -173,6 +173,10 @@ pub struct Switch {
     priv theirs: Vec<Shelf> = []
     /// Whether this machine is in the IPv4 range of the network.
     priv v4_used: bool = false
+    /// Whether there may be members that we do not know of, and the routes into the ranges of the network, with the member that each leads to.
+    priv hides: bool = false
+    priv own: [vein.Cidr; 2] = [vein.Cidr { ip: [0; 16], prefix: 128 }; 2]
+    priv led: Vec<(vein.Cidr, u32)> = []
 }
 
 /// A switch that drops everything until `configure` gives it a member list.
@@ -244,6 +248,15 @@ pub fn Switch.configure(mut s: Switch, c: vein.NetConfig, now: u64) {
     s.v4s.sort()
     s.v6s.sort()
     s.names = vein.NameBook.of(c)
+    s.hides = c.hides
+    s.led.clear()
+    if c.hides {
+        s.own = c.own_ranges()
+        for r in c.routes {
+            let .Some(via) = r.via else { continue }
+            if s.owner_of(via) is .Some(m) && m != BARRED { s.led.push((r.target, m)) }
+        }
+    }
     s.settle_answers(c, moved, now)
     if s.bridges == 0 { return }
     s.stations.reserve(MAX_STATIONS)
@@ -393,11 +406,11 @@ priv fn speaks_for_other(s: Switch, from: u32, frame: [u8]) -> bool {
     let have = frame.len - at
     if kind == ARP {
         // Ethernet and IPv4 address lengths. Nobody reads ARP with others.
-        return have >= 28 && std.bytes.load_u16_be(frame, at + 4) == 0x0604 && is_others(s.v4s, from, 0, std.bytes.load_u32_be(frame, at + 14).to_u64())
+        return have >= 28 && std.bytes.load_u16_be(frame, at + 4) == 0x0604 && s.is_others(false, from, 0, std.bytes.load_u32_be(frame, at + 14).to_u64())
     }
-    if kind == IPV4 { return have >= 20 && is_others(s.v4s, from, 0, std.bytes.load_u32_be(frame, at + 12).to_u64()) }
+    if kind == IPV4 { return have >= 20 && s.is_others(false, from, 0, std.bytes.load_u32_be(frame, at + 12).to_u64()) }
     if kind != IPV6 || have < 40 { return false }
-    if is_others(s.v6s, from, std.bytes.load_u64_be(frame, at + 8), std.bytes.load_u64_be(frame, at + 16)) { return true }
+    if s.is_others(true, from, std.bytes.load_u64_be(frame, at + 8), std.bytes.load_u64_be(frame, at + 16)) { return true }
     // A receiver refuses a packet that claims to be longer than it is.
     let end = at + 40 + std.bytes.load_u16_be(frame, at + 4).to_u64()
     if end > frame.len { return false }
@@ -406,7 +419,7 @@ priv fn speaks_for_other(s: Switch, from: u32, frame: [u8]) -> bool {
     if next != ICMP6 || offset != 0 { return false }
     if body == end { return true }
     if frame[body] != 136 { return false }
-    end - body < 24 || is_others(s.v6s, from, std.bytes.load_u64_be(frame, body + 8), std.bytes.load_u64_be(frame, body + 16))
+    end - body < 24 || s.is_others(true, from, std.bytes.load_u64_be(frame, body + 8), std.bytes.load_u64_be(frame, body + 16))
 }
 
 /// Whether a frame claims to come from the name server. That is this node itself, so not even a bridge may.
@@ -415,9 +428,23 @@ priv fn speaks_for_server(s: Switch, frame: [u8]) -> bool {
     kind == IPV6 && frame.len - at >= 40 && std.bytes.load_u64_be(frame, at + 16) == s.server.1 && std.bytes.load_u64_be(frame, at + 8) == s.server.0
 }
 
-priv fn is_others(rows: Vec<Row>, from: u32, hi: u64, lo: u64) -> bool {
-    let owner = find(rows, hi, lo)
-    owner is .Some(o) && o != from
+/// Whether an IPv6 address, or an IPv4 address in `lo`, is not for member `from` to use. That is so if the controller gave it to another one. If members are
+/// hidden, it is so for all of the ranges of the network but the routes into them that lead to `from`: who has an address there that we do not know is
+/// somebody we may not see.
+priv fn Switch.is_others(s: Switch, six: bool, from: u32, hi: u64, lo: u64) -> bool {
+    let owner = if six { find(s.v6s, hi, lo) } else { find(s.v4s, hi, lo) }
+    if owner is .Some(o) { return o != from }
+    if !s.hides { return false }
+    let ip: [u8; 16] = [0; 16]
+    std.bytes.store_u64_be_slice(mut ip, 0, hi)
+    std.bytes.store_u64_be_slice(mut ip, 8, if six { lo } else { 0xffff_0000_0000 | lo })
+    (s.own[0].contains(ip) || s.own[1].contains(ip)) && !s.led.any({ r => r.1 == from && r.0.contains(ip) })
+}
+
+/// Who has this address, as in [[Row]].
+priv fn Switch.owner_of(s: Switch, ip: [u8; 16]) -> Option<u32> {
+    let (hi, lo) = (std.bytes.load_u64_be(ip, 0), std.bytes.load_u64_be(ip, 8))
+    if hi == 0 && lo >> 32 == 0xffff { find(s.v4s, 0, lo & 0xffff_ffff) } else { find(s.v6s, hi, lo) }
 }
 
 // ---- Learned MACs ----

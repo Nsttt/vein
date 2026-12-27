@@ -25,6 +25,8 @@ pub struct Change {
 
 pub struct Ledger {
     priv transfers: Vec<Transfer> = []
+    /// Parts of single members, on a network that hides them from each other: see hiding.blood.
+    priv parts: Vec<Transfer> = []
     /// Every change since revision `known_from`, in order. 0: we do not know what led to the revision we have.
     priv changed: Vec<Change> = []
     priv known_from: u64 = 0
@@ -46,6 +48,8 @@ struct Wish {
 
 /// Transfers a controller keeps for each network.
 priv const MAX_TRANSFERS: u64 = 16
+/// Parts of members that it keeps for each network. When the rules change all want theirs at once, and one that had to go is made again.
+priv const MAX_PARTS: u64 = 64
 /// Whoever has not asked for this long is not halfway through a transfer any more.
 priv const TRANSFER_IDLE: u64 = 60 * SECOND
 /// Changes remembered per network. Whoever was away for more than these fetches everything.
@@ -88,6 +92,39 @@ fn Ledger.put_part(mut g: Ledger, id: NetId, signed: [u8], revision: u64, w: Wis
     if g.transfers[t].owner != w.who { g.transfers[t].shared = true }
     put_net_part(mut out, id, if g.transfers[t].from == 0 { 0 } else { w.from }, w.to, size.to_u32(), chunk, g.transfers[t].bytes.view_of()[start..std.num.min(start + unit, size)])
     true
+}
+
+priv fn Ledger.part_at(g: Ledger, who: Addr, to: u64) -> Option<u64> { g.parts.find_index({ t => t.owner == who && t.to == to }) }
+
+/// Whether the part of `who` in revision `to` is here.
+fn Ledger.has_part(g: Ledger, who: Addr, to: u64) -> bool { g.part_at(who, to) is .Some(_) }
+
+/// Keeps the part of `who` in revision `to` for as long as it asks for it.
+fn Ledger.keep_part(mut g: Ledger, who: Addr, to: u64, move bytes: Vec<u8>, now: u64) {
+    g.parts.retain({ t => t.asked + TRANSFER_IDLE > now })
+    while g.parts.len() >= MAX_PARTS {
+        let oldest: u64 = 0
+        for i in 1..g.parts.len() { if g.parts[i].asked < g.parts[oldest].asked { oldest = i } }
+        let _ = try g.parts.swap_remove(oldest)
+    }
+    g.parts.push(Transfer { from: 0, last: 0, to, bytes, owner: who, asked: now })
+}
+
+/// Appends chunk `chunk` of that part. It builds on nothing that the member has.
+fn Ledger.put_own(mut g: Ledger, id: NetId, who: Addr, to: u64, chunk: u16, now: u64, mut out: std.bytes.Bytes) -> bool {
+    let .Some(t) = g.part_at(who, to) else { return false }
+    g.parts[t].asked = now
+    let size = g.parts[t].bytes.len()
+    let (unit, start) = chunk_span(chunk)
+    if start >= size { return false }
+    put_net_part(mut out, id, 0, to, size.to_u32(), chunk, g.parts[t].bytes.view_of()[start..std.num.min(start + unit, size)])
+    true
+}
+
+/// Forgets what was cut of revision `to`.
+fn Ledger.drop_to(mut g: Ledger, to: u64) {
+    g.transfers.retain({ t => t.to != to })
+    g.parts.retain({ t => t.to != to })
 }
 
 /// Where in `g.transfers` the way from `from` to `to` is. Only one to the present revision can still be made.

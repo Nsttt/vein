@@ -141,6 +141,7 @@ pub fn setting_changes(a: vein.Hosted, b: vein.Hosted) -> Vec<ChangeRow> {
     note(mut out, "broadcast", on_word(a.broadcast), on_word(b.broadcast))
     note(mut out, "links", on_word(a.ask_links), on_word(b.ask_links))
     note(mut out, "limit", limit_text(a.limit.to_u64()), limit_text(b.limit.to_u64()))
+    note(mut out, "hides", on_word(a.hides), on_word(b.hides))
     note(mut out, "handoverKey", heir_line(a), heir_line(b))
     note(mut out, "dns", dns_line(a.id, a.dns), dns_line(b.id, b.dns))
     note_lines(mut out, "routes", [route_line(r) for r in a.routes], [route_line(r) for r in b.routes])
@@ -162,11 +163,12 @@ priv struct Standing {
     until: u64 = 0
     v4: u32 = 0
     groups: str = ""
+    whole: bool = false
 }
 
 priv fn standing_of(h: vein.Hosted, who: vein.Addr) -> Standing {
-    for a in h.applicants { if a.addr == who { return Standing { place: if a.authorized { "in" } else { "out" }, ignored: a.ignored, name: a.name.clone(), description: a.description.clone(), owner: a.owner.clone(), until: a.until, bridge: a.bridge, v4: a.v4, groups: std.text.join(names_of(h, a.groups), ", ") } } }
-    for e in h.expected { if e.addr == who { return Standing { place: "expected", name: e.name.clone(), description: e.description.clone(), owner: e.owner.clone(), until: e.until, bridge: e.bridge, v4: e.v4, groups: std.text.join(names_of(h, e.groups), ", ") } } }
+    for a in h.applicants { if a.addr == who { return Standing { place: if a.authorized { "in" } else { "out" }, ignored: a.ignored, name: a.name.clone(), description: a.description.clone(), owner: a.owner.clone(), until: a.until, bridge: a.bridge, v4: a.v4, groups: std.text.join(names_of(h, a.groups), ", "), whole: a.whole } } }
+    for e in h.expected { if e.addr == who { return Standing { place: "expected", name: e.name.clone(), description: e.description.clone(), owner: e.owner.clone(), until: e.until, bridge: e.bridge, v4: e.v4, groups: std.text.join(names_of(h, e.groups), ", "), whole: e.whole } } }
     Standing {}
 }
 
@@ -192,6 +194,7 @@ pub fn member_changes(a: vein.Hosted, b: vein.Hosted, who: vein.Addr) -> Vec<Cha
         note(mut out, "until", date_text(was.until * 1000), date_text(now.until * 1000))
         note(mut out, "bridge", on_word(was.bridge), on_word(now.bridge))
         note(mut out, "groups", was.groups, now.groups)
+        note(mut out, "whole", on_word(was.whole), on_word(now.whole))
     }
     let name = if now.place.is_empty() { was.name.clone() } else { now.name.clone() }
     for i in 0..out.len() { out[i].member = who.text(); out[i].member_name = name.clone() }
@@ -283,6 +286,8 @@ pub fn change_text(r: ChangeRow) -> str {
         "mtu" => "MTU ${from_to(r)}"
         "broadcast" => if r.now == "on" { "Let broadcasts pass" } else { "Stopped broadcasts" }
         "limit" => if r.now == "never" { "Members no longer stop when they hear nothing from the network" } else { "Members stop when they have heard nothing from the network for ${r.now}" }
+        "hides" => if r.now == "on" { "Hid members from those that they may not talk to" } else { "Stopped hiding members from each other" }
+        "whole" => if r.now == "on" { "Gave $who the whole list of members, so that it can take over" } else { "$who has only its own part of the list of members again" }
         "links" => if r.now == "on" { "Had members say how they reach each other" } else { "Stopped asking members how they reach each other" }
         "handoverKey" => "Named the handover key ${r.now}"
         "tookOver" => if r.was.is_empty() { "Took the network over" } else { "Took the network over from ${r.was}" }
