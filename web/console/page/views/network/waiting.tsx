@@ -124,7 +124,7 @@ export function WaitingPart({ n, list }: { n: Network; list: Member[] }) {
       )
     );
   const row = (m: Member) => {
-    const id = `allow-${m.address}`,
+    const id = `allow-${n.id}-${m.address}`,
       path = memberPath(n.id, m.address);
     return (
       <tr key={m.address} role="row">

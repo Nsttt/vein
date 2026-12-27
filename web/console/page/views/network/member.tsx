@@ -84,8 +84,8 @@ export function howIs(m: Member): How {
 
 /** Another key for a member: a stolen or lost one, or a new computer. The new machine gets all that the old one has here. */
 function replacePart(n: Network, m: Member): [press: ReactNode, form: ReactNode] {
-  const id = `replace-${m.address}`,
-    to = `replace-by-${m.address}`,
+  const id = `replace-${n.id}-${m.address}`,
+    to = `replace-by-${n.id}-${m.address}`,
     who = whoIs(m),
     on = open.has(id),
     waits = (members.get(n.id)?.list || []).filter(isWaiting).slice(0, 100);
@@ -105,7 +105,7 @@ function replacePart(n: Network, m: Member): [press: ReactNode, form: ReactNode]
         if (want === m.address) throw wrong("This is the address that it has now. A new key comes with a new address.", to);
         await ask("POST", memberPath(n.id, m.address), { replacedBy: want });
         open.delete(id);
-        open.delete(`more-${m.address}`);
+        open.delete(`more-${n.id}-${m.address}`);
       },
       `${who} has a new key. The old one is out.`,
       [to],
@@ -173,19 +173,19 @@ function replacePart(n: Network, m: Member): [press: ReactNode, form: ReactNode]
 
 /** What is known of a member and what can be done with it, in a row of its own below it. */
 function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
-  const id = `more-${m.address}`,
-    note = `note-${m.address}`,
-    noteForm = `notes-${m.address}`,
-    out = `out-${m.address}`,
-    forget = `forget-${m.address}`,
+  const id = `more-${n.id}-${m.address}`,
+    note = `note-${n.id}-${m.address}`,
+    noteForm = `notes-${n.id}-${m.address}`,
+    out = `out-${n.id}-${m.address}`,
+    forget = `forget-${n.id}-${m.address}`,
     who = whoIs(m),
     path = memberPath(n.id, m.address);
   // Older nodes do not know it. They have no reason to know who has not asked, so that tells them apart.
   const [swapButton, swapForm] = "expected" in m && m.address !== status().address ? replacePart(n, m) : [];
   const p = state.peerAt.get(m.address),
     fields: Watched<Member>[] = [{ id: note, label: "Private note", of: x => x.description ?? "" }];
-  const owner = `owner-${m.address}`,
-    ownerForm = `owners-${m.address}`,
+  const owner = `owner-${n.id}-${m.address}`,
+    ownerForm = `owners-${n.id}-${m.address}`,
     owners: Watched<Member>[] = [{ id: owner, label: "Owner", of: x => x.owner || "" }];
   const saveOwner = () =>
     run(
@@ -202,8 +202,8 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
       [owner],
     );
   const known = [...new Set((members.get(n.id)?.list || []).map(x => x.owner).filter(seen))].slice(0, 100);
-  const last = `until-${m.address}`,
-    lastForm = `untils-${m.address}`,
+  const last = `until-${n.id}-${m.address}`,
+    lastForm = `untils-${n.id}-${m.address}`,
     days: Watched<Member>[] = [{ id: last, label: "Last day", of: x => dayOf(x.until) }];
   const saveLast = () =>
     run(
@@ -471,7 +471,7 @@ interface Row { m: Member; net: string; subnet: string; edits: boolean; shown: b
 
 /** One member in the list. What somebody works on is drawn each time, all others only when something in them is new. */
 const MemberRow = memo(function MemberRow({ m, net, subnet, edits, shown, kind, word, more, at }: Row) {
-  const id = `more-${m.address}`, ip = `ip-${m.address}`, who = whoIs(m), path = memberPath(net, m.address), v4 = m.ipAssignments[0] || "";
+  const id = `more-${net}-${m.address}`, ip = `ip-${net}-${m.address}`, who = whoIs(m), path = memberPath(net, m.address), v4 = m.ipAssignments[0] || "";
   const toggle = () => {
     if (open.has(id)) open.delete(id); else open.add(id);
     state.asking = "";
@@ -488,7 +488,7 @@ const MemberRow = memo(function MemberRow({ m, net, subnet, edits, shown, kind, 
     <td role="cell" className="m-name">
       {edits ? (
         <InPlace
-          id={`name-${m.address}`}
+          id={`name-${net}-${m.address}`}
           what={seen(m.name) ? "the name" : `the name of ${m.address}`}
           saved={m.name}
           shown={seen(m.name) && clean(m.name)}
@@ -565,7 +565,7 @@ const MemberRow = memo(function MemberRow({ m, net, subnet, edits, shown, kind, 
 let rounds = 0;
 /** A member in the list, and what is known of it below that when somebody has opened it. */
 export function MemberRows({ n, m }: { n: Network; m: Member }) {
-  const how = howIs(m), shown = open.has(`more-${m.address}`), calm = !cells.has(`name-${m.address}`) && !cells.has(`ip-${m.address}`);
+  const how = howIs(m), shown = open.has(`more-${n.id}-${m.address}`), calm = !cells.has(`name-${n.id}-${m.address}`) && !cells.has(`ip-${n.id}-${m.address}`);
   return (
     <>
       <MemberRow m={m} net={n.id} subnet={n.subnet} edits={mayChange()} shown={shown} kind={how.kind} word={how.word} more={how.more} at={how.at} round={calm ? 0 : ++rounds} />
