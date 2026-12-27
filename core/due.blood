@@ -84,7 +84,7 @@ priv fn exchange_due(n: Node, p: Peer) -> u64 {
 priv fn heart_due(n: Node, i: u32, t: u64) -> u64 {
     let p = n.peers[i.to_u64()]
     // Something went through it, and nothing has come back yet.
-    if p.post.vessels_sent == 0 || p.post.probed == 0 || p.path_sent != 0 { return t }
+    if p.post.vessels_sent == 0 || p.post.probed == 0 || p.path.sent != 0 { return t }
     let due = std.num.min(p.post.vessels_sent + VESSEL_POLL, p.post.probed + heart_gap(n, i, t))
     // Then it counts for dead, which also changes how others see us.
     if p.last_rx + HEART_TTL > t { due = std.num.min(due, p.last_rx + HEART_TTL) }
@@ -96,18 +96,18 @@ priv fn heart_due(n: Node, i: u32, t: u64) -> u64 {
 /// For [[tick_path]], [[tick_doubt]] and [[tick_spare]].
 priv fn path_due(n: Node, i: u32, busy: bool, t: u64) -> u64 {
     let p = n.peers[i.to_u64()]
-    if p.punch_until > t || p.direct_late != 0 { return t }
+    if p.path.punch_until > t || p.path.direct_late != 0 { return t }
     // Frames went out and none came back yet. In doubt, `direct_late` is set too.
-    if p.path_sent != 0 { return t }
+    if p.path.sent != 0 { return t }
     let due = std.u64.MAX
-    if p.direct is .Some(_) {
+    if p.path.direct is .Some(_) {
         if !direct_alive(n, i, t) { return t }
-        due = p.direct_ack + DIRECT_TTL
+        due = p.path.direct_ack + DIRECT_TTL
     }
     // A pair that says nothing sends no probes and names no endpoints.
     if !busy { return due }
-    if p.direct is .Some(_) && p.spare.at is .Some(_) { due = std.num.min(due, if p.spare.probed == 0 { t } else { p.spare.probed + spare_wait(n, i.to_u64()) }) }
-    std.num.min(due, p.next_probe)
+    if p.path.direct is .Some(_) && p.path.spare.at is .Some(_) { due = std.num.min(due, if p.path.spare.probed == 0 { t } else { p.path.spare.probed + spare_wait(n, i.to_u64()) }) }
+    std.num.min(due, p.path.next_probe)
 }
 
 /// For [[tick_origin]].
@@ -206,10 +206,10 @@ priv fn timer_marks(n: Node) -> Vec<u64> {
     for w in n.networks { for x in [w.asked, w.answered, w.reported, w.links_due, w.fetch.len(), w.config.len(), w.over, if w.settled { 1 } else { 0 }, w.gossip.tell_at, w.gossip.mute, w.gossip.asked_at, w.gossip.offers.len(), if w.gossip.asked { 1 } else { 0 }, if is_stale(w) { 1 } else { 0 }] { m.push(x) }; for e in w.ears { m.push(e.told()) } }
     for p in n.peers {
         for x in [
-            p.current.to_u64(), p.previous.to_u64(), p.next.to_u64(), p.pending.to_u64(), p.pending_sent, p.tries, p.via.to_u64(), p.waiting.len(), p.post.probed, p.post.other_probed,
-            p.post.other_late, p.post.vessels_sent, p.post.aorta_asks.to_u64(), p.owed, p.asked, p.unanswered, p.post.mute, p.post.udp_tried, p.offers, p.endpoints_sent, p.direct_ack, p.direct_late, p.next_probe, p.net.sought,
-            p.net.seek_tries.to_u64(), p.post.homes.len(), if p.post.home is .Some(e) { e.ip[15].to_u64() << 16 | e.port.to_u64() } else { 0 }, if p.direct is .Some(_) { 1 } else { 0 }, if p.post.fallen { 1 } else { 0 }, if p.post.reoffer { 1 } else { 0 },
-            p.doubt, p.path_sent, p.path_talk.to_u64(), p.apart, p.moved_at, p.spare_sought, p.spare.ack, p.spare.probed, p.spare.missed, p.spare.wins, if p.spare.at is .Some(_) { 1 } else { 0 },
+            p.current.to_u64(), p.previous.to_u64(), p.next.to_u64(), p.pending.to_u64(), p.pending_sent, p.tries, p.path.via.to_u64(), p.waiting.len(), p.post.probed, p.post.other_probed,
+            p.post.other_late, p.post.vessels_sent, p.post.aorta_asks.to_u64(), p.owed, p.asked, p.unanswered, p.post.mute, p.post.udp_tried, p.path.offers, p.path.endpoints_sent, p.path.direct_ack, p.path.direct_late, p.path.next_probe, p.net.sought,
+            p.net.seek_tries.to_u64(), p.post.homes.len(), if p.post.home is .Some(e) { e.ip[15].to_u64() << 16 | e.port.to_u64() } else { 0 }, if p.path.direct is .Some(_) { 1 } else { 0 }, if p.post.fallen { 1 } else { 0 }, if p.post.reoffer { 1 } else { 0 },
+            p.path.doubt, p.path.sent, p.path.talk.to_u64(), p.path.apart, p.path.moved_at, p.path.spare_sought, p.path.spare.ack, p.path.spare.probed, p.path.spare.missed, p.path.spare.wins, if p.path.spare.at is .Some(_) { 1 } else { 0 },
             p.exchange.number, p.exchange.sent, p.exchange.proven.id.to_u64(), p.exchange.fresh.id.to_u64(), if p.exchange.again { 1 } else { 0 },
         ] { m.push(x) }
     }

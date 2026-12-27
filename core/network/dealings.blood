@@ -5,8 +5,8 @@
 namespace vein.network
 
 /// Signatures of one peer that get checked, on vessels, handovers and heads: 32 at once, then one a second.
-pub const PROOF_COST: u64 = vein.SECOND
-pub const PROOF_BURST: u64 = 32 * PROOF_COST
+const PROOF_COST: u64 = vein.SECOND
+const PROOF_BURST: u64 = 32 * PROOF_COST
 /// What one peer may try with tickets: 5 at once, and then one every 10 seconds. Nobody guesses 128 bits, and this keeps the log and our time free.
 priv const TICKET_COST: u64 = 10 * vein.SECOND
 priv const TICKET_BURST: u64 = 5 * TICKET_COST
@@ -17,7 +17,7 @@ priv const ORIGIN_TRIES: u8 = 5
 /// In how many of our networks one peer can be counted as turned away.
 priv const MOST_TURNED: u64 = 8
 
-pub struct Dealings {
+struct Dealings {
     /// It is in a network that we host.
     priv member: bool = false
     /// It shares a network with us.
@@ -43,28 +43,28 @@ pub struct Dealings {
     pub waked: WakeDone = WakeDone {}
 }
 
-pub fn Dealings.new() -> Dealings { Dealings {} }
+fn Dealings.new() -> Dealings { Dealings {} }
 
 /// Whether it is on a network that we host.
-pub fn Dealings.set_member(mut d: Dealings, is: bool) { d.member = is }
+fn Dealings.set_member(mut d: Dealings, is: bool) { d.member = is }
 
 /// Whether it is on a network that we are on.
-pub fn Dealings.set_shared(mut d: Dealings, is: bool) { d.shared = is }
+fn Dealings.set_shared(mut d: Dealings, is: bool) { d.shared = is }
 
 /// Whether it controls a network that we are on.
-pub fn Dealings.set_controller(mut d: Dealings, is: bool) { d.controller = is }
+fn Dealings.set_controller(mut d: Dealings, is: bool) { d.controller = is }
 
 /// A session with it has begun.
-pub fn Dealings.begin(mut d: Dealings) { d.proof_asks = 0 }
+fn Dealings.begin(mut d: Dealings) { d.proof_asks = 0 }
 
 /// It has moved to a new session, and may be somewhere else than before.
-pub fn Dealings.forget_place(mut d: Dealings) {
+fn Dealings.forget_place(mut d: Dealings) {
     d.origin = .None
     d.seeks = .None
 }
 
 /// It wants to join `net` and came by `route`. Only its heart can say where it is. Answers whether to ask that now.
-pub fn Dealings.seek_place(mut d: Dealings, net: vein.NetId, route: vein.Route, now: u64) -> bool {
+fn Dealings.seek_place(mut d: Dealings, net: vein.NetId, route: vein.Route, now: u64) -> bool {
     let first = d.seeks is .None
     d.seeks = .Some((net, route))
     // It is still there, so go on asking.
@@ -73,35 +73,35 @@ pub fn Dealings.seek_place(mut d: Dealings, net: vein.NetId, route: vein.Route, 
 }
 
 /// We ask its heart where it is.
-pub fn Dealings.ask_place(mut d: Dealings, now: u64) {
+fn Dealings.ask_place(mut d: Dealings, now: u64) {
     d.sought = now
     d.seek_tries += 1
 }
 
 /// When to ask that again, if nobody has answered.
-pub fn Dealings.place_due(d: Dealings) -> u64 { if d.seeks is .Some(_) && d.seek_tries < ORIGIN_TRIES { d.sought + vein.SECOND } else { std.u64.MAX } }
+fn Dealings.place_due(d: Dealings) -> u64 { if d.seeks is .Some(_) && d.seek_tries < ORIGIN_TRIES { d.sought + vein.SECOND } else { std.u64.MAX } }
 
 /// Its heart has said where it is.
-pub fn Dealings.learn_place(mut d: Dealings, at: vein.Origin) {
+fn Dealings.learn_place(mut d: Dealings, at: vein.Origin) {
     d.seeks = .None
     d.origin = .Some(at)
 }
 
 /// Our network with this number had no place left for it. Answers whether that is news: it counts once, for as long as we know the peer.
-pub fn Dealings.turn_away(mut d: Dealings, number: u16) -> bool {
+fn Dealings.turn_away(mut d: Dealings, number: u16) -> bool {
     if d.turned_away.contains(number) || d.turned_away.len() >= MOST_TURNED { return false }
     d.turned_away.push(number)
     true
 }
 
 /// Whether we look at a ticket of it now.
-pub fn Dealings.may_show_ticket(mut d: Dealings, now: u64) -> bool { vein.spend(mut d.tickets, TICKET_COST, TICKET_BURST, now) }
+fn Dealings.may_show_ticket(mut d: Dealings, now: u64) -> bool { vein.spend(mut d.tickets, TICKET_COST, TICKET_BURST, now) }
 
 /// Whether we check a signature that it has brought now.
-pub fn Dealings.may_prove(mut d: Dealings, now: u64) -> bool { vein.spend(mut d.proofs, PROOF_COST, PROOF_BURST, now) }
+fn Dealings.may_prove(mut d: Dealings, now: u64) -> bool { vein.spend(mut d.proofs, PROOF_COST, PROOF_BURST, now) }
 
 /// Whether to ask it once more, in this session, to prove that there is a newer revision than ours.
-pub fn Dealings.ask_proof(mut d: Dealings) -> bool {
+fn Dealings.ask_proof(mut d: Dealings) -> bool {
     if d.proof_asks >= PROOF_ASKS { return false }
     d.proof_asks += 1
     true
@@ -109,7 +109,7 @@ pub fn Dealings.ask_proof(mut d: Dealings) -> bool {
 
 /// What a member asked us to wake last, and what came of it. It asks again when it hears nothing.
 @derive(Copy)
-pub struct WakeDone {
+struct WakeDone {
     priv txid: u64 = 0
     priv state: vein.Woken = .Unknown
     /// When its allowance is whole again.
@@ -117,7 +117,7 @@ pub struct WakeDone {
 }
 
 /// It asks for something new, and this is what comes of it. `whole` is what is left of its allowance.
-pub fn WakeDone.begin(mut w: WakeDone, txid: u64, state: vein.Woken, whole: u64) { w = WakeDone { txid, state, whole } }
+fn WakeDone.begin(mut w: WakeDone, txid: u64, state: vein.Woken, whole: u64) { w = WakeDone { txid, state, whole } }
 
 /// The packet went out on `lans` LANs.
-pub fn WakeDone.finish(mut w: WakeDone, lans: u64) { w.state = if lans == 0 { .NoLan } else { .Sent(std.num.min(lans, 255).to_u8()) } }
+fn WakeDone.finish(mut w: WakeDone, lans: u64) { w.state = if lans == 0 { .NoLan } else { .Sent(std.num.min(lans, 255).to_u8()) } }

@@ -8,13 +8,13 @@
 namespace vein.network
 
 /// Starts of one peer that we remember. A machine that starts over and over again must not push out the other one too soon.
-pub const MAX_STARTS: u64 = 8
+const MAX_STARTS: u64 = 8
 /// How much later the session has to be. We take for its beginning when we heard of it, and that is not to the moment.
-pub const START_MARGIN: u64 = 5 * vein.SECOND
+const START_MARGIN: u64 = 5 * vein.SECOND
 
 /// One start of a peer.
 @derive(Copy)
-pub struct Start {
+struct Start {
     priv boot: u64
     /// When its first and its last HELLO came, and where the last one came from. If that was through a heart, it is where the machine says it is, which it
     /// tells the members of its networks, or `.None`.
@@ -25,20 +25,20 @@ pub struct Start {
 }
 
 /// What we know of the starts of one peer.
-pub struct Starts {
+struct Starts {
     priv list: Vec<Start> = []
     /// When one from before last came back, or 0, and the numbers of the two.
     priv twice: u64 = 0
     priv pair: [u64; 2] = [0, 0]
 }
 
-pub fn Starts.new() -> Starts { Starts {} }
+fn Starts.new() -> Starts { Starts {} }
 
 /// Where the machine with number `boot` is.
-pub fn Starts.place(s: Starts, boot: u64) -> Option<vein.Endpoint> { if s.list.find_index({ x => x.boot == boot }) is .Some(k) { s.list[k].at } else { .None } }
+fn Starts.place(s: Starts, boot: u64) -> Option<vein.Endpoint> { if s.list.find_index({ x => x.boot == boot }) is .Some(k) { s.list[k].at } else { .None } }
 
 /// A HELLO with number `boot`, in a session that began at `born`.
-pub fn Starts.hear(mut s: Starts, boot: u64, born: u64, at: Option<vein.Endpoint>, now: u64) {
+fn Starts.hear(mut s: Starts, boot: u64, born: u64, at: Option<vein.Endpoint>, now: u64) {
     let .Some(k) = s.list.find_index({ x => x.boot == boot }) else {
         if s.list.len() >= MAX_STARTS {
             let oldest: u64 = 0
@@ -60,14 +60,14 @@ pub fn Starts.hear(mut s: Starts, boot: u64, born: u64, at: Option<vein.Endpoint
 }
 
 /// The start whose HELLO came last, if that was through a heart. Only what the machine says of itself can tell where that is.
-pub fn Starts.unplaced(s: Starts) -> Option<u64> {
+fn Starts.unplaced(s: Starts) -> Option<u64> {
     let last: Option<u64> = .None
     for k in 0..s.list.len() { if last is .None || last is .Some(l) && s.list[l].last <= s.list[k].last { last = .Some(k) } }
     if last is .Some(k) && s.list[k].relayed { .Some(k) } else { .None }
 }
 
 /// Start `k` is at `place`.
-pub fn Starts.settle(mut s: Starts, k: u64, place: vein.Endpoint) { s.list[k].at = .Some(place) }
+fn Starts.settle(mut s: Starts, k: u64, place: vein.Endpoint) { s.list[k].at = .Some(place) }
 
 namespace vein
 

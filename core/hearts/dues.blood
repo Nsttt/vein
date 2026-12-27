@@ -15,7 +15,7 @@ priv const ANSWER_BURST: u64 = 300 * ANSWER_COST
 priv const EXCHANGE_COST: u64 = vein.SECOND / 4
 priv const EXCHANGE_BURST: u64 = 16 * EXCHANGE_COST
 
-pub struct Dues {
+struct Dues {
     priv guesses: u64 = 0
     priv answers: u64 = 0
     /// The same for what we pass on for it as a heart, and for the key exchanges among that. See tolls.blood.
@@ -27,22 +27,22 @@ pub struct Dues {
     priv spoke_to: Option<vein.Addr> = .None
 }
 
-pub fn Dues.new() -> Dues { Dues {} }
+fn Dues.new() -> Dues { Dues {} }
 
 /// Whether we send one more probe to a place that it named.
-pub fn Dues.may_guess(mut d: Dues, now: u64) -> bool { vein.spend(mut d.guesses, GUESS_COST, GUESS_BURST, now) }
+fn Dues.may_guess(mut d: Dues, now: u64) -> bool { vein.spend(mut d.guesses, GUESS_COST, GUESS_BURST, now) }
 
 /// Whether it gets one more long answer.
-pub fn Dues.may_answer(mut d: Dues, now: u64) -> bool { vein.spend(mut d.answers, ANSWER_COST, ANSWER_BURST, now) }
+fn Dues.may_answer(mut d: Dues, now: u64) -> bool { vein.spend(mut d.answers, ANSWER_COST, ANSWER_BURST, now) }
 
 /// Whether one more key exchange of it may use the room for short packets.
-pub fn Dues.may_exchange(mut d: Dues, now: u64) -> bool { vein.spend(mut d.exchanges, EXCHANGE_COST, EXCHANGE_BURST, now) }
+fn Dues.may_exchange(mut d: Dues, now: u64) -> bool { vein.spend(mut d.exchanges, EXCHANGE_COST, EXCHANGE_BURST, now) }
 
 /// It has used up its allowance as a client until then.
-pub fn Dues.pay(mut d: Dues, until: u64) { d.toll = until }
+fn Dues.pay(mut d: Dues, until: u64) { d.toll = until }
 
 /// We passed on `bytes` from it to `to`.
-pub fn Dues.carry(mut d: Dues, bytes: u64, to: vein.Addr) {
+fn Dues.carry(mut d: Dues, bytes: u64, to: vein.Addr) {
     d.carried += bytes
     d.spoke_to = .Some(to)
 }

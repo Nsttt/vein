@@ -30,6 +30,12 @@ fn slot_at(l: Lab, host: u32, other: u32) -> u64 {
 
 fn slot_of_heart(l: Lab, m: u64) -> u64 { slot_at(l, l.members[m], HEART) }
 
+/// What host `a` knows of the way to host `b`.
+fn path_to(l: Lab, a: u32, b: u32) -> view vein.paths.Path {
+    let at = slot_at(l, a, b)
+    l.w.hosts[a.to_u64()].node.peers[at].path
+}
+
 /// What member `m` knows about its heart.
 fn home_of(l: Lab, m: u64) -> Option<vein.Endpoint> {
     let at = slot_of_heart(l, m)
@@ -39,7 +45,7 @@ fn seen_of(l: Lab, m: u64, family: u64) -> Option<vein.Endpoint> { l.w.hosts[l.m
 
 fn direct_between(l: Lab, a: u64, b: u64) -> Option<vein.Endpoint> {
     if !path_is_direct(l, a, b) { return .None }
-    l.w.hosts[l.members[a].to_u64()].node.peers[slot_at(l, l.members[a], l.members[b])].direct
+    path_to(l, l.members[a], l.members[b]).direct
 }
 
 /// Members 0 and 1 talk for `span`. Returns the longest silence.
@@ -136,8 +142,8 @@ test "another IPv6 address is no other IPv4 address" {
     let _ = talk_for(mut l, 0, 2, 3)
     let m = l.members[0]
     let four = seen_of(l, 0, 1)
-    let offered = l.w.hosts[m.to_u64()].node.peers[slot_at(l, m, l.members[1])].endpoints_sent
-    let told = l.w.hosts[m.to_u64()].node.peers[slot_at(l, m, l.members[2])].endpoints_sent
+    let offered = path_to(l, m, l.members[1]).endpoints_sent
+    let told = path_to(l, m, l.members[2]).endpoints_sent
     let later = six_at(200)
     l.w.hosts[m.to_u64()].six = .Some(later)
     for _k in 0..30u64 {
@@ -146,8 +152,8 @@ test "another IPv6 address is no other IPv4 address" {
     }
     assert seen_of(l, 0, 0) == .Some(later) && seen_of(l, 0, 1) == four
     // Both hear of it, since it can be a second path as well.
-    assert l.w.hosts[m.to_u64()].node.peers[slot_at(l, m, l.members[1])].endpoints_sent > offered
-    assert l.w.hosts[m.to_u64()].node.peers[slot_at(l, m, l.members[2])].endpoints_sent > told
+    assert path_to(l, m, l.members[1]).endpoints_sent > offered
+    assert path_to(l, m, l.members[2]).endpoints_sent > told
 }
 
 test "a heart answers where a member talks to it, and not where it only asks" {
@@ -157,7 +163,7 @@ test "a heart answers where a member talks to it, and not where it only asks" {
     for _k in 0..700u64 {
         l.w.run(100 * vein.MILLI)
         for m in 0..2u64 {
-            let at = l.w.hosts[HEART.to_u64()].node.peers[slot_at(l, HEART, l.members[m])].direct
+            let at = path_to(l, HEART, l.members[m]).direct
             assert at is .Some(e) && e.is_v4() == (m == 1)
         }
     }

@@ -38,11 +38,10 @@ pub fn Node.set_blocked(mut n: Node, list: [Cidr], mut out: Outbox) {
     }
     for i in 0..n.peers.len() {
         if !n.peers[i].live { continue }
-        let .Some(e) = n.peers[i].direct else { continue }
+        let .Some(e) = n.peers[i].path.direct else { continue }
         if e.is_stream() || !n.turns_away(e) { continue }
         if may_evict(n.peers[i]) { drop_peer(mut n, i.to_u32()); continue }
-        n.peers[i].direct = .None
-        settle_path(mut n, i.to_u32())
+        n.peers[i].path.lose()
         if n.peers[i].addr is .Some(a) { out.events.push(Event.PathRelayed(a)) }
     }
 }

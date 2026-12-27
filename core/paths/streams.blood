@@ -62,7 +62,7 @@ priv fn ask_hearts(mut n: Node, t: u64) {
     for i in 0..n.peers.len() {
         if !n.peers[i].live { continue }
         let mute = n.peers[i].post.mute
-        let late = if !is_lifeline(n.peers[i]) { n.peers[i].doubt } else if n.peers[i].post.fallen || mute + DOUBT_AFTER > t { 0 } else { mute }
+        let late = if !is_lifeline(n.peers[i]) { n.peers[i].path.doubt } else if n.peers[i].post.fallen || mute + DOUBT_AFTER > t { 0 } else { mute }
         since = std.num.max(since, late)
     }
     if since == 0 { return }
@@ -117,7 +117,7 @@ priv fn homes_of(n: Node, at: u64) -> Vec<Endpoint> {
 /// the other way round. The way to it stays what it was until it sends something else: a firewall may let its probes out,
 /// and not our answers in.
 priv fn is_only_trying(p: Peer, from: Endpoint, plain: [u8], t: u64) -> bool {
-    plain.len > 0 && plain[0] == PROBE && !from.is_stream() && p.direct is .Some(e) && (e.is_stream() || e.is_v4() != from.is_v4()) && p.direct_ack + HEART_TTL > t
+    plain.len > 0 && plain[0] == PROBE && !from.is_stream() && p.path.direct is .Some(e) && (e.is_stream() || e.is_v4() != from.is_v4()) && p.path.direct_ack + HEART_TTL > t
 }
 
 /// Takes one packet that came through the connection `from` stands for.
@@ -154,7 +154,7 @@ pub fn Node.stream_closed(mut n: Node, e: Endpoint) {
             n.peers[i].post.disconnect()
             n.peers[i].asked = 0
         }
-        if n.peers[i].direct == .Some(e) { n.peers[i].direct = .None; n.peers[i].direct_late = 0 }
+        if n.peers[i].path.direct == .Some(e) { n.peers[i].path.lose() }
     }
 }
 
@@ -174,7 +174,7 @@ pub fn Node.stream_needed(n: Node, e: Endpoint, now: Now) -> bool {
 /// The connections through which clients of this heart have proven who they are and are reached now.
 pub fn Node.streams_in_use(n: Node) -> Vec<Endpoint> {
     let list: Vec<Endpoint> = []
-    for p in n.peers { if p.live && p.direct is .Some(e) && e.is_stream() { list.push(e) } }
+    for p in n.peers { if p.live && p.path.direct is .Some(e) && e.is_stream() { list.push(e) } }
     list
 }
 
