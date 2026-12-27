@@ -58,6 +58,9 @@ pub fn Identity.from_secret(mut secret: [u8; 96]) -> Identity {
     id
 }
 
+/// A secret of this node for `what`, from which nobody gets to its keys.
+fn Identity.secret_of(i: Identity, what: [u8]) -> [u8; 32] { derived(what, i.seed) }
+
 /// Erases the secrets. The public keys stay readable.
 pub fn Identity.wipe(mut i: Identity) {
     i.noise.wipe()

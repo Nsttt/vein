@@ -7,6 +7,7 @@ priv fn kind_words(k: vein.Kind) -> str {
         (.Charter, 0x8006) => "no broadcasts"
         (.Charter, 0x8007) => "rules"
         (.Charter, 0x800c) => "a limit for machines that hear nothing"
+        (.Charter, 0x800d) | (.Charter, 0x800e) | (.Charter, 0x800f) | (.Certificate, 0x8009) => "members that are hidden from each other"
         (.Certificate, 0x8004) => "members with an IPv4 address"
         (.Certificate, 0x8005) => "members that bridge"
         (.Certificate, 0x8006) => "groups"

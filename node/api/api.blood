@@ -328,6 +328,7 @@ priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
             v.broadcast_enabled = c.broadcast
             v.ask_links = c.ask_links
             v.tells_links = c.ask_links && n.is_telling_links()
+            v.hides = c.hides
             v.dns = dns_view(w.id, c.dns)
             // What the interface has, not all that the network would like to set.
             if setups.find_index({ s => s.0 == w.id }) is .Some(k) {
@@ -509,8 +510,10 @@ priv fn gateway_views(h: vein.Hosted, now: vein.Now) -> Vec<GatewayView> {
 priv fn put_out_views(h: vein.Hosted) -> Vec<PutOutView> {
     let list: Vec<PutOutView> = []
     for o in h.put_out {
-        let count = h.unaware(o).len()
-        if count != 0 { list.push(PutOutView { address: o.addr.text(), name: o.name.clone(), revision: o.revision, time: o.at, not_heard: count }) }
+        let late = h.unaware(o)
+        if late.is_empty() { continue }
+        let missed_by: Option<Vec<str>> = if o.seers is .Some(_) { .Some([a.text() for a in late]) } else { .None }
+        list.push(PutOutView { address: o.addr.text(), name: o.name.clone(), revision: o.revision, time: o.at, not_heard: late.len(), missed_by })
     }
     list
 }
@@ -520,7 +523,7 @@ priv fn hosted_view(h: vein.Hosted, way: Option<InviteWay>, now: vein.Now) -> Ho
         id: h.id.text(), nwid: h.id.text(), name: h.name.clone(), private: !h.open, subnet: "${v4_text(h.v4_net)}/${h.v4_prefix}",
         mtu: h.mtu, revision: h.revision, rules: [vein.l2.rule_text(r, h.groups) for r in h.rules], routes: route_views(h.routes), gateways: gateway_views(h, now),
         groups: group_views(h), closed: vein.l2.closes(h.rules),
-        dns: dns_view(h.id, h.dns), enable_broadcast: h.broadcast, ask_links: h.ask_links, limit_hours: h.limit.to_u64(),
+        dns: dns_view(h.id, h.dns), enable_broadcast: h.broadcast, ask_links: h.ask_links, limit_hours: h.limit.to_u64(), hides: h.hides,
         authorized_members: h.applicants.filter({ a => a.authorized }).len() + h.expected.len(),
         waiting_members: h.applicants.filter({ a => !a.authorized && a.v4 == 0 && !a.ignored }).len(), total_members: h.applicants.len() + h.expected.len(),
         description: h.description.clone(), creation_time: h.created_at.saturating_mul(1000), changes: h.changes,
@@ -548,7 +551,7 @@ priv fn member_view(h: vein.Hosted, a: vein.Applicant, d: Desk, n: vein.Node, no
         online: seen != 0 && ms.saturating_sub(seen) < ONLINE_MS && seen.saturating_sub(ms) < ONLINE_MS,
         physical_address: if place is .Some(e) { endpoint_text(e) } else { "" },
         claimed_name: claimed(a.claim.name), claimed_system: claimed(a.claim.system), claimed_version: claimed(a.claim.version), not_followed: a.behind && a.authorized,
-        may_miss: a.may_miss(h.revision), groups: names_of(h, a.groups),
+        may_miss: h.may_miss(a), groups: names_of(h, a.groups), whole: h.hides && a.whole, can_take_over: a.key != n.identity.public && h.could_follow(a),
         used_twice: if n.twice_of(a.addr, now) is .Some(t) { twice_places(t, d) } else { [] }, invited_by: a.invited.clone(), owner: a.owner.clone(),
     }
 }
@@ -559,19 +562,21 @@ priv fn expected_view(h: vein.Hosted, e: vein.Expected) -> MemberView {
     MemberView {
         id: e.addr.text(), address: e.addr.text(), nwid: id.text(), identity: "", name: e.name.clone(), authorized: true, active_bridge: e.bridge,
         ip_assignments: if e.v4 == 0 { [] } else { [v4_text(e.v4)] }, creation_time: 0, description: e.description.clone(), owner: e.owner.clone(), until: e.until * 1000, expected: true, ipv6: ip_text(id.v6(e.addr)), groups: names_of(h, e.groups),
+        whole: h.hides && e.whole,
     }
 }
 
 priv fn member_views(h: vein.Hosted, d: Desk, n: vein.Node, now: vein.Now) -> Vec<MemberView> {
     let shared = h.shared_labels()
     let (old, newest) = (h.too_old(), newest_among(h, signed_version(d.newer)))
-    let rows = [dated(aged(old, a.addr, named(h, shared, member_view(h, a, d, n, now))), newest) for a in h.applicants]
+    let sees = h.seen_counts()
+    let rows = [dated(aged(old, a.addr, named(h, shared, MemberView { sees: sees.lookup(a.addr), ..member_view(h, a, d, n, now) })), newest) for a in h.applicants]
     for e in h.expected { rows.push(named(h, shared, expected_view(h, e))) }
     rows
 }
 
 priv fn find_member(h: vein.Hosted, who: vein.Addr, d: Desk, n: vein.Node, now: vein.Now) -> Option<MemberView> {
-    for a in h.applicants { if a.addr == who { return .Some(dated(aged(h.too_old(), who, named(h, h.shared_labels(), member_view(h, a, d, n, now))), newest_among(h, signed_version(d.newer)))) } }
+    for a in h.applicants { if a.addr == who { return .Some(dated(aged(h.too_old(), who, named(h, h.shared_labels(), MemberView { sees: h.seen_counts().lookup(who), ..member_view(h, a, d, n, now) })), newest_among(h, signed_version(d.newer)))) } }
     for e in h.expected { if e.addr == who { return .Some(named(h, h.shared_labels(), expected_view(h, e))) } }
     .None
 }
@@ -632,6 +637,10 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], access: Acces
     if parts[3] == "test" && parts.len() == 4 {
         if !post { fail move wrong }
         return std.json.encode(test_rules(n.hosted[h], read_body<TestBody>(body)?)?)
+    }
+    if parts[3] == "member" && parts.len() == 6 && parts[5] == "sees" {
+        if !get { fail move wrong }
+        return std.json.encode(SightView { revision: n.hosted[h].revision, sees: seen_views(n.hosted[h], parse_address(parts[4])?)? })
     }
     if parts[3] != "member" || parts.len() > 5 { fail no_such("path") }
     if parts.len() == 4 {
@@ -724,6 +733,8 @@ priv fn create_network(b: HostBody, d: Desk, mut n: vein.Node, now: vein.Now) ->
         // Its members can be found by name from the start, where they allow it.
         if rest.dns is .None { rest.dns = .Some(DnsView { domain: own_domain(name) }) }
         change_settings(mut n.hosted[last], rest, n.identity, now.wall)?
+        // Whoever closes a network does not want everybody to know who else is there either.
+        if rest.hides is .None && vein.l2.closes(n.hosted[last].rules) { n.hosted[last].set_hides(true, n.identity, now.wall) catch { e => fail host_refusal(e) } }
         save_hosted(d.dir, n.hosted[last])?
     } catch { e => { n.hosted.truncate(last); fail e } }
     last
@@ -825,6 +836,7 @@ priv fn change_settings(mut h: vein.Hosted, b: HostBody, me: vein.Identity, wall
         h.set_limit(hours.to_u32(), me, wall) catch { e => fail host_refusal(e) }
     }
     if b.ask_links is .Some(on) { h.set_ask_links(on, me, wall) catch { e => fail host_refusal(e) } }
+    if b.hides is .Some(on) && on != h.hides { h.set_hides(on, me, wall) catch { e => fail host_refusal(e) } }
 }
 
 /// Applies POST /controller/network/ID/member/ADDRESS.
@@ -861,6 +873,10 @@ priv fn change_member(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, me: vei
     if b.description is .Some(text) { h.applicants[a].description = text.clone(); h.applicants[a].stranger = false }
     if b.groups is .Some(names) { h.set_groups_of(who, names, me, wall) catch { e => fail host_refusal(e) } }
     if b.owner is .Some(name) { h.applicants[a].owner = name.clone(); h.applicants[a].stranger = false }
+    if b.whole is .Some(on) {
+        if on { check_hides(h)? }
+        if on != h.applicants[a].whole { h.set_whole(who, on, me, wall) catch { e => fail host_refusal(e) } }
+    }
     if b.name is .None && b.active_bridge is .None { return }
     let name = b.name ?? h.applicants[a].name.clone()
     h.set_member(who, b.active_bridge ?? h.applicants[a].bridge, name, me, wall) catch { e => fail host_refusal(e) }
@@ -905,5 +921,6 @@ priv fn change_expected(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, ip: u
     if b.groups is .Some(names) { e.groups = h.groups_named(names) catch { e => fail host_refusal(e) } }
     if b.owner is .Some(name) { e.owner = name.clone() }
     if b.until is .Some(ms) { e.until = end_from(ms, wall)? }
+    if b.whole is .Some(on) { if on { check_hides(h)? }; e.whole = on }
     h.expect(move e) catch { e => fail host_refusal(e) }
 }

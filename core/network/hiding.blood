@@ -1,0 +1,319 @@
+/// The controller of a network that hides its members: numbers for the certificates, a part for each member, and who has to hear of a change.
+///
+/// Each certificate has a random number. When its member is put out, or gets other rights or another IP address, the number goes on a list in the charter. Everybody has the
+/// charter, and members give it to each other. So one that cannot reach the controller learns that this certificate counts no more, and whoever never saw it learns
+/// nothing from the number. Where such a list cannot say it, the charter names the first revision whose parts still count.
+///
+/// Most changes are about a few members, and the others have nothing to fetch: they go on with the part that they have and the head that it came under. The
+/// controller says so when they ask (NET_STATUS 0). hidden.blood has the parts, sight.blood who sees whom, and news.blood what members tell each other.
+namespace vein
+
+/// The number of the certificate that a member has, and which rights that one gives.
+@derive(Copy)
+pub struct Numbered {
+    pub addr: Addr
+    pub number: [u8; 16]
+    pub rights: u64
+}
+
+/// The number of a certificate that counts no more, whose that was, and the first revision where that is so.
+@derive(Copy)
+pub struct Void {
+    pub number: [u8; 16]
+    pub addr: Addr
+    pub revision: u64
+    /// When this node first had it, by its steady clock, or 0. The one on the wall may be wrong, and so may a revision. After a restart it begins anew.
+    since: u64 = 0
+}
+
+/// Of how many machines that it has forgotten a controller keeps the numbers, for when one of them comes back.
+pub const MAX_GONE: u64 = 4096
+
+/// How often a member gets the list of numbers when nothing else is new for it, if somebody could need to hear of it from that member.
+priv const SPREAD_EVERY: u64 = 3600 * SECOND
+
+/// The first revision that somebody may not know who sees a member of a class, or 0, for each class of [[Shares]], and when that was worked out.
+priv struct Wants {
+    at: u64 = 0
+    first: Vec<u64> = []
+}
+
+/// How long that holds. Members say all the time what they have by now, and to look at all of them for each question would be too much on a large network.
+priv const WANTS_HOLD: u64 = 10 * SECOND
+
+/// What a certificate gives its member, but for the name: that may be an old one.
+priv fn rights_of(key: Public, v4: u32, bridge: bool, until: u64, groups: Vec<u16>) -> u64 {
+    let b = std.bytes.Bytes.with_capacity(144)
+    b.push_bytes(key.octets())
+    b.push_u32_be(v4)
+    b.push_byte(if bridge { 1 } else { 0 })
+    b.push_u64_be(until)
+    for g in groups { b.push_u16_be(g) }
+    std.bytes.load_u64_be(std.crypto.blake2s_256(b), 0)
+}
+
+// ---- Numbers ----
+
+/// Which certificates count in a revision: those that it has, by address, the numbers of earlier ones that count no more, and the first revision whose parts still
+/// count at all. `gone` has the numbers of machines that the controller has forgotten, which nobody on the network needs to hear.
+priv struct Tally {
+    numbers: Vec<Numbered>
+    void: Vec<Void>
+    gone: Vec<Void>
+    oldest: u64
+}
+
+/// The same for revision `next`. Whoever has the rights that it had keeps its number.
+fn Hosted.tally(h: Hosted, next: u64, by: Identity) -> Tally {
+    let t = Tally { numbers: [], void: [], gone: [], oldest: 0 }
+    if !h.hides { return t }
+    let secret = by.secret_of(b"numbers of certificates")
+    defer std.mem.volatile_zero(mut secret)
+    for a in h.applicants {
+        if !a.authorized { continue }
+        let rights = rights_of(a.key, a.v4, a.bridge, a.until, a.groups)
+        let number: [u8; 16] = [0; 16]
+        if h.numbered(a.addr) is .Some(old) && old.rights == rights && !h.void.any({ v => v.number == old.number }) { number = old.number } else {
+            let b = std.bytes.Bytes.with_capacity(64)
+            b.push_bytes(secret)
+            b.push_bytes(h.id.octets())
+            b.push_u64_be(next)
+            b.push_bytes(a.addr.b)
+            std.slice.copy_from(mut number, std.crypto.blake2s_256(b)[0..16])
+        }
+        t.numbers.push(Numbered { addr: a.addr, number, rights })
+    }
+    t.numbers.sort_by { a, b => std.bytes.cmp(a.addr.b, b.addr.b) }
+    // Without numbers from before nobody can have a part from before that counts.
+    t.oldest = if h.numbers.is_empty() { next } else { std.num.min(h.oldest, next) }
+    let seats: Map<Addr, u64> = Map.new()
+    for i in 0..h.applicants.len() { seats.insert(h.applicants[i].addr, i) }
+    let first = h.first_missed()
+    for v in h.void {
+        if v.revision <= t.oldest { continue }
+        // Only what somebody may still need to hear: a member, or the one whose it was. That one can be let in again before it has heard of anything, and then
+        // this number is what tells it that its part is an old one.
+        let seat = seats.lookup(v.addr)
+        if (first != 0 && first <= v.revision) || (seat is .Some(i) && h.applicants[i].goes_by() is .Some(r) && r < v.revision) { t.void.push(v) }
+            else if seat is .None && v.addr != nobody() { t.gone.push(v) }
+    }
+    // The same goes for one that was forgotten and is back.
+    for v in h.gone { if v.revision > t.oldest { if seats.contains(v.addr) { t.void.push(v) } else { t.gone.push(v) } } }
+    if t.gone.len() > MAX_GONE {
+        t.gone.sort_by { a, b => a.revision.cmp(b.revision) }
+        t.gone = t.gone.slice(t.gone.len() - MAX_GONE, t.gone.len())
+    }
+    for old in h.numbers {
+        let stays = place_in(t.numbers, old.addr) is .Some(i) && t.numbers[i].number == old.number
+        if !stays && next > t.oldest && !t.void.any({ v => v.number == old.number }) { t.void.push(Void { number: old.number, addr: old.addr, revision: next }) }
+    }
+    if t.void.len() > MAX_VOID {
+        // Half of them go at once, since everybody has to fetch a part again for it.
+        t.void.sort_by { a, b => a.revision.cmp(b.revision) }
+        let last = t.void[t.void.len() - MAX_VOID / 2 - 1].revision
+        t.oldest = last
+        t.void.retain({ v => v.revision > last })
+        t.gone.retain({ v => v.revision > last })
+    }
+    t
+}
+
+priv fn place_in(list: Vec<Numbered>, who: Addr) -> Option<u64> {
+    let from: u64 = 0
+    let to = list.len()
+    while from < to {
+        let mid = (from + to) / 2
+        match std.bytes.cmp(list[mid].addr.b, who.b) {
+            .Less => from = mid + 1,
+            .Greater => to = mid,
+            .Equal => return .Some(mid),
+        }
+    }
+    .None
+}
+
+fn Hosted.numbered(h: Hosted, who: Addr) -> Option<Numbered> { if place_in(h.numbers, who) is .Some(i) { .Some(h.numbers[i]) } else { .None } }
+
+/// The first revision that some member may not know, or 0 if each of them knows all that there is for it.
+priv fn Hosted.first_missed(h: Hosted) -> u64 {
+    let least = std.u64.MAX
+    for a in h.applicants { let first = h.may_miss(a); if first != 0 { least = std.num.min(least, first) } }
+    if least == std.u64.MAX { 0 } else { least }
+}
+
+/// Whose number it is where nobody can tell.
+priv fn nobody() -> Addr { Addr { b: [0; 10] } }
+
+/// Writes `v` down, unless its number is there already.
+fn Hosted.add_void(mut h: Hosted, v: Void) { if !h.void.any({ x => x.number == v.number }) { h.void.push(v) } }
+
+/// The numbers as a charter has them.
+priv fn sorted_numbers(list: Vec<Void>) -> Vec<[u8; 16]> {
+    let out = [v.number for v in list]
+    out.sort_by { a, b => std.bytes.cmp(a, b) }
+    out
+}
+
+// ---- Parts ----
+
+/// Who gets which part in the present revision. Worked out when it is needed, since it can always be made again.
+fn Hosted.work_out(mut h: Hosted, by: Identity) -> bool {
+    if !h.hides || h.signed.len() <= HEAD_LEN { return false }
+    if !h.shares.is_empty() { return true }
+    let .Some(head) = open_head_of(h.signed[..HEAD_LEN], .Some(h.id), by.public) else { return false }
+    let read = try open_pieces(head, h.signed[HEAD_LEN..])
+    let .Ok(c) = move read else { return false }
+    let .Some(s) = Shares.of(c, h.signed, by) else { return false }
+    h.shares.push(move s)
+    true
+}
+
+/// What the charter of `c` says to everybody, without the date and the numbers.
+priv fn essence_of(c: NetConfig) -> [u8; 32] {
+    let b = std.bytes.Bytes.with_capacity(1024)
+    write_charter(mut b, NetConfig { issued_at: 0, void: [], ..c.clone() })
+    std.crypto.blake2s_256(b)
+}
+
+/// Writes down for whom revision `next`, which has just been signed, is news. `before` is what the network was until then, with its parts worked out.
+fn Hosted.settle_parts(mut h: Hosted, before: Vec<Shares>, essence: [u8; 32], next: u64, by: Identity) {
+    let same = h.essence == essence && !before.is_empty()
+    h.essence = essence
+    h.shares.clear()
+    h.wants = Wants {}
+    if !h.work_out(by) { return }
+    for i in 0..h.applicants.len() {
+        if same && h.shares[0].is_same_for(before[0], h.applicants[i].addr) { continue }
+        h.applicants[i].part_at = next
+    }
+}
+
+/// The newest revision that has something for `a`: on most networks that is the present one, for everybody.
+pub fn Hosted.newest_for(h: Hosted, a: Applicant) -> u64 { if h.hides && !a.whole { a.part_at } else { h.revision } }
+
+/// Whether `who`, which says that it has revision `have`, has something to fetch at `now`. Whoever has nothing always has.
+fn Hosted.has_news_for(mut h: Hosted, who: Public, have: u64, by: Identity, now: u64) -> bool {
+    let .Some(i) = seat_of(h, who) else { return true }
+    for k in 0..h.void.len() { if h.void[k].since == 0 { h.void[k].since = std.num.max(now, 1) } }
+    if have == 0 || have >= h.revision || have < h.newest_for(h.applicants[i]) { return true }
+    // The others get the numbers that they may have to tell somebody. Each has a moment of its own in every hour for all that is new then, so that they do not all come
+    // at once, and none comes more often than that. For a later date they ask themselves: see [[ask_for_more]].
+    let a = h.applicants[i].addr
+    let shift = std.bytes.load_u64_be(a.b, 0) % SPREAD_EVERY
+    let turn = now.saturating_add(shift) / SPREAD_EVERY
+    if !h.void.any({ v => v.revision > have && v.since.saturating_add(shift) / SPREAD_EVERY < turn }) { return false }
+    let first = h.wanted_from(a, by, now)
+    first != 0 && h.void.any({ v => v.revision > have && v.revision >= first && v.since.saturating_add(shift) / SPREAD_EVERY < turn })
+}
+
+/// The first revision that somebody who sees member `who` may not know, or 0. Whoever is cut off from us can ask only those that it sees.
+priv fn Hosted.wanted_from(mut h: Hosted, who: Addr, by: Identity, now: u64) -> u64 {
+    if !h.work_out(by) { return 0 }
+    if h.wants.first.is_empty() || h.wants.at + WANTS_HOLD <= now {
+        let missed: Vec<(Addr, u64)> = []
+        for a in h.applicants { let first = h.may_miss(a); if first != 0 { missed.push((a.addr, first)) } }
+        h.wants = Wants { at: now, first: h.shares[0].least_for_each(missed) }
+    }
+    if h.shares[0].class_of(who) is .Some(k) { h.wants.first[k] } else { 0 }
+}
+
+/// `who` asks where it stands, and says in `fields` whether what it `have`s is more than its own part.
+fn Hosted.note_list(mut h: Hosted, who: Public, have: u64, fields: [u8]) {
+    let .Some(i) = seat_of(h, who) else { return }
+    let part_only = have != 0 && field_of(fields, FIELD_PART) is .Some(_)
+    if h.applicants[i].part_only == part_only { return }
+    h.applicants[i].part_only = part_only
+    h.unsaved = true
+}
+
+/// Which later revision it says there that it has heard of, or 0.
+priv fn heard_of(fields: [u8]) -> u64 { if field_of(fields, FIELD_HEARD) is .Some(v) && v.len() == 8 { std.bytes.load_u64_be(v, 0) } else { 0 } }
+
+/// Whether `a` could take over from this controller now: it may have the whole list, and has said that it does.
+pub fn Hosted.could_follow(h: Hosted, a: Applicant) -> bool { h.hides && is_known(a) && a.whole && !a.part_only && a.has is .Some(r) && r != 0 }
+
+/// Whether `who` gets a part, and not the whole list.
+fn Hosted.gets_part(h: Hosted, who: Addr) -> bool { h.hides && !(h.find(who) is .Some(i) && h.applicants[i].whole) }
+
+/// Appends the NET_PART that `who` asks for, from its part of revision `to`. A part always comes whole.
+fn Hosted.put_share(mut h: Hosted, who: Addr, to: u64, chunk: u16, by: Identity, now: u64, mut out: std.bytes.Bytes) -> bool {
+    if !h.past.has_part(who, to) {
+        if to != h.revision || !h.work_out(by) { return false }
+        let .Some(bytes) = h.shares[0].part(h.signed, who) else { return false }
+        h.past.keep_part(who, to, move bytes, now)
+    }
+    h.past.put_own(h.id, who, to, chunk, now, mut out)
+}
+
+/// Those who work with `who` now, or nothing where everybody does.
+fn Hosted.seers_of(mut h: Hosted, who: Addr, by: Identity) -> Option<Vec<Addr>> { if h.work_out(by) { .Some(h.shares[0].seen_by(who)) } else { .None } }
+
+/// Puts back what the signed config `c` of this network says about numbers and parts, after a restart. What it cannot say is saved apart: whose the old numbers
+/// were, and since when each member has its part.
+pub fn Hosted.recall_numbers(mut h: Hosted, c: NetConfig) {
+    h.hides = c.hides
+    h.oldest = c.oldest
+    h.essence = essence_of(c)
+    h.numbers.clear()
+    for m in c.members { if m.number is .Some(x) { h.numbers.push(Numbered { addr: m.key.addr(), number: x, rights: rights_of(m.key, m.v4, m.bridge, m.until, m.groups) }) } }
+    h.numbers.sort_by { a, b => std.bytes.cmp(a.addr.b, b.addr.b) }
+    // One that is on the list and that we know nothing of would be told that all is well.
+    for x in c.void { h.add_void(Void { number: x, addr: nobody(), revision: c.revision }) }
+}
+
+// ---- What the operator sees ----
+
+/// Another member that one sees, and why.
+@derive(Copy)
+pub struct Seen {
+    pub addr: Addr
+    pub why: Reason
+}
+
+/// Whom `who` sees on a network that hides its members, and why.
+pub fn Hosted.seen_by(h: Hosted, who: Addr) -> Vec<Seen> {
+    let c = h.draft(h.revision, 0)
+    let .Some(i) = c.members.find_index({ m => m.key.addr() == who }) else { return [] }
+    let list: Vec<Seen> = []
+    for k in 0..c.members.len() { if k != i && c.why_seen(c.members[i], c.members[k]) is .Some(why) { list.push(Seen { addr: c.members[k].key.addr(), why }) } }
+    list
+}
+
+/// How many others each member sees, by address.
+pub fn Hosted.seen_counts(h: Hosted) -> Map<Addr, u64> {
+    let out: Map<Addr, u64> = Map.new()
+    if !h.hides { return out }
+    let c = h.draft(h.revision, 0)
+    let kinds: Vec<Sight> = [c.sight_of(m) for m in c.members]
+    let known = kinds.clone()
+    known.sort()
+    known.dedup()
+    let each: Vec<u64> = Vec.filled(known.len(), 0)
+    for k in kinds { each[place_of_sight(known, k)] += 1 }
+    let sieve = c.sieve()
+    let sums: Vec<u64> = []
+    for a in known {
+        let sum: u64 = 0
+        for b in 0..known.len() { if sieve.sees(a, known[b]) { sum += if known[b] == a { each[b] - 1 } else { each[b] } } }
+        sums.push(sum)
+    }
+    for i in 0..kinds.len() { out.insert(c.members[i].key.addr(), sums[place_of_sight(known, kinds[i])]) }
+    out
+}
+
+// ---- What the operator does ----
+
+/// Has the network hide its members from each other, or show everybody to everybody.
+pub fn Hosted.set_hides(mut h: Hosted, on: bool, by: Identity, wall: u64) fails { HostError } {
+    let old = h.hides
+    h.hides = on
+    h.publish(by, wall) catch { e => { h.hides = old; fail e } }
+}
+
+/// Gives `who` the whole list whatever it sees, so that it can take over from this controller, or takes that back.
+pub fn Hosted.set_whole(mut h: Hosted, who: Addr, on: bool, by: Identity, wall: u64) fails { HostError } {
+    let .Some(i) = h.find(who) else { fail .NoMember }
+    let old = h.applicants[i].whole
+    h.applicants[i].whole = on
+    h.publish(by, wall) catch { e => { h.applicants[i].whole = old; fail e } }
+}

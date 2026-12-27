@@ -31,16 +31,24 @@ pub fn Rival.read(proof: [u8], id: NetId, me: Public) -> Option<Rival> {
     .Some(Rival { head, proof: proof.to_vec() })
 }
 
-/// Peer `i` says that it has revision `have` of hosted network `h`, which we have not signed. Asks it for the head, and says whether to leave it at that.
+/// Peer `i` says that it knows revision `have` of hosted network `h`, which we have not signed. Asks it for the head, and says whether to leave it at that.
 priv fn doubts_us(mut n: Node, i: u32, route: Route, h: u64, have: u64, now: Now, mut out: Outbox) -> bool {
     let at = i.to_u64()
-    if have > n.hosted[h].revision && !(n.hosted[h].has_rival() && !n.hosted[h].rival[0].config.is_empty()) && n.peers[at].net.ask_proof() {
+    if have > n.hosted[h].revision && !n.hosted[h].knows_rival(n.peers[at].addr, have) && n.peers[at].net.ask_proof() {
         n.message.clear()
         put_net_ask(mut n.message, n.hosted[h].id, n.hosted[h].reign.number(), n.hosted[h].revision)
         send_message(mut n, i, .Some(route), now, mut out)
         return true
     }
     n.hosted[h].has_rival()
+}
+
+/// Whether member `who`, which knows revision `revision`, can tell us nothing about the other controller that we do not know. Where members are hidden most of them have
+/// only a part, and once we have the head that is no help. It goes by what `who` says of its list, since the other controller may have given it more than we did.
+priv fn Hosted.knows_rival(h: Hosted, who: Option<Addr>, revision: u64) -> bool {
+    if !h.has_rival() { return false }
+    let has_part = who is .Some(a) && h.find(a) is .Some(i) && h.applicants[i].part_only
+    !h.rival[0].config.is_empty() || (h.rival[0].head.revision >= revision && has_part)
 }
 
 /// Whether another controller with our key is ahead of us.
@@ -53,7 +61,7 @@ priv fn on_rival_head(mut n: Node, i: u32, h: u64, number: u32, signed: [u8], no
     if number != n.hosted[h].reign.number() || revision <= n.hosted[h].revision || !n.hosted[h].claims.is_empty() { return }
     if n.hosted[h].has_rival() {
         let r = n.hosted[h].rival[0]
-        if r.head.revision > revision || (r.head.revision == revision && !r.config.is_empty()) { return }
+        if r.head.revision > revision || (r.head.revision == revision && n.hosted[h].knows_rival(n.peers[at].addr, revision)) { return }
     }
     if !n.peers[at].net.may_prove(now.mono) { return }
     let .Some(head) = open_head_of(signed, .Some(n.hosted[h].id), n.identity.public) else { return }
@@ -80,7 +88,8 @@ priv fn pump_rival(mut n: Node, h: u64, now: Now, mut out: Outbox) {
 priv fn on_rival_part(mut n: Node, i: u32, h: u64, from: u64, to: u64, size: u64, chunk: u16, bytes: [u8], now: Now, mut out: Outbox) {
     if n.hosted[h].claims.is_empty() { return }
     let f = n.hosted[h].claims[0].fetch.head
-    if n.hosted[h].claims[0].fetch.giver != i || f.revision != to || from != 0 || size > LASTING_LEN + 6 + MAX_CHARTER_LEN + f.members.to_u64() * (2 + MAX_CERTIFICATE_LEN) { return }
+    let most = if f.hides() { MAX_MEMBERS } else { f.members.to_u64() }
+    if n.hosted[h].claims[0].fetch.giver != i || f.revision != to || from != 0 || size > LASTING_LEN + 6 + MAX_CHARTER_LEN + most * (2 + MAX_CERTIFICATE_LEN) + MAX_PROOF_LEN { return }
     if !take_chunk(mut n.hosted[h].claims[0].fetch, from, size, chunk, bytes, now.mono) { return }
     if !n.hosted[h].claims[0].proven && has_lasting(n.hosted[h].claims[0].fetch) {
         // It is false: whoever sent it has made it up.
@@ -91,7 +100,8 @@ priv fn on_rival_part(mut n: Node, i: u32, h: u64, from: u64, to: u64, size: u64
     let done = taken[0].fetch
     let nothing: [u8; 0] = []
     let .Some(signed) = patch_config(nothing[..], done.signed_head, done.bytes) else { return }
-    if n.hosted[h].has_rival() && n.hosted[h].rival[0].head == f && (try open_config_of(signed, .Some(n.hosted[h].id), n.identity.public)) is .Ok(c) {
+    // A member that has only a part has shown us that there is another one, and no more than that.
+    if n.hosted[h].has_rival() && n.hosted[h].rival[0].head == f && (try open_config_of(signed, .Some(n.hosted[h].id), n.identity.public)) is .Ok(c) && c.part_of is .None {
         n.hosted[h].rival[0].signed = move signed
         n.hosted[h].rival[0].config = [c.clone()]
         n.hosted[h].touch(now.wall)
@@ -134,7 +144,13 @@ pub fn Node.go_on(mut n: Node, h: u64, theirs: bool, now: Now, mut out: Outbox) 
         n.hosted[h].take_config(gone[0].config[0], now.wall)
         // Pieces that say the same keep their bytes.
         n.hosted[h].signed = gone[0].signed.clone()
+    } else {
+        // Members may have certificates of the other one, and we cannot know all of those. So everybody needs a part of ours.
+        n.hosted[h].oldest = std.u64.MAX
     }
+    // Which of the two each of them has a part of we do not know, so whatever we sign next is news for all.
+    n.hosted[h].shares.clear()
+    n.hosted[h].essence = [0; 32]
     // Nobody could put them out while there were two of us.
     for a in mut n.hosted[h].applicants { if has_ended(a.until, now.wall) { a.authorized = false } }
     n.hosted[h].past = Ledger {}
@@ -162,6 +178,15 @@ fn Hosted.take_config(mut h: Hosted, c: NetConfig, wall: u64) {
     let same: Vec<u16> = [g.number for g in h.groups if c.groups.any({ x => x.number == g.number && x.name == g.name })]
     h.groups = c.groups.clone()
     h.limit = c.limit
+    h.hides = c.hides
+    h.oldest = c.oldest
+    // Its numbers are those that members have. Of our own, those count no more that it has not.
+    let own = std.mem.take(mut h.numbers)
+    for m in c.members { if m.number is .Some(x) { h.numbers.push(Numbered { addr: m.key.addr(), number: x, rights: rights_of(m.key, m.v4, m.bridge, m.until, m.groups) }) } }
+    h.numbers.sort_by { a, b => std.bytes.cmp(a.addr.b, b.addr.b) }
+    for old in own { if !h.numbers.any({ x => x.number == old.number }) { h.add_void(Void { number: old.number, addr: old.addr, revision: c.revision }) } }
+    // Whose these are it does not say.
+    for x in c.void { h.add_void(Void { number: x, addr: nobody(), revision: c.revision }) }
     if h.reign.heir is .None { h.reign.heir = c.heir }
     for i in 0..h.applicants.len() {
         let key = h.applicants[i].key
@@ -181,18 +206,19 @@ fn Hosted.take_config(mut h: Hosted, c: NetConfig, wall: u64) {
             h.applicants[i].bridge = m.bridge
             h.applicants[i].groups = m.groups.clone()
             h.applicants[i].until = kept_end(m.until)
+            h.applicants[i].whole = m.whole
             h.applicants[i].authorized = !has_ended(m.until, wall)
             h.applicants[i].unsigned = false
             h.applicants[i].ignored = false
         } else {
-            h.applicants.push(Applicant { key: m.key, addr: m.key.addr(), name: m.name.clone(), v4: m.v4, bridge: m.bridge, groups: m.groups.clone(), until: kept_end(m.until), authorized: !has_ended(m.until, wall), asked_at: wall / SECOND })
+            h.applicants.push(Applicant { key: m.key, addr: m.key.addr(), name: m.name.clone(), v4: m.v4, bridge: m.bridge, groups: m.groups.clone(), until: kept_end(m.until), whole: m.whole, authorized: !has_ended(m.until, wall), asked_at: wall / SECOND })
         }
     }
     for i in 0..h.expected.len() { h.expected[i].groups.retain({ g => same.contains(g) }) }
     h.expected.retain({ e => !c.members.any({ m => m.v4 == e.v4 || m.key.addr() == e.addr }) })
 }
 
-/// A member has revision `have` of hosted network `h`. If that is not newer than ours, the copy that we were started from had all there was.
+/// A member knows revision `have` of hosted network `h`. If that is not newer than ours, the copy that we were started from had all there was.
 priv fn note_current(mut n: Node, i: u32, h: u64, have: u64, now: Now, mut out: Outbox) {
     if n.hosted[h].copied_at == 0 || have == 0 || have > n.hosted[h].revision { return }
     let .Some(who) = n.peers[i.to_u64()].public else { return }

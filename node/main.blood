@@ -120,6 +120,11 @@ Control a network from the node that made it
                                    passes, and the answers to it
   vein net test NETWORK FROM TO tcp|udp PORT | ping
                                    may one member open that to another, and which rule says so
+  vein net hide NETWORK [on|off]   whether two machines see each other only if the rules let one of them talk to the other.
+                                   If not, neither learns that the other is there. A new network that is closed has it on
+  vein net sees NETWORK MEMBER     whom a machine sees then, and by which rule
+  vein net whole NETWORK MEMBER on|off
+                                   gives it the whole list of members all the same, so that it can take the network over
   vein net route NETWORK add|del TARGET [via IP]
   vein net dns NETWORK DOMAIN IP...
   vein net dns NETWORK off

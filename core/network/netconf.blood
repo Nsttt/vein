@@ -35,7 +35,7 @@ pub const MAX_CERTIFICATE_LEN: u64 = 1024
 /// Vein may have more, which we have to read far enough to see that it is one.
 priv const MAX_ENTRIES: u64 = 2 * MAX_MEMBERS
 /// The most that a fetch can bring.
-pub const MAX_PIECES_LEN: u64 = LASTING_LEN + 6 + MAX_CHARTER_LEN + MAX_ENTRIES * (2 + MAX_CERTIFICATE_LEN)
+pub const MAX_PIECES_LEN: u64 = LASTING_LEN + 6 + MAX_CHARTER_LEN + MAX_ENTRIES * (2 + MAX_CERTIFICATE_LEN) + MAX_PROOF_LEN
 /// Size of the largest signed config.
 pub const MAX_CONFIG_LEN: u64 = HEAD_LEN + MAX_PIECES_LEN
 
@@ -66,7 +66,11 @@ priv const CHARTER_SUBNET: u16 = 0x8005
 priv const CHARTER_NO_BROADCAST: u16 = 0x8006
 priv const CHARTER_RULES: u16 = 0x8007
 priv const CHARTER_LIMIT: u16 = 0x800c
+priv const CHARTER_HIDES: u16 = 0x800d
+priv const CHARTER_VOID: u16 = 0x800e
+priv const CHARTER_OLDEST: u16 = 0x800f
 priv const MEMBER_NAME: u16 = 1
+priv const MEMBER_WHOLE: u16 = 10
 priv const MEMBER_X: u16 = 0x8002
 priv const MEMBER_ED: u16 = 0x8003
 priv const MEMBER_LASTING: u16 = 0x8008
@@ -75,6 +79,7 @@ priv const MEMBER_BRIDGE: u16 = 0x8005
 priv const MEMBER_GROUPS: u16 = 0x8006
 // 0x8006 is for groups, #10.
 priv const MEMBER_UNTIL: u16 = 0x8007
+priv const MEMBER_NUMBER: u16 = 0x8009
 // All fields of a rule have to be known, so these need no bit.
 priv const RULE_SYN: u16 = 1
 priv const RULE_ETHERTYPE: u16 = 2
@@ -122,6 +127,10 @@ pub struct Member {
     pub groups: Vec<u16> = []
     /// When it is no member any more, in Unix seconds, or 0. See ends.blood.
     pub until: u64 = 0
+    /// What stands for this certificate where the member is hidden. Each has one on a network that hides its members, and none elsewhere. See hidden.blood.
+    pub number: Option<[u8; 16]> = .None
+    /// It has the whole list, whatever it sees, so that it can take over from the controller.
+    pub whole: bool = false
 }
 
 /// A member whose certificate has a field that this Vein does not know and must. We have nothing to do with it, and nobody else may
@@ -160,6 +169,13 @@ pub struct NetConfig {
     pub limit: u32 = 0
     /// The key that may hand the network over to another controller. See handover.blood.
     pub heir: Option<Heir> = .None
+    /// Members get only the certificates of those that they see. See hidden.blood.
+    pub hides: bool = false
+    /// The numbers of certificates that count no more, rising, and the first revision whose parts still count at all.
+    pub void: Vec<[u8; 16]> = []
+    pub oldest: u64 = 0
+    /// Whose part `members` is, or nothing if it is all of them.
+    pub part_of: Option<Addr> = .None
 }
 
 /// What a head says. `members` counts certificates, and `list` is the hash of their hashes.
@@ -218,7 +234,7 @@ priv fn open_pieces(head: Head, pieces: [u8]) -> NetConfig fails { BadInput } {
     // refuse it would leave us with the older rules and members, and that is the less safe of the two.
     if !known { fail .Unknown }
     let .Some(p) = read_pieces(pieces) else { fail .Value }
-    if p.entries.len() != head.members.to_u64() || list_hash(pieces, p) != head.list { fail .Value }
+    if c.hides { read_proof(mut c, head, pieces, p)? } else if p.entries.len() != head.members.to_u64() || list_hash(pieces, p) != head.list || p.proof.to != p.proof.from { fail .Value }
     // The hashes in the head vouch for every byte from here on.
     // Somebody who is gone has no certificate, and that is refused too: it belongs into news and not into a config.
     for e in p.entries { if !read_certificate(mut c, pieces[e.from..e.to]) { fail .Value } }
@@ -253,9 +269,10 @@ pub fn head_net(signed: [u8]) -> Option<NetId> {
 
 // ---- Pieces ----
 //
-//     pieces = lasting[17152] | charter_len u32be | charter | count u16be | entry[count]
+//     pieces = lasting[17152] | charter_len u32be | charter | count u16be | entry[count] | proof
 //     entry  = len u16be | certificate[len], or 0 u16be | addr[10] for a member that is gone
 //
+// Only a network that hides its members has a proof: see hidden.blood.
 // `lasting` is the signature of the controller over the whole head, which a quantum computer is not known to forge. It comes with every fetch.
 // The entries are in the order of the addresses, each address once. Without a charter its length is 0.
 
@@ -274,6 +291,7 @@ priv struct Cut { from: u64, to: u64 }
 priv struct Pieces {
     charter: Cut
     entries: Vec<Entry>
+    proof: Cut
 }
 
 /// Where the charter is in `b`, without a look at what stands behind it.
@@ -287,7 +305,7 @@ priv fn charter_in(b: [u8]) -> Option<Cut> {
 
 /// Finds the pieces in `b`, without a look at what they say.
 priv fn read_pieces(b: [u8]) -> Option<Pieces> {
-    let p = Pieces { charter: charter_in(b)?, entries: [] }
+    let p = Pieces { charter: charter_in(b)?, entries: [], proof: Cut { from: b.len(), to: b.len() } }
     let r = std.bytes.Reader.new(b)
     let _ = r.take(p.charter.to)?
     let count = r.u16_be()?.to_u64()
@@ -307,7 +325,10 @@ priv fn read_pieces(b: [u8]) -> Option<Pieces> {
         last = .Some(addr)
         p.entries.push(Entry { addr, gone: len == 0, from, to: from + len })
     }
-    if r.remaining() != 0 { return .None }
+    if r.remaining() != 0 {
+        if !is_proof(b[r.pos()..]) { return .None }
+        p.proof.from = r.pos()
+    }
     .Some(p)
 }
 
@@ -376,6 +397,7 @@ pub fn patch_config(base: [u8], head: [u8], news: [u8]) -> Option<Vec<u8>> {
     if count > MAX_ENTRIES { return .None }
     out.push_u16_be(count.to_u16())
     out.push_bytes(body)
+    out.push_bytes(news[new.proof.from..new.proof.to])
     .Some(out.into_vec())
 }
 
@@ -404,6 +426,7 @@ priv fn pieces_of(signed: [u8], charter: bool, move touched: Vec<Addr>) -> Vec<u
     push_charter(mut out, held[p.charter.from..(if charter { p.charter.to } else { p.charter.from })])
     out.push_u16_be(touched.len().to_u16())
     for a in touched { push_entry(mut out, held, find_entry(p, a) ?? Entry { addr: a, gone: true, from: 0, to: 0 }) }
+    out.push_bytes(held[p.proof.from..p.proof.to])
     out.into_vec()
 }
 
@@ -416,7 +439,7 @@ pub fn NetConfig.check(c: NetConfig) fails { BadInput } {
     if c.v4_net & hosts != 0 || (c.v4_net == 0 && c.v4_prefix != 0) { fail .Value }
     for r in c.rules { if !rule_ok(r) { fail .Value } }
     if c.dns is .Some(d) && !dns_ok(d) { fail .Value }
-    if !groups_ok(c) { fail .Value }
+    if !groups_ok(c) || !numbers_ok(c) { fail .Value }
     if c.heir is .Some(h) && h.number == 0 { fail .Value }
     if c.limit > MAX_LIMIT { fail .Value }
     let xs: Vec<KeyBytes> = Vec.with_capacity(c.members.len())
@@ -573,7 +596,7 @@ pub fn Cidr.canonical(c: Cidr) -> bool {
 /// `NetConfig.sign_after` without the check. Tests use it to forge what an honest controller never signs.
 priv fn sign_unchecked(c: NetConfig, before: [u8], by: Identity) -> Vec<u8> {
     let held: [u8] = if before.len() > HEAD_LEN && before[0] == CONFIG_VERSION { before[HEAD_LEN..] } else { before[..0] }
-    let old = read_pieces(held) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [] }
+    let old = read_pieces(held) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [], proof: Cut { from: 0, to: 0 } }
     let pieces = std.bytes.Bytes.with_capacity(1024 + c.members.len() * 200)
     let one = std.bytes.Bytes.with_capacity(1024)
     write_charter(mut one, c)
@@ -585,22 +608,33 @@ priv fn sign_unchecked(c: NetConfig, before: [u8], by: Identity) -> Vec<u8> {
     for i in 0..c.members.len() { order.push((c.members[i].key.addr(), i)) }
     order.sort()
     let hashes = std.bytes.Bytes.with_capacity(32 * order.len())
+    let each: Vec<[u8; 32]> = Vec.with_capacity(order.len())
     for at in order {
         one.clear()
         write_certificate(mut one, c, c.members[at.1], at.0)
         let e = find_entry(old, at.0) ?? Entry { addr: at.0, gone: true, from: 0, to: 0 }
         keep_piece(mut one, held[e.from..e.to], CERTIFICATE_FIELDS)
-        hashes.push_bytes(std.crypto.blake2s_256(one))
+        each.push(std.crypto.blake2s_256(one))
+        hashes.push_bytes(each[each.len() - 1])
         pieces.push_u16_be(one.len().to_u16())
         pieces.push_bytes(one)
+    }
+    let list = std.crypto.blake2s_256(hashes)
+    let count = c.members.len().to_u32()
+    if c.hides {
+        // How many there are is nobody's business either.
+        count = 0
+        let s = Shares.new(c, [i.1 for i in order], each, list, by)
+        list = s.root()
+        pieces.push_bytes(s.proof_of_all())
     }
     let out = std.bytes.Bytes.with_capacity(HEAD_LEN + LASTING_LEN + pieces.len())
     push_start(mut out, c.id)
     out.push_u64_be(c.revision)
     out.push_u64_be(c.issued_at)
-    out.push_u32_be(c.members.len().to_u32())
+    out.push_u32_be(count)
     out.push_bytes(charter)
-    out.push_bytes(std.crypto.blake2s_256(hashes))
+    out.push_bytes(list)
     let signature = by.sign(HEAD_CONTEXT, out)
     out.push_bytes(signature)
     let lasting = by.sign_lasting(HEAD_CONTEXT, out)
@@ -675,6 +709,15 @@ priv fn write_charter(mut out: std.bytes.Bytes, c: NetConfig) {
         push_field_head(mut out, CHARTER_LIMIT, 4)
         out.push_u32_be(c.limit)
     }
+    if c.hides { push_field_head(mut out, CHARTER_HIDES, 0) }
+    if !c.void.is_empty() {
+        push_field_head(mut out, CHARTER_VOID, 16 * c.void.len())
+        for x in c.void { out.push_bytes(x) }
+    }
+    if c.oldest != 0 {
+        push_field_head(mut out, CHARTER_OLDEST, 8)
+        out.push_u64_be(c.oldest)
+    }
 }
 
 /// Writes the certificate of `m`, whose address is `a`.
@@ -683,6 +726,7 @@ priv fn write_certificate(mut out: std.bytes.Bytes, c: NetConfig, m: Member, a: 
     out.push_bytes(a.b)
     out.push_u64_be(c.issued_at)
     if !m.name.is_empty() { push_field(mut out, MEMBER_NAME, std.bytes.of_str(m.name)) }
+    if m.whole { push_field_head(mut out, MEMBER_WHOLE, 0) }
     push_field(mut out, MEMBER_X, m.key.x)
     push_field(mut out, MEMBER_ED, m.key.ed)
     if m.v4 != 0 {
@@ -699,6 +743,7 @@ priv fn write_certificate(mut out: std.bytes.Bytes, c: NetConfig, m: Member, a: 
         out.push_u64_be(m.until)
     }
     push_field(mut out, MEMBER_LASTING, m.key.lasting)
+    if m.number is .Some(x) { push_field(mut out, MEMBER_NUMBER, x) }
 }
 
 /// An action, and a field for each condition.
@@ -852,6 +897,20 @@ priv fn read_charter(mut c: NetConfig, piece: [u8]) -> Option<bool> {
                 c.limit = std.bytes.load_u32_be(v, 0)
                 if c.limit == 0 { return .None }
             }
+            CHARTER_HIDES => {
+                if !v.is_empty() { return .None }
+                c.hides = true
+            }
+            CHARTER_VOID => {
+                if v.is_empty() || v.len() % 16 != 0 { return .None }
+                let r = std.bytes.Reader.new(v)
+                for _ in 0..v.len() / 16 { c.void.push(take_16(mut r)?) }
+            }
+            CHARTER_OLDEST => {
+                if v.len() != 8 { return .None }
+                c.oldest = std.bytes.load_u64_be(v, 0)
+                if c.oldest == 0 { return .None }
+            }
             // One that we may skip.
             _ => {}
         }
@@ -906,6 +965,16 @@ priv fn read_certificate(mut c: NetConfig, piece: [u8]) -> bool {
                 if v.len() != 8 { return false }
                 m.until = std.bytes.load_u64_be(v, 0)
                 if m.until == 0 { return false }
+            }
+            MEMBER_WHOLE => {
+                if !v.is_empty() { return false }
+                m.whole = true
+            }
+            MEMBER_NUMBER => {
+                if v.len() != 16 { return false }
+                let x: [u8; 16] = [0; 16]
+                std.slice.copy_from(mut x, v)
+                m.number = .Some(x)
             }
             _ => if f.kind & MUST_KNOW != 0 { known = false }
         }

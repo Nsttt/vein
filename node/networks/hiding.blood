@@ -1,0 +1,40 @@
+/// Networks that hide their members from each other, as the controller shows them: who sees whom and why, and who has the whole list all the same.
+namespace veind
+
+// ---- The API ----
+
+/// Whom member `who` sees, and by which rule.
+priv fn seen_views(h: vein.Hosted, who: vein.Addr) -> Vec<SeenView> fails { Refusal } {
+    if !h.hides { fail Refusal { status: 409, message: "this network hides nobody, so everybody on it sees everybody" } }
+    if !h.applicants.any({ a => a.addr == who && a.authorized }) { fail host_refusal(.NoMember) }
+    [SeenView {
+        address: s.addr.text(), name: if h.applicants.find_index({ a => a.addr == s.addr }) is .Some(i) { h.applicants[i].name.clone() } else { "" },
+        rule: if s.why.rule is .Some(at) { vein.l2.rule_text(h.rules[at], h.groups) } else { "" }, sends: s.why.first,
+    } for s in h.seen_by(who)]
+}
+
+/// Refuses to give somebody the whole list where everybody has that.
+priv fn check_hides(h: vein.Hosted) fails { Refusal } { if !h.hides { fail Refusal { status: 409, message: "this network hides nobody, so everybody on it has the whole list" } } }
+
+// ---- The commands ----
+
+/// What it means that a network hides its members, or that it does not, in words for whoever asks.
+priv fn hide_text(h: HostedView, members: Vec<MemberView>) -> str {
+    if !h.hides { return "off: every machine on this network sees all others\n${if h.closed { "Only what a rule allows passes here. Machines that may not talk to each other need not see each other either: vein net hide ${h.nwid} on\n" } else { "" }}" }
+    let there = members.filter({ m => m.sees is .Some(_) }).len()
+    let all = there > 1 && members.all({ m => m.sees is .None || m.sees == .Some(there - 1) })
+    "on: two machines on this network see each other only if the rules let one of them talk to the other. vein net sees tells whom one sees\n${if all { "The rules let everybody reach everybody now, so nobody is hidden\n" } else { "" }}${if h.handover_key.is_empty() { "" } else { heir_text(h, members) }}"
+}
+
+/// Why no member could take over from this controller now, or nothing if one could.
+priv fn heir_text(h: HostedView, members: Vec<MemberView>) -> str {
+    if members.any({ m => m.can_take_over }) { return "" }
+    if members.find_index({ m => m.whole }) is .Some(i) { return "${if members[i].name.is_empty() { members[i].address.clone() } else { shown(members[i].name) }} gets the whole list as soon as it is there. Until then no member could take over from this controller\n" }
+    "No member has the whole list, so none could take over from this controller. To give it to one: vein net whole ${h.nwid} MEMBER on\n"
+}
+
+/// Whom a member sees, and why.
+priv fn seen_text(seen: Vec<SeenView>) -> str {
+    if seen.is_empty() { return "nobody: no rule lets it talk to anybody, or anybody to it\n" }
+    table(["ADDRESS", "NAME", "BECAUSE"], [[s.address.clone(), or_dash(s.name), "${if s.sends { "" } else { "that one may talk to it: " }}${if s.rule.is_empty() { "no rule stops it" } else { shown_line(s.rule) }}"] for s in seen])
+}

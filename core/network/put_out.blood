@@ -13,6 +13,8 @@ pub struct PutOut {
     /// The first revision without it, and when that was signed, in Unix milliseconds.
     pub revision: u64
     pub at: u64
+    /// Who worked with it, or nothing where everybody did.
+    pub seers: Option<Vec<Addr>> = .None
 }
 
 /// How many are kept. Whoever does not know of one that goes does not know of the later ones either, so no such member is lost from view.
@@ -21,33 +23,39 @@ pub const MAX_PUT_OUT: u64 = 64
 /// Whether `a` is on the list of the others. One that an open network has just let in has a place, and is in no config yet.
 fn is_known(a: Applicant) -> bool { a.authorized && !a.unsigned }
 
-/// The first revision that member `a` may not know when `present` is the newest, or 0 if it knows that, or has no config at all and so talks to nobody. It may
-/// still talk to whoever is out since then.
+/// The revision that `a` goes by, whether it is a member or not. 0 if we cannot know, and nothing if it has no config at all and so talks to nobody.
+fn Applicant.goes_by(a: Applicant) -> Option<u64> {
+    // By the controller before us. It has heard nothing from us.
+    if a.behind { return .Some(0) }
+    // It had none when it last said so. What it got since then it may have.
+    if a.has == .Some(0) { return if a.given == 0 { .None } else { .Some(a.given) } }
+    .Some(a.has ?? 0)
+}
+
+/// The first revision that member `a` may not know when `present` is the newest, or 0 if it knows that or has none. It may still talk to whoever is out since then.
 pub fn Applicant.may_miss(a: Applicant, present: u64) -> u64 {
     if !is_known(a) { return 0 }
-    // It goes by the controller before us, and has heard nothing from us.
-    if a.behind { return 1 }
-    let has = match a.has {
-        // We cannot know.
-        .None => return 1
-        // It had none when it last said so. What it got since then it may have.
-        .Some(0) => if a.given == 0 { return 0 } else { a.given }
-        .Some(r) => r
-    }
+    let .Some(has) = a.goes_by() else { return 0 }
     if has < present { has + 1 } else { 0 }
 }
 
 /// The members that have not said that they know that `o` is out.
 pub fn Hosted.unaware(h: Hosted, o: PutOut) -> Vec<Addr> {
     let list: Vec<Addr> = []
-    for a in h.applicants { let first = a.may_miss(h.revision); if first != 0 && first <= o.revision { list.push(a.addr) } }
+    for a in h.applicants {
+        let first = h.may_miss(a)
+        if first != 0 && first <= o.revision && !(o.seers is .Some(had) && !had.contains(a.addr)) { list.push(a.addr) }
+    }
     list
 }
 
-/// Writes down that `who` is out with the present revision.
-fn Hosted.note_out(mut h: Hosted, who: Addr, name: str, wall: u64) {
+/// The first revision that `a` may not know, or 0 if it knows all that there is for it.
+pub fn Hosted.may_miss(h: Hosted, a: Applicant) -> u64 { a.may_miss(h.newest_for(a)) }
+
+/// Writes down that `who` is out with the present revision, and who worked with it, if that is not everybody.
+fn Hosted.note_out(mut h: Hosted, who: Addr, name: str, move seers: Option<Vec<Addr>>, wall: u64) {
     h.put_out.retain({ o => o.addr != who })
-    h.put_out.push(PutOut { addr: who, name: name.clone(), revision: h.revision, at: wall / MILLI })
+    h.put_out.push(PutOut { addr: who, name: name.clone(), revision: h.revision, at: wall / MILLI, seers })
     if h.put_out.len() > MAX_PUT_OUT { let _ = h.put_out.try_remove(0) }
 }
 
@@ -62,11 +70,11 @@ fn Hosted.note_has(mut h: Hosted, who: Public, have: u64, wall: u64) {
     let .Some(i) = seat_of(h, who) else { return }
     let said: Option<u64> = if have > h.revision { .None } else { .Some(have) }
     if h.applicants[i].has == said { return }
-    let before = h.applicants[i].may_miss(h.revision)
+    let before = h.may_miss(h.applicants[i])
     h.applicants[i].has = said
     // One that has none may still get what is on its way.
     if have != 0 { h.applicants[i].given = 0 }
-    let after = h.applicants[i].may_miss(h.revision)
+    let after = h.may_miss(h.applicants[i])
     // Whoever looks at the list gets it anew.
     if h.put_out.any({ o => (before != 0 && before <= o.revision) != (after != 0 && after <= o.revision) }) { h.touch(wall) }
     // A member can say another thing each time, so this is saved once a minute at most: see joins.blood.
