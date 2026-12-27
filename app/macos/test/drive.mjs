@@ -147,6 +147,16 @@ async function realNodes() {
     await a.key("escape");
   });
 
+  await check("the first time too, an invite from the clipboard can be used at once", async () => {
+    await a.do("copy", { text: invite });
+    await a.choose("Join a network…");
+    const l = await a.shows("the invite", l => l.window?.field === invite);
+    assert(l.window.buttons.includes("Join"), "it waits for the next line of `vein watch`");
+    await a.type("");
+    await a.key("escape");
+    await a.shows("no window", l => !l.window);
+  });
+
   await check("joining: what is wrong is said beside the text, and the text stays", async () => {
     await a.do("copy", { text: "something else" });
     await a.choose("Join a network…");
