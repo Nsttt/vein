@@ -90,7 +90,8 @@ Rules for groups of machines added 39: KN01 to KN09 for what members know, AN01 
 these, and CV02, CV04, L05 and R01, whose text had changed, were run then. All are caught. GN04 survived at first: the switch was tested for whom a frame may
 go to, and not the engine that sends it.
 
-B09, GR10, GR18, LR05, PS23, V07, WK07 and Y06 broke what was there for older machines, and went with it. KN10 is about tickets since then.
+B09, GR10, GR18, LR05, PS23, V07, WK07 and Y06 broke what was there for older machines, and went with it. KN10 is about tickets since then. OV01 and OV02 are for
+what a machine that speaks another version must not get or hold up. Both are caught.
 
 The full run takes about seven minutes on ten cores. The slow tests run only for mutants the others miss.
 
@@ -565,3 +566,5 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | ED48 | replace.blood | give a new key more time than the old one had | - | caught | a new key gives nobody more time than the old one had |
 | ED49 | replace.blood | forget the end date with a new key | - | caught | a machine that asks gets all that the old key had, and the old one is out, in one revision |
 | ED50 | replace.blood | forget the end date with a new key that has not asked yet | - | caught | a machine that has not asked yet is in as soon as it does, and the old one is out before that (+1) |
+| OV01 | passing.blood | tell and ask members that speak another version | - | caught | a member that speaks another version is not among those that are told or asked |
+| OV02 | reports.blood | stay awake for a controller that speaks another version | - | caught | whoever has a route to report rests while its controller speaks another version |
