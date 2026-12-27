@@ -24,8 +24,8 @@ public final class Join extends Screen {
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         put(head("Join a network"), 0);
-        put(words("Paste the invite that whoever runs the network gave you. A private network also has to approve this phone before it is connected.", 17, R.color.soft, false), 8);
-        TextView label = words("Invite, or the ID of a network", 17, R.color.ink, true);
+        put(words("Paste the invite that you got from whoever runs the network. If the network is private, they also have to approve this phone.", 17, R.color.soft, false), 8);
+        TextView label = words("Invite or network ID", 17, R.color.ink, true);
         put(label, 24);
         field = new EditText(this);
         field.setId(View.generateViewId());

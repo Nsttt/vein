@@ -13,7 +13,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Vein")]
 [assembly: AssemblyProduct("Vein")]
-[assembly: AssemblyDescription("The icon of Vein in the tray")]
+[assembly: AssemblyDescription("Vein in the tray")]
 // It runs with every 4.x that Windows 10 and 11 have. Where there is 4.8, this turns on what that does for screen readers.
 [assembly: TargetFramework(".NETFramework,Version=v4.8")]
 
@@ -75,7 +75,7 @@ sealed class Tray : Form, IDeeds {
         Draw();
         if (join != null) join.Status = Words.Sentence(v);
         var n = joined == null ? null : v.Networks.Find(x => x.Id == joined);
-        if (n != null) { joined = null; Announce(Words.Title(n) + ": " + n.Line, n.Help.Length > 0 ? n.Help : "This machine is on the network now."); }
+        if (n != null) { joined = null; Announce(Words.Title(n) + ": " + n.Line, n.Help.Length > 0 ? n.Help : "This machine is now on the network."); }
     }
 
     // ---- The icon ----
@@ -145,7 +145,7 @@ sealed class Tray : Form, IDeeds {
 
     public void Join() {
         if (join == null) {
-            join = new Ask("Join a network", "&Invite, or the ID of a network:", "The network gives this machine an address in it. Whoever runs a private network has to approve this machine first.", "&Join", 5, TryJoin);
+            join = new Ask("Join a network", "&Invite or network ID:", "The network gives this machine an IP address. If the network is private, whoever runs it has to approve this machine first.", "&Join", 5, TryJoin);
             if (view != null) join.Status = Words.Sentence(view);
             join.Value = Copied();
             join.FormClosed += (s, e) => join = null;
@@ -154,7 +154,7 @@ sealed class Tray : Form, IDeeds {
     }
 
     async Task<string> TryJoin(string text, CancellationToken cancel) {
-        if (text.Trim().Length == 0) return "Paste the invite first. Whoever runs the network gives it to you.";
+        if (text.Trim().Length == 0) return "Paste an invite first. You get it from whoever runs the network.";
         var o = await Vein.Run(cancel, "join", Words.Invite(text));
         if (!o.Good) return Words.Seen(o.Text);
         // "joined ID on INTERFACE"
@@ -169,7 +169,7 @@ sealed class Tray : Form, IDeeds {
     }
 
     public void Copy(string text) {
-        try { Clipboard.SetText(text); } catch (ExternalException) { Complain("Another program keeps the clipboard busy. Try it again."); }
+        try { Clipboard.SetText(text); } catch (ExternalException) { Complain("Another program is using the clipboard. Try again."); }
     }
 
     public async void Set(Network n, string setting, bool on) {
@@ -204,9 +204,9 @@ sealed class Tray : Form, IDeeds {
 
     public void ChangePage() {
         if (page == null) {
-            page = new Ask("The page of your networks", "&Address of the page:", "You manage your networks on the page of your Vein container.", "&Open", 1, (text, cancel) => {
+            page = new Ask("The console", "&Console address:", "The console is the web page where you manage your networks. Enter its address as you would in a browser.", "&Open", 1, (text, cancel) => {
                 var to = Words.Page(text);
-                if (to == null) return Task.FromResult("This is not the address of a page. It starts with http:// or https://.");
+                if (to == null) return Task.FromResult("This is not a web address. It has to start with http:// or https://.");
                 Page = to;
                 Later(OpenPage);
                 return Task.FromResult<string>(null);

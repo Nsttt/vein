@@ -4,16 +4,16 @@ from gi.repository import Gdk, Gio, GLib, GObject, Gtk, Pango
 
 # The four settings, in the words of the guide. The first is on after joining.
 SETTINGS = (
-    ("allowManaged", "Set an address and routes in private ranges"),
-    ("allowGlobal", "Also use ranges on the public internet"),
+    ("allowManaged", "Assign an address and private routes"),
+    ("allowGlobal", "Use public IP ranges"),
     ("allowDefault", "Send all internet traffic through the network"),
-    ("allowDNS", "Look up names of the network"),
+    ("allowDNS", "Use the network's DNS names"),
 )
-EVERYBODY = "This counts for everybody who uses this machine."
+EVERYBODY = "This applies to everybody who uses this machine."
 # What to ask before these are turned on: the question, what it means, and the button.
 RISKS = {
-    "allowGlobal": ("Let “{}” use ranges on the public internet?", "Whoever runs this network can then draw in traffic for public addresses that they pick.", "Allow"),
-    "allowDefault": ("Send all internet traffic through “{}”?", "The machine at the other end then sees where the traffic of this machine goes.", "Send all traffic"),
+    "allowGlobal": ("Let “{}” use public IP ranges?", "Whoever runs the network can then pick public addresses, and your traffic to them goes through the network.", "Allow"),
+    "allowDefault": ("Send all internet traffic through “{}”?", "The machine at the other end can then see where your traffic goes.", "Send all traffic"),
 }
 NAME = "vein.App"
 # Texts that explain something are paler than the rest. GTK makes them so pale that they are hard to read, above all on light.
@@ -174,10 +174,10 @@ class Join(Dialog):
         text = self.field.get_buffer()
         plain = text.create_tag(None, insert_hyphens=False)
         text.connect("changed", lambda b: b.apply_tag(plain, *b.get_bounds()))
-        name = "Invite, or the ID of a network"
+        name = "Invite or network ID"
         title = label(name, mnemonic_widget=self.field)
         around = Gtk.ScrolledWindow(child=self.field, min_content_height=92, vexpand=True, has_frame=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
-        text = "The network picks the address of this machine there. A private network also has to let this machine in."
+        text = "The network gives this machine an IP address. If the network is private, whoever runs it has to approve this machine first."
         super().__init__(app, "Join a network", text, "Join", lambda _: join(self), box(title, around))
         self.set_focus(self.field)
         # Wayland shows what was copied only to the window in front, and tells it a moment after it came there.
@@ -223,9 +223,9 @@ class Page(Dialog):
 
     def __init__(self, app, address, confirm, act):
         self.field = Gtk.Entry(text=address, activates_default=True, input_purpose=Gtk.InputPurpose.URL)
-        name = "Address of the page"
-        text = "It is the page of the container where you manage your networks. It can be on this machine or on another one."
-        super().__init__(app, "Where is the page of your networks?", text, confirm, lambda _: act(self), box(label(name, mnemonic_widget=self.field), self.field))
+        name = "Console address"
+        text = "The console is the web page where you manage your networks. It can run on this machine or on another one."
+        super().__init__(app, "Where is your console?", text, confirm, lambda _: act(self), box(label(name, mnemonic_widget=self.field), self.field))
         self.set_focus(self.field)
 
     def failed(self, why):
@@ -293,7 +293,7 @@ class Card(Gtk.Frame):
         rights.append(self.id)
         self.leave = button("Leave…", lambda: app.leave(self.network), name=f"Leave {network.name}…")
         self.leave.set_halign(Gtk.Align.END)
-        self.rights = Gtk.Expander(label="What it may do to this machine", child=margins(rights, 6))
+        self.rights = Gtk.Expander(label="Permissions on this machine", child=margins(rights, 6))
         # GTK takes the child out of the window while it is closed, but the Tab key still asks it for the focus, with a complaint in the log.
         self.rights.bind_property("expanded", rights, "visible", GObject.BindingFlags.SYNC_CREATE)
         self.rights.update_property([Gtk.AccessibleProperty.LABEL], [self.rights.get_label()])
@@ -309,7 +309,7 @@ class Card(Gtk.Frame):
         self.help.set_visible(bool(network.help))
         self.on.set_visible(network.on is not None)
         self.on.update_property([Gtk.AccessibleProperty.LABEL], [f"{network.name}: On"])
-        self.id.set_label(f"The ID of this network is {network.id}.")
+        self.id.set_label(f"Network ID: {network.id}")
         self.leave.update_property([Gtk.AccessibleProperty.LABEL], [f"Leave {network.name}…"])
         self.sync()
         if not before or before.addresses != network.addresses:
@@ -349,10 +349,10 @@ class Main(Gtk.ApplicationWindow):
         inside = margins(box(top, self.list, self.slow, self.machines, gap=18), 18)
         scrolled = Gtk.ScrolledWindow(child=inside, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
         self.join = button("Join a network…", app.join, "suggested-action")
-        self.edit = Gtk.Button(icon_name="document-edit-symbolic", tooltip_text="Change the address of the page")
-        self.edit.update_property([Gtk.AccessibleProperty.LABEL], ["Change the address of the page"])
+        self.edit = Gtk.Button(icon_name="document-edit-symbolic", tooltip_text="Change the console address")
+        self.edit.update_property([Gtk.AccessibleProperty.LABEL], ["Change the console address"])
         self.edit.connect("clicked", lambda _: app.ask_page(False))
-        page = button("Open the page of your networks", app.open_page)
+        page = button("Open the console", app.open_page)
         foot = margins(box(self.join, box(page, self.edit, across=True, halign=Gtk.Align.END, hexpand=True), across=True), 12)
         self.set_child(box(scrolled, Gtk.Separator(), foot, gap=0))
         self.set_focus(self.join)
@@ -366,7 +366,7 @@ class Main(Gtk.ApplicationWindow):
         self.help.set_label(state.help)
         self.help.set_visible(bool(state.help))
         self.refill(self.problems, state.problems, lambda p: label(p, "warning", selectable=True))
-        self.refill(self.address, [state.address] if state.address else [], lambda a: copy_row(a, "the address of this machine", "This machine is "))
+        self.refill(self.address, [state.address] if state.address else [], lambda a: copy_row(a, "the address of this machine", "This machine's address: "))
         self.refill(self.slow, state.slow, lambda s: box(label(s.line, "heading", selectable=True), label(s.help, "dim-label", selectable=True)))
         self.refill(self.machines, state.machines, lambda m: box(label(m, hexpand=True, valign=Gtk.Align.CENTER), button("Wake", lambda: self.app.wake(m), name=f"Wake {m}"), across=True))
         ids = [n.id for n in state.networks]

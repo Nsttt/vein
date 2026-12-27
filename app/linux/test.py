@@ -488,7 +488,7 @@ exit 1
         press("Close")
         until("only the main window", lambda: windows() == 1)
         press("Wake shed")
-        says("“shed” was not woken")
+        says("Could not wake “shed”")
         says("Nas does not answer, so nothing was sent")
         press("Close")
         assert open("/tmp/woken").read() == "wake desk\nwake shed\n"
@@ -520,7 +520,7 @@ exit 1
     @check("started by hand it says why, also without a tray, and closing the window ends it")
     def _():
         child = app()
-        says("You may not use Vein yet")
+        says("You are not allowed to use Vein yet")
         says(f"sudo vein app allow {USER}")
         shot("denied")
         key("ctrl+w")
@@ -530,11 +530,11 @@ exit 1
     def _():
         portal = Portal(bus, 1)
         child = app()
-        says("You may not use Vein yet")
+        says("You are not allowed to use Vein yet")
         until("dark", lambda: 0.02 < brightness() < 0.12)
         shot("denied-dark")
         press("Join a network…")
-        until("the join window", lambda: find(FIELD, "Invite, or the ID of a network"))
+        until("the join window", lambda: find(FIELD, "Invite or network ID"))
         write("--nonsense")
         press("Join")
         says("This is neither an invite nor the ID of a network")
@@ -558,7 +558,7 @@ exit 1
 
     @check("the grey texts that explain something can be read, and are paler than the rest")
     def _():
-        off = "Nothing is sent, and nobody on it sees this machine. It keeps its settings."
+        off = "Nothing is sent or received, and nobody on the network sees this machine. Its settings are kept."
         with open("/tmp/grey.json", "w") as f:
             f.write(json.dumps({"state": "on", "line": "Connected", "networks": [{"id": home, "name": "shed", "state": "off", "line": "Off", "help": off, "addresses": [], "on": False}]}) + "\n")
         with open("/tmp/grey", "w") as f:
@@ -597,7 +597,7 @@ exit 1
         desk.draw()
         icon("vein.App-off", "Vein: Not on a network yet")
         assert desk.item["Status"] == "Active" and desk.item["ItemIsMenu"] and "Not on a network" in desk.item["IconAccessibleDesc"]
-        assert list(desk.menu)[0] == "Not on a network yet" and list(desk.menu)[-4:] == ["Join a network…", "Copy the address of this machine", "Open the page of your networks", "Quit"]
+        assert list(desk.menu)[0] == "Not on a network yet" and list(desk.menu)[-4:] == ["Join a network…", "Copy this machine's address", "Open the console", "Quit"]
         assert windows() == 0
 
     @check("a second start opens the window of the first, and one at login does not")
@@ -607,7 +607,7 @@ exit 1
         assert windows() == 0
         assert ends(app()) == 0
         says("Not on a network yet")
-        says(f"This machine is {address}")
+        says(f"This machine's address: {address}")
         assert windows() == 1
         key("ctrl+w")
         until("it closes", lambda: windows() == 0)
@@ -616,7 +616,7 @@ exit 1
     @check("a bad invite: the window says so and keeps the text. A good one is there already, and Enter joins")
     def _():
         desk.click("Join a network…")
-        until("the join window", lambda: find(FIELD, "Invite, or the ID of a network"))
+        until("the join window", lambda: find(FIELD, "Invite or network ID"))
         write("vein1/nonsense")
         press("Join")
         says("A part of this invite is missing")
@@ -652,7 +652,7 @@ exit 1
         put_clipboard("else")
         desk.click("home: 10.77.0.1 / Copy 10.77.0.1")
         until("it is copied", lambda: clipboard() == "10.77.0.1")
-        desk.click("Copy the address of this machine")
+        desk.click("Copy this machine's address")
         until("it is copied", lambda: clipboard() == address)
         until("the window has a button", lambda: find(BUTTON, "Copy 10.77.0.1"))
         press("Copy 10.77.0.1")
@@ -664,8 +664,8 @@ exit 1
 
     @check("a network is turned off and on again, from the menu and from the window, without a question")
     def _():
-        off = "Nothing is sent, and nobody on it sees this machine. It keeps its settings."
-        labels = ["Set an address and routes in private ranges", "Also use ranges on the public internet", "Send all internet traffic through the network", "Look up names of the network"]
+        off = "Nothing is sent or received, and nobody on the network sees this machine. Its settings are kept."
+        labels = ["Assign an address and private routes", "Use public IP ranges", "Send all internet traffic through the network", "Use the network's DNS names"]
         inside = lambda above: [e.removeprefix(above) for e in desk.menu if e.startswith(above)]
         marked = lambda: find(CHECK, "home: On").get_state_set().contains(Atspi.StateType.CHECKED)
         assert inside(before)[:3] == ["Connected", "On", "Copy 10.77.0.1"], inside(before)
@@ -696,11 +696,11 @@ exit 1
     @check("the settings, from the menu: the two that let others at the traffic ask first")
     def _():
         desk.signals.clear()
-        for setting, label, start in (("allowDNS", "Look up names of the network", 0), ("allowGlobal", "Also use ranges on the public internet", 0), ("allowDefault", "Send all internet traffic through the network", 0), ("allowManaged", "Set an address and routes in private ranges", 1)):
+        for setting, label, start in (("allowDNS", "Use the network's DNS names", 0), ("allowGlobal", "Use public IP ranges", 0), ("allowDefault", "Send all internet traffic through the network", 0), ("allowManaged", "Assign an address and private routes", 1)):
             assert desk.menu[before + label][1]["toggle-state"] == start, label
             desk.click(before + label)
             if setting in ("allowGlobal", "allowDefault"):
-                says("This counts for everybody who uses this machine.")
+                says("This applies to everybody who uses this machine.")
                 until("a question", lambda: windows() == 2)
                 if setting == "allowDefault":
                     shot("question")
@@ -723,21 +723,21 @@ exit 1
 
     @check("the settings, from the window")
     def _():
-        space("What it may do to this machine")
+        space("Permissions on this machine")
         label = "Send all internet traffic through the network"
         space(label)
         shot("settings-question")
         press("Cancel")
         checked = lambda: until("the mark", lambda: find(CHECK, label)).get_state_set().contains(Atspi.StateType.CHECKED)
         until("the mark goes back", lambda: not checked())
-        space("Look up names of the network")
-        until("it is off", lambda: desk.menu[before + "Look up names of the network"][1]["toggle-state"] == 0)
+        space("Use the network's DNS names")
+        until("it is off", lambda: desk.menu[before + "Use the network's DNS names"][1]["toggle-state"] == 0)
         shot("settings")
 
     @check("the name of a network is text and nothing else")
     def _():
         desk.click("Join a network…")
-        until("the join window", lambda: find(FIELD, "Invite, or the ID of a network"))
+        until("the join window", lambda: find(FIELD, "Invite or network ID"))
         write(lab)
         press("Join")
         shown = NAME[:39].rstrip() + "…"
@@ -754,11 +754,11 @@ exit 1
         press("Leave")
         until("it is gone", lambda: not any(e.startswith(shown) for e in desk.menu))
 
-    @check("the page of the networks: asks once, takes no other kind of address, and can be changed")
+    @check("the console: asks once, takes no other kind of address, and can be changed")
     def _():
-        assert "Change the address of the page…" not in desk.menu
-        desk.click("Open the page of your networks")
-        says("Where is the page of your networks?")
+        assert "Change the console address…" not in desk.menu
+        desk.click("Open the console")
+        says("Where is your console?")
         # GTK before 4.20 does not tell a screen reader's library what is in a field of one line, so this one is used by keys.
         def typed():
             key("ctrl+a", "ctrl+c")
@@ -775,11 +775,11 @@ exit 1
             # what the window said about the last address still there, we would type the next one while that happens.
             key("Escape")
             until("only the main window", lambda: windows() == 1)
-            desk.click("Open the page of your networks")
+            desk.click("Open the console")
             until("it suggests one again", lambda: typed() == "http://localhost:9798")
             write(bad)
             key("Return")
-            says("An address starts with http:// or https://")
+            says("It has to start with http:// or https://")
             until("the text stays", lambda: typed() == bad)
         shot("page")
         write("http://localhost:9798/first")
@@ -787,9 +787,9 @@ exit 1
         opened = lambda: open(f"{HOME}/opened").read().split() if os.path.exists(f"{HOME}/opened") else []
         until("only the main window", lambda: windows() == 1)
         until("the browser opens it", lambda: opened() == ["http://localhost:9798/first"])
-        desk.click("Open the page of your networks")
+        desk.click("Open the console")
         until("and again", lambda: len(opened()) == 2)
-        desk.click("Change the address of the page…")
+        desk.click("Change the console address…")
         until("it knows the one from before", lambda: typed() == "http://localhost:9798/first")
         write("https://vein.example/")
         press("Save")
@@ -803,7 +803,7 @@ exit 1
         says("sudo vein service start")
         shot("off")
         desk.click("Join a network…")
-        until("the join window", lambda: find(FIELD, "Invite, or the ID of a network"))
+        until("the join window", lambda: find(FIELD, "Invite or network ID"))
         write(home)
         press("Join")
         until("it says why", lambda: "node" in words())
@@ -851,7 +851,7 @@ exit 1
         until("it comes", lambda: desk.items)
         icon("vein.App", "Vein: Connected")
         vein("node", "app", "forbid", USER)
-        icon("vein.App-off", "Vein: You may not use Vein yet")
+        icon("vein.App-off", "Vein: You are not allowed to use Vein yet")
         stop(child)
 
     @check("it ends when somebody uninstalls it, and an update is no reason to")

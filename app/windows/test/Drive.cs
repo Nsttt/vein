@@ -49,9 +49,9 @@ static class Drive {
     static string Net(string id, string name, string state, string line, string help, string addresses) { return "{\"id\":\"" + id + "\",\"name\":\"" + name + "\",\"state\":\"" + state + "\",\"line\":\"" + line + "\",\"help\":\"" + help + "\",\"addresses\":[" + addresses + "],\"allowManaged\":true,\"on\":" + (state == "off" ? "false" : "true") + "}"; }
     static readonly string New = View("new", "Not on a network yet", "Paste an invite to join one. Whoever runs the network gives it to you.");
     static readonly string Home = Net(Id, "home", "ok", "Connected", "", "\"10.77.0.2\",\"fd00::1\"");
-    static readonly string Rests = Net(Id, "home", "off", "Off", "Nothing is sent, and nobody on it sees this machine. It keeps its settings.", "");
-    static readonly string Work = Net("1123456789abcdefgh00", "R&D lab", "wait", "Waiting for approval", "Whoever runs this network has to let this machine in. Its address is abcdefghjkmnpqrs.", "");
-    static readonly string Denied = View("denied", "You may not use Vein yet", "An administrator of this machine can allow it. In a terminal: vein app allow ann, in a prompt opened with Run as administrator");
+    static readonly string Rests = Net(Id, "home", "off", "Off", "Nothing is sent or received, and nobody on the network sees this machine. Its settings are kept.", "");
+    static readonly string Work = Net("1123456789abcdefgh00", "R&D lab", "wait", "Waiting for approval", "Whoever runs this network has to approve this machine. Its address is abcdefghjkmnpqrs.", "");
+    static readonly string Denied = View("denied", "You are not allowed to use Vein yet", "An administrator of this machine can allow it. In a terminal: vein app allow ann, in a prompt opened with Run as administrator");
 
     static string[] Calls() { try { return File.ReadAllLines(At("calls")); } catch (IOException) { return new string[0]; } }
     static string LastCall() { return Calls().LastOrDefault(c => c != "watch") ?? ""; }
@@ -212,7 +212,7 @@ static class Drive {
             Until("it closes", () => Titled(title) == IntPtr.Zero);
         });
         Check("the page: asked for once, web addresses only, and kept", () => {
-            const string page = "The page of your networks";
+            const string page = "The console";
             // The stand-in plays the browser. Wine has one for the whole machine, which it would rather use.
             using (var k = Registry.LocalMachine.CreateSubKey(@"Software\Classes\http\shell\open")) {
                 k.DeleteSubKeyTree("ddeexec", false);
@@ -222,7 +222,7 @@ static class Drive {
             Until("the window", () => Shows(page, "http://localhost:9798"));
             Shot("page");
             Clip("file:///C:/windows/notepad.exe"); Key((byte)'V', Control); Key(Enter);
-            Until("the reason", () => Shows(page, "It starts with http:// or https://."));
+            Until("the reason", () => Shows(page, "It has to start with http:// or https://."));
             Key((byte)'A', Control); Clip("http://box.example:9798"); Key((byte)'V', Control); Key(Enter);
             Until("the browser", () => LastCall() == "browser|http://box.example:9798/");
             Same(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Vein", "Page", null), "http://box.example:9798/");
@@ -244,7 +244,7 @@ static class Drive {
         Start("--at-login");
         Check("at login it leaves alone who may not use it", () => { Ends("it ends"); Same(app.ExitCode, 0); });
         Start();
-        Check("started by hand it says why not", () => { Until("the reason", () => Shows(title, "You may not use Vein yet. An administrator")); Shot("denied"); });
+        Check("started by hand it says why not", () => { Until("the reason", () => Shows(title, "You are not allowed to use Vein yet. An administrator")); Shot("denied"); });
         Check("when watch ends it starts again, and says so until then", () => {
             State("end");
             Until("no answer", () => Shows(title, "Vein does not answer"));
@@ -252,7 +252,7 @@ static class Drive {
             State(View("on", "Connected", ""));
             Until("again", () => Shows(title, "Connected.") && Calls().Length > before);
         });
-        Check("a node that is off", () => { State(View("off", "Vein is not running", "It starts with the machine.")); Until("off", () => Shows(title, "Vein is not running.")); Shot("off"); });
+        Check("a node that is off", () => { State(View("off", "Vein is not running", "It normally starts with the machine.")); Until("off", () => Shows(title, "Vein is not running.")); Shot("off"); });
         Check("a watch that hangs is ended after 40 seconds", () => {
             State(View("on", "Connected", "")); Until("on", () => Shows(title, "Connected."));
             State("hang");
@@ -276,7 +276,7 @@ static class Drive {
         var invite = File.ReadAllText(At("invite")).Trim();
         Clip(invite.Substring(0, 50));
         Start();
-        Check("nobody has allowed this user", () => { Until("the reason", () => Shows(title, "You may not use Vein yet.")); Shot("denied"); });
+        Check("nobody has allowed this user", () => { Until("the reason", () => Shows(title, "You are not allowed to use Vein yet.")); Shot("denied"); });
         Check("now an administrator has", () => { Node("permit"); Until("it notices", () => Shows(title, "Not on a network yet.")); });
         Check("half an invite", () => { Key(Enter); Until("the reason", () => Shows(title, "A part of this invite is missing")); Shot("half"); });
         Check("all of it, as a mail program left it", () => {
@@ -309,7 +309,7 @@ static class Drive {
         Shot("join"); Key(Escape);
         State(View("on", "Connected", "", Home, Work)); Thread.Sleep(800);
         Pick('>'); Shot("menu"); Key(Escape); Key(Escape);
-        State(View("offline", "Not connected", "This machine does not know how to find others.")); Thread.Sleep(800);
+        State(View("offline", "Not connected", "This machine has no way to find others yet.")); Thread.Sleep(800);
         OpenMenu(); Shot("offline"); Key(Escape);
         Pick('q'); Ends("it ends");
         done++;

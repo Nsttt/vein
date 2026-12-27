@@ -21,7 +21,7 @@ always, choose Vein in the settings of Android, under *VPN*, as *Always-on VPN*.
 
 - Members, and [whole LANs](GUIDE.md#reach-a-whole-lan) behind one of them, over Wi-Fi and mobile data. Members reach the phone, too.
 - Several networks at the same time.
-- Names of members, once you allow the network to look up names: tap the network, then *Look up names of the network*.
+- Names of members, once you allow the network to look up names: tap the network, then *Use the network's DNS names*.
 - [All traffic through a member](GUIDE.md#send-all-traffic-through-a-member), with the same warning about IPv6.
 - Everything that is not for one of your networks goes on as if there were no VPN.
 
@@ -38,8 +38,8 @@ always, choose Vein in the settings of Android, under *VPN*, as *Always-on VPN*.
 
 ## When something does not work
 
-The first screen says what is wrong and what to do. *What Vein did* shows the log. It names your networks and has addresses of other machines, so think about
-whom you give it to.
+The first screen says what is wrong and what to do. *Log* shows what Vein did. It has the names of your networks and the addresses of other machines, so be
+careful who you share it with.
 
 ## A phone that is lost
 

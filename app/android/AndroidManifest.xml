@@ -33,7 +33,7 @@
       </intent-filter>
     </activity>
     <activity android:name=".Network" android:exported="false"/>
-    <activity android:name=".Log" android:exported="false" android:label="What Vein did"/>
+    <activity android:name=".Log" android:exported="false" android:label="Log"/>
     <service android:name=".Vpn" android:exported="false" android:permission="android.permission.BIND_VPN_SERVICE"
         android:foregroundServiceType="systemExempted">
       <intent-filter><action android:name="android.net.VpnService"/></intent-filter>

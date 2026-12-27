@@ -85,9 +85,9 @@ const says = (l, text) => l.window?.texts.some(t => t.includes(text));
 
 let count = 0;
 async function check(name, f) { await f(); count++; console.log(`ok  ${name}`); }
-const SETTINGS = { allowManaged: "Set an address and routes in private ranges", allowGlobal: "Also use ranges on the public internet", allowDefault: "Send all internet traffic through the network", allowDNS: "Look up names of the network" };
-const OFF = "Nothing is sent, and nobody on it sees this machine. It keeps its settings.";
-const REST = ["Join a network…", "Copy the address of this machine", "Open the page of your networks…", "-", "Quit"];
+const SETTINGS = { allowManaged: "Assign an address and private routes", allowGlobal: "Use public IP ranges", allowDefault: "Send all internet traffic through the network", allowDNS: "Use the network's DNS names" };
+const OFF = "Nothing is sent or received, and nobody on the network sees this machine. Its settings are kept.";
+const REST = ["Join a network…", "Copy this machine's address", "Open the console…", "-", "Quit"];
 
 async function realNodes() {
   const heart = await node("ctl", "--serve-heart");
@@ -114,9 +114,9 @@ async function realNodes() {
     a = open(env);
     const l = await a.shows("the reason", l => says(l, `sudo vein app allow ${me}`));
     assert.equal(l.icon, "away");
-    assert.match(l.label, /^Vein: You may not use Vein yet/);
+    assert.match(l.label, /^Vein: You are not allowed to use Vein yet/);
     assert(!l.window.buttons.includes("Join"));
-    assert(!item(l, "Copy the address of this machine").enabled);
+    assert(!item(l, "Copy this machine's address").enabled);
     await a.shoot("join-denied");
     await a.shootMenu("menu-denied");
     await a.key("escape");
@@ -128,7 +128,7 @@ async function realNodes() {
     const l = await a.shows("new", l => titles(l)[0] === "Not on a network yet");
     assert.deepEqual(titles(l).slice(-REST.length), REST);
     assert.equal(l.icon, "away");
-    await a.choose("Copy the address of this machine");
+    await a.choose("Copy this machine's address");
     await a.shows("the address", l => l.clipboard === address);
   });
 
@@ -163,7 +163,7 @@ async function realNodes() {
     await a.choose("Join a network…");
     let l = await a.shows("an empty field", l => l.window?.field === "");
     assert(!l.window.buttons.includes("Join"));
-    assert.equal(l.window.focus, "Invite, or the ID of a network");
+    assert.equal(l.window.focus, "Invite or network ID");
     await a.type("vein1/x");
     await a.key("return");
     l = await a.shows("the error", l => says(l, "missing"));
@@ -246,8 +246,8 @@ async function realNodes() {
     await a.shows("off", l => !item(l, "home", SETTINGS.allowManaged).on);
   });
 
-  await check("the page of the networks", async () => {
-    await a.choose("Open the page of your networks…");
+  await check("the console", async () => {
+    await a.choose("Open the console…");
     await a.shows("the question", l => l.modal);
     await a.shoot("ask-page");
     for (const bad of ["file:///etc/passwd", "localhost:9798", "javascript:alert(1)", "http://"]) {
@@ -260,9 +260,9 @@ async function realNodes() {
     await a.type("https://nets.example/page");
     await a.key("return");
     await a.shows("it opens", l => l.browsed.length === 1 && l.browsed[0] === "https://nets.example/page");
-    await a.choose("Open the page of your networks");
+    await a.choose("Open the console");
     await a.shows("it opens at once", l => !l.modal && l.browsed.length === 2);
-    await a.choose("Change the address of that page…");
+    await a.choose("Change the console address…");
     await a.shows("the old one", l => l.modal && says(l, "https://nets.example/page"));
     await a.key("escape");
     await a.shows("no question", l => !l.modal);
@@ -383,7 +383,7 @@ exit 1
     await sleep(1000);
     assert(says(await a.look(), "“desk” should wake up now"));
     await a.press("OK");
-    await a.shows("that it did not", l => l.modal && says(l, "“shed” was not woken") && says(l, "went <b>wrong</b>"));
+    await a.shows("that it did not", l => l.modal && says(l, "Could not wake “shed”") && says(l, "went <b>wrong</b>"));
     await a.press("OK");
     // While it closes the menu does nothing.
     await a.shows("nothing", l => !l.modal);

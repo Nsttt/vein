@@ -49,7 +49,7 @@ def page_problem(text):
         good = False
     if good and not any(c.isspace() or not c.isprintable() for c in text):
         return None
-    return f"An address starts with http:// or https://, such as {SUGGESTED_PAGE}"
+    return f"This is not a web address. It has to start with http:// or https://, such as {SUGGESTED_PAGE}."
 
 
 def lines(text):
@@ -187,10 +187,10 @@ class App(Gtk.Application):
             items.append(Item("wake", "Wake a machine", children=tuple(Item(f"wake {name}", name, lambda name=name: self.wake(name)) for name in state.machines)))
         items.append(Item("join", "Join a network…", self.join))
         if state.address:
-            items.append(Item(f"copy {state.address}", "Copy the address of this machine", lambda: self.copy("The address of this machine", state.address)))
-        items.append(Item("page", "Open the page of your networks", self.open_page))
+            items.append(Item(f"copy {state.address}", "Copy this machine's address", lambda: self.copy("This machine's address", state.address)))
+        items.append(Item("page", "Open the console", self.open_page))
         if self.page:
-            items.append(Item("change page", "Change the address of the page…", lambda: self.ask_page(False)))
+            items.append(Item("change page", "Change the console address…", lambda: self.ask_page(False)))
         return [*items, Item("line 3"), Item("quit", "Quit", self.quit)]
 
     def network_menu(self, n):
@@ -203,7 +203,7 @@ class App(Gtk.Application):
             yield Item(f"{n.id} on {n.on}", "On", lambda: self.change(n, "on", not n.on), checked=n.on)
             yield Item(f"{n.id} line on")
         for a in n.addresses:
-            yield Item(f"{n.id} copy {a}", f"Copy {a}", lambda a=a: self.copy(f"This machine in {n.name}", a))
+            yield Item(f"{n.id} copy {a}", f"Copy {a}", lambda a=a: self.copy(f"This machine's IP address on “{n.name}”", a))
         if n.addresses:
             yield Item(f"{n.id} line 2")
         for setting, text in windows.SETTINGS:
@@ -231,7 +231,7 @@ class App(Gtk.Application):
 
         def joined(why):
             if why:
-                self.tell_in(window, "This did not work", why)
+                self.tell_in(window, "Could not join the network", why)
                 return
             # It shows what to do next, which is to wait for approval in most networks.
             self.show_main()
@@ -261,7 +261,7 @@ class App(Gtk.Application):
         def ended(why):
             if why:
                 undo()
-                self.tell("This did not work", why)
+                self.tell(f"Could not change “{network.name}”", why)
 
         def go(window=None):
             if window:
@@ -277,16 +277,16 @@ class App(Gtk.Application):
     def leave(self, network):
         def go(window):
             window.busy("Leaving…")
-            self.node.run(["leave", network.id], lambda why: self.tell_in(window, "This did not work", why) if why else window.close())
+            self.node.run(["leave", network.id], lambda why: self.tell_in(window, f"Could not leave “{network.name}”", why) if why else window.close())
 
-        text = f"This machine, and everybody who uses it, is then no longer on this network. To come back, join again with an invite or with its ID: {network.id}"
+        text = f"This machine is then no longer on the network, for everybody who uses it. To come back, join again with an invite or the network ID: {network.id}"
         self.ask(f"Leave “{network.name}”?", text, "Leave", go, style="destructive-action")
 
     def wake(self, name):
         """Wakes a machine, and says what came of it either way: nothing on the screen would show that otherwise."""
         self.node.run(
             ["wake", name],
-            lambda why: self.tell(f"“{name}” was not woken", why) if why else None,
+            lambda why: self.tell(f"Could not wake “{name}”", why) if why else None,
             lambda said: self.tell(f"“{name}” should wake up now", said),
         )
 
@@ -318,7 +318,7 @@ class App(Gtk.Application):
                     with open(self.page_file, "w", encoding="utf-8") as f:
                         f.write(text + "\n")
                 except OSError as e:
-                    why = f"Cannot keep it: {e.strerror}"
+                    why = f"Could not save the address: {e.strerror}"
             if why:
                 window.failed(why)
                 return
@@ -344,7 +344,7 @@ class App(Gtk.Application):
             try:
                 Gio.AppInfo.launch_default_for_uri_finish(result)
             except GLib.Error as e:
-                self.tell("The page did not open", clean(e.message))
+                self.tell("Could not open the console", clean(e.message))
 
         Gio.AppInfo.launch_default_for_uri_async(self.page, context, None, opened)
 

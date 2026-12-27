@@ -6,12 +6,12 @@ import android.widget.Switch;
 public final class Network extends Screen {
     /** What a network may do, with the words of docs/APP.md. The last two are asked before the setting is turned on. */
     private static final String[][] SETTINGS = {
-        {"allowManaged", "Set an address and routes in private ranges", null, null},
-        {"allowGlobal", "Also use ranges on the public internet", "Let NAME use ranges on the public internet?",
-            "Whoever runs the network can then draw in traffic for public addresses they pick."},
+        {"allowManaged", "Assign an address and private routes", null, null},
+        {"allowGlobal", "Use public IP ranges", "Let NAME use public IP ranges?",
+            "Whoever runs the network can then pick public addresses, and your traffic to them goes through the network."},
         {"allowDefault", "Send all internet traffic through the network", "Send all internet traffic through NAME?",
-            "The machine at the other end then sees where your traffic goes."},
-        {"allowDNS", "Look up names of the network", null, null},
+            "The machine at the other end can then see where your traffic goes."},
+        {"allowDNS", "Use the network's DNS names", null, null},
     };
 
     @Override void draw(Status s) {
@@ -25,20 +25,20 @@ public final class Network extends Screen {
         line(0);
         if (!good) put(words("⚑ " + (n.help.isEmpty() ? n.line : n.help), 17, R.color.alarm, false), 12);
         if (!n.addresses.isEmpty()) {
-            put(words("This phone there", 19, R.color.ink, true), 28);
+            put(words("IP addresses of this phone", 19, R.color.ink, true), 28);
             for (String a : n.addresses) { row(a, "Tap to copy", false, () -> copy(a)); line(0); }
         }
-        put(words("What the network may do", 19, R.color.ink, true), 28);
+        put(words("Permissions", 19, R.color.ink, true), 28);
         for (String[] w : SETTINGS) {
             Switch t = turn(w[1], n.may(w[0]), yes -> {
-                Runnable change = () -> tell(a -> { if (!a.good) ask("The setting did not change", a.text, null, null); }, "set", n.id, w[0] + "=" + (yes ? 1 : 0));
+                Runnable change = () -> tell(a -> { if (!a.good) ask("Could not change the setting", a.text, null, null); }, "set", n.id, w[0] + "=" + (yes ? 1 : 0));
                 if (yes && w[2] != null) ask(w[2].replace("NAME", "“" + n.name + "”"), w[3], "Turn on", change); else change.run();
             });
             put(t, 0);
             line(0);
         }
         put(button("Leave the network", false, () -> ask("Leave “" + n.name + "”?",
-            "This phone is then no longer on that network. To come back, join with an invite.", "Leave",
-            () -> tell(a -> { if (a.good) { stopIfIdle(); finish(); } else ask("This phone is still on “" + n.name + "”", a.text, null, null); }, "leave", n.id))), 32);
+            "This phone is then no longer on the network. To come back, join again with an invite.", "Leave",
+            () -> tell(a -> { if (a.good) { stopIfIdle(); finish(); } else ask("Could not leave “" + n.name + "”", a.text, null, null); }, "leave", n.id))), 32);
     }
 }

@@ -39,20 +39,20 @@ static class Checks {
         try {
             check("the menu has everything in its order", () => {
                 var d = new Deeds();
-                var v = On(Net("home", "ok", "Connected", ""), Net("work", "wait", "Waiting for approval", "Whoever runs this network has to let this machine in. Its address is ab12."));
-                Same("menu", Texts(Words.Menu(v, false, d)), "Connected .\n-\nhome: Connected (10.77.0.2)\nwork: Waiting for approval\n-\n&Join a network…\n&Copy the address of this machine\n&Open the page of your networks…\n-\n&Quit");
+                var v = On(Net("home", "ok", "Connected", ""), Net("work", "wait", "Waiting for approval", "Whoever runs this network has to approve this machine. Its address is ab12."));
+                Same("menu", Texts(Words.Menu(v, false, d)), "Connected .\n-\nhome: Connected (10.77.0.2)\nwork: Waiting for approval\n-\n&Join a network…\n&Copy this machine's address\n&Open the console…\n-\n&Quit");
                 var inside = Words.Menu(v, true, d)[3].Inside;
-                Same("inside", Texts(inside), "Waiting for approval .\nWhoever runs this network has to let this machine in. Its .\naddress is ab12. .\n-\nx &On\n-\nCopy 10.77.0.2\nCopy fd00::1\n-\nx Set an &address and routes in private ranges\nAlso use ranges on the &public internet\nx Send all &internet traffic through the network\nLook up &names of the network\nPrefer this network for &games\n-\n&Leave…");
+                Same("inside", Texts(inside), "Waiting for approval .\nWhoever runs this network has to approve this machine. Its .\naddress is ab12. .\n-\nx &On\n-\nCopy 10.77.0.2\nCopy fd00::1\n-\nx Assign an &address and private routes\nUse &public IP ranges\nx Send all &internet traffic through the network\nUse the network's D&NS names\nPrefer this network for &games\n-\n&Leave…");
                 foreach (var e in inside.Concat(Words.Menu(v, true, d))) if (e.Do != null) e.Do();
                 Same("deeds", string.Join(";", d.Done), "set 0123456789abcdefgh00 on False;copy 10.77.0.2;copy fd00::1;set 0123456789abcdefgh00 allowManaged False;set 0123456789abcdefgh00 allowGlobal True;set 0123456789abcdefgh00 allowDefault False;set 0123456789abcdefgh00 allowDNS True;set 0123456789abcdefgh00 preferForGames True;leave 0123456789abcdefgh00;join;copy ab12;page;change;quit");
             });
             check("a network that is off, and one of a vein that cannot turn it off", () => {
                 var d = new Deeds();
-                const string settings = "x Set an &address and routes in private ranges\nAlso use ranges on the &public internet\nx Send all &internet traffic through the network\nLook up &names of the network\nPrefer this network for &games\n-\n&Leave…";
-                var v = On(Net("home", "off", "Off", "Nothing is sent, and nobody on it sees this machine. It keeps its settings.").Replace("\"on\":true", "\"on\":false").Replace("\"10.77.0.2\",\"fd00::1\"", ""));
+                const string settings = "x Assign an &address and private routes\nUse &public IP ranges\nx Send all &internet traffic through the network\nUse the network's D&NS names\nPrefer this network for &games\n-\n&Leave…";
+                var v = On(Net("home", "off", "Off", "Nothing is sent or received, and nobody on the network sees this machine. Its settings are kept.").Replace("\"on\":true", "\"on\":false").Replace("\"10.77.0.2\",\"fd00::1\"", ""));
                 var menu = Words.Menu(v, false, d);
                 Same("menu", menu[2].Text, "home: Off");
-                Same("inside", Texts(menu[2].Inside), "Off .\nNothing is sent, and nobody on it sees this machine. It keeps .\nits settings. .\n-\n&On\n-\n" + settings);
+                Same("inside", Texts(menu[2].Inside), "Off .\nNothing is sent or received, and nobody on the network sees this .\nmachine. Its settings are kept. .\n-\n&On\n-\n" + settings);
                 menu[2].Inside.Find(e => e.Text == "&On").Do();
                 Same("deeds", string.Join(";", d.Done), "set 0123456789abcdefgh00 on True");
                 // Whoever turned it off knows, so the icon asks for nothing.
@@ -80,7 +80,7 @@ static class Checks {
             check("a member that is reached through a heart, and why", () => {
                 var v = View.Read("{\"state\":\"on\",\"line\":\"Connected\",\"slow\":[{\"name\":\"R&D\",\"line\":\"R&D is reached through a heart\",\"help\":\"Both routers change ports: every place sees another one, so neither side knows where to send.\",\"later\":1},{\"line\":\"x\"}],\"networks\":[" + Net("home", "ok", "Connected", "") + "]}");
                 var menu = Words.Menu(v, false, new Deeds());
-                Same("menu", Texts(menu), "Connected .\n-\nhome: Connected (10.77.0.2)\n-\nR&&D is reached through a heart\nx .\n-\n&Join a network…\n&Open the page of your networks…\n-\n&Quit");
+                Same("menu", Texts(menu), "Connected .\n-\nhome: Connected (10.77.0.2)\n-\nR&&D is reached through a heart\nx .\n-\n&Join a network…\n&Open the console…\n-\n&Quit");
                 Same("why", Texts(menu[4].Inside), "Both routers change ports: every place sees another one, so .\nneither side knows where to send. .");
                 // Slower is not broken.
                 Same("look", Words.LookOf(v), Look.On);
@@ -88,7 +88,7 @@ static class Checks {
             check("machines to wake, if there are any", () => {
                 var d = new Deeds();
                 var menu = Words.Menu(View.Read("{\"state\":\"on\",\"line\":\"Connected\",\"machines\":[\"desk\",\"a&b\"]}"), false, d);
-                Same("menu", Texts(menu), "Connected .\n-\n&Wake a machine\n&Join a network…\n&Open the page of your networks…\n-\n&Quit");
+                Same("menu", Texts(menu), "Connected .\n-\n&Wake a machine\n&Join a network…\n&Open the console…\n-\n&Quit");
                 Same("names", Texts(menu[2].Inside), "desk\na&&b");
                 foreach (var e in menu[2].Inside) e.Do();
                 Same("deeds", string.Join(";", d.Done), "wake desk;wake a&b");
@@ -96,7 +96,7 @@ static class Checks {
             check("a line that is no answer", () => {
                 foreach (var bad in new[] { "", "{", "hello" }) try { View.Read(bad); throw new Exception("took " + bad); } catch (SerializationException) { }
                 var little = View.Read("{}");
-                Same("little", Texts(Words.Menu(little, false, new Deeds())), " .\n-\n&Join a network…\n&Open the page of your networks…\n-\n&Quit");
+                Same("little", Texts(Words.Menu(little, false, new Deeds())), " .\n-\n&Join a network…\n&Open the console…\n-\n&Quit");
             });
             check("questions come only before what is risky", () => {
                 var n = On(Net("home", "ok", "Connected", "")).Networks[0];
@@ -110,7 +110,7 @@ static class Checks {
             });
             check("a failure is a sentence", () => {
                 Same("one", Vein.Reason("vein: this is not an invite\r\n"), "This is not an invite");
-                Same("none", Vein.Reason(""), "Vein failed and did not say why.");
+                Same("none", Vein.Reason(""), "Vein did not say what went wrong.");
             });
             check("arguments arrive as they were", () => {
                 var all = new[] { "echo", "", "two words", "a\"b", "\\", "end\\", "a\\\"b\\\\", "--dir", "%PATH%", "^&|<>", "é…\ud83e\ude78", "line\r\nbreak", "\t" };
