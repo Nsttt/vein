@@ -9,8 +9,9 @@ themselves: there is no company in the middle. A common heart comes with it, and
 What it aims for, in this order: be easy for a small team to run by itself, then do what ZeroTier cannot. Weigh choices by that, build nothing before somebody needs it,
 and explain protocol choices to the maintainer in plain words, with one clear recommendation. Working together with other VPNs is no goal.
 
-Settled, so do not reopen without a reason: sessions keep WireGuard's handshake and packets, addresses keep 80 bits, a network has one controller and at most 1024
-members who all see each other, and it is a charter with its settings and a certificate for each member. `docs/adr/` has the decisions that are hard to undo, and why.
+Settled, so do not reopen without a reason: sessions keep WireGuard's handshake and packets, addresses keep 80 bits, a network has one controller, and it is a charter with its
+settings and a certificate for each member. Today it has at most 1024 members who all see each other. That will change: [each gets its part of the list](docs/adr/0007-each-member-gets-its-part-of-the-list.md).
+`docs/adr/` has the decisions that are hard to undo, and why.
 `docs/CERTIFICATES.md` has the reasons for charter and certificates, and how to add a setting.
 
 **Until 1.0.0 no version has to get along with an older Vein.** Change formats outright, without fallbacks, raise both versions in `core/types.blood`, and say in the commit what people have to do again.
