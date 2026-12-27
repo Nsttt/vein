@@ -116,8 +116,11 @@ test "whoever leaves is called again only if that is wanted" {
         let p = settled()
         p.keep_spare(place(2), T)
         p.add_place(place(3))
+        p.pass_over(place(4))
         p.leave(again)
         assert p.direct is .None && p.spare.at is .None && p.candidates.is_empty() && (p.last_direct is .Some(_)) == again
+        // The range that this one lies in may go later.
+        assert p.passed_over == [place(4)]
     }
 }
 

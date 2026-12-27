@@ -189,12 +189,13 @@ fn Path.lose(mut p: Path) {
     p.settle()
 }
 
-/// We look for no path to it any more. `call_again` keeps where it was last reached, for when no heart is left.
+/// We look for no path to it any more. `call_again` keeps where it was last reached, for when no heart is left. The places that were passed over
+/// stay for when they are in no range of ours any more.
 fn Path.leave(mut p: Path, call_again: bool) {
     p.lose()
     p.spare = Spare {}
     if !call_again { p.last_direct = .None }
-    let _ = p.take_places()
+    p.candidates.clear()
 }
 
 /// Where we last had a direct path, `reached` Unix seconds after 1970. After a restart, from what was saved.
