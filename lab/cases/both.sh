@@ -31,7 +31,8 @@ crash carol; node carol --heart "$HEART"
 check "with both from the start, carol takes IPv6" wait_for 20 talks_at carol 4 dave '[fd00:12::3]'
 check "erin and frank, whose IPv6 is slow, take IPv4" wait_for 15 talks_at erin 6 frank 192.168.13.3
 check "both ways" wait_for 10 talks_at frank 5 erin 192.168.13.2
-quick() { in_ns "$1" ping -q -c10 -i0.1 "$2" | tee /dev/stderr | awk -F/ '/^rtt/ { ok = $5 < 15 } END { exit !ok }'; } # NAME ADDRESS
+# Most of them, and not their mean: a busy machine may hold up one ping for longer than the slow way takes for all.
+quick() { in_ns "$1" ping -c10 -i0.1 "$2" | tee /dev/stderr | awk -F'time=' 'NF > 1 && $2 + 0 < 15 { n++ } END { exit !(n >= 7) }'; } # NAME ADDRESS
 check "carol's pings take the fast way" quick carol 10.77.0.4
 check "and erin's" quick erin 10.77.0.6
 
