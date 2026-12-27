@@ -1630,6 +1630,63 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await m.close();
   });
 
+  side("console: what somebody has chosen does not go back for a moment after it is saved, and the last choice counts", async () => {
+    const m = await startMock({ quick: true }), v = await visit(m, "/console/"), n = m.state.networks[0];
+    await signIn(v, "admin");
+    await v.click("office");
+    await v.settings("Machines that hear nothing", "Connections");
+    const limit = `limit-${n.id}`, links = `ask-links-${n.id}`, pick = hours => v.eval(`typeInto(${field(limit)}, "${hours}", "change")`), tick = times => v.eval(`for (let i = 0; i < ${times}; i++) ${field(links)}.click()`);
+    const says = what => until(`the page says "${what}"`, () => v.eval(`document.querySelector(".settings").innerText.includes(${JSON.stringify(what)})`));
+    // Once something is saved, each answer takes longer than the page waits before it asks again. So it asks again before it has heard.
+    await v.eval(`(() => {
+      const real = window.fetch, wait = ms => new Promise(r => setTimeout(r, ms)); let slow = false; window.saw = { limit: [], links: [] };
+      window.fetch = async (path, o) => {
+        if ((o?.method ?? "GET") !== "GET") { slow = true; await wait(200); if (o.body.includes('"limitHours":720')) return new Response('{"error":"not that long"}', { status: 400 }); }
+        else if (slow && String(path).endsWith("/status")) await wait(400);
+        return real(path, o);
+      };
+      const note = (list, x) => { if (list.at(-1) !== x) list.push(x); };
+      window.look = () => { note(saw.limit, ${field(limit)}.value); note(saw.links, ${field(links)}.checked); };
+      look(); setInterval(look, 10);
+    })()`);
+    await pick(168);
+    await says("Leave the network after 7 days");
+    assert.deepEqual(await v.eval("saw.limit"), ["0", "168"]);
+    // Three times, before the first is saved.
+    await tick(3);
+    await until("the node has the last one", () => n.askLinks);
+    await says("Members are asked how they reach each other");
+    assert.equal(n.askLinks, true);
+    assert.deepEqual(await v.eval("saw.links"), [false, true]);
+    // One that is refused goes back to the one that was saved before it, also when the page has not heard of that yet.
+    await v.eval("saw.limit.length = 0; look()");
+    await pick(24);
+    await until("the node has a day", () => n.limitHours === 24);
+    await pick(720);
+    await says("Not that long.");
+    await says("Leave the network after 1 day");
+    assert.deepEqual(await v.eval("saw.limit"), ["168", "24", "720", "24"]);
+    await m.close();
+  });
+
+  side("console: a choice that waits for the one before it is not sent any more once somebody has signed out", async () => {
+    const m = await startMock({ quick: true }), v = await visit(m, "/console/"), n = m.state.networks[0];
+    await signIn(v, "admin");
+    await v.click("office");
+    await v.settings("Machines that hear nothing");
+    await v.eval(`(() => { const real = window.fetch; window.fetch = async (path, o) => { const r = await real(path, o); if (o?.body?.includes("limitHours")) { await new Promise(r => setTimeout(r, 2500)); window.answered = true; } return r; }; })()`);
+    for (const hours of [168, 24]) await v.eval(`typeInto(${field(`limit-${n.id}`)}, "${hours}", "change")`);
+    await until("the node has the first", () => n.limitHours === 168);
+    await v.click("Sign out");
+    await v.sees("You are signed out.");
+    await signIn(v, "admin");
+    await v.sees("Leave the network after 7 days");
+    await until("the first is answered", () => v.eval("window.answered"));
+    await sleep(500);
+    assert.equal(n.limitHours, 168);
+    await m.close();
+  });
+
   side("console: a controller that another one has overtaken says what differs, and goes on with either", async () => {
     const m = await startMock({}), v = await visit(m, "/console/"), n = m.state.networks[0];
     n.rival = { revision: 9e12, signed: Date.now() - 3600000, known: true, changes: ["Let <b>carol</b> in, as 10.77.0.3"] }; n.copiedAt = Date.now() - 86400000;
