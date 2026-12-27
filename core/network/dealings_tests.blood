@@ -8,7 +8,7 @@ pub fn Dealings.forgive(mut d: Dealings) {
 }
 
 /// Nobody knows any more where the starts are that it has shown: all came through a heart.
-pub fn Starts.lose_places(mut s: Starts) { for k in 0..s.list.len() { s.list[k].relayed = true; s.list[k].at = .None } }
+pub fn Dealings.lose_places(mut d: Dealings) { for k in 0..d.starts.list.len() { d.starts.list[k].relayed = true; d.starts.list[k].at = .None } }
 
 test "a peer is asked for proof five times in a session, and again in the next one" {
     let d = Dealings.new()

@@ -81,7 +81,7 @@ priv fn note_where(mut n: Node, i: u32, raw: [u8]) {
     let .Some(k) = n.peers[at].net.starts.unplaced() else { return }
     for e in 0..MAX_ENDPOINTS {
         let .Some(place) = endpoint_at(raw, e) else { return }
-        if !in_a_lan(place) { n.peers[at].net.starts.settle(k, place); return }
+        if !in_a_lan(place) { n.peers[at].net.place_start(k, place); return }
     }
 }
 
@@ -104,11 +104,11 @@ priv fn note_start(mut n: Node, i: u32, slot: u32, route: Route, fields: [u8], n
     let at = i.to_u64()
     let .Some(raw) = field_of(fields, FIELD_BOOT) else { return }
     let .Some(who) = n.peers[at].addr else { return }
-    if !n.peers[at].vouched || !n.knows(who) { n.peers[at].net.starts = vein.network.Starts.new(); return }
+    if !n.peers[at].vouched || !n.knows(who) { n.peers[at].net.forget_starts(); return }
     let s = slot.to_u64()
     if raw.len() != 8 || n.slots[s].session.len() != 1 { return }
     let was = n.peers[at].net.starts.twice
-    n.peers[at].net.starts.hear(std.bytes.load_u64_be(raw, 0), n.slots[s].session[0].born, place_of(route), now)
+    n.peers[at].net.hear_start(std.bytes.load_u64_be(raw, 0), n.slots[s].session[0].born, place_of(route), now)
     let twice = n.peers[at].net.starts.twice
     if twice != was && (was == 0 || was + TWICE_FOR <= now) { out.events.push(Event.KeyTwice(who)) }
 }

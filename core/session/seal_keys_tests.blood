@@ -1,0 +1,94 @@
+/// What tests pretend about a second key exchange, since only this name space may change it, and what two sides make of one without a node around them.
+/// exchange_tests.blood has the rest, with messages that get lost and peers that lie.
+namespace vein.session
+
+/// We draw no key pair for an offer until `t`.
+fn Exchange.spend_pairs(mut x: Exchange, t: u64) { x.pairs = t }
+
+/// We answer no offer of the peer until `t`, or at once if that is over.
+fn Exchange.spend_credit(mut x: Exchange, t: u64) { x.credit = t }
+
+/// The later key has another name than the peer knows.
+fn Exchange.name_fresh(mut x: Exchange, id: u16) { x.fresh.id = id }
+
+/// An offer whose bytes are known.
+fn offering(number: u64, seed: [u8; 64], wrap: [u8; 32], lasting: [u8]) -> Exchange { Exchange { number, seed, wrap, lasting: lasting.to_vec() } }
+
+priv const DAWN: u64 = 1000 * vein.SECOND
+
+priv fn person(k: u8) -> vein.Identity {
+    let secret: [u8; 96] = [k; 96]
+    vein.Identity.from_secret(mut secret)
+}
+
+priv fn random(k: u8) -> vein.Drbg {
+    let seed: [u8; 32] = [k; 32]
+    vein.Drbg.new(mut seed)
+}
+
+/// Where somebody is who knows the lasting key of `other`.
+priv fn with_key_of(other: vein.Identity) -> Exchange {
+    let x = Exchange.new()
+    x.learn(other.kem.encaps_key().to_bytes())
+    x
+}
+
+test "one offer and one answer give both the same key, and an offer that comes again the same answer" {
+    let (a, b) = (person(1), person(2))
+    let (x, y) = (with_key_of(b), with_key_of(a))
+    let (dice, other) = (random(3), random(4))
+    let offer: [u8; 2272] = [0; 2272]
+    let answer: [u8; 2176] = [0; 2176]
+    assert x.is_due(DAWN) && x.offer(mut dice, DAWN, mut offer) && !x.offer(mut dice, DAWN + 1, mut offer)
+    let number = x.number
+    assert y.may_answer(number, false, DAWN) && y.answer(mut other, b, a.public, number, offer, DAWN, mut answer)
+    // The answer gets lost, and the offer goes out again.
+    let (offer2, answer2): ([u8; 2272], [u8; 2176]) = ([0; 2272], [0; 2176])
+    assert x.offer(mut dice, DAWN + vein.SECOND, mut offer2) && x.number == number && offer2 == offer
+    assert y.may_answer(number, false, DAWN + vein.SECOND) && y.answer(mut other, b, a.public, number, offer2, DAWN + vein.SECOND, mut answer2)
+    assert answer2 == answer && y.fresh.born == DAWN
+    // Only the one that is out is taken, and only once.
+    assert !x.take_answer(a, b.public, number + 1, answer, DAWN + vein.SECOND)
+    assert x.take_answer(a, b.public, number, answer, DAWN + vein.SECOND) && !x.take_answer(a, b.public, number, answer, DAWN + vein.SECOND)
+    assert x.fresh.key == y.fresh.key && x.fresh.id == y.fresh.id && x.fresh.id != 0 && x.fresh.key != [0; 32]
+    // Who offered knows that the other one has it.
+    assert x.wanted(DAWN + vein.SECOND) == x.fresh.id && x.ours && !y.ours
+    let psk: [u8; 32] = [0; 32]
+    assert y.take_named(x.fresh.id, DAWN + vein.SECOND, mut psk) == x.fresh.id && psk == x.fresh.key && y.is_awaited(x.fresh.id)
+    y.hurry()
+    assert !y.is_awaited(x.fresh.id)
+    // A session with it is in use.
+    let id = x.fresh.id
+    x.settle(id, DAWN)
+    y.settle(id, DAWN)
+    assert x.proven.id == id && y.proven.id == id && x.proven.key == y.proven.key && x.fresh.id == 0 && x.fresh.key == [0; 32] && y.random == [0; 32]
+    // The same offer, late: it is over.
+    assert !y.may_answer(number, false, DAWN + 9 * vein.SECOND)
+    x.wipe()
+    assert x.proven.key == [0; 32] && x.seed == [0; 64] && x.wrap == [0; 32]
+}
+
+test "a key without frames lasts an hour, and one with frames as long as a session" {
+    let k = SealKey.new()
+    assert k.ends() == std.u64.MAX && !k.is_good(0)
+    k.make(1, [1; 96], person(1).public, person(2).public, [1, 2], [3, 4], DAWN)
+    assert k.is_good(DAWN + QUIET_LIFE - 1) && !k.is_good(DAWN + QUIET_LIFE)
+    let x = Exchange { proven: k }
+    let id = x.proven.id
+    x.note_framed(id + 1)
+    assert !x.proven.framed
+    x.note_framed(id)
+    assert x.proven.is_good(DAWN + FRAMED_LIFE - 1) && !x.proven.is_good(DAWN + FRAMED_LIFE)
+    x.drop_old(DAWN + FRAMED_LIFE - 1)
+    assert x.proven.id == id
+    x.drop_old(DAWN + FRAMED_LIFE)
+    assert x.proven.id == 0 && x.proven.key == [0; 32]
+}
+
+test "when both offer, the one that leads goes on with its own for three seconds" {
+    let x = with_key_of(person(2))
+    let dice = random(5)
+    let offer: [u8; 2272] = [0; 2272]
+    assert x.offer(mut dice, DAWN, mut offer)
+    assert x.may_answer(7, false, DAWN) && !x.may_answer(7, true, DAWN + LEAVE_IT - 1) && x.may_answer(7, true, DAWN + LEAVE_IT)
+}

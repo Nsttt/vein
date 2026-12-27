@@ -45,7 +45,8 @@ priv fn hear(mut w: vein.sim.World, host: u32, from: u32, plain: [u8]) -> Outbox
     while at < plain.len {
         let end = std.num.min(plain.len, at + padded_len(if plain.len - at < 4 { 0 } else { std.bytes.load_u16_be(plain, at + 2).to_u64() }))
         if read_message(plain[at..end]) is .Some(m) {
-            let slot = w.hosts[host.to_u64()].node.peers[i.to_u64()].current
+            let at = i.to_u64()
+    let slot = w.hosts[host.to_u64()].node.peers[at].line.current
             on_message(mut w.hosts[host.to_u64()].node, i, slot, route, m, now, mut out)
         } else { std.test.fail_msg("the message does not decode") }
         at = end
@@ -70,7 +71,8 @@ priv fn config_at(w: vein.sim.World, host: u32) -> NetConfig needs { std.test.As
 priv fn session_age(w: vein.sim.World, host: u32, other: u32) -> u64 {
     let i = slot_for(w, host, other)
     if i == NONE { return std.u64.MAX }
-    let s = w.hosts[host.to_u64()].node.peers[i.to_u64()].current
+    let at = i.to_u64()
+    let s = w.hosts[host.to_u64()].node.peers[at].line.current
     if s == NONE { return std.u64.MAX }
     (w.now - w.hosts[host.to_u64()].node.slots[s.to_u64()].session[0].born) / SECOND
 }
@@ -424,8 +426,9 @@ test "a heart that says again and again that it does not know somebody keeps nob
     while !vein.sim.heard(l, 0, 1) && l.w.now < start + 10 * SECOND {
         vein.sim.say(mut l, 1, 0)
         let _ = hear(mut l.w, LAB_B, liar, m)
-        let b = l.w.hosts[LAB_B.to_u64()].node.peers[slot_for(l.w, LAB_B, LAB_A).to_u64()]
-        if b.pending_refused && b.pending_via == slot_for(l.w, LAB_B, liar) { asked = true }
+        let at = slot_for(l.w, LAB_B, LAB_A).to_u64()
+        let line = l.w.hosts[LAB_B.to_u64()].node.peers[at].line
+        if line.pending_refused && line.pending_via == slot_for(l.w, LAB_B, liar) { asked = true }
         l.w.run(20 * MILLI)
     }
     assert asked
@@ -748,7 +751,7 @@ test "a peer that only listens keeps the session alive" {
     l.w.run(5 * SECOND)
     vein.sim.chatter(mut l, 0, 1, 5, 1)
     let b = slot_for(l.w, LAB_A, LAB_B).to_u64()
-    let current = l.w.hosts[LAB_A.to_u64()].node.peers[b].current.to_u64()
+    let current = l.w.hosts[LAB_A.to_u64()].node.peers[b].line.current.to_u64()
     let index = l.w.hosts[LAB_A.to_u64()].node.slots[current].index
     for _k in 0..60u64 {
         let f = vein.sim.frame_to(l, 0, vein.sim.mac_of(l, 1), 2)
@@ -756,7 +759,7 @@ test "a peer that only listens keeps the session alive" {
         l.w.run(SECOND)
     }
     assert vein.sim.got(l, 1, 2) == 60
-    let still = l.w.hosts[LAB_A.to_u64()].node.peers[b].current.to_u64()
+    let still = l.w.hosts[LAB_A.to_u64()].node.peers[b].line.current.to_u64()
     assert l.w.hosts[LAB_A.to_u64()].node.slots[still].index == index
 }
 

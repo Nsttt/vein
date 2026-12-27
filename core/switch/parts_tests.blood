@@ -229,7 +229,7 @@ test "pieces find each other also in a session far down a large table, and go wi
     say(mut r, 1, 2, 1)
     pass(mut r, SECOND, [0, 1, 2])
     let at = peer_no(r, 2, 1).to_u64()
-    assert r.nodes[2].peers[at].current >= 40_000
+    assert r.nodes[2].peers[at].line.current >= 40_000
     send_from(mut r, 1, long_frame(r, 1, mac_in(r, 2), 5, 1500))
     send_from(mut r, 2, long_frame(r, 2, mac_in(r, 1), 6, 1500))
     assert heard(r, 2, 5) == 1 && heard(r, 1, 6) == 1 && held_by(r.nodes[2].shelves) > 0

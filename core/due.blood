@@ -49,35 +49,35 @@ priv fn places_due(n: Node) -> u64 {
 priv fn peer_due(n: Node, i: u32, t: u64) -> u64 {
     let p = n.peers[i.to_u64()]
     // A handshake, a message that waits for one, a connection or a heart that owes an answer.
-    if p.pending != NONE || !p.waiting.is_empty() || p.post.stream is .Some(_) || p.post.fallen || p.post.seed || p.post.mute != 0 { return t }
+    if p.line.pending != NONE || !p.line.waiting.is_empty() || p.post.stream is .Some(_) || p.post.fallen || p.post.seed || p.post.mute != 0 { return t }
     let due = std.u64.MAX
-    for s in [p.current, p.previous, p.next] {
+    for s in [p.line.current, p.line.previous, p.line.next] {
         if s == NONE { continue }
         if !usable(n, s, t) { return t }
         // Its keys are erased then.
         due = std.num.min(due, n.slots[s.to_u64()].session[0].ends_at())
     }
     due = std.num.min(due, exchange_due(n, p))
-    if p.current == NONE {
-        if p.post.heart || p.previous != NONE { return t }
-        return if is_needed(p) { due } else { std.num.min(due, std.num.max(p.last_rx, p.last_initiation) + 300 * SECOND) }
+    if p.line.current == NONE {
+        if p.post.heart || p.line.previous != NONE { return t }
+        return if is_needed(p) { due } else { std.num.min(due, std.num.max(p.line.last_rx, p.line.last_initiation) + 300 * SECOND) }
     }
-    let session = n.slots[p.current.to_u64()].session[0]
-    if session.initiator && !p.helloed { return t }
+    let session = n.slots[p.line.current.to_u64()].session[0]
+    if session.initiator && !p.line.helloed { return t }
     let busy = is_busy(n, i, t)
     if p.post.heart || busy { due = std.num.min(due, std.num.min(session.rekey_at(), session.born + RENEW_ANYWAY)) }
     if busy { due = std.num.min(due, home_turn(n, i, t)) }
-    if p.unanswered != 0 { due = std.num.min(due, p.unanswered + DEAD_AFTER) }
-    if p.asked != 0 { due = std.num.min(due, p.asked + ASK_TIMEOUT) }
-    if p.owed != 0 { due = std.num.min(due, p.owed + KEEPALIVE) }
+    if p.line.unanswered != 0 { due = std.num.min(due, p.line.unanswered + DEAD_AFTER) }
+    if p.line.asked != 0 { due = std.num.min(due, p.line.asked + ASK_TIMEOUT) }
+    if p.line.owed != 0 { due = std.num.min(due, p.line.owed + KEEPALIVE) }
     std.num.min(due, if p.post.heart { heart_due(n, i, t) } else if punches(n, i) { path_due(n, i, busy, t) } else { std.u64.MAX })
 }
 
-/// For [[tick_exchange]] and [[tick_keys]].
+/// For [[tick_exchange]] and [[vein.session.Exchange.drop_old]].
 priv fn exchange_due(n: Node, p: Peer) -> u64 {
     // An offer that is out is sent again and again, and so is the first one in a session without a key.
-    if p.current != NONE && (p.exchange.number != 0 || n.slots[p.current.to_u64()].sealed == 0) { return 0 }
-    std.num.min(seal_ends(p.exchange.proven), seal_ends(p.exchange.fresh))
+    if p.line.current != NONE && (p.exchange.number != 0 || n.slots[p.line.current.to_u64()].sealed == 0) { return 0 }
+    std.num.min(p.exchange.proven.ends(), p.exchange.fresh.ends())
 }
 
 /// For [[tick_heart]] and [[tick_other_home]].
@@ -87,7 +87,7 @@ priv fn heart_due(n: Node, i: u32, t: u64) -> u64 {
     if p.post.vessels_sent == 0 || p.post.probed == 0 || p.path.sent != 0 { return t }
     let due = std.num.min(p.post.vessels_sent + VESSEL_POLL, p.post.probed + heart_gap(n, i, t))
     // Then it counts for dead, which also changes how others see us.
-    if p.last_rx + HEART_TTL > t { due = std.num.min(due, p.last_rx + HEART_TTL) }
+    if p.line.last_rx + HEART_TTL > t { due = std.num.min(due, p.line.last_rx + HEART_TTL) }
     if n.is_heart { return due }
     if p.post.other_probed == 0 { return t }
     std.num.min(due, p.post.other_probed + other_gap(p))
@@ -206,8 +206,8 @@ priv fn timer_marks(n: Node) -> Vec<u64> {
     for w in n.networks { for x in [w.asked, w.answered, w.reported, w.links_due, w.fetch.len(), w.config.len(), w.over, if w.settled { 1 } else { 0 }, w.gossip.tell_at, w.gossip.mute, w.gossip.asked_at, w.gossip.offers.len(), if w.gossip.asked { 1 } else { 0 }, if is_stale(w) { 1 } else { 0 }] { m.push(x) }; for e in w.ears { m.push(e.told()) } }
     for p in n.peers {
         for x in [
-            p.current.to_u64(), p.previous.to_u64(), p.next.to_u64(), p.pending.to_u64(), p.pending_sent, p.tries, p.path.via.to_u64(), p.waiting.len(), p.post.probed, p.post.other_probed,
-            p.post.other_late, p.post.vessels_sent, p.post.aorta_asks.to_u64(), p.owed, p.asked, p.unanswered, p.post.mute, p.post.udp_tried, p.path.offers, p.path.endpoints_sent, p.path.direct_ack, p.path.direct_late, p.path.next_probe, p.net.sought,
+            p.line.current.to_u64(), p.line.previous.to_u64(), p.line.next.to_u64(), p.line.pending.to_u64(), p.line.pending_sent, p.line.tries, p.path.via.to_u64(), p.line.waiting.len(), p.post.probed, p.post.other_probed,
+            p.post.other_late, p.post.vessels_sent, p.post.aorta_asks.to_u64(), p.line.owed, p.line.asked, p.line.unanswered, p.post.mute, p.post.udp_tried, p.path.offers, p.path.endpoints_sent, p.path.direct_ack, p.path.direct_late, p.path.next_probe, p.net.sought,
             p.net.seek_tries.to_u64(), p.post.homes.len(), if p.post.home is .Some(e) { e.ip[15].to_u64() << 16 | e.port.to_u64() } else { 0 }, if p.path.direct is .Some(_) { 1 } else { 0 }, if p.post.fallen { 1 } else { 0 }, if p.post.reoffer { 1 } else { 0 },
             p.path.doubt, p.path.sent, p.path.talk.to_u64(), p.path.apart, p.path.moved_at, p.path.spare_sought, p.path.spare.ack, p.path.spare.probed, p.path.spare.missed, p.path.spare.wins, if p.path.spare.at is .Some(_) { 1 } else { 0 },
             p.exchange.number, p.exchange.sent, p.exchange.proven.id.to_u64(), p.exchange.fresh.id.to_u64(), if p.exchange.again { 1 } else { 0 },

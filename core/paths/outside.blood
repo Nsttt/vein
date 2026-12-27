@@ -139,7 +139,7 @@ priv fn tick_outside(mut n: Node, now: Now, mut out: Outbox) {
     n.outside = is
     for i in 0..n.peers.len() {
         let who = i.to_u32()
-        if n.peers[i].live && punches(n, who) && usable(n, n.peers[i].current, now.mono) && is_busy(n, who, now.mono) { say_outside(mut n, who, now, mut out) }
+        if n.peers[i].live && punches(n, who) && usable(n, n.peers[i].line.current, now.mono) && is_busy(n, who, now.mono) { say_outside(mut n, who, now, mut out) }
     }
 }
 
@@ -163,8 +163,8 @@ priv fn has_far_six(n: Node) -> bool { our_places(n).any({ e => !e.is_v4() && !i
 priv fn obstacle(n: Node, i: u32, now: Now) -> Obstacle {
     let t = now.mono
     let p = n.peers[i.to_u64()]
-    if p.fit != .Ok { return .Versions }
-    let up = usable(n, p.current, t)
+    if p.line.fit != .Ok { return .Versions }
+    let up = usable(n, p.line.current, t)
     if up && route_to(n, i, t) is .Some(.Direct(_)) { return .Nothing }
     if !p.net.shared { return .Stranger }
     if !up {

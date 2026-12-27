@@ -1,10 +1,11 @@
 /// What a node does so that a direct path which dies is hardly noticed. docs/SPEC.md, "When a path dies", has the whole story.
 ///
-///   1. While frames flow it keeps a second path that has answered: [[Spare]].
+///   1. While frames flow it keeps a second path that has answered: [[vein.paths.Spare]].
 ///   2. When frames go out and nothing comes back, it is in doubt, and asks both paths and the hearts: [[tick_doubt]].
 ///   3. If the path in use still says nothing, frames take the second one, or go through a heart: [[is_passed_by]].
 ///
-/// Nothing here is on the wire. The peer sees PROBEs, and decides for itself.
+/// Nothing here is on the wire. The peer sees PROBEs, and decides for itself. This file decides, with all that the node knows. What is known of the paths
+/// to one peer, and what happens to that, is in path.blood.
 namespace vein
 
 /// How long a path in use may be silent, on top of a round trip, while frames go out. Also how long a PROBE may be without an answer
@@ -41,7 +42,7 @@ priv fn is_further(n: Node, at: u64, b: Endpoint) -> bool {
 /// Whether frames for `p` should go through `heart` although its direct path is not given up yet: we doubt that one, and
 /// have heard from the heart since.
 priv fn is_passed_by(n: Node, p: Peer, heart: u32, t: u64) -> bool {
-    p.path.is_doubted(t) && heart != NONE && n.peers[heart.to_u64()].last_rx >= p.path.doubt && !is_silent(n, heart, t)
+    p.path.is_doubted(t) && heart != NONE && n.peers[heart.to_u64()].line.last_rx >= p.path.doubt && !is_silent(n, heart, t)
 }
 
 /// A frame left for peer `i` along `to`.

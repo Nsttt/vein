@@ -82,7 +82,7 @@ priv fn be_alone(mut n: Node, t: u64) { if n.alone_since == 0 { n.alone_since = 
 /// When member `i` is asked for the aorta again, while no heart answers. Without a session the next one asks.
 priv fn asks_again_at(n: Node, i: u32, t: u64) -> u64 {
     let p = n.peers[i.to_u64()]
-    if !p.live || p.post.aorta_asks == 0 || p.post.aorta_asks >= vein.hearts.AORTA_ASKS || !punches(n, i) || !usable(n, p.current, t) { return std.u64.MAX }
+    if !p.live || p.post.aorta_asks == 0 || p.post.aorta_asks >= vein.hearts.AORTA_ASKS || !punches(n, i) || !usable(n, p.line.current, t) { return std.u64.MAX }
     if p.post.vessels_sent == 0 { t } else { p.post.vessels_sent + (SECOND << (p.post.aorta_asks - 1).to_u32()) }
 }
 
@@ -111,7 +111,7 @@ priv fn may_share(n: Node, i: u32, o: Graft) -> bool { o.kind is .Aorta && n.pee
 priv fn call(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let p = n.peers[i.to_u64()]
     // A pair that talks looks after its path by itself. One that could not reach the other a moment ago has given up.
-    if !is_called(n, p) || (is_busy(n, i, now.mono) && (usable(n, p.current, now.mono) || !p.waiting.is_empty())) { return }
+    if !is_called(n, p) || (is_busy(n, i, now.mono) && (usable(n, p.line.current, now.mono) || !p.line.waiting.is_empty())) { return }
     let .Some(e) = p.path.last_direct else { return }
-    if usable(n, p.current, now.mono) && p.last_rx + CALL_ANEW > now.mono { let _ = send_on(mut n, i, Route.Direct(e), "", now.mono, mut out) } else { start_handshake(mut n, i, now, mut out) }
+    if usable(n, p.line.current, now.mono) && p.line.last_rx + CALL_ANEW > now.mono { let _ = send_on(mut n, i, Route.Direct(e), "", now.mono, mut out) } else { start_handshake(mut n, i, now, mut out) }
 }

@@ -415,7 +415,7 @@ priv fn tick_handover(mut n: Node, now: Now) {
 /// Tells peer `i` that hosted network `h` is ours, once there is a session that may carry it. Without one it opens one, and [[greet_with_handovers]]
 /// has the rest.
 priv fn call_over(mut n: Node, i: u32, h: u64, now: Now, mut out: Outbox) {
-    if !usable(n, n.peers[i.to_u64()].current, now.mono) { start_handshake(mut n, i, now, mut out); return }
+    if !usable(n, n.peers[i.to_u64()].line.current, now.mono) { start_handshake(mut n, i, now, mut out); return }
     if !carries(n, i, now.mono) { return }
     say_steps(mut n, i, .None, n.hosted[h].id, n.hosted[h].reign.clone(), .None, now, mut out)
 }

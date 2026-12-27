@@ -178,7 +178,7 @@ fn turn_sky(mut s: Sky) {
 }
 
 /// Whether member `m` has a handshake under way with the peer in slot `at`.
-fn opening(s: Sky, m: u64, at: u64) -> bool { s.l.w.hosts[s.l.members[m].to_u64()].node.peers[at].pending != 0xffff_ffff }
+fn opening(s: Sky, m: u64, at: u64) -> bool { s.l.w.hosts[s.l.members[m].to_u64()].node.peers[at].line.pending != 0xffff_ffff }
 
 test "our own heart goes before a nearer one of the aorta, which helps out while ours is away" {
     let s = sky(12, 2)
@@ -210,9 +210,9 @@ test "a pair that starts through the aorta, which answers first, moves to its ow
     assert relay_between(s, 0, 1) == s.artery && relay_between(s, 1, 0) == s.artery
     // Nothing more is opened until the renewal.
     let at = slot_at(s.l, s.l.members[0], s.l.members[1])
-    let sent = s.l.w.hosts[s.l.members[0].to_u64()].node.peers[at].pending_sent
+    let sent = s.l.w.hosts[s.l.members[0].to_u64()].node.peers[at].line.pending_sent
     for _k in 0..5u64 { assert talk(mut s, 3, 45) }
-    assert s.l.w.hosts[s.l.members[0].to_u64()].node.peers[at].pending_sent == sent
+    assert s.l.w.hosts[s.l.members[0].to_u64()].node.peers[at].line.pending_sent == sent
 }
 
 /// The heart of the artery starts again, and only `who` can reach it from then on. Ten seconds pass.
@@ -281,7 +281,7 @@ test "a pair whose artery only one side has loses no time on it, and moves there
         let waiting = opening(s, 0, a) || opening(s, 1, b)
         waits = if waiting { waits + 1 } else { 0 }
         longest = std.num.max(longest, waits)
-        let sent = s.l.w.hosts[s.l.members[0].to_u64()].node.peers[a].pending_sent
+        let sent = s.l.w.hosts[s.l.members[0].to_u64()].node.peers[a].line.pending_sent
         if sent != last { opened += 1; last = sent }
     }
     // In ten minutes there were at least four renewals. Each asks two hearts, and once more it asked because its own had just come.

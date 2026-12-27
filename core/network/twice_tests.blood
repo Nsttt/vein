@@ -65,7 +65,7 @@ test "a controller that is on the network says where both say they are, and leav
     // An address in a LAN would say nothing to anybody else.
     let i = slot_for(l.w, LAB_CONTROLLER, LAB_A)
     let at = i.to_u64()
-    l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[at].net.starts.lose_places()
+    l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[at].net.lose_places()
     let (home, out) = (Endpoint.v4(192, 168, 1, 2, 9), Endpoint.v4(203, 0, 113, 9, 9))
     for (named, wanted) in [([home, home], Option<Endpoint>.None), ([home, out], .Some(out))] {
         let m = std.bytes.Bytes.new()
@@ -119,7 +119,8 @@ test "a node is told of once in ten minutes at most" {
     l.w.run(10 * SECOND)
     let events: u64 = 0
     let i = slot_for(l.w, LAB_CONTROLLER, LAB_A)
-    let slot = l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[i.to_u64()].current.to_u64()
+    let at = i.to_u64()
+    let slot = l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[at].line.current.to_u64()
     let card = l.w.hosts[LAB_A.to_u64()].node.identity.card()
     for k in 0..200u64 {
         l.w.now += SECOND

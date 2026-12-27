@@ -38,9 +38,9 @@ struct Dealings {
     /// How often we have asked it for proof of a revision that we have not signed. See spare.blood.
     priv proof_asks: u8 = 0
     /// The start numbers that it has shown. See twice.blood.
-    pub starts: Starts = Starts {}
+    priv starts: Starts = Starts {}
     /// The last machine that it had us wake. See wake.blood.
-    pub waked: WakeDone = WakeDone {}
+    priv waked: WakeDone = WakeDone {}
 }
 
 fn Dealings.new() -> Dealings { Dealings {} }
@@ -107,6 +107,21 @@ fn Dealings.ask_proof(mut d: Dealings) -> bool {
     true
 }
 
+/// A HELLO of it says which start this is. See [[Starts.hear]].
+fn Dealings.hear_start(mut d: Dealings, boot: u64, born: u64, at: Option<vein.Endpoint>, now: u64) { d.starts.hear(boot, born, at, now) }
+
+/// Start `k` of it is at `place`, as it says itself.
+fn Dealings.place_start(mut d: Dealings, k: u64, place: vein.Endpoint) { d.starts.settle(k, place) }
+
+/// It is nobody to us whose key somebody else might have.
+fn Dealings.forget_starts(mut d: Dealings) { d.starts = Starts {} }
+
+/// It has us wake something new, and this is what comes of it. `whole` is what is left of its allowance.
+fn Dealings.begin_wake(mut d: Dealings, txid: u64, state: vein.Woken, whole: u64) { d.waked = WakeDone { txid, state, whole } }
+
+/// The packet for that went out on `lans` LANs.
+fn Dealings.finish_wake(mut d: Dealings, lans: u64) { d.waked.state = if lans == 0 { .NoLan } else { .Sent(std.num.min(lans, 255).to_u8()) } }
+
 /// What a member asked us to wake last, and what came of it. It asks again when it hears nothing.
 @derive(Copy)
 struct WakeDone {
@@ -115,9 +130,3 @@ struct WakeDone {
     /// When its allowance is whole again.
     priv whole: u64 = 0
 }
-
-/// It asks for something new, and this is what comes of it. `whole` is what is left of its allowance.
-fn WakeDone.begin(mut w: WakeDone, txid: u64, state: vein.Woken, whole: u64) { w = WakeDone { txid, state, whole } }
-
-/// The packet went out on `lans` LANs.
-fn WakeDone.finish(mut w: WakeDone, lans: u64) { w.state = if lans == 0 { .NoLan } else { .Sent(std.num.min(lans, 255).to_u8()) } }
