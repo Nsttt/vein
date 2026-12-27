@@ -7,9 +7,9 @@ import { onSettings, shownNetwork, viewName } from "../place";
 import { draw, full, isAdmin, losing, ofSome, state, status, unsaved } from "../state";
 import { clean, HERE, sentence } from "../text";
 import { Online } from "./machine";
-import { isHolding } from "./network/settings";
+import { asksFirst, isHolding } from "./network/settings";
 
-export const waitingNow = () => state.hosted.reduce((n, x) => n + (x.private ? x.waitingMembers : 0), 0);
+export const waitingNow = () => state.hosted.reduce((n, x) => n + (asksFirst(x) ? x.waitingMembers : 0), 0);
 
 type View = "hosted" | "networks" | "peers" | "arteries" | "machine" | "users" | "account";
 interface Place { id: View; label: string; count?: ReactNode; /** It has something to show without the node. */ alone?: boolean }
