@@ -3,9 +3,9 @@
 # happens when it breaks off. Then it checks a release as docs/RELEASING.md tells people to. It takes a few seconds, and needs git and
 # ssh-keygen. Its keys are made for it and thrown away.
 cd "$(dirname "$0")/.." || exit 1
-unset SIGN_APP SIGN_PKG NOTARY VEIN DIR SIGNERS
+unset SIGN_APP SIGN_PKG NOTARY SIGN_APK_KEY VEIN DIR SIGNERS
 D=$(mktemp -d); trap 'rm -rf "$D"' EXIT; R=$D/r; bad=0; L=vein-release.txt
-mkdir -p $R/tools $R/docs $R/packaging/macos $D/bin $D/draft
+mkdir -p $R/tools $R/docs $R/packaging/macos $R/app/android $D/bin $D/draft
 cp tools/release.sh $R/tools/; mkdir $R/tools/ci; cp tools/ci/signed-linux.sh $R/tools/ci/
 # The one command for macOS and Linux, as people read it.
 sed -n '/^ssh-keygen -Y verify.* && /p' docs/RELEASING.md >$D/how; [ "$(wc -l <$D/how)" -eq 1 ] || { echo "FAIL  docs/RELEASING.md has no command to check a release"; exit 1; }
@@ -15,7 +15,12 @@ cd $R; git init -q .
 for k in k k2 other; do ssh-keygen -q -t ed25519 -N '' -C x -f $D/$k; done
 line() { echo "releases@vein namespaces=\"vein-release\" $(cut -d' ' -f1,2 $D/$1.pub)"; }
 { line k; line k2; } >docs/release-signers
-printf '#!/bin/bash\n[ -z "${VEIN:-}" ] || exit 9\n[ -z "${BREAK:-}" ] || exit 7\nmkdir -p out; echo signed >out/vein-0.1.0.pkg\n' >packaging/macos/build.sh; chmod 755 packaging/macos/build.sh; git add -A; git -c user.name=x -c user.email=x@x -c commit.gpgsign=false commit -qm x; git tag v0.0.9; git tag v0.1.0
+printf '#!/bin/bash\n[ -z "${VEIN:-}" ] || exit 9\n[ -z "${BREAK:-}" ] || exit 7\nmkdir -p out; echo signed >out/vein-0.1.0.pkg\n' >packaging/macos/build.sh; chmod 755 packaging/macos/build.sh
+# Only the build of the app may see its key.
+sed -i.x '2i\
+[ -z "${SIGN_APK_KEY:-}" ] || exit 8
+' packaging/macos/build.sh; rm packaging/macos/build.sh.x
+printf '#!/bin/bash\n[ "${SIGN_APK_KEY:-}" = secret ] && [ -z "${BREAK:-}" ] || exit 7\nmkdir -p "$(dirname "$1")"; echo app >"$1"\n' >app/android/build.sh; chmod 755 app/android/build.sh; git add -A; git -c user.name=x -c user.email=x@x -c commit.gpgsign=false commit -qm x; git tag v0.0.9; git tag v0.1.0
 echo ci >$D/draft/vein-0.1.0.pkg; echo deb >$D/draft/vein_0.1.0_amd64.deb; (cd $D/draft; shasum -a 256 * | sed 's/^/build \/ Linux packages\tstep\t2026Z built /') >$D/log
 printf 'build / %s\n' "Linux packages" "Windows package" macOS "Windows install" "macOS tests 1/2" >$D/jobs
 # GitHub, as far as release.sh asks it.
@@ -56,6 +61,15 @@ echo evil >$D/draft/vein_0.1.0_amd64.deb; r 1 changed file; echo deb >$D/draft/v
 echo x >"$D/draft/-x"; r 1 a name with a hyphen; rm "$D/draft/-x"; echo x >$D/draft/.x; r 1 a hidden file; rm $D/draft/.x
 export SIGN_PKG=x; r 2 one of three; export SIGN_APP=x NOTARY=x
 BREAK=1 r 1 mac build fails; VEIN=/bin/ls r 0 VEIN is set; [ "$(cat $D/draft/vein-0.1.0.pkg)" = signed ] || fail "the draft has the package without a signature"; echo half >$D/draft/vein-0.1.0.pkg; r 0 again after a broken upload; rm $D/draft/vein-0.1.0.pkg; FAILON=$L r 1 upload breaks off; AT=2026-02-03T04:05:06Z r 0 again; unset SIGN_PKG SIGN_APP NOTARY
+# The app for Android is made and signed here, and nobody else can put one there.
+rm -rf $D/kept; cp -r $D/draft $D/kept; echo ci >$D/draft/vein-0.1.0.pkg
+SIGN_APK_KEY=secret r 0 with the key of the app; grep -q "^android-arm64 [0-9a-f]\{64\}  vein-0.1.0.apk$" $D/draft/$L && [ "$(cat $D/draft/vein-0.1.0.apk)" = app ] || fail "the list has no app"
+grep -q secret $D/out && fail "it prints the key of the app"
+r 1 an app that is there without the key; says "not what was built"
+BREAK=1 SIGN_APK_KEY=secret r 1 the build of the app fails; says "nothing is signed"
+echo evil >$D/draft/vein-0.1.0.apk; SIGN_APK_KEY=secret r 0 another app in the draft; [ "$(cat $D/draft/vein-0.1.0.apk)" = app ] || fail "the draft has the app of somebody else"
+SIGN_PKG=x SIGN_APP=x NOTARY=x SIGN_APK_KEY=secret r 0 both are made here; [ "$(cat $D/draft/vein-0.1.0.pkg)" = signed ] || fail "the package for the Mac is not signed"
+rm -rf $D/draft; mv $D/kept $D/draft
 
 # As somebody who has loaded it.
 people() { # WANT FILE WORDS...
