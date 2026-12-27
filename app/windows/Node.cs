@@ -62,6 +62,8 @@ sealed class Network {
     [DataMember(Name = "allowDefault")] public bool AllowDefault;
     [DataMember(Name = "allowDNS")] public bool AllowDns;
     [DataMember(Name = "preferForGames")] public bool ForGames;
+    /// <summary>Whether the user has it on here, or null from a vein that cannot turn a network off.</summary>
+    [DataMember(Name = "on")] public bool? On;
 
     [OnDeserialized] void Fill(StreamingContext _) {
         Id = Id ?? ""; Name = Name ?? Id; State = State ?? ""; Line = Line ?? ""; Help = Help ?? ""; Addresses = Addresses ?? new List<string>();

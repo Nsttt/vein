@@ -56,7 +56,8 @@ They may wake a sleeping machine that an administrator has [saved](#with-the-ful
 The copies are in `/var/lib/vein-app` on Linux, `/Library/Application Support/Vein App` on macOS and `C:\ProgramData\Vein App` on
 Windows. For `--dir DIR` it is `DIR-app`. `port` there has the port, and each user has a file `{"user": NAME, "token": TOKEN}` that
 nobody else can read. Its name starts with the number of the user, or on Windows with the SID of the account. A program of your own can use it too, but it has to ask for a [proof](#who-gets-your-token) first, or it can run
-`vein watch`, which prints how the machine is as a line of JSON, and one more whenever that changes.
+`vein watch`, which prints how the machine is as a line of JSON, and one more whenever that changes. For each network it has a `state`, which is `ok`, `wait`, `bad`
+or `off`, with a `line` and a `help` for people, and `on`, which is `false` for a network that is turned off here.
 
 ### From another machine or a container
 

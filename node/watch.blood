@@ -204,7 +204,7 @@ priv fn watch_network(n: NetworkView, s: StatusView) -> WatchNetwork {
         "ACCESS_DENIED" => ("bad", "Refused", "The network does not take this machine. Ask whoever runs it.")
         "REQUESTING_CONFIGURATION" => ("wait", "Looking for the network", if s.online { "The controller of the network has not answered yet. It may be off, or the network may be gone." } else { "" })
         "PORT_STARTING" => ("wait", "Connecting", "")
-        "OFF" => ("off", "Off", "")
+        "OFF" => ("off", "Off", "Nothing is sent, and nobody on it sees this machine. It keeps its settings.")
         "PORT_ERROR" => ("bad", "No interface", sentence_of(n.port_error))
         _ => ("wait", shown(n.status), "")
     }

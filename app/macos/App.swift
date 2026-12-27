@@ -76,6 +76,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         tellVein(["set", n.id, "\(s.name)=\(on ? 1 : 0)"], or: "The setting of \(name) did not change")
     }
 
+    /// Turns it off without leaving it, or on again. Nothing is lost that way, so this asks nothing.
+    func turn(_ n: Status.Network, on: Bool) {
+        tellVein(["set", n.id, "on=\(on ? 1 : 0)"], or: "“\(plain(n.name))” was not turned \(on ? "on" : "off")")
+    }
+
     func leave(_ n: Status.Network) {
         let name = "“\(plain(n.name))”"
         guard ask("Leave \(name)?", "This machine is then no longer on that network, for everybody who uses it. To come back, join with an invite or with the ID of the network, \(plain(n.id)).", yes: "Leave") else { return }
