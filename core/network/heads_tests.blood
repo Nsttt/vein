@@ -21,6 +21,14 @@ priv fn state_of_a(l: vein.sim.Lab) -> NetState { l.w.hosts[LAB_A.to_u64()].node
 priv fn fetches(l: vein.sim.Lab) -> u64 { l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch.len() }
 priv fn is_up(l: vein.sim.Lab) -> bool { l.w.hosts[LAB_A.to_u64()].node.config(0) is .Some(_) }
 
+/// What `signed` says, as revision `revision`.
+priv fn next_config_of(l: vein.sim.Lab, signed: [u8], revision: u64) -> Vec<u8> needs { std.test.Asserts } {
+    let by = l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity
+    let c = open_config(signed, by.public) catch { _ => { std.test.fail_msg("it does not open"); bare_config() } }
+    c.revision = revision
+    c.sign(by)
+}
+
 /// Lets time pass for A alone, and drops what it wants to send: the real controller of the lab would contradict the tests.
 priv fn a_waits(mut l: vein.sim.Lab, span: u64) {
     l.w.now += span
@@ -281,6 +289,57 @@ test "a config that needs a newer Vein takes the network down, and no restart br
         let c = open_config(plain, boss)?
         let good = NetConfig { revision: FUTURE + 1, ..c }.sign(l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity)
         assert deliver(mut l, FUTURE + 1, good).events == [Event.NetworkUp(l.net)] && state_of_a(l) == .Ok
+    }
+}
+
+/// `signed` with something else behind its charter, and a head that vouches for that in a way of its own.
+priv fn in_another_form(l: vein.sim.Lab, signed: [u8], way: u64) -> Vec<u8> needs { std.test.Asserts } {
+    let by = l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity
+    let held = signed[HEAD_LEN..]
+    let p = read_pieces(held) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [] }
+    let out = std.bytes.Bytes.new()
+    // More behind the certificates, something else in their place, nothing at all, or a list that is not told as we do.
+    out.push_bytes(held[..if way == 0 || way == 3 { held.len() } else { p.charter.to }])
+    if way == 0 { out.push_bytes([7, 7, 7]) }
+    if way == 1 { out.push_bytes([0xff; 40]) }
+    let head = open_head(signed[..HEAD_LEN], by.public) ?? head_for(out)
+    head.members = 0
+    head.list = [9; 32]
+    vouched_by(by, head, out)
+}
+
+test "a network of a kind that only a newer Vein knows is turned off, and does not go on with the members from before" {
+    for way in 0..4u64 {
+        let l = settled_lab(120 + way, 1)
+        let plain = next_config(l, LAB_A, FUTURE, "later")
+        // Without a word in the charter it is only broken, and what was in force stays.
+        assert deliver(mut l, FUTURE, in_another_form(l, plain, way)).events.is_empty() && state_of_a(l) == .Ok && is_up(l)
+        let next = in_another_form(l, with_field(l, plain, .None, 0xfff0), way)
+        assert deliver(mut l, FUTURE, next).events == [Event.NetworkDown(l.net)] && state_of_a(l) == .Outdated && !is_up(l)
+        l.w.hosts[0].online = false
+        l.w.reboot(LAB_A)
+        assert state_of_a(l) == .Outdated && !is_up(l)
+        // One that it understands ends that.
+        assert deliver(mut l, FUTURE + 1, next_config_of(l, plain, FUTURE + 1)).events.contains(Event.NetworkUp(l.net)) && is_up(l)
+    }
+}
+
+test "news of a kind that only a newer Vein knows, which build on what a member has, have it ask for everything and turn the network off" {
+    for way in 0..3u64 {
+        let l = settled_lab(130 + way, 1)
+        let has = config_at(l.w, LAB_A).revision
+        let next = in_another_form(l, with_field(l, next_config(l, LAB_A, FUTURE, "later"), .None, 0xfff0), way)
+        let _ = told(mut l, head_message(next))
+        // The controller remembers what the member has, so it sends what is new.
+        let pieces = next[HEAD_LEN..]
+        for k in 0..(pieces.len() + CHUNK - 1) / CHUNK {
+            let m = std.bytes.Bytes.new()
+            put_net_part(mut m, l.net, has, FUTURE, pieces.len().to_u32(), k.to_u16(), pieces[k * CHUNK..std.num.min((k + 1) * CHUNK, pieces.len())])
+            let _ = told(mut l, m)
+        }
+        assert state_of_a(l) == .Ok && fetches(l) == 1 && l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch[0].from == 0
+        let m = part_message(l.net, FUTURE, next)
+        assert told(mut l, m).events == [Event.NetworkDown(l.net)] && state_of_a(l) == .Outdated
     }
 }
 
@@ -682,6 +741,16 @@ test "nobody can speak for the IPv4 or IPv6 address of a member that we do not u
     }
 }
 
+/// Whether `signed` is refused, or is `whole` byte by byte. If the charter is, and needs a newer Vein, then it says so whatever has become of the rest.
+priv fn refused_or_whole(signed: [u8], whole: [u8], key: Public) -> bool {
+    let got = try open_config(signed, key)
+    if got is .Err(.Unknown) {
+        let .Some(c) = charter_in(whole[HEAD_LEN..]) else { return false }
+        return signed.len() >= HEAD_LEN + c.to && std.bytes.eq(signed[..HEAD_LEN + c.to], whole[..HEAD_LEN + c.to])
+    }
+    (got is .Err(.Value)) || (got is .Err(.Length)) || std.bytes.eq(signed, whole)
+}
+
 @tag("random")
 test "random and damaged pieces of a config are refused or mean exactly their bytes" (seed: u64) {
     let r = std.rand.seeded(seed)
@@ -714,14 +783,10 @@ test "random and damaged pieces of a config are refused or mean exactly their by
             // The hashes do not let any of it through under the true head, unless nothing has changed.
             let under = whole[..HEAD_LEN].to_vec()
             for b in pieces { under.push(b) }
-            let got = try open_config(under, key)
-            assert (got is .Err(.Value)) || (got is .Err(.Length)) || std.bytes.eq(under, whole)
+            assert refused_or_whole(under, whole, key)
             // As news for somebody who has something else.
             for base in [whole.clone(), config_vec(VEC_WITHOUT), under.clone()] {
-                if patch_config(base, whole[..HEAD_LEN], pieces) is .Some(made) {
-                    let end = try open_config(made, key)
-                    assert (end is .Err(.Value)) || (end is .Err(.Length)) || std.bytes.eq(made, whole)
-                }
+                if patch_config(base, whole[..HEAD_LEN], pieces) is .Some(made) { assert refused_or_whole(made, whole, key) }
             }
         }
     }
