@@ -6,4 +6,5 @@ dist/
 .wrangler/
 /public/vein.wasm
 /public/icon.svg
+/public/compose.yaml
 /.impeccable/hook.cache.json

@@ -2,8 +2,7 @@ import release from "./release.json";
 export interface Package { key: keyof typeof release.files; name: string; file: string; url: string | null }
 const v = release.version;
 const made = (key: keyof typeof release.files, name: string, file: string): Package => ({ key, name, file, url: release.files[key] as string | null });
-/** The systems that have a package. The names of the packages are the ones that the scripts in packaging/ give them.
- * The compose.yaml to publish has to name an image in a registry, where packaging/container/compose.yaml has one that was built here. */
+/** The systems that have a package. The names of the packages are the ones that the scripts in packaging/ give them. scripts/sources.mjs makes the compose.yaml. */
 export const SYSTEMS = [
   { id: "container", name: "The container", needs: "Docker, on a machine that is always on", files: [made("container", "compose.yaml", "compose.yaml")],
     command: "docker compose up -d", note: "In the directory with that file. One for all your machines. It has the page where you make networks and let machines in." },

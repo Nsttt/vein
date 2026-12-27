@@ -6,6 +6,8 @@ on:
     paths: &read
       - web/site/**
       - web/demo/index.html
+      - web/console/page/icon.svg
+      - packaging/container/compose.yaml
       - README.md
       - docs/**
       - .github/workflows/site.yml
