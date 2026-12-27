@@ -254,22 +254,22 @@ mutant('E05', 'engine', 'accept a card for another session key',
        '            if public.x != n.peers[at].x { return }\n',
        '')
 mutant('E06', 'engine', 'let any peer send NET_STATUS',
-       'let .Some(k) = network_at(n, net) else { return }\n    if n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) { return }\n    hear_controller(mut n, k, now)\n    // A member gets',
-       'let .Some(k) = network_at(n, net) else { return }\n    hear_controller(mut n, k, now)\n    // A member gets')
+       '    let .Some(k) = network_at(n, net) else { return }\n    if n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) { return }\n    hear_controller(mut n, k, now)\n    // What we have',
+       '    let .Some(k) = network_at(n, net) else { return }\n    hear_controller(mut n, k, now)\n    // What we have')
 mutant('E07', 'engine', 'let any peer send what we fetch from the controller',
        'if giver == NONE { n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) } else', 'if giver == NONE { false } else')
 mutant('E08', 'engine', 'put a lower revision in force',
-       '    if c.revision <= n.networks[k].revision { return false }\n',
+       '    if c.revision < n.networks[k].revision || c.revision <= own_revision(n.networks[k]) { return false }\n',
        '')
 mutant('E09', 'engine', 'fetch the revision in force again',
-       '    if head.revision <= n.networks[k].revision {',
-       '    if head.revision < n.networks[k].revision {')
+       '    if head.revision <= own_revision(n.networks[k]) {',
+       '    if head.revision < own_revision(n.networks[k]) {')
 mutant('E10', 'engine', 'let any peer send NET_HEAD',
        '    let .Some(k) = network_at(n, net) else { return }\n    if n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) { return }\n    if n.networks[k].refused',
        '    let .Some(k) = network_at(n, net) else { return }\n    if n.networks[k].refused')
 mutant('E11', 'netconf', 'skip the hash of the certificates',
-       ' || list_hash(pieces, p) != head.list { fail .Value }',
-       ' { fail .Value }')
+       '|| list_hash(pieces, p) != head.list || p.proof.to',
+       '|| p.proof.to')
 mutant('E12', 'engine', 'give the member list to anyone who asks',
        '    if !n.hosted[h].is_member(who) {\n        // It was one',
        '    if false && !n.hosted[h].is_member(who) {\n        // It was one')
@@ -1541,8 +1541,8 @@ mutant('GR23', 'groups', 'forget the group that was asked in last',
 # ---- the pieces of a config ----
 
 mutant('CV01', 'netconf', 'skip the hash of the charter',
-       ' || std.crypto.blake2s_256(pieces[p.charter.from..p.charter.to]) != head.charter { fail .Value }',
-       ' { fail .Value }')
+       'if charter.to == charter.from || std.crypto.blake2s_256(pieces[charter.from..charter.to]) != head.charter { fail .Value }',
+       'if charter.to == charter.from { fail .Value }')
 mutant('CV02', 'netconf', 'ignore a field of the charter that must be known',
        '!has_kind(CHARTER_KINDS, f.kind) { return true }',
        '!has_kind(CHARTER_KINDS, f.kind) { return false }')
@@ -1671,9 +1671,8 @@ mutant('CV45', 'alone', 'do not take back where the controller is that has the c
 mutant('CV46', 'ledger', 'do not count the transfer that wants room',
        'if t.owner == who && !t.shared { 1 } else { 0 }',
        '0')
-mutant('CV47', 'engine', 'take the answer of a controller of version 2 for none',
-       '    hear_controller(mut n, k, now)\n    // A member gets a head. This is a controller that has not been updated: wait for that.\n    if status is .Ok { return }',
-       '    if status is .Ok { return }\n    hear_controller(mut n, k, now)')
+mutant('CV47', 'engine', 'take it for no answer when the controller says that nothing is new',
+       '    hear_controller(mut n, k, now)\n    // What we have', '    if !(status is .Ok) { hear_controller(mut n, k, now) }\n    // What we have')
 mutant('CV48', 'engine', 'remember a controller that has put us out',
        'else if (was[i] || n.peers[i].path.last_direct is .Some(_)) &&', 'else if was[i] &&')
 mutant('CV49', 'engine', 'wait for a heart to say who the controller is that has the config we can read',
@@ -2007,7 +2006,8 @@ mutant('ED28', 'tickets', 'believe anybody who says that the ticket is gone',
 
 # Issue 13: the owner of a machine.
 mutant('ED29', 'controller', 'forget the owner of a machine that was let in ahead',
-       'owner: x.owner.clone(), until: x.until,\n    })\n    try { h.publish', 'until: x.until,\n    })\n    try { h.publish')
+       'owner: x.owner.clone(), until: x.until, whole: x.whole,',
+       'until: x.until, whole: x.whole,')
 mutant('ED30', 'controller', 'let a newcomer push out one that has only an owner',
        ' && a.owner.is_empty() && a.until == 0', ' && a.until == 0')
 
@@ -2025,7 +2025,8 @@ mutant('ED35', 'controller', 'let somebody in again whose end has come',
 mutant('ED36', 'controller', 'let in one that is expected after its end',
        '    if has_ended(h.expected[e].until, wall) { return .Pending }\n', '')
 mutant('ED37', 'controller', 'forget the end of a machine that was let in ahead',
-       'owner: x.owner.clone(), until: x.until,\n    })\n    try { h.publish', 'owner: x.owner.clone(),\n    })\n    try { h.publish')
+       'owner: x.owner.clone(), until: x.until, whole: x.whole,',
+       'owner: x.owner.clone(), whole: x.whole,')
 mutant('ED38', 'controller', 'let an open network take in one that waited with an end',
        ' && a.owner.is_empty() && a.until == 0', ' && a.owner.is_empty()')
 mutant('ED39', 'due', 'sleep past the end of a member', 'std.num.min(over_due(n, k, now), std.num.min(report_due(n, k, t), groups_due(n, k, t)))', 'std.num.min(report_due(n, k, t), groups_due(n, k, t))',
@@ -2037,21 +2038,23 @@ mutant('ED41', 'engine', 'stay off when the controller answers again',
 mutant('ED42', 'node/state', 'forget end dates over a restart',
        '        until: a.until, stranger: a.stranger, heard: a.heard, origin: if', '        until: 0, stranger: a.stranger, heard: a.heard, origin: if')
 mutant('ED43', 'known', 'tell nobody that older members lose sight of one with an end date',
-       'MEMBER_GROUPS, MEMBER_UNTIL, MEMBER_LASTING]', 'MEMBER_GROUPS, MEMBER_LASTING, MEMBER_LASTING]')
+       'MEMBER_GROUPS, MEMBER_UNTIL, MEMBER_LASTING, MEMBER_NUMBER]',
+       'MEMBER_GROUPS, MEMBER_LASTING, MEMBER_LASTING, MEMBER_NUMBER]')
 mutant('ED44', 'spare', 'lose the end dates with a handover',
        'groups: m.groups.clone(), until: kept_end(m.until),', 'groups: m.groups.clone(),')
 mutant('ED45', 'spare', 'let in again whose time is over with a handover',
        'authorized: !has_ended(m.until, wall)', 'authorized: true')
 mutant('ED46', 'handover', 'refuse to take over once the time of a member has come',
-       'let c = if w.over == 0 { w.config[0].clone() } else { signed_config(n, k) ?? fail .TooOld }', 'let c = w.config[0].clone()')
-mutant('ED47', 'ends', 'take what the old controller signed for a config of the new one',
-       'let key = n.signer(id)?', 'let key = n.controller_key(id)?')
+       'let (c, lost) = if w.over == 0 && !w.config[0].hides {', 'let (c, lost) = if !w.config[0].hides {')
+mutant('ED47', 'news', 'take what the old controller signed for a config of the new one',
+       'if w.part.is_empty() { try open_config_of(w.signed, .Some(w.id), w.signer?) }', 'if w.part.is_empty() { try open_config_of(w.signed, .Some(w.id), n.controller_key(w.id)?) }')
 mutant('ED48', 'replace', 'give a new key more time than the old one had',
        '    if has_ended(place.until, wall) { fail .Over }\n', '')
 mutant('ED49', 'replace', 'forget the end date with a new key',
        '        h.applicants[i].until = place.until\n', '')
 mutant('ED50', 'replace', 'forget the end date with a new key that has not asked yet',
-       'groups: place.groups.clone(), until: place.until })?', 'groups: place.groups.clone() })?')
+       'groups: place.groups.clone(), until: place.until, whole',
+       'groups: place.groups.clone(), whole')
 
 # ---- the second key exchange ----
 
@@ -2209,7 +2212,8 @@ mutant('PS64', 'spare', 'let in again whose time is over, with what the other co
 mutant('PS74', 'spare', 'keep any number as the end of a member that this controller has as well',
        '            h.applicants[i].until = kept_end(m.until)\n', '            h.applicants[i].until = m.until\n')
 mutant('PS75', 'spare', 'keep any number as the end of a member that this controller does not have',
-       'until: kept_end(m.until), authorized', 'until: m.until, authorized')
+       'until: kept_end(m.until), whole: m.whole, authorized',
+       'until: m.until, whole: m.whole, authorized')
 mutant('PS76', 'controller', 'go beyond the highest revision',
        '    if h.revision == std.u64.MAX { fail .Last }\n', '')
 mutant('PS79', 'node/state', 'forget over a restart which revision it signed, if that is far ahead',
@@ -2223,7 +2227,7 @@ mutant('PS65', 'spare', 'go on with a member whose time came while there were tw
 mutant('PS24', 'controller', 'change a network that another controller with our key has overtaken',
        '    if h.has_rival() { fail .Behind }\n', '')
 mutant('PS25', 'engine', 'turn away whom only the other controller let in',
-       '    if doubts_us(mut n, i, route, h, have, now, mut out) { return }\n', '')
+       '    if doubts_us(mut n, i, route, h, knows, now, mut out) { return }\n', '')
 mutant('PS26', 'spare', 'ask for proof again and again',
        ' && n.peers[at].net.ask_proof() {', ' {')
 mutant('PS27', 'spare', 'go on below the revision of the other controller',
@@ -2305,7 +2309,8 @@ mutant('PS70', 'limit', 'begin the time anew with a restart',
 mutant('PS71', 'ends', 'bring a network up that has heard from nobody, when the end of a member comes',
        '    let stale = must_stop(n, k, now)\n', '    let stale = false\n')
 mutant('PS72', 'node/state', 'forget when a date came',
-       ', heard_at: n.heard_at(id) }', ' }')
+       ', heard_at: n.heard_at(id), part',
+       ', part')
 mutant('PS41', 'node/age', 'take a key with a wrong letter',
        '    if sum != 1 || at != 32', '    if at != 32')
 mutant('PS42', 'node/state', 'forget over a restart that another controller is ahead',
@@ -2317,3 +2322,140 @@ mutant('OV01', 'passing', 'tell and ask members that speak another version',
        'priv fn may_pass(n: Node, i: u32, t: u64) -> bool { carries(n, i, t) }', 'priv fn may_pass(n: Node, i: u32, t: u64) -> bool { usable(n, n.peers[i.to_u64()].line.current, t) }')
 mutant('OV02', 'reports', 'stay awake for a controller that speaks another version',
        '    if carries(n, c, t) { .Some(is) } else { .None }\n', '    if n.peers[c.to_u64()].line.current != NONE { .Some(is) } else { .None }\n')
+
+# ---- networks that hide their members: sight.blood, hidden.blood, hiding.blood and news.blood ----
+
+mutant('HD01', 'hiding', 'forget the old numbers with the next revision',
+       'if (first != 0 && first <= v.revision) || (seat', 'if (first != 0 && h.revision == v.revision) || (seat')
+mutant('HD02', 'hiding', 'forget that whoever is out may still have its certificate',
+       ' || (seat is .Some(i) && h.applicants[i].goes_by() is .Some(r) && r < v.revision) {', ' {')
+mutant('HD03', 'hiding', 'let parts count from before the network hid its members the last time',
+       't.oldest = if h.numbers.is_empty() { next } else { std.num.min(h.oldest, next) }', 't.oldest = std.num.min(h.oldest, next)')
+mutant('HD04', 'hiding', 'keep the number of a certificate that has other groups',
+       '    for g in groups { b.push_u16_be(g) }\n    std', '    std')
+mutant('HD05', 'hiding', 'keep the number of a certificate that lets its member bridge now',
+       '    b.push_byte(if bridge { 1 } else { 0 })\n', '    b.push_byte(0)\n')
+mutant('HD06', 'hiding', 'say that nothing is new to somebody whose part has changed',
+       'if same && h.shares[0].is_same_for(before[0], h.applicants[i].addr) { continue }', 'if same { continue }')
+mutant('HD07', 'hiding', 'say that nothing is new when the rules have changed',
+       'let same = h.essence == essence && !before.is_empty()', 'let same = !before.is_empty()')
+mutant('HD08', 'hiding', 'never give old numbers to those whom they do not concern',
+       'first != 0 && h.void.any({', 'false && h.void.any({')
+mutant('HD09', 'hiding', 'drop old numbers from a long list without a word',
+       '        t.oldest = last\n', '')
+mutant('HD10', 'hidden', 'take a part that does not lead to the root',
+       '    if at != head.list { fail .Value }\n', '')
+mutant('HD11', 'hidden', 'take a part without the certificate of whose it is',
+       '    if !is_there { fail .Value }\n', '')
+mutant('HD12', 'hidden', 'use one salt in all revisions',
+       '    b.push_u64_be(c.revision)\n    b.push_bytes(who.b)\n', '    b.push_bytes(who.b)\n')
+mutant('HD13', 'hidden', 'take a member without a number',
+       'if m.number is .Some(x) { c.is_void(x) } else { true }', 'if m.number is .Some(x) { c.is_void(x) } else { false }')
+mutant('HD14', 'hidden', 'take a number among the old ones that still belongs to a member',
+       'if m.number is .Some(x) { c.is_void(x) } else { true }', 'm.number is .None')
+mutant('HD15', 'sight', 'see only those that one may talk to, and not who may talk to one',
+       's.first(a, b).0 || s.first(b, a).0', 's.first(a, b).0')
+mutant('HD16', 'sight', 'hide somebody for a rule that stops one port',
+       'else if is_bare(c.rules[i]) { set_bit(mut s.stops, i) }', 'else { set_bit(mut s.stops, i) }')
+mutant('HD17', 'sight', 'forget that a route leads to a member',
+       '    c.routes.any({ x => touches(r, x.target)', '    false && c.routes.any({ x => touches(r, x.target)')
+mutant('HD18', 'sight', 'forget who may be behind a bridge',
+       'if m.bridge || is_shared(r) { return true }', 'if is_shared(r) { return true }')
+mutant('HD19', 'sight', 'hide members from each other that may send to a group',
+       'if m.bridge || is_shared(r) { return true }', 'if m.bridge { return true }')
+mutant('HD20', 'news', 'go on with somebody whose number is an old one',
+       'a == me || (counts && !lost.contains(a))', 'a == me || counts')
+mutant('HD21', 'news', 'go on with a part from before the oldest that counts',
+       'let all = !same || part.revision < news.oldest', 'let all = !same')
+mutant('HD22', 'news', 'trust an old part though our own number is an old one',
+       'let counts = !lost.contains(me)', 'let counts = true')
+mutant('HD23', 'news', 'measure the part of one controller by what another one says',
+       'let all = !same || part.revision < news.oldest', 'let all = part.revision < news.oldest')
+mutant('HD24', 'news', 'take settings that our own address does not fit',
+       '    if (try c.check()) is .Err(_) { return part.clone() }\n', '')
+mutant('HD25', 'news', 'work by a charter alone on a network that hid nobody before',
+       '    if !part.hides { return false }\n', '')
+mutant('HD30', 'passing', 'give another member all that we have',
+       'if whose == who { signed[HEAD_LEN..].to_vec() } else { news_of(signed) ?? [] }', 'signed[HEAD_LEN..].to_vec()')
+mutant('HD31', 'passing', 'leave one that is cut off without an answer when we have nothing newer',
+       '    if number == ours && have == n.networks[k].revision { ask_for(mut n, k, now, mut out) }\n', '')
+mutant('HD32', 'passing', 'ask the controller for others as often as they ask',
+       'if !hides(w) || is_adrift(w, now.mono) || (w.gossip.asked_for != 0 && w.gossip.asked_for + ASK_FOR_OTHERS > now.mono) { return }', 'if !hides(w) || is_adrift(w, now.mono) { return }')
+mutant('HD33', 'passing', 'tell somebody the head who is no member',
+       ' || n.hosted[h].has_rival() || !n.hosted[h].is_member(who) { return }', ' || n.hosted[h].has_rival() { return }')
+mutant('HD34', 'passing', 'fetch a charter that is of no use without a part',
+       '    if head.hides() && !hides(n.networks[k]) { return }\n', '')
+mutant('HD35', 'passing', 'forget at once who is cut off',
+       'if (at != 0 && at + ASKED_LATELY > now.mono) || wants_date(n.networks[k], now.wall) {', 'if wants_date(n.networks[k], now.wall) {')
+mutant('HD36', 'passing', 'let the date run out of a member that has nothing to fetch',
+       'if (at != 0 && at + ASKED_LATELY > now.mono) || wants_date(n.networks[k], now.wall) {', 'if at != 0 && at + ASKED_LATELY > now.mono {')
+mutant('HD37', 'ends', 'work with somebody on the whole list whom the rules do not let us see',
+       '    if c.hides { c.keep_seen(n.addr) }\n', '')
+mutant('HD40', 'engine', 'take the part of another member for ours',
+       '    if c.part_of is .Some(whose) && whose != a { return false }\n', '')
+mutant('HD41', 'engine', 'tell the controller that we have what we have only heard of',
+       'let have = own_revision(n.networks[k])\n    let more', 'let have = n.networks[k].revision\n    let more')
+mutant('HD42', 'engine', 'fetch from others what the controller says is not about us',
+       '        n.networks[k].gossip.offers.clear()\n        if n.networks[k].revision != 0', '        if n.networks[k].revision != 0')
+mutant('HD43', 'engine', 'take our own part for a later date and no more',
+       'let has_all = n.networks[k].part.is_empty() || read is .Ok(c) && c.is_news()', 'let has_all = true')
+mutant('HD44', 'wire', 'send nothing to a member for whom nothing is new',
+       '.Ok => 0, .Pending => 1, .Denied => 2, .Unknown => 3, .Outdated | .Over | .Stale => return', '.Pending => 1, .Denied => 2, .Unknown => 3, .Ok | .Outdated | .Over | .Stale => return')
+mutant('HD45', 'handover', 'take a network over with a part of the list',
+       '    if c.part_of is .Some(_) { fail .PartOnly }\n', '')
+mutant('HD46', 'handover', 'tell a new controller which revision of the one before we have',
+       '    if !n.networks[k].part.is_empty() { n.networks[k].part[0].revision = 1 }\n', '')
+mutant('HD47', 'limit', 'lose our part with a later date',
+       '    for b in 0..HEAD_LEN + LASTING_LEN { n.networks[k].signed[b] = signed[b] }\n', '    n.networks[k].signed = signed.to_vec()\n')
+mutant('HD48', 'limit', 'hand out parts with the signature of an earlier date',
+       '    h.past.drop_to(h.revision)\n', '')
+mutant('HD49', 'spare', 'let parts of another controller with our key count beside ours',
+       '        n.hosted[h].oldest = std.u64.MAX\n', '')
+mutant('HD50', 'spare', 'take the part of a member for all that another controller has signed',
+       'is .Ok(c) && c.part_of is .None {', 'is .Ok(c) {')
+mutant('HD51', 'spare', 'fetch from every member that another controller is there',
+       ' || (h.rival[0].head.revision >= revision && has_part)', '')
+mutant('HD52', 'subnet', 'refuse another subnet to a network that hides its members',
+       '    c.hides = false\n    for m in mut c.members', '    for m in mut c.members')
+mutant('HD53', 'l2', 'let a member use an address that may belong to somebody hidden',
+       '    if !s.hides { return false }\n', '    if six || !six { return false }\n')
+mutant('HD54', 'l2', 'stop what a route leads to a member for',
+       ' && !s.led.any({ r => r.1 == from && r.0.contains(ip) })', '')
+mutant('HD60', 'node/state', 'forget over a restart whose the old numbers were',
+       'void: pack_numbers(h.void),', 'void: [],')
+mutant('HD61', 'node/state', 'say after a restart that nothing is new to somebody of whom that is not known',
+       'part_at: if a.part_at == 0 { h.revision } else { std.num.min(a.part_at, h.revision) }', 'part_at: a.part_at')
+mutant('HD62', 'node/state', 'forget our own part over a restart',
+       '    if !f.part.is_empty() && !f.part_by.is_empty() {', '    if false {')
+mutant('HD63', 'node/api', 'make a closed network in which all see all',
+       'if rest.hides is .None && vein.l2.closes(n.hosted[last].rules) {', 'if false {')
+mutant('HD64', 'node/hiding', 'give somebody the whole list where nobody is hidden',
+       'priv fn check_hides(h: vein.Hosted) fails { Refusal } { if !h.hides {', 'priv fn check_hides(h: vein.Hosted) fails { Refusal } { if false {')
+mutant('HD65', 'node/api', 'wait for members that never saw who was put out',
+       'may_miss: h.may_miss(a),', 'may_miss: a.may_miss(h.revision),')
+mutant('HD66', 'hiding', 'forget the number of a machine that the controller was told to forget',
+       '            else if seat is .None && v.addr != nobody() { t.gone.push(v) }\n', '')
+mutant('HD67', 'hiding', 'let a machine that was forgotten trust its old part when it is in again',
+       'if seats.contains(v.addr) { t.void.push(v) } else { t.gone.push(v) }', 't.gone.push(v)')
+mutant('HD68', 'hiding', 'have everybody carry the old numbers, also those whom nobody sees who may need them',
+       '    let first = h.wanted_from(a, by, now)\n', '    let first = std.num.max(h.wanted_from(a, by, now), 1)\n')
+mutant('HD69', 'hiding', 'give out old numbers at once and not once an hour',
+       'let turn = now.saturating_add(shift) / SPREAD_EVERY', 'let turn = now.saturating_add(shift) / SPREAD_EVERY + 1')
+mutant('HD70', 'handover', 'let in whoever may have been put out, with a handover',
+       '    for a in mut made.applicants { if a.addr != n.addr && lost.contains(a.addr) { a.authorized = false } }\n', '')
+mutant('HD71', 'news', 'lose all members with a handover because our own certificate is an old one',
+       '.Some((part.with_settings_of(news), part.lost_to(news, same)))', '.Some((part.under(news, n.addr, same), []))')
+mutant('HD72', 'spare', 'say that nothing is new to somebody who may have the part of another controller',
+       '    n.hosted[h].essence = [0; 32]\n', '')
+mutant('HD73', 'engine', 'overlook that a member has heard of something later than we have signed',
+       'let knows = std.num.max(have, heard_of(fields))', 'let knows = have')
+mutant('HD74', 'hiding', 'take somebody who may have the whole list for one that has it',
+       'a.whole && !a.part_only && a.has is .Some(r) && r != 0 }', 'a.whole }')
+mutant('HD75', 'spare', 'go by what we have given to a member, and not by what another controller has',
+       'h.find(a) is .Some(i) && h.applicants[i].part_only', 'h.find(a) is .Some(i) && !h.applicants[i].whole')
+mutant('HD76', 'node/state', 'forget over a restart the numbers of machines that were forgotten',
+       'gone: pack_numbers(h.gone),', 'gone: [],')
+mutant('HD77', 'node/state', 'forget over a restart who has only a part',
+       'part_only: a.part_only, part_at: a.part_at,\n', 'part_at: a.part_at,\n')
+mutant('HD78', 'hiding', 'forget the machine that was forgotten last when the list of those is full',
+       '        t.gone.sort_by { a, b => a.revision.cmp(b.revision) }\n', '')
