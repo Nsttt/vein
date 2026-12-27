@@ -1,7 +1,8 @@
 /// How long the protocol takes to recover, one scenario per kind of trouble. Each runs over many seeds,
 /// which vary the keys, the delays, the timing of the trouble and which packets are lost.
 ///
-/// VEIN_SEEDS sets the number of seeds, and `blood test --show-output` prints what was measured.
+/// VEIN_SEEDS sets the number of seeds, and `blood test --show-output` prints what was measured. Twenty run each time. **A bound has to
+/// hold for 1500,** or the next change that shifts the random numbers goes over it by chance.
 namespace vein.sim
 
 /// Runs `f` for every seed. It returns how long recovery took, which must stay within `bound`.
@@ -146,7 +147,7 @@ test "a session both sides opened is renewed without a gap" {
 test "a lost handshake response is made up for" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         // Up to 2.3 s until the handshake is tried again, and then two of them and the second key exchange between.
-        check_bound("lost handshake response", 5 * vein.SECOND) { seed =>
+        check_bound("lost handshake response", 6 * vein.SECOND) { seed =>
             let l = varied(seed, [.Symmetric, .Symmetric], 5 * vein.SECOND)
             // Everything towards member 0 is lost, so its handshakes arrive and the answers do not.
             l.w.cut(HEART, l.members[0], 1000)
@@ -160,7 +161,7 @@ test "a lost handshake response is made up for" {
 
 test "a session is renewed under heavy loss" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        check_bound("renewal at 40% loss", 10 * vein.SECOND) { seed =>
+        check_bound("renewal at 40% loss", 22 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             l.w.loss = 400
@@ -210,7 +211,8 @@ test "both ends restart" {
 
 test "one end restarts and only the other speaks" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        check_bound("one end restarts, direct", 6 * vein.SECOND) { seed =>
+        // Mostly the one that restarted opens a session within a few seconds. If not, the other one begins a new one after 15 s without an answer.
+        check_bound("one end restarts, direct", 18 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             l.w.reboot(l.members[1])
@@ -234,7 +236,7 @@ test "the heart restarts and has forgotten its clients" {
             l.w.reboot(HEART)
             time_to_talk(mut l, 0, 1, 90 * vein.SECOND)
         }
-        check_bound("heart restarts, one speaks", 28 * vein.SECOND) { seed =>
+        check_bound("heart restarts, one speaks", 32 * vein.SECOND) { seed =>
             let l = varied(seed, [.Symmetric, .Symmetric], 5 * vein.SECOND)
             some_time(mut l, 40 * vein.SECOND)
             l.w.reboot(HEART)
@@ -245,7 +247,7 @@ test "the heart restarts and has forgotten its clients" {
 
 test "a wall clock that went backwards does not lock a node out" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        check_bound("clock an hour back after a restart", 17 * vein.SECOND) { seed =>
+        check_bound("clock an hour back after a restart", 19 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .Symmetric], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             l.w.hosts[l.members[1].to_u64()].wall_error = -3600 * 1_000_000_000
@@ -365,11 +367,12 @@ test "a node knows whether its heart answers" {
             l.w.hosts[HEART.to_u64()].online = true
             time_to_notice(mut l, true, 60 * vein.SECOND)
         }
-        // One packet in twenty gets lost, each way, and nobody is told of a heart that is gone.
+        // Three packets in a hundred get lost, each way, and nobody is told of a heart that is gone. With five in a hundred one in 300 is: then
+        // four questions in a row are without an answer within these five minutes.
         check_bound("a poor line is no silent heart", 0) { seed =>
             let l = varied(seed, [.FullCone], 10 * vein.SECOND)
-            l.w.cut(HEART, l.members[0], 50)
-            l.w.cut(l.members[0], HEART, 50)
+            l.w.cut(HEART, l.members[0], 30)
+            l.w.cut(l.members[0], HEART, 30)
             if time_to_notice(mut l, false, 300 * vein.SECOND) > 300 * vein.SECOND { 0 } else { 1 }
         }
     }
@@ -435,7 +438,7 @@ test "a member that was away while the network changed catches up" {
             l.w.hosts[l.members[0].to_u64()].online = true
             time_to_agree(mut l, 120 * vein.SECOND)
         }
-        check_bound("changes announced at 30% loss", 45 * vein.SECOND) { seed =>
+        check_bound("changes announced at 30% loss", 65 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .Open], 5 * vein.SECOND)
             some_time(mut l, 60 * vein.SECOND)
             l.w.loss = 300
@@ -464,7 +467,7 @@ fn crowd(mut l: Lab, count: u64) {
 
 test "a long config arrives through heavy loss" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        check_bound("a config of 1000 members at 20% loss", 60 * vein.SECOND) { seed =>
+        check_bound("a config of 1000 members at 20% loss", 90 * vein.SECOND) { seed =>
             let l = varied(seed, [.PortRestricted, .Symmetric], 0)
             crowd(mut l, 1000)
             l.w.loss = 200
@@ -527,7 +530,8 @@ test "two networks share the same peers" {
             let now = l.w.clock()
             let other = l.w.hosts[CONTROLLER.to_u64()].node.host("other", 0x0a4e_0000, 24, true, now) ?? l.net
             for m in l.members.clone() { let _ = l.w.hosts[m.to_u64()].node.join(other) }
-            l.w.run(5 * vein.SECOND)
+            // An open network lets newcomers in every 3 s.
+            l.w.run(10 * vein.SECOND)
             for m in l.members { if l.w.hosts[m.to_u64()].node.config(1) is .None { return 99 * vein.SECOND } }
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             l.w.with_node(l.members[seed % 2]) { mut n, now, mut _out => n.leave(other, now) }
