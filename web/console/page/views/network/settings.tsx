@@ -34,8 +34,8 @@ const STAYS = [24, 168, 720, 2160, 8760, 0];
 const stayText = (hours: number) => !hours ? "for ever" : hours % 24 ? `for ${plural(hours, "hour", "hours")}` : `for ${plural(hours / 24, "day", "days")}`;
 
 const StayPart = ({ n, path }: { n: Network; path: string }) => !n.private && n.strangerHours !== undefined && (
-  <Hours id={`stay-${n.id}`} label="Keep the place of a machine that is silent" saved={n.strangerHours} choices={STAYS} words={x => sentence(stayText(x)).slice(0, -1)}
-    hint="This is about machines that got in by themselves. One that you name, or give a note or an address, stays."
+  <Hours id={`stay-${n.id}`} label="Keep the place of a silent machine" saved={n.strangerHours} choices={STAYS} words={x => sentence(stayText(x)).slice(0, -1)}
+    hint="This applies to machines that got in by themselves. One that you name, or give a note or an address, always stays."
     save={hours => ask("POST", path, { strangerHours: hours })} done={hours => `A machine that goes silent keeps its place ${stayText(hours)}.`} />
 );
 
@@ -248,7 +248,7 @@ export function BroadcastsRow({ n }: { n: Network }) {
       n={n}
       what="broadcasts"
       name={says ? "Broadcasts and MTU" : "Broadcasts"}
-      now={() => <span>{`${n.enableBroadcast ? "Passed to all members" : "Not passed, other than ARP"}${says ? `, ${n.mtu} bytes` : ""}`}</span>}
+      now={() => <span>{`${n.enableBroadcast ? "Passed to all members" : "Not passed, except ARP"}${says ? `, ${n.mtu} bytes` : ""}`}</span>}
       change={mayChange() && "Change"}
       about={says ? "broadcasts and MTU" : "broadcasts"}
       fields={[mtu]}
@@ -311,10 +311,10 @@ export function LimitRow({ n }: { n: Network }) {
     <Row
       n={n}
       what="limit"
-      name="Machines that hear nothing"
+      name="Machines out of touch"
       now={() => <span>{n.limitHours ? `Leave the network after ${limitText(n.limitHours)}` : "Stay on the network"}</span>}
       change={mayChange() && "Change"}
-      about="machines that hear nothing"
+      about="machines out of touch"
       forms={[id]}>
       <div className="ticks">
         <Hours id={id} label="Leave the network after" saved={n.limitHours} choices={LIMITS.includes(n.limitHours) ? LIMITS : [...LIMITS, n.limitHours].sort((a, b) => a - b)} words={limitText}
@@ -343,7 +343,7 @@ export function RangeRow({ n }: { n: Network }) {
       id,
       async () => {
         if (!cidr(want)) throw wrong("Type a range such as 10.1.2.0/24.", to);
-        if (want === n.subnet) throw wrong("This is the range that the network has.", to);
+        if (want === n.subnet) throw wrong("This is the current range of the network.", to);
         errors.delete(go);
         looks.set(n.id, { range: want, says: await ask<Move>("POST", `${path}/subnet`, { subnet: want }) });
       },
@@ -681,7 +681,7 @@ export function NamesRow({ n, list }: { n: Network; list: Member[] }) {
       {shared.length > 0 && (
         <p className="notice">
           {"More than one member has the name "}
-          <Named>{shared[0]}</Named>, so none of them is found by it. Rename all but one.
+          <Named>{shared[0]}</Named>, so none of them can be found by it. Rename all but one.
         </p>
       )}
     </>
@@ -691,7 +691,7 @@ export function NamesRow({ n, list }: { n: Network; list: Member[] }) {
   return (
     <Row n={n} what="names" name="Names" now={() => now} change={mayChange() && "Change"} about="names" fields={[domain, servers]} forms={[id]}>
       <p className="soft">
-        A member called nas is found as nas and the domain, on machines that allow it. They look up nothing else here.
+        A member called nas is found as nas and the domain, on machines that allow it. They use this for no other names.
         {example && (
           <>
             {" Here that is, for one, "}

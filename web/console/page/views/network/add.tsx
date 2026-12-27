@@ -104,7 +104,7 @@ export function ArterySteps() {
       </p>
       <ol className="steps">
         {step("The address, as other machines reach it.", "VEIN_HEART=PUBLIC-ADDRESS:9797")}
-        {step("Start again.", "docker compose up -d", "This page goes on by itself after that.", "copy-artery-up")}
+        {step("Start again.", "docker compose up -d", "This page continues by itself after that.", "copy-artery-up")}
       </ol>
       <h3>A server of its own is the heart</h3>
       <p>
@@ -127,7 +127,7 @@ export function ArterySteps() {
         {step(
           "Tell this controller, with the command that signing printed.",
           "docker compose exec node vein graft ID KEY@PUBLIC-ADDRESS:9797",
-          "This page goes on by itself after that.",
+          "This page continues by itself after that.",
         )}
       </ol>
     </Fold>
@@ -155,7 +155,7 @@ function SecretPart({ n, sudo }: { n: Network; sudo: string }) {
         if (!isSecret(t.invite)) throw wrong("The node gave an invite that makes no sense.", "");
         secrets.set(n.id, t);
       },
-      "The invite is there. Copy it now.",
+      "The invite is ready. Copy it now.",
       [name, many],
       `copy-secret-${n.id}`,
     );
@@ -300,7 +300,7 @@ export function AddPart({ n, list }: { n: Network; list: Member[] | null }) {
         ) : (
           <>
             <li key="graft">
-              <p>Tell it how to find this controller. Once for each machine.</p>
+              <p>Tell it how to find this controller. Each machine needs this once.</p>
               <GraftStep sudo={s.sudo} />
             </li>
             <li key="join">
@@ -336,7 +336,7 @@ export function AddPart({ n, list }: { n: Network; list: Member[] | null }) {
                       : at.length === 20
                         ? "This is the ID of a network. The address of a machine has 16 characters."
                         : at.length === 16
-                          ? "This is not an address. They have digits and small letters, but no i, l, o or u."
+                          ? "This is not an address. Those have digits and small letters, but no i, l, o or u."
                           : `An address has 16 characters. This has ${at.length}.`,
                     who,
                   );

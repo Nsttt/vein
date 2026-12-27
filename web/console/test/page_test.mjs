@@ -394,7 +394,7 @@ async function realTests(b) {
     const now = () => JSON.parse(vein("ctl", "net", "list", "--json"))[0];
     await until("all of it is saved", () => { const n = now(); return n.routes.length === 1 && n.dns.servers.length === 2 && !n.enableBroadcast && !n.private; });
     await until("and the member has it", () => { const n = JSON.parse(vein("alice", "networks", "--json"))[0]; return n.dns.domain === "lab.example" && !n.broadcastEnabled; });
-    await c.sees("Keep the place of a machine that is silent");
+    await c.sees("Keep the place of a silent machine");
     await c.eval(`(e => { typeInto(e, "168", "change"); })(document.querySelector("select[id^=stay-]"))`);
     await until("a week", () => now().strangerHours === 168);
     await c.click("Ask for approval when it fills up quickly");

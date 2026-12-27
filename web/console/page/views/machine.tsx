@@ -30,7 +30,7 @@ export function MachineView() {
         <Fact name="Key">
           <Copied text={status().publicIdentity} what="key" />
           <p className="hint">
-            {"Others need it, with a public address and the port, to use it as a heart: "}
+            {"Other machines need it, with a public address and the port, to use this node as a heart: "}
             <Code>KEY@HOST:PORT</Code>.
           </p>
         </Fact>

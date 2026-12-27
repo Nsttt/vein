@@ -78,6 +78,6 @@ const Note = () => <p id="note" role="status">{useNote()}</p>;
 const Door = () => (
   <div className="door">
     <Brand />
-    <p role="status">{state.problem ? `The ${state.problem === "gone" ? "console" : "node"} does not answer. This page goes on by itself when it is back.` : "Asking the console…"}</p>
+    <p role="status">{state.problem ? `The ${state.problem === "gone" ? "console" : "node"} does not answer. This page continues by itself when it is back.` : "Asking the console…"}</p>
   </div>
 );

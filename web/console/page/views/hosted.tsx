@@ -47,7 +47,7 @@ function CreateForm() {
             if (full() && with_) await adopt(made.id);
             await go(`/hosted/${made.id}`);
           },
-          "The network is there. Give its invite to the machines that should join.",
+          "The network is ready. Give its invite to the machines that should join.",
           ["new-name", "new-about", "new-range", "new-self", "new-start"],
           "title",
         )
@@ -71,7 +71,7 @@ function CreateForm() {
         </p>
       )}
       {full() && (
-        <Pick id="new-self" label="Put the controller on it too" on={with_} onPick={on => { drafts.set("new-self", on); draw(); }} />
+        <Pick id="new-self" label="Also put the controller on this network" on={with_} onPick={on => { drafts.set("new-self", on); draw(); }} />
       )}
       {modern() && (
         <StartPart
@@ -163,7 +163,7 @@ export function HostedView() {
         <section>
           <h2>Handed over</h2>
           <p>
-            Another node controls these now. This one leads on whoever still asks here, so keep it running until all members have followed. The page of the new
+            Another node controls these now. This one sends members that still ask here to the new one, so keep it running until all of them have followed. The page of the new
             controller says who has not.
           </p>
           <Table label="Handed over" head={["Name", "Network ID", "Controller"]}>

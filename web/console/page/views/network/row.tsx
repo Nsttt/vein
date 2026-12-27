@@ -43,7 +43,7 @@ export function Row({ n, what, name, now, change, about, fields = [], forms = []
     if (!shown) open.add(key);
     else if (unsaved !== undefined) {
       state.focusNext = unsaved;
-      say(`“${labels.get(unsaved) || name}” is not saved yet, so this stays open. Save it, or put back what was there.`);
+      say(`“${labels.get(unsaved) || name}” is not saved yet, so this stays open. Save it, or undo the change.`);
     } else {
       open.delete(key);
       for (const f of forms) {

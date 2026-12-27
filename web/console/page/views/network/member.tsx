@@ -102,7 +102,7 @@ function replacePart(n: Network, m: Member): [press: ReactNode, form: ReactNode]
       async () => {
         const want = tidy(typed(to));
         if (!ADDRESS.test(want)) throw wrong("Type the address of the new machine, 16 letters and digits.", to);
-        if (want === m.address) throw wrong("This is the address that it has now. A new key comes with a new address.", to);
+        if (want === m.address) throw wrong("This is its current address. A new key comes with a new address.", to);
         await ask("POST", memberPath(n.id, m.address), { replacedBy: want });
         open.delete(id);
         open.delete(`more-${n.id}-${m.address}`);
@@ -216,7 +216,7 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
           days,
           async () => {
             const day = typed(last, dayOf(m.until));
-            if (day && !/^\d{4}-\d\d-\d\d$/.test(day)) throw wrong("This is not a day.", last);
+            if (day && !/^\d{4}-\d\d-\d\d$/.test(day)) throw wrong("This is not a date.", last);
             return ask<Member>("POST", path, { until: day ? endOf(day) : 0 });
           },
         ),
@@ -318,7 +318,7 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
               <Copied text={m.dnsName} what="name for programs" />
             </Fact>
           )}
-          {m.dnsNameShared && <Fact name="Name for programs">None. Another member has the same name, so neither is found by it. Rename one of them</Fact>}
+          {m.dnsNameShared && <Fact name="Name for programs">None. Another member has the same name, so neither can be found by it. Rename one of them</Fact>}
           {how.at && (
             <Fact name={["off", "out"].includes(how.kind) ? "Was last at" : "Is at"}>
               <Code>{how.at}</Code>
@@ -334,7 +334,7 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
               <When at={m.creationTime} />
             </Fact>
           )}
-          {says(m) && <Fact name="Itself">{says(m)}</Fact>}
+          {says(m) && <Fact name="Says about itself">{says(m)}</Fact>}
           {oldFor(m) && <Fact name="Needs an update">{oldFor(m)}</Fact>}
           {m.invitedBy && (
             <Fact name="Let in by">

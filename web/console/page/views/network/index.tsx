@@ -151,7 +151,7 @@ export function SettingsView({ id }: { id: string }) {
         <ConnectionsRow n={n} />
         <LimitRow n={n} />
         <LostRow n={n} />
-        <Row n={n} what="log" name="Changes" now={() => <span>Who let a machine in, put it out or changed something here</span>} change="Show" about="changes" onOpen={refresh}>
+        <Row n={n} what="log" name="Changes" now={() => <span>Who let machines in, put them out, or changed something here</span>} change="Show" about="changes" onOpen={refresh}>
           <LogList id={n.id} title="Changes" />
         </Row>
         {isAdmin() && <DeleteRow n={n} />}
