@@ -918,6 +918,11 @@ again like everybody else.
 The controller notes when a member last sent NET_HELLO or NET_FETCH, and from which endpoint if that was not through a heart. This
 stays in memory until the network is saved for another reason, or a day has passed, or the node stops. People decide by it who has been away for months.
 
+**Who may not know yet that somebody was put out.** NET_HELLO says which revision a member has. The controller keeps that for each, and for the last 64 members that the operator has put out the first revision without them
+(`core/network/put_out.blood`). Whoever has an earlier one may still talk to that machine, and so may a member that has not said which it has. It is no proof: one that cannot reach the controller may have heard of it from
+another member, and a member can say that it has what it has not. Whoever says that it has none talks to nobody, until it gets a piece from the controller. A member that is out itself does not count, and does again when it
+is let in with its old list. Nobody is written down who went at the [end date](#end-dates): the others go by the date in the list that they have. Nor is a [stranger](#strangers-in-an-open-network) that went because it was silent.
+
 ### What a machine says about itself
 
 NAME, SYSTEM and VEIN in a NET_HELLO are a **claim**: whoever knows a network ID can send any. A field that is missing changes
@@ -1735,6 +1740,13 @@ from one to another: a controller has one for each network, and so has a member.
     pub fn routes_through(c: NetConfig, me: Public, v6: bool) -> Option<([u8; 16], Vec<Cidr>)>   // our address, and the targets
     pub fn Node.set_forwarding(mut n: Node, id: NetId, is: Forwarding)      // what the system of this machine does
     pub fn Hosted.forwards(h: Hosted, via: [u8; 16], now: u64) -> Option<bool>   // what the member there said lately
+
+### core/network/put_out.blood, `namespace vein`
+
+    pub struct PutOut { pub addr: Addr, pub name: str, pub revision: u64, pub at: u64, pub known: bool = false }
+    pub const MAX_PUT_OUT: u64 = 64
+    pub fn Hosted.unaware(h: Hosted, o: PutOut) -> Vec<Addr>                // who has not said that it knows
+    pub fn Applicant.may_miss(a: Applicant, present: u64) -> u64            // the first revision that it may not know, or 0
 
 ### core/network/links.blood, `namespace vein`
 

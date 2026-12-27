@@ -23,6 +23,7 @@ pub fn Hosted.replace(mut h: Hosted, old: Addr, new: Addr, by: Identity, wall: u
     if old == new { fail .BadSettings }
     let before = h.clone()
     h.swap_keys(old, new, by, wall) catch { e => { h = move before; fail e } }
+    if before.find(old) is .Some(i) && is_known(before.applicants[i]) { h.note_out(old, before.applicants[i].name.clone(), wall) }
 }
 
 fn Hosted.swap_keys(mut h: Hosted, old: Addr, new: Addr, by: Identity, wall: u64) fails { HostError } {

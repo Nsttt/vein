@@ -357,6 +357,21 @@ pub struct HostedView {
     pub rival: Option<RivalView> = .None
     /// When the copy was made that the network comes from, in Unix milliseconds, as long as no member has said that it knows nothing newer. Or 0.
     pub copied_at: u64 = 0
+    /// Who was put out, as long as a member has not said that it knows.
+    pub put_out: Vec<PutOutView> = []
+}
+
+/// One who was put out, and how many members may still talk to it.
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct PutOutView {
+    pub address: str
+    pub name: str
+    /// The first revision of the network without it, and when that was, in Unix milliseconds.
+    pub revision: u64
+    pub time: u64
+    /// Those who have not said yet that they know. One that cannot reach this controller may have heard it from another member.
+    pub not_heard: u64
 }
 
 /// How the members of a network reach each other, as far as they have said in the last three minutes. The first four count pairs.
@@ -456,6 +471,8 @@ pub struct MemberView {
     pub used_twice: Vec<str> = []
     /// It has not heard yet that the network was handed over to this node.
     pub not_followed: bool = false
+    /// The first revision of the network that it may not know, or 0. It may still talk to whoever was put out in that one or later.
+    pub may_miss: u64 = 0
     /// Who made the invite that let it in, or empty.
     pub invited_by: str = ""
 }

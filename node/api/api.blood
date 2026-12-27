@@ -505,6 +505,16 @@ priv fn gateway_views(h: vein.Hosted, now: vein.Now) -> Vec<GatewayView> {
     list
 }
 
+/// Who was put out, without those of whom all members know.
+priv fn put_out_views(h: vein.Hosted) -> Vec<PutOutView> {
+    let list: Vec<PutOutView> = []
+    for o in h.put_out {
+        let count = h.unaware(o).len()
+        if count != 0 { list.push(PutOutView { address: o.addr.text(), name: o.name.clone(), revision: o.revision, time: o.at, not_heard: count }) }
+    }
+    list
+}
+
 priv fn hosted_view(h: vein.Hosted, way: Option<InviteWay>, now: vein.Now) -> HostedView {
     HostedView {
         id: h.id.text(), nwid: h.id.text(), name: h.name.clone(), private: !h.open, subnet: "${v4_text(h.v4_net)}/${h.v4_prefix}",
@@ -517,6 +527,7 @@ priv fn hosted_view(h: vein.Hosted, way: Option<InviteWay>, now: vein.Now) -> Ho
         stranger_hours: h.stranger_hours, turned_away: h.turned_away, last_turned_away: h.turned_away_at, full_shares: h.full_shares(),
         approval_in_rush: h.approval_in_rush, approval_since: h.held_since, invite: invite_text(h.id, h.reign.controller, way), tickets: ticket_views(h, now),
         handover_key: if h.reign.heir is .Some(x) { vein.base32(x.key) } else { "" }, handovers: h.reign.number(), not_followed: h.behind(), rival: rival_view(h, now.wall), copied_at: h.copied_at,
+        put_out: put_out_views(h),
     }
 }
 
@@ -537,7 +548,7 @@ priv fn member_view(h: vein.Hosted, a: vein.Applicant, d: Desk, n: vein.Node, no
         online: seen != 0 && ms.saturating_sub(seen) < ONLINE_MS && seen.saturating_sub(ms) < ONLINE_MS,
         physical_address: if place is .Some(e) { endpoint_text(e) } else { "" },
         claimed_name: claimed(a.claim.name), claimed_system: claimed(a.claim.system), claimed_version: claimed(a.claim.version), not_followed: a.behind && a.authorized,
-        groups: names_of(h, a.groups),
+        may_miss: a.may_miss(h.revision), groups: names_of(h, a.groups),
         used_twice: if n.twice_of(a.addr, now) is .Some(t) { twice_places(t, d) } else { [] }, invited_by: a.invited.clone(), owner: a.owner.clone(),
     }
 }

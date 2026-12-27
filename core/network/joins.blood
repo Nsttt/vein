@@ -26,6 +26,8 @@ pub const MAX_STRANGER_HOURS: u64 = 87_600
 priv const DEAF_AFTER: u64 = 180 * SECOND
 /// How often to save when strangers were heard, in seconds that count. See [[Hosted.awake]].
 priv const KEEP_EVERY: u64 = 3600
+/// The same for what members say about the revision that they have, if that matters to somebody. See put_out.blood.
+priv const KEEP_SOON: u64 = 60
 /// The first bytes of an [[Origin]] that is no address: the tag a heart gave us, or the heart itself.
 priv const TAGGED: [u8; 8] = [0xfe, 0xff, 0, 0, 0, 0, 0, 0]
 
@@ -169,8 +171,8 @@ pub fn Hosted.is_counting(h: Hosted) -> bool { h.open && h.stranger_hours != 0 &
 /// Whether somebody has come or gone since the last revision.
 fn Hosted.has_turn(h: Hosted) -> bool { h.applicants.any({ a => a.unsigned || is_gone(h, a) }) }
 
-/// Whether the time that counts for strangers was saved too long ago.
-fn Hosted.has_news(h: Hosted) -> bool { h.awake >= h.kept + KEEP_EVERY && h.is_counting() }
+/// Whether something that is not urgent has waited long enough to be saved: the time that counts for strangers, or which revision members have.
+fn Hosted.has_news(h: Hosted) -> bool { (h.awake >= h.kept + KEEP_EVERY && h.is_counting()) || (h.unsaved && h.awake >= h.kept + KEEP_SOON) }
 
 /// Signs one revision with all who have come and without the strangers that are gone, and answers who those are. `.None` if there is
 /// neither, or if nothing can be signed. Then the ones who came wait like anybody else, and try again when they next ask.
@@ -276,6 +278,7 @@ priv fn tick_joins(mut n: Node, now: Now, mut out: Outbox) {
         if turn_joins(mut n, h, now) { n.announce(h, now, mut out) }
             else if n.hosted[h].has_news() {
             n.hosted[h].kept = n.hosted[h].awake
+            n.hosted[h].unsaved = false
             let e = Event.HostedChanged(n.hosted[h].id)
             if !out.events.contains(e) { out.events.push(e) }
         }

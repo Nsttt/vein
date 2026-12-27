@@ -1,0 +1,87 @@
+/// Who may still talk to a member that was put out.
+///
+/// A member talks to everybody on the list that it has, and a machine that was off or cut off has an old one. Whoever puts out a stolen laptop wants to know
+/// which machines those are. A member says with every question which revision it has, so the controller can tell who knows. The others may not: one that
+/// cannot reach the controller can still have heard it from another member.
+namespace vein
+
+/// Somebody that the operator put out. One of whom all members know stays on the list: somebody with an old config may be let in again, or put back an old disk.
+pub struct PutOut {
+    pub addr: Addr
+    /// What the operator called it.
+    pub name: str
+    /// The first revision without it, and when that was signed, in Unix milliseconds.
+    pub revision: u64
+    pub at: u64
+}
+
+/// How many are kept. Whoever does not know of one that goes does not know of the later ones either, so no such member is lost from view.
+pub const MAX_PUT_OUT: u64 = 64
+
+/// Whether `a` is on the list of the others. One that an open network has just let in has a place, and is in no config yet.
+fn is_known(a: Applicant) -> bool { a.authorized && !a.unsigned }
+
+/// The first revision that member `a` may not know when `present` is the newest, or 0 if it knows that, or has no config at all and so talks to nobody. It may
+/// still talk to whoever is out since then.
+pub fn Applicant.may_miss(a: Applicant, present: u64) -> u64 {
+    if !is_known(a) { return 0 }
+    // It goes by the controller before us, and has heard nothing from us.
+    if a.behind { return 1 }
+    let has = match a.has {
+        // We cannot know.
+        .None => return 1
+        // It had none when it last said so. What it got since then it may have.
+        .Some(0) => if a.given == 0 { return 0 } else { a.given }
+        .Some(r) => r
+    }
+    if has < present { has + 1 } else { 0 }
+}
+
+/// The members that have not said that they know that `o` is out.
+pub fn Hosted.unaware(h: Hosted, o: PutOut) -> Vec<Addr> {
+    let list: Vec<Addr> = []
+    for a in h.applicants { let first = a.may_miss(h.revision); if first != 0 && first <= o.revision { list.push(a.addr) } }
+    list
+}
+
+/// Writes down that `who` is out with the present revision.
+fn Hosted.note_out(mut h: Hosted, who: Addr, name: str, wall: u64) {
+    h.put_out.retain({ o => o.addr != who })
+    h.put_out.push(PutOut { addr: who, name: name.clone(), revision: h.revision, at: wall / MILLI })
+    if h.put_out.len() > MAX_PUT_OUT { let _ = h.put_out.try_remove(0) }
+}
+
+/// Whoever is in again is not out any more.
+fn Hosted.drop_returned(mut h: Hosted) {
+    for o in std.mem.take(mut h.put_out) { if !h.applicants.any({ a => a.addr == o.addr && a.authorized }) { h.put_out.push(o.clone()) } }
+}
+
+/// `who` says that `have` is the revision it has, or 0 for none. A higher one than ours is from another controller with our key, or made up: that says nothing
+/// about whom we have put out.
+fn Hosted.note_has(mut h: Hosted, who: Public, have: u64, wall: u64) {
+    let .Some(i) = seat_of(h, who) else { return }
+    let said: Option<u64> = if have > h.revision { .None } else { .Some(have) }
+    if h.applicants[i].has == said { return }
+    let before = h.applicants[i].may_miss(h.revision)
+    h.applicants[i].has = said
+    // One that has none may still get what is on its way.
+    if have != 0 { h.applicants[i].given = 0 }
+    let after = h.applicants[i].may_miss(h.revision)
+    // Whoever looks at the list gets it anew.
+    if h.put_out.any({ o => (before != 0 && before <= o.revision) != (after != 0 && after <= o.revision) }) { h.touch(wall) }
+    // A member can say another thing each time, so this is saved once a minute at most: see joins.blood.
+    h.unsaved = true
+}
+
+/// `who` got a piece of revision `revision`, so it may have a config from now on, also if we never hear of it again.
+fn Hosted.note_given(mut h: Hosted, who: Public, revision: u64) {
+    let .Some(i) = seat_of(h, who) else { return }
+    if h.applicants[i].has != .Some(0) || h.applicants[i].given != 0 { return }
+    h.applicants[i].given = revision
+    h.unsaved = true
+}
+
+/// This node, `me`, does not ask itself. It has what it signs, or nothing if it is not on the network.
+fn Hosted.note_own(mut h: Hosted, me: Public, joined: bool) {
+    if seat_of(h, me) is .Some(i) { h.applicants[i].has = .Some(if joined { h.revision } else { 0 }) }
+}
