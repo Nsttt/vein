@@ -15,15 +15,16 @@ check "carol and dave through the heart" wait_for 10 pings_to carol 10.77.0.4 re
 for p in "alice 10.77.0.2" "carol 10.77.0.4" "dave 10.77.0.3"; do in_ns ${p% *} ping -c20 -i0.05 -W1 ${p#* } >/dev/null; done
 sleep 0.3; kill -INT "$SNIFFER"; wait "$SNIFFER"
 
-python3 "$HERE/quantum.py" "$STATE/net.pcap" $(for n in heart ctl alice bob carol dave; do echo "$n=$STATE/$n/identity"; done) >"$STATE/read" 2>"$STATE/quantum.log"
+python3 "$HERE/quantum.py" "$STATE/net.pcap" $(for n in heart ctl carol dave; do echo "$n=$STATE/$n/identity"; done) \
+  "alice=$STATE/alice/identity@198.51.100.11" "bob=$STATE/bob/identity@198.51.100.12" >"$STATE/read" 2>"$STATE/quantum.log"
 sed 's/^/      /' "$STATE/read"
-line() { grep -E "^($1 $2|$2 $1) $3 " "$STATE/read"; } # A B open|inside
+line() { grep -E "^($1 $2|$2 $1) $3 " "$STATE/read"; } # A B open|inside|unseen
 has() { line "$1" "$2" "$3" | grep -q " $4:"; } # A B WHERE TYPE
 # What makes a session and opens a path, and nothing else: no frame, nothing about a network, no list of hearts, and nobody that a heart is asked for.
-# Their handshakes may have gone either way. PACKETS is how many the pings above were, and all of them have to be in sessions that it cannot open.
+# Their handshakes may have gone either way, also where the recording does not show them. PACKETS is how many the pings above were, and all of them have to be in sessions that it cannot open.
 clean() { # A B PACKETS
-  line "$1" "$2" "(open|inside)" | tr ' ' '\n' | grep -E '^[0-9a-f]{2}:' | grep -vE '^(01|02|03|08|0c|0d|0e|0f|12):' && return 1
-  line "$1" "$2" "(open|inside)" | grep -oE 'hidden:[0-9]+' | awk -F: -v least="$3" '{n += $2} END {print n + 0, "packets in sealed sessions"; exit !(n >= least)}'
+  line "$1" "$2" "(open|inside|unseen)" | tr ' ' '\n' | grep -E '^[0-9a-f]{2}:' | grep -vE '^(01|02|03|08|0c|0d|0e|0f|12):' && return 1
+  line "$1" "$2" "(open|inside|unseen)" | grep -oE 'hidden:[0-9]+' | awk -F: -v least="$3" '{n += $2} END {print n + 0, "packets in sealed sessions"; exit !(n >= least)}'
 }
 check "the recording and the keys open the first session with the heart, and show the exchange itself" has carol heart open 12
 check "and nothing that matters: not even whom somebody asks the heart for" clean carol heart 40
