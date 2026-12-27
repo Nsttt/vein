@@ -236,8 +236,10 @@ list has the logo, how the node is, the places, and who is signed in at its foot
 the places become a row that scrolls sideways. The margin of the sheet is 1rem to 3.5rem, by the width of the window.
 
 A view is one column. Its parts are 2.25rem apart, and the lines inside a part 0.875rem. What waits for somebody comes first,
-then the values, then the settings. Settings have a hairline above them. Where the sheet is 50rem wide or more, their title
-and text stand in a column of 16rem beside the fields.
+then the values. A network has two pages, so that people who look after its members do not go past its settings.
+
+Other views that end in settings have a hairline above each. Where the sheet is 50rem wide or more, their title and text stand
+in a column of 16rem beside the fields.
 
 Tables fill the sheet. When it gets narrow, the last and least needed column goes first. At 40rem and below, each row becomes
 a small list of labelled lines, and the members get a menu to sort by. Fields are 16.5rem wide, long ones 28rem, numbers 8rem.
@@ -259,8 +261,9 @@ places have round corners only at the top, so the current one joins the sheet be
 
 Lines carry the structure, in three strengths:
 
-- **Heavy ink line** (2px, `ink`): above the head of a report, a list of facts that fills a view, and an empty view.
-- **Edge line** (1px, `edge`): under column heads, and around fields and buttons.
+- **Heavy ink line** (2px, `ink`): above the head of a report, a list of facts that fills a view, and an empty view. With 3px it is
+  under the current page of a network.
+- **Edge line** (1px, `edge`): under column heads and the pages of a network, and around fields and buttons.
 - **Hairline** (1px, `line`): between rows, and between parts.
 
 The one figure is the flag, a small solid triangle 0.5rem wide and 0.625rem high. It stands after a word and points back at it.
@@ -333,7 +336,7 @@ Rows on the sheet, without stripes and without a frame.
 ### Head of a report
 
 What to know about a network at a glance: its ID, range, who gets in, members. Names in Soft Ink stand above their values, in
-columns between a heavy line and a hairline. Values are 600, and values in the code face stay regular.
+columns between the line of the two pages and a hairline. Values are 600, and values in the code face stay regular.
 
 ### Navigation
 
@@ -341,6 +344,27 @@ columns between a heavy line and a hairline. Values are 600, and values in the c
 - **Current:** a white ground, as if the sheet came through, and bold text.
 - **Hover:** the ground turns to Hairline grey.
 - **Phone:** a row above the sheet that scrolls sideways.
+
+### The two pages of a network
+
+Members and Settings are two links below the name, on an Edge line. The current one is bold with a heavy ink line under it, 3px,
+and has `aria-current`. The number that waits stands beside Members as it does in the side list. What the page has first
+follows that line without another one above it.
+
+### Settings of a network
+
+One list with a hairline between the rows, and no cards. A row has the name of the setting in 600, how it is now in words, and at
+the right a small button. Names have a column of 14rem. Where the sheet is narrower than 40rem, the button stays beside the name
+and the value goes below both.
+
+- **Value:** a sentence and not a control: "Machines you approve", "Stay on the network". What more there is to know stands below it in
+  Soft Ink. Nothing set is "None" in Soft Ink. A long list shows the first few and how many more there are, and what is out of range
+  comes first.
+- **Button:** "Change", or what somebody would do there: "Add a route", "Make one", "Show". It opens the form in the row, below the value,
+  and says "Close" then. The names that a screen reader hears say of what.
+- **What stays open:** a row with something unsaved, a question or an error. Whoever closes one with something unsaved is told why it stays.
+- **Red:** when all is well, only a missing handover key.
+- **Who may only look** gets the same rows without buttons, and lists in full. A setting that the node does not know has no row.
 
 ### Commands and rules
 

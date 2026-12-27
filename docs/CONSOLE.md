@@ -57,7 +57,8 @@ from the start, and you can go on to the next step. For a heart of your own ther
   ```
 
 **A network.** Make one on the page. *Add a machine* then has the invite, one line that you paste into the app on each machine. Whoever
-asks to join shows up on the page, and you let them in.
+asks to join shows up on the page, and you let them in. A network has two pages: *Members*, with who is on it and who waits, and *Settings*, with one row for its name, who gets in, rules,
+groups, routes, names and the rest. *Change* opens the form in that row.
 
 **A machine that nobody sits at** gets a secret invite, on the page below the other one, or with `docker compose exec node vein net invite NETWORK once`. It lets in the first machine that uses it, or all that come within an
 hour, without a click. It starts with `vein1-secret/`. Hand it over like a password: whoever has it gets in. The page shows it once, and lists the ones that still work, to take them back.
@@ -82,7 +83,7 @@ These may be in `.env`, or in the environment:
 | the disk or the machine broke, or you move to another one | put back a copy. It is the same controller, with everything that it knew | a copy, and `copy.key` |
 | somebody stole the key of the controller, or there is no copy | [another member takes over](#another-controller), with a key of its own | `handover.json` |
 
-**While it is off,** the network goes on, and members hear changes from each other. Only if you set a limit for machines that hear nothing, on the page of the network, does it stop after that time.
+**While it is off,** the network goes on, and members hear changes from each other. Only if you set a limit in the settings of the network, under *Machines that hear nothing*, does it stop after that time.
 
 **Copies.** On another machine, not on the controller, run `vein copy init`. It writes `copy.key`. Keep that secret, and where you find it in some years. Then name the public key that it prints
 where the controller runs: `docker compose exec node vein copy key age1...`, or `sudo vein copy key age1...` without the container. The page cannot do that, since whoever names the key can read the copies, and an admin of the page
@@ -118,7 +119,7 @@ docker compose run --rm -T --entrypoint tar node -C /var/lib/vein -xf - <vein-no
 **A key for when it is lost or stolen.** Without one, that is the end of its networks. On another machine, not on the controller, run `vein handover init`. It writes
 `handover.json`. Keep that secret, and where you find it in some years, such as with your passwords. Then name it where the controller runs, with
 the line that `init` prints: `docker compose exec node vein net handover NETWORK vein-key1/...`, or `sudo vein net handover NETWORK vein-key1/...` without the container. The page cannot do that, since whoever has the key can take the network
-for good. It shows whether there is one, under *If this controller is lost or stolen*. Do this for each network. One key can serve several.
+for good. The settings of a network show whether there is one, under *If the controller is lost*. Do this for each network. One key can serve several.
 
 <a id="another-controller"></a>**Another controller.** It has to be a member already, since the others know only who is on the network. There, run `vein net take NETWORK` and do what it says. The network keeps its
 ID, and nobody joins again. Members that are off follow when they are back. The page of the new controller says who has not. It does not know your notes, whom you
@@ -325,7 +326,7 @@ that runs again, and the other machines stop with it by themselves an hour after
 **Whose machine it is.** Under *More* each member has a field for its owner: the person who answers for it. It is for you, and members do not see it. Below the members the page
 lists those that nobody has seen for 90 days, with their owners, to ask whether they are still needed. Nothing happens to them by itself.
 
-**Who changed what.** Each network has a list *Changes* at its end: who let a machine in, put it out or changed something, and when. The list on the page
+**Who changed what.** The settings of each network have a list *Changes*: who let a machine in, put it out or changed something, and when. The list on the page
 *Networks* has those of all networks, also of deleted ones, and the one under *Users* says who added, removed or changed a user. It has the name that
 somebody was signed in with, and *The command line* for `vein` on the machine itself. `vein net log` prints it. The node keeps the last 500 changes of each network,
 and 2000 in all, in `changes.json`. The console does the same for its users.
