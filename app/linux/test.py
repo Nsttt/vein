@@ -228,6 +228,21 @@ def brightness():
     return float(subprocess.run(["convert", "/tmp/screen.png", "-format", "%[fx:mean]", "info:"], capture_output=True, text=True).stdout)
 
 
+def contrast_of_red():
+    """How well red text can be read, as WCAG counts it: 1 is not at all, and text needs 4.5. This looks into the window in front, without its
+    title and the icon there, so nothing else is red."""
+    front = subprocess.run(["xdotool", "getactivewindow"], capture_output=True, text=True, check=True).stdout.strip()
+    subprocess.run(["import", "-window", front, "/tmp/screen.png"], check=True)
+    said = subprocess.run(["convert", "/tmp/screen.png", "-alpha", "off", "-depth", "8", "-format", "%c", "histogram:info:-"], capture_output=True, text=True, check=True).stdout
+    colours = {tuple(bytes.fromhex(c)): int(n) for n, c in re.findall(r"(\d+): .*?#([0-9A-F]{6})", said)}
+    light = lambda c: sum(share * (v / 3294.6 if v <= 10 else ((v / 255 + 0.055) / 1.055) ** 2.4) for share, v in zip((0.2126, 0.7152, 0.0722), c)) + 0.05
+    behind = light(max(colours, key=colours.get))
+    reds = [light(c) for c in colours if c[0] > max(c[1:]) + 60]
+    assert reds, "nothing is red"
+    # The edges of letters are paler than the letters.
+    return max(max(behind, r) / min(behind, r) for r in reds)
+
+
 def tree(node, depth=0):
     if node is None:
         return
@@ -492,8 +507,26 @@ exit 1
         says("You may not use Vein yet")
         until("dark", lambda: 0.02 < brightness() < 0.12)
         shot("denied-dark")
+        press("Join a network…")
+        until("the join window", lambda: find(FIELD, "Invite, or the ID of a network"))
+        write("--nonsense")
+        press("Join")
+        says("This is neither an invite nor the ID of a network")
+
+        def can_be_read():
+            contrast = contrast_of_red()
+            assert contrast >= 4.5, f"the contrast of what went wrong is {contrast:.1f}"
+            return True
+
+        until("the error can be read", can_be_read, 5)
+        shot("error-dark")
         portal.change(2)
         until("light", lambda: brightness() > 0.2)
+        until("the error can be read in light too", can_be_read, 5)
+        shot("error-light")
+        portal.change(1)
+        until("dark again", lambda: brightness() < 0.2)
+        until("the error can still be read", can_be_read, 5)
         stop(child)
         portal.stop()
 
