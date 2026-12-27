@@ -33,6 +33,7 @@ CHECK_LIMIT = 180
 TEST_LIMIT = 300
 # A mutant that loops forever fails every test it reaches, at this many seconds each.
 ONE_TEST_LIMIT = 90
+TIMED_OUT = "(the run timed out)"
 
 
 def store(tree):
@@ -111,7 +112,7 @@ def try_mutant(tree, mutant, baseline):
         path.write_text(original)
     if picked is None:
         # A hang is a caught mutant. Anything else is a fault in this script or the toolchain.
-        return ("caught", ["(the run timed out)"], "") if failed == "timeout" else ("error", [], failed)
+        return ("caught", [TIMED_OUT], "") if failed == "timeout" else ("error", [], failed)
     if picked != baseline[group]:
         return "error", [], f"picked {picked} tests, not {baseline[group]}"
     return ("caught" if failed else "survived"), failed, ""
@@ -174,7 +175,8 @@ def worker(tree, first, jobs, results, lock, state):
             verdict, failed, note = try_mutant(tree, m, baseline)
             with lock:
                 results[m["id"]] = {"verdict": verdict, "failed": failed, "note": note}
-                by = f", {len(failed)} failed" if failed else ""
+                # On a busy machine that says nothing about the tests, so it has to be seen.
+                by = ", the run timed out" if failed == [TIMED_OUT] else f", {len(failed)} failed" if failed else ""
                 print(f"{m['id']} {verdict:15} {time.monotonic() - start:5.1f}s  {m['what']}{by}", flush=True)
                 if note:
                     print("    " + note.replace("\n", "\n    "), flush=True)
