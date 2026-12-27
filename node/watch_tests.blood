@@ -43,6 +43,11 @@ test "watch knows every state a network can have" {
         let v = watch_network(a_network(c.0, "home", c.1), s)
         assert v.state == c.2 && v.help.contains(c.3) && !v.line.is_empty()
     }
+    // A network that is down because of its settings or of time. The word of the API is not for people.
+    for c in [("VEIN_TOO_OLD", "Update Vein"), ("ENDED", "end date"), ("OUT_OF_TOUCH", "date and time")] {
+        let v = watch_network(a_network(c.0, "home", ""), s)
+        assert v.state == "bad" && v.line != c.0 && v.help.contains(c.1)
+    }
     // A name that nobody can see is no name.
     assert watch_network(a_network("OK", "\u{200b}", ""), s).name == "0123456789abcdefgh00"
     assert sentence_of("") == "" && sentence_of("étage") == "Étage." && sentence_of("why?") == "Why?"
