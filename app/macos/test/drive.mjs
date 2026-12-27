@@ -86,6 +86,7 @@ const says = (l, text) => l.window?.texts.some(t => t.includes(text));
 let count = 0;
 async function check(name, f) { await f(); count++; console.log(`ok  ${name}`); }
 const SETTINGS = { allowManaged: "Set an address and routes in private ranges", allowGlobal: "Also use ranges on the public internet", allowDefault: "Send all internet traffic through the network", allowDNS: "Look up names of the network" };
+const OFF = "Nothing is sent, and nobody on it sees this machine. It keeps its settings.";
 const REST = ["Join a network…", "Copy the address of this machine", "Open the page of your networks…", "-", "Quit"];
 
 async function realNodes() {
@@ -194,6 +195,31 @@ async function realNodes() {
     await a.choose("home", "Copy 10.77.0.1");
     await a.shows("the address", l => l.clipboard === "10.77.0.1");
     await a.shootMenu("submenu", "open submenu", "home");
+  });
+
+  await check("a network is turned off and on again, without a question", async () => {
+    const real = name => vein("alice", "get", net, name).trim();
+    let l = await a.look();
+    const lines = titles(item(l, "home")), i = lines.indexOf("On");
+    assert.deepEqual(lines.slice(i - 1, i + 3), ["-", "On", "-", "Copy 10.77.0.1"]);
+    assert(item(l, "home", "On").on);
+    await a.choose("home", "On");
+    l = await a.shows("off", l => item(l, "home")?.subtitle === "Off");
+    assert(!l.modal);
+    assert.equal(real("on"), "0");
+    const inside = titles(item(l, "home"));
+    assert.equal(inside[0], "Off");
+    // The menu breaks the text into lines itself.
+    assert.equal(inside[1], OFF);
+    assert.deepEqual(inside.slice(2), ["-", "On", "-", ...Object.values(SETTINGS), "-", "Leave…"]);
+    assert(!item(l, "home", "On").on && item(l, "home", SETTINGS.allowManaged).on);
+    // Whoever turned it off knows, so the icon asks for nothing.
+    assert.equal(l.icon, "connected");
+    await a.shootMenu("submenu-off", "open submenu", "home");
+    await a.shootMenu("menu-off");
+    await a.choose("home", "On");
+    await a.shows("on again", l => item(l, "home", "On")?.on && item(l, "home", "Copy 10.77.0.1"));
+    assert.equal(real("on"), "1");
   });
 
   await check("the settings: the two that take trust ask first", async () => {
@@ -305,6 +331,8 @@ exit 1
     const names = l.menu.filter(i => i.items).map(i => i.title);
     assert.equal(names[0], "%@%n<b>&File</b>");
     assert(!item(l, "Wake a machine"), "there is nothing to wake");
+    // Such a line comes from a Vein that cannot turn a network off.
+    assert(!item(l, names[0], "On"));
     assert.match(names[1], /^a  bx{31}…$/);
     await a.shootMenu("menu");
     if (PICTURES) await a.do("icons", { text: join(PICTURES, "icons.png") });

@@ -46,9 +46,10 @@ static class Drive {
         for (int i = 0; ; i++) try { File.WriteAllText(At("state"), line); return; } catch (IOException) when (i < 50) { Thread.Sleep(20); }
     }
     static string View(string state, string line, string help, params string[] networks) { return "{\"state\":\"" + state + "\",\"line\":\"" + line + "\",\"help\":\"" + help + "\",\"address\":\"abcdefghjkmnpqrs\",\"problems\":[],\"networks\":[" + string.Join(",", networks) + "]}"; }
-    static string Net(string id, string name, string state, string line, string help, string addresses) { return "{\"id\":\"" + id + "\",\"name\":\"" + name + "\",\"state\":\"" + state + "\",\"line\":\"" + line + "\",\"help\":\"" + help + "\",\"addresses\":[" + addresses + "],\"allowManaged\":true}"; }
+    static string Net(string id, string name, string state, string line, string help, string addresses) { return "{\"id\":\"" + id + "\",\"name\":\"" + name + "\",\"state\":\"" + state + "\",\"line\":\"" + line + "\",\"help\":\"" + help + "\",\"addresses\":[" + addresses + "],\"allowManaged\":true,\"on\":" + (state == "off" ? "false" : "true") + "}"; }
     static readonly string New = View("new", "Not on a network yet", "Paste an invite to join one. Whoever runs the network gives it to you.");
     static readonly string Home = Net(Id, "home", "ok", "Connected", "", "\"10.77.0.2\",\"fd00::1\"");
+    static readonly string Rests = Net(Id, "home", "off", "Off", "Nothing is sent, and nobody on it sees this machine. It keeps its settings.", "");
     static readonly string Work = Net("1123456789abcdefgh00", "R&D lab", "wait", "Waiting for approval", "Whoever runs this network has to let this machine in. Its address is abcdefghjkmnpqrs.", "");
     static readonly string Denied = View("denied", "You may not use Vein yet", "An administrator of this machine can allow it. In a terminal: vein app allow ann, in a prompt opened with Run as administrator");
 
@@ -166,7 +167,16 @@ static class Drive {
             OpenMenu(true); Key(Escape); Until("it closes", () => !MenuOpen());
         });
         Check("the address of the machine goes to the clipboard", () => { Clip("x"); Pick('c'); Until("the address", () => Clip() == "abcdefghjkmnpqrs"); });
-        Check("the address in a network too", () => { Pick('>'); Shot("network"); Key(Down); Key(Enter); Until("the address", () => Clip() == "10.77.0.2"); });
+        Check("the address in a network too", () => { Pick('>'); Shot("network"); Key(Down); Key(Down); Key(Enter); Until("the address", () => Clip() == "10.77.0.2"); });
+        Check("a network is turned off and on again, without a question", () => {
+            Pick('>', 'o');
+            Until("the call", () => LastCall() == "set|" + Id + "|on=0");
+            State(View("on", "Connected", "", Rests, Work)); Thread.Sleep(1000);
+            Pick('>'); Shot("network-off"); Key((byte)'O');
+            Until("the other call", () => LastCall() == "set|" + Id + "|on=1");
+            Same(Titled("Vein"), IntPtr.Zero);
+            State(View("on", "Connected", "", Home, Work)); Thread.Sleep(1000);
+        });
         Check("a setting without risk needs no question", () => { Pick('>', 'a'); Until("the call", () => LastCall() == "set|" + Id + "|allowManaged=0"); });
         Check("the others ask first, and Enter alone does not do it", () => {
             foreach (var c in new[] { new[] { "i", "allowDefault", "sees where your traffic goes" }, new[] { "p", "allowGlobal", "public addresses they pick" } }) {
@@ -278,9 +288,10 @@ static class Drive {
         });
         Check("the other side approves", () => {
             Node("approve");
-            Until("the address", () => { Clip("x"); Pick('>'); Key(Down); Key(Enter); Thread.Sleep(300); Key(Escape); Key(Escape); return Clip().StartsWith("10.77.0."); }, 40);
+            Until("the address", () => { Clip("x"); Pick('>'); Key(Down); Key(Down); Key(Enter); Thread.Sleep(300); Key(Escape); Key(Escape); return Clip().StartsWith("10.77.0."); }, 40);
             Pick('>'); Shot("connected"); Key(Escape); Key(Escape);
         });
+        Check("off and on again", () => { Pick('>', 'o'); Node("rests"); Thread.Sleep(2500); Pick('>'); Shot("rests"); Key((byte)'O'); Node("back"); Thread.Sleep(2500); });
         Check("settings", () => { Pick('>', 'n'); Node("names"); Pick('>', 'i'); Until("the question", () => Shows("Vein", "Send all internet traffic")); Key(Tab); Key(Enter); Node("all"); });
         Check("leaving", () => { Pick('>', 'l'); Until("the question", () => Shows("Vein", "Leave home?")); Key(Tab); Key(Enter); Node("gone"); });
         Check("the node goes away", () => { Node("stop"); Again().WaitForExit(20000); Until("it notices", () => Shows(title, "Vein is not running.")); Shot("stopped"); });
