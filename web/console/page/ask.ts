@@ -270,7 +270,7 @@ export function networkId(text: string, field: string) {
   if (!id) throw wrong("Type the ID of the network.", field);
   if (ADDRESS.test(id)) throw wrong("This is the address of a machine. The ID of a network has 20 characters.", field);
   if (id.length !== 20) throw wrong(`A network ID has 20 characters. This has ${id.length}.`, field);
-  throw wrong("This is not a network ID. They have digits and small letters, but no i, l, o or u.", field);
+  throw wrong("This is not a network ID. Those have digits and small letters, but no i, l, o or u.", field);
 }
 
 /** Joins a network of our own and lets this machine in, once the node has heard itself ask. */
@@ -331,7 +331,7 @@ export const signIn = () => {
       throw wrong("There were too many wrong passwords.", "login-password");
     }
     if (r.status === 401) throw wrong("The name or the password is wrong.", "login-password");
-    if (!r.ok) throw wrong((await r.json().catch(() => ({}))).error || "The console cannot take a login now.", "");
+    if (!r.ok) throw wrong((await r.json().catch(() => ({}))).error || "The console cannot sign you in now.", "");
     drafts.delete("login-password");
     state.problem = ""; at.session = -Infinity;
   }, null, ["login-user", "login-password"], "title").then(poll);

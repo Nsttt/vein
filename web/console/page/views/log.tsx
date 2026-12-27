@@ -45,9 +45,9 @@ export function LogList({ id, title }: { id: string; title: string }) {
     ) : (
       <Code>{r.network}</Code>
     );
-  if (!log) return <p className="soft">{state.problem ? "It appears when there is an answer again." : "Asking for it…"}</p>;
+  if (!log) return <p className="soft">{state.problem ? "The log appears when the node answers again." : "Asking for the log…"}</p>;
   if (!list) return <p>The node is too old to keep a log of changes. Update Vein there.</p>;
-  if (!list.length) return <p className="soft">Nothing has been changed since there is a log.</p>;
+  if (!list.length) return <p className="soft">Nothing has been changed since the log began.</p>;
   return (
     <>
       <Table label={title} head={["When", "Who", ...(id === "all" ? ["Network"] : []), "What"]} className="log">

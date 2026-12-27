@@ -16,7 +16,7 @@ async function putBack() {
   for (let at = 0; at < all.length; at += piece)
     await ask("POST", "/controller/restore/piece", { at, data: btoa(all.subarray(at, at + piece).reduce((s, b) => s + String.fromCharCode(b), "")) });
   const v = await ask<Restored>("POST", "/controller/restore", { key });
-  return `This is controller ${v.address} in a moment, with ${plural(v.networks, "network", "networks")}, as it was on ${new Date(v.made).toLocaleString()}. Never run the old one beside it.${v.notJoined?.length ? ` The old machine was on ${plural(v.notJoined.length, "network", "networks")} itself. If this one has to be as well, run vein join there.` : ""}`;
+  return `This node becomes controller ${v.address} in a moment, with ${plural(v.networks, "network", "networks")}, as it was on ${new Date(v.made).toLocaleString()}. Never run the old one beside it.${v.notJoined?.length ? ` The old machine was on ${plural(v.notJoined.length, "network", "networks")} itself. If this one has to be as well, run vein join there.` : ""}`;
 }
 
 /** Fetches the newest copy in pieces, and gives it to the browser as a file. */
@@ -28,7 +28,7 @@ async function takeCopy() {
   while (at < size) {
     const p = await ask<CopyPiece>("GET", `/controller/copy/piece/${at}`),
       text = atob(p.data);
-    if (!text.length || (name && p.name !== name)) throw wrong("The copy changed while it came. Try again.", "");
+    if (!text.length || (name && p.name !== name)) throw wrong("The copy changed during the download. Try again.", "");
     name = p.name;
     size = p.size;
     at += text.length;
@@ -50,7 +50,7 @@ export function CopiesPart() {
         id,
         async () => {
           const hours = Number(typed("copy-hours", String(c.hours)));
-          if (!Number.isInteger(hours) || hours < 1 || hours > 8760) throw wrong("Say how many hours, from 1 to 8760.", "copy-hours");
+          if (!Number.isInteger(hours) || hours < 1 || hours > 8760) throw wrong("Type a number of hours, from 1 to 8760.", "copy-hours");
           await ask("POST", "/controller/copy", { hours });
         },
         "Saved.",
@@ -61,7 +61,7 @@ export function CopiesPart() {
     <section className="rail">
       <div className="head">
         <h2>Copies of this controller</h2>
-        <p className="soft">If this controller breaks, another machine goes on from a copy, and members do nothing for it.</p>
+        <p className="soft">If this controller breaks, another machine can take over from a copy. Members do not have to do anything.</p>
       </div>
       <div className="stack">
         {c.key ? (
@@ -94,7 +94,7 @@ export function CopiesPart() {
         {c.key && (
           <Form id={id} onSend={save}>
             <div className="fields">
-              <Field form={id} id="copy-hours" label="Hours between two copies" digits narrow saved={String(c.hours)} />
+              <Field form={id} id="copy-hours" label="Hours between copies" digits narrow saved={String(c.hours)} />
             </div>
             <Submit form={id} busy="Saving…" ready={drafts.has("copy-hours")}>
               Save

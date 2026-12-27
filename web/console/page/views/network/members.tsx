@@ -107,7 +107,7 @@ export function MembersPart({ n, list }: { n: Network; list: Member[] }) {
                     {x === "seen" ? "Last seen" : label}
                   </option>
                   <option value={`-${x}`}>
-                    {x === "seen" ? "Last seen, longest ago first" : `${label}, backwards`}
+                    {x === "seen" ? "Last seen, longest ago first" : `${label}, reversed`}
                   </option>
                 </Fragment>
               ))}
@@ -138,7 +138,7 @@ export function MembersPart({ n, list }: { n: Network; list: Member[] }) {
       </div>
       {came && (
         <div className="row">
-          <p className="soft">{all.length ? "These got in by themselves, the last one first." : "Nobody who got in by itself is left."}</p>
+          <p className="soft">{all.length ? "These got in by themselves, the last one first." : "None of the machines that got in by themselves are left."}</p>
           <Button
             onPress={() => {
               open.delete(newest);
@@ -176,7 +176,7 @@ export function MembersPart({ n, list }: { n: Network; list: Member[] }) {
       )}
       {!all.length && !came && (
         <div className="blank">
-          <p>{n.private ? "No members yet. “Add a machine” has the invite for them." : "No members yet. “Add a machine” has the invite for them."}</p>
+          <p>No members yet. “Add a machine” has the invite for them.</p>
         </div>
       )}
       {full() && mayChange() && !here && (
@@ -251,7 +251,7 @@ export function SilentPart({ n, list }: { n: Network; list: Member[] }) {
       <Fold name={id} title={`Not seen for 90 days (${away.length})`}>
         {open.has(id) && (
           <>
-            <p className="soft">They can still come back at any time. Put out those that nobody needs any more.</p>
+            <p className="soft">They can still come back at any time. Put out the ones that nobody needs any more.</p>
             <Table label="Not seen for 90 days" head={["Machine", "Owner", "Last seen", ...(mayChange() ? [""] : [])]}>
               {away.slice(0, SOME).map(row)}
             </Table>

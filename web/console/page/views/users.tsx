@@ -33,7 +33,7 @@ function NewPassword({ form, id, label, hint }: { form: string; id: string; labe
     <div className="stack secret">
       <Field form={form} id={id} label={label} secret={!seen} mono={seen} fill="new-password" hint={hint} />
       <div className="row">
-        <Pick id={`${id}-seen`} label="Show it" on={seen} onPick={on => { if (on) open.add(`${id}-seen`); else open.delete(`${id}-seen`); draw(); }} />
+        <Pick id={`${id}-seen`} label="Show the password" on={seen} onPick={on => { if (on) open.add(`${id}-seen`); else open.delete(`${id}-seen`); draw(); }} />
         <Button
           onPress={() => {
             drafts.set(id, suggestion());
@@ -42,7 +42,7 @@ function NewPassword({ form, id, label, hint }: { form: string; id: string; labe
           }}
           id={`${id}-make`}
           className="small">
-          Suggest one
+          Suggest a password
         </Button>
       </div>
     </div>
@@ -105,7 +105,7 @@ function rightsOf(k: string, u: Rights) {
     mine = netsOf(k, u),
     day = typed(`${k}-until`, dayOf(u.until));
   if (role === "networks" && !mine.length) throw wrong("Choose the networks that this user may change.", "");
-  if (day && !/^\d{4}-\d\d-\d\d$/.test(day)) throw wrong("This is not a day.", `${k}-until`);
+  if (day && !/^\d{4}-\d\d-\d\d$/.test(day)) throw wrong("This is not a date.", `${k}-until`);
   return { role, ...(role === "networks" && { networks: mine }), ...(day !== dayOf(u.until) && { until: day ? endOf(day) : 0 }) };
 }
 
@@ -158,7 +158,7 @@ function UserRow({ u, last }: { u: User; last: boolean }) {
         label: "Remove",
         why: me
           ? "This is you. You are signed out at once, and only another admin can let you back."
-          : `${shown} is signed out at once and cannot sign in again. The networks stay as they are.`,
+          : `${shown} is signed out at once and cannot sign in any more. The networks stay as they are.`,
         yes: "Remove the user",
         doing: "Removing…",
         act: () => run(gone, () => askConsole("DELETE", userPath(u.name)), `${shown} is removed.`, [], "users"),
@@ -327,7 +327,7 @@ export function UsersView() {
       {head}
       <section>
         <h2 id="users" tabIndex={-1} className="unseen">
-          Who there is
+          All users
         </h2>
         <Table label="Users" head={["Name", "Role", ""]} className="accounts">
           {[...state.users]

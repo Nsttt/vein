@@ -141,13 +141,13 @@ export function LinksPart({ n }: { n: Network }) {
         </Table>
       )}
       {found.length > shown.length && (
-        <ShowAll id={whole}>{`These are the first ${SOME_PAIRS} of ${found.length}${word ? "" : ". Those with a trouble come first"}.`}</ShowAll>
+        <ShowAll id={whole}>{`These are the first ${SOME_PAIRS} of ${found.length}${word ? "" : ". Those with a problem come first"}.`}</ShowAll>
       )}
       {total > v.pairs.length && <p className="soft">{`${total - v.pairs.length} more pairs are only counted.`}</p>}
       {v.unnamed > 0 && <p className="soft">{`Members have left out ${v.unnamed} others, because each names at most 64.`}</p>}
       {v.silent > 0 && (
         <p
-          className="soft">{`Of ${plural(v.silent, "member that is online it is", "members that are online it is")} not known. Somebody there may not want it told, or they have only just come.`}</p>
+          className="soft">{`Nothing is known from ${plural(v.silent, "member that is online", "members that are online")}. A machine can refuse to say, or it has only just come online.`}</p>
       )}
       <AsLost v={v} />
     </section>
@@ -187,6 +187,6 @@ export function LinksGlance({ n }: { n: Network }) {
 const AsLost = ({ v }: { v: Links }) =>
   v.pairs.some(p => p.says.some(s => s?.asked)) && (
     <p className="soft">
-      “Lost” counts small questions along the direct path, one every five seconds while the two talk, whose answer never came. One or two say little.
+      “Lost” counts small questions along the direct path, one every five seconds while the two talk, that got no answer. One or two mean little.
     </p>
   );

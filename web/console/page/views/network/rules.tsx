@@ -158,10 +158,10 @@ export function GroupsRow({ n, list }: { n: Network; list: Member[] }) {
             async () => {
               const x = typed(name).trim().replace(/^@/, "").toLowerCase();
               if (!x) throw wrong("Type a name, such as laptops.", name);
-              if (n.groups?.some(g => g.name === x)) throw wrong("There is such a group already.", name);
+              if (n.groups?.some(g => g.name === x)) throw wrong("There is a group with this name already.", name);
               await change(all => [...all, x]);
             },
-            "The group is there. Put machines into it under “More” in the list of members.",
+            "The group is ready. Put machines into it under “More” in the list of members.",
             [name],
             name,
           )
@@ -193,7 +193,7 @@ function TryPart({ n, list, text, draft }: { n: Network; list: Member[]; text: s
   const find = (x: "from" | "to") => {
     const word = typed(at(x)).trim(),
       found = all.filter(m => [m.name, clean(m.name), m.address, m.ipAssignments[0]].includes(word));
-    if (!word) throw wrong(x === "from" ? "Say which machine begins." : "Say which machine it wants to reach.", at(x));
+    if (!word) throw wrong(x === "from" ? "Type the machine that opens the connection." : "Type the machine that it wants to reach.", at(x));
     if (found.length !== 1) throw wrong(found.length ? "More than one machine has this name. Type its address." : "No member has this name or address.", at(x));
     return found[0]!.address;
   };
@@ -212,12 +212,12 @@ function TryPart({ n, list, text, draft }: { n: Network; list: Member[]; text: s
       [],
       null,
     );
-  const why = (number: number, rule: string) => (number ? <>{`Line ${lineOf(number)} decides: `}<Code>{rule}</Code></> : "No rule is about it");
+  const why = (number: number, rule: string) => (number ? <>{`Line ${lineOf(number)} decides: `}<Code>{rule}</Code></> : "No rule matches");
   return (
     <div className="stack">
       <h3>Try it out</h3>
       <p className="soft">
-        {"May one machine open this to another? Nothing is sent. "}
+        {"Can one machine reach another in this way? Nothing is sent. "}
         {draft && "It goes by the rules above, which are not saved yet."}
       </p>
       <Form id={id} onSend={go}>
@@ -225,7 +225,7 @@ function TryPart({ n, list, text, draft }: { n: Network; list: Member[]; text: s
           <Field form={id} id={at("from")} label="From machine" list={at("who")} hint="The name or address of a member." />
           <Field form={id} id={at("to")} label="To machine" list={at("who")} />
           <div className="field narrow">
-            <label htmlFor={at("kind")}>What</label>
+            <label htmlFor={at("kind")}>Protocol</label>
             <select
               id={at("kind")}
               value={kind}
@@ -284,7 +284,7 @@ function inWords(n: Network) {
     last = rules.findIndex(x => x === "accept" || x === "drop"),
     closed = rules[last] === "drop",
     but = (last < 0 ? rules : rules.slice(0, last)).filter(x => x.startsWith("accept") === closed).length;
-  return `${closed ? "Nobody reaches anybody" : "Everybody reaches everybody"}${but ? `, but for ${plural(but, "rule", "rules")}` : ""}`;
+  return `${closed ? "Nobody reaches anybody" : "Everybody reaches everybody"}${but ? `, except for ${plural(but, "rule", "rules")}` : ""}`;
 }
 
 export function RulesRow({ n, list }: { n: Network; list: Member[] }) {
@@ -359,15 +359,15 @@ function RulesPart({ n, list }: { n: Network; list: Member[] }) {
   return (
     <>
       <p className="soft">
-        {"What may pass between members, one rule on each line. The first one that fits decides. "}
+        {"What may pass between members, one rule on each line. The first one that matches decides. "}
         {closed ? (
           <>
-            {"What fits none before the line with only "}
+            {"What matches no rule before the line with only "}
             <code>drop</code>
             {" does not pass."}
           </>
         ) : (
-          "What fits none passes."
+          "What matches no rule passes."
         )}
       </p>
       {n.groups && (
@@ -442,7 +442,7 @@ function RulesPart({ n, list }: { n: Network; list: Member[] }) {
             <code>@none</code>
             {" stands for all that are in no group. "}
             <code>syn</code>
-            {" fits the first packet of a TCP connection."}
+            {" matches the first packet of a TCP connection."}
           </p>
           <pre tabIndex={0} aria-label="The grammar">
             {GRAMMAR}

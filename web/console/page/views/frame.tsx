@@ -19,7 +19,7 @@ function places(): Place[] {
   const count = (n: number) => n > 0 && <span className="count">{n}</span>, waiting = waitingNow();
   const all: (Place | false)[] = [
     { id: "hosted", label: "Networks", count: waiting ? <span className="count new">{`${waiting} waiting`}</span> : count(state.hosted.length) },
-    full() && { id: "networks", label: "Networks it is on", count: count(state.networks.length) },
+    full() && { id: "networks", label: "Joined networks", count: count(state.networks.length) },
     !ofSome() && { id: "peers", label: "Peers", count: count(state.peers.filter(p => p.online).length) },
     full() && { id: "arteries", label: "Arteries", count: count(state.arteries.length) },
     !ofSome() && { id: "machine", label: HERE },
@@ -57,7 +57,7 @@ export function Frame({ view, first, children }: { view: string; first: ReactNod
   const [out, outAsks] = losing()
     ? careful({
         id: "sign-out", label: "Sign out", className: "small", yes: "Sign out anyway", doing: "Signing out…", act: signOut,
-        why: `You have typed something that is not saved. It is gone when you sign out: ${[...new Set([...unsaved().map(fullLabel), ...(state.demoted || []).map(d => d.what)])].join("; ")}.`,
+        why: `You have typed something that is not saved. It is lost when you sign out: ${[...new Set([...unsaved().map(fullLabel), ...(state.demoted || []).map(d => d.what)])].join("; ")}.`,
       })
     : [<Button key="sign-out" onPress={signOut} id="sign-out" className="small">Sign out</Button>];
   return (
@@ -89,7 +89,7 @@ function Troubles() {
     return (
       <div className="notice bad" role="alert">
         <p>
-          <strong>{"The console does not answer. "}</strong>What you see is from before. The page goes on by itself when it is back.
+          <strong>{"The console does not answer. "}</strong>What you see is out of date. This page continues by itself when it is back.
         </p>
       </div>
     );
@@ -109,14 +109,14 @@ function Troubles() {
       <div className="notice bad" role="alert">
         <p>
           <strong>{says} </strong>
-          {state.status ? "What you see is from before. " : ""}
+          {state.status ? "What you see is out of date. " : ""}
           {"Where the container runs, "}
           <code>docker compose logs node</code>
           {" says why. If the node is not in the container, start it with "}
           <code>sudo vein service start</code>
           {", and "}
           <code>node</code>
-          {" in console.conf has to name its address and port. The page goes on by itself when it is back."}
+          {" in console.conf has to name its address and port. This page continues by itself when it is back."}
         </p>
       </div>
     );

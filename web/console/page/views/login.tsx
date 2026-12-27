@@ -49,9 +49,9 @@ export function LoginView() {
         )}
       </Form>
       <p className="hint">
-        {"An admin of this console can give you a name or a new password. Where the container runs, "}
+        {"An admin of this console can add you as a user or give you a new password. Where the container runs, "}
         <code>docker compose exec console vein console user password NAME</code>
-        {" does it."}
+        {" sets a new one."}
       </p>
     </div>
   );

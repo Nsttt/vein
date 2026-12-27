@@ -17,7 +17,7 @@ function NetworkState({ n }: { n: Joined }) {
     case "REQUESTING_CONFIGURATION":
       return <Live kind="wait">Looking for the network</Live>;
     case "ENDED":
-      return <Live kind="bad">The time here is over</Live>;
+      return <Live kind="bad">Access has ended</Live>;
     case "VEIN_TOO_OLD":
       return <Live kind="bad">Needs a newer Vein</Live>;
     case "OUT_OF_TOUCH":
@@ -58,7 +58,7 @@ function NetworkHelp({ n }: { n: Joined }) {
   if (n.status === "ACCESS_DENIED")
     return (
       <p className="notice bad">
-        The network does not take this machine. Ask whoever runs it to check that the network is not full, and that no other machine has a copy of this one's
+        The network refused this machine. Ask whoever runs it to check that the network is not full, and that no other machine has a copy of this one's
         identity file.
       </p>
     );
@@ -71,7 +71,7 @@ function NetworkHelp({ n }: { n: Joined }) {
       </p>
     );
   if (n.status === "ENDED")
-    return <p className="notice bad">This machine had an end date in this network, and that has come. Ask whoever runs the network for a later one.</p>;
+    return <p className="notice bad">Whoever runs this network gave this machine an end date, and it has passed. Ask them for a later one.</p>;
   if (n.status === "VEIN_TOO_OLD")
     return (
       <p className="notice bad">
@@ -109,17 +109,17 @@ function Permissions({ n }: { n: Joined }) {
       name={id}
       title={
         <>
-          {"What it may do to this machine: "}
+          {"Permissions on this machine: "}
           {now.length ? now.join(", ") : "nothing"}
         </>
       }>
       <fieldset className="ticks">
-        <legend className="unseen">What the network may do to this machine</legend>
-        {allow("allowManaged", "Set an address and routes in private ranges", "Without this, this machine has no IPv4 address on the network.")}
+        <legend className="unseen">Permissions on this machine</legend>
+        {allow("allowManaged", "Assign an address and private routes", "Without this permission, this machine has no IPv4 address on the network.")}
         {allow(
           "allowGlobal",
-          "Also use ranges on the public internet",
-          "Whoever runs the network could then draw in traffic for public addresses they pick. Allow it only if you trust them with that.",
+          "Use public IP ranges",
+          "Whoever runs the network can then pick public addresses, and your traffic to them goes through the network. Allow it only if you trust them with that.",
         )}
         {allow(
           "allowDefault",
@@ -130,7 +130,7 @@ function Permissions({ n }: { n: Joined }) {
         )}
         {allow(
           "allowDNS",
-          "Look up names of the network",
+          "Use the network's DNS names",
           n.dns.domain
             ? (
                 <>
@@ -172,7 +172,7 @@ function JoinedItem({ n }: { n: Joined }) {
           <Copied text={n.id} what="network ID" />
         </Fact>
         {n.assignedAddresses.length > 0 && (
-          <Fact name={n.assignedAddresses.length === 1 ? "Address here" : "Addresses here"}>
+          <Fact name={n.assignedAddresses.length === 1 ? "IP address" : "IP addresses"}>
             <div className="stack">
               {n.assignedAddresses.map(a => (
                 <Copied key={a} text={a.split("/")[0]!} what="IP address" />
@@ -225,7 +225,7 @@ export function NetworksView() {
     <>
       <div className="head">
         <h1 id="title" tabIndex={-1}>
-          Networks
+          Joined networks
         </h1>
         <p className="soft">Networks the controller has joined itself. Machines on the same network reach each other wherever they are.</p>
       </div>
@@ -255,7 +255,7 @@ export function NetworksView() {
       )}
       {state.networks.length ? (
         <section>
-          <h2 className="unseen">Joined networks</h2>
+          <h2 className="unseen">List of networks</h2>
           <ul className="items">{state.networks.map(n => <JoinedItem key={n.id} n={n} />)}</ul>
         </section>
       ) : (
