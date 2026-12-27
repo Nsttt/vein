@@ -91,7 +91,8 @@ final class JoinWindow: NSObject, NSTextViewDelegate {
     /// Brings it up. An invite that was copied just now is there already.
     func show() {
         if !window.isVisible {
-            if !busy { say(nil); if let invite = copiedInvite() { field.string = invite } }
+            // The text comes first, since the button goes by it.
+            if !busy { if let invite = copiedInvite() { field.string = invite }; say(nil) }
             window.layoutIfNeeded()
             window.center()
         }
