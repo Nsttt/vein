@@ -1,0 +1,320 @@
+/// What the controller of a network that hides its members tells whom, and what that is worth to a member that hears the rest from others.
+namespace vein
+
+/// A member as far as these tests need one: what the controller gave to it last, and the last charter that it has heard of from somebody else.
+priv struct Hearer {
+    key: Public
+    part: Option<NetConfig> = .None
+    news: Option<NetConfig> = .None
+    /// The last revision of which it knows all that is for it.
+    current: u64 = 0
+    /// It cannot reach the controller now.
+    away: bool = false
+}
+
+/// A closed network with three groups, and `count` machines on it that are in none.
+priv fn hidden_office(rules: str, count: u64, by: Identity, wall: u64) -> Hosted fails { HostError } {
+    let h = Hosted.new(vector_net(), "office", 0x0a4d_0000, 24, false)?
+    h.hides = true
+    h.set_groups(["laptops", "servers", "guests"], by, wall)?
+    h.set_rules(rules_for(h, rules), by, wall)?
+    for i in 1..=count {
+        let _ = h.admit(numbered_key(i), by, wall)
+        h.authorize(numbered_key(i).addr(), 0, by, wall)?
+    }
+    h
+}
+
+priv fn rules_for(h: Hosted, text: str) -> Vec<Rule> { vein.l2.parse_rules(text, h.groups) catch { _ => [] } }
+
+priv fn opened_by(signed: [u8], pieces: [u8], by: Identity) -> Option<NetConfig> {
+    (try open_config_of(glued(signed[..HEAD_LEN], pieces), .Some(vector_net()), by.public)).ok()
+}
+
+/// What the controller sends to `who` now: its part, or the whole list.
+priv fn sent_to(mut h: Hosted, who: Public, by: Identity) -> Vec<u8> {
+    if !h.gets_part(who.addr()) || !h.work_out(by) { return h.signed[HEAD_LEN..].to_vec() }
+    h.shares[0].part(h.signed, who.addr()) ?? []
+}
+
+priv fn same_rights(a: Member, b: Member) -> bool { a.key == b.key && a.v4 == b.v4 && a.bridge == b.bridge && a.until == b.until && a.groups == b.groups }
+
+/// The network as `x` has it in force.
+priv fn in_force(x: Hearer) -> NetConfig {
+    let .Some(p) = x.part else { return bare_config() }
+    let c = if x.news is .Some(n) { p.under(n, x.key.addr(), true) } else { p.clone() }
+    if c.hides { c.keep_seen(x.key.addr()) }
+    c
+}
+
+/// `x` asks the controller where it stands and takes what that has. False if it was told something that is not so.
+priv fn asks_controller(mut h: Hosted, mut x: Hearer, by: Identity, wall: u64) -> bool {
+    let have = if x.part is .Some(p) { p.revision } else { 0 }
+    h.note_has(x.key, have, wall)
+    if !h.is_member(x.key) { x.part = .None; x.news = .None; x.current = 0; return true }
+    if h.has_news_for(x.key, have, by, wall) {
+        let .Some(c) = opened_by(h.signed, sent_to(mut h, x.key, by), by) else { return false }
+        if c.members.find_index({ m => m.key == x.key }) is .None { return false }
+        h.note_given(x.key, h.revision)
+        x.part = .Some(c.clone())
+        x.news = .None
+    }
+    x.current = h.revision
+    true
+}
+
+/// Another member tells `x` what it may tell anybody.
+priv fn hears_others(h: Hosted, mut x: Hearer, by: Identity) -> bool {
+    let .Some(p) = x.part else { return true }
+    if !h.hides {
+        let .Some(c) = opened_by(h.signed, h.signed[HEAD_LEN..], by) else { return false }
+        if c.members.any({ m => m.key == x.key }) { x.part = .Some(c.clone()); x.news = .None; x.current = h.revision }
+        return true
+    }
+    // One that has never had a part goes on with what it has.
+    if !p.hides || p.revision >= h.revision { return true }
+    let .Some(c) = opened_by(h.signed, news_of(h.signed) ?? [], by) else { return false }
+    if !c.is_news() || !c.members.is_empty() { return false }
+    x.news = .Some(c.clone())
+    true
+}
+
+/// What is wrong with those that `x` works with, now that the network is as `h` has it. Empty if nothing is, or if it is no member itself: the others leave it alone then.
+priv fn trouble(h: Hosted, x: Hearer, by: Identity) -> str {
+    if !h.is_member(x.key) { return "" }
+    let .Some(c) = opened_by(h.signed, h.signed[HEAD_LEN..], by) else { return "the network does not open" }
+    let heard = x.news is .Some(n) && n.revision == c.revision
+    if x.part is .None || (x.current != c.revision && !heard) { return "" }
+    let now = in_force(x)
+    // The number of its own certificate may be on the list, and it stays in all the same.
+    if (try (NetConfig { void: [], ..now.clone() }).check()) is .Err(_) { return "what it has in force does not hold together" }
+    let mine = [m.clone() for m in now.members if m.key != x.key]
+    if x.current == c.revision && essence_of(now) != essence_of(c) { return "it was told that it has everything, and goes by other settings" }
+    for m in mine {
+        let .Some(k) = c.members.find_index({ o => o.key == m.key }) else { return "it works with one that is out" }
+        if !same_rights(c.members[k], m) { return "it gives somebody rights from before" }
+    }
+    let .Some(i) = c.members.find_index({ m => m.key == x.key }) else { return "" }
+    let had = x.part is .Some(p) && p.members.any({ m => same_rights(m, c.members[i]) })
+    if !had { return if x.current == c.revision { "it does not know its own rights" } else { "" } }
+    let sieve = c.sieve()
+    let me = c.sight_of(c.members[i])
+    let may = [m.key for m in c.members if m.key != x.key && (!c.hides || sieve.sees(me, c.sight_of(m)))]
+    for m in mine { if !may.contains(m.key) { return "it works with one that it may not see" } }
+    if x.current == c.revision && mine.len() != may.len() { return "it was told that it has everything, and lacks somebody" }
+    ""
+}
+
+test "whoever has heard of the last revision, from anybody, works with nobody who is out or has other rights" {
+    let texts = [
+        "accept from @laptops to @servers\ndrop", "accept from @servers to @servers\naccept tcp from @laptops to @servers dport 443\ndrop", "drop", "",
+        "accept from @guests to 10.77.0.3\naccept from @laptops to @laptops\ndrop", "drop from @guests to @laptops\naccept from @guests\naccept from @servers\ndrop",
+    ]
+    let (told, stayed, heard, dropped, moved) = (0u64, 0u64, 0u64, 0u64, 0u64)
+    for seed in 1..4u64 {
+        let start: [u8; 32] = [(40 + seed).to_u8(); 32]
+        let dice = Drbg.new(mut start)
+        let by = vector_identity()
+        let wall: u64 = 1_790_000_000 * SECOND
+        let h = hidden_office(texts[0], 6, by, wall)?
+        let all: Vec<Hearer> = [Hearer { key: numbered_key(i) } for i in 1..11u64]
+        for step in 0..400u64 {
+            wall += SECOND * (1 + dice.u64() % 900)
+            let key = numbered_key(1 + dice.u64() % 10)
+            let who = key.addr()
+            let before = h.revision
+            // Whatever cannot be done leaves the network as it is.
+            match dice.u64() % 18 {
+                0 | 1 | 13 => {
+                    // Whoever is not on the list has to ask first. The answer may never come, so it goes on with what it had.
+                    let _ = h.admit(key, by, wall)
+                    let _ = try h.authorize(who, 0, by, wall)
+                }
+                2 => { let _ = try h.deauthorize(who, by, wall) }
+                3 => { let _ = try h.remove_applicant(who, by, wall) }
+                4 | 5 | 6 => {
+                    let names: Vec<str> = []
+                    for g in ["laptops", "servers", "guests"] { if dice.u64() % 3 == 0 { names.push(g.clone()) } }
+                    let _ = try h.set_groups_of(who, names, by, wall)
+                }
+                7 => { let _ = try h.set_rules(rules_for(h, texts[dice.u64() % texts.len()]), by, wall) }
+                8 => if h.find(who) is .Some(i) { let _ = try h.set_member(who, !h.applicants[i].bridge, "m$step", by, wall) }
+                9 => { let _ = try h.authorize(who, 0x0a4d_0040 + (dice.u64() % 20).to_u32(), by, wall) }
+                10 => { let _ = try h.set_name("office $step", by, wall) }
+                11 => if h.find(who) is .Some(i) { let _ = try h.set_whole(who, !h.applicants[i].whole, by, wall) }
+                12 => { let _ = try h.set_until(who, wall / SECOND + 1_000_000 + step, by, wall) }
+                14 => { let _ = try h.set_limit((dice.u64() % 3).to_u32() * 24, by, wall) }
+                15 => { let p = h.plan_move(0x0a4d_0000 + ((dice.u64() % 3) << 16).to_u32(), 24); if h.hides && p.snags.is_empty() { moved += 1 }; let _ = try h.set_subnet(move p, by, wall) }
+                16 => { let _ = try h.replace(who, numbered_key(1 + dice.u64() % 10).addr(), by, wall) }
+                // Off and on again at once, now and then, so that nobody has the list from in between.
+                _ => for _ in 0..1 + dice.u64() % 2 { let _ = try h.set_hides(!h.hides, by, wall) }
+            }
+            if h.revision == before { continue }
+            if h.hides && h.void.is_empty() { dropped += 1 }
+            for k in 0..all.len() {
+                if dice.u64() % 12 == 0 { all[k].away = !all[k].away }
+                let had = all[k].part is .Some(p) && h.hides && p.revision < h.revision
+                if !all[k].away && dice.u64() % 6 != 0 {
+                    let old = if all[k].part is .Some(p) { p.revision } else { 0 }
+                    if !asks_controller(mut h, mut all[k], by, wall) { std.test.fail_msg("seed $seed, step $step: member $k got something else than it should") }
+                    if had && all[k].part is .Some(p) { if p.revision == old { stayed += 1 } else { told += 1 } }
+                } else if dice.u64() % 3 == 0 {
+                    if !hears_others(h, mut all[k], by) { std.test.fail_msg("seed $seed, step $step: what others tell member $k does not open") }
+                    if all[k].news is .Some(_) { heard += 1 }
+                }
+                let bad = trouble(h, all[k], by)
+                if bad != "" { std.test.fail_msg("seed $seed, step $step, member $k: $bad") }
+            }
+        }
+    }
+    // It was about something.
+    if told < 200 || stayed < 100 || heard < 100 || dropped < 20 || moved < 10 { std.test.fail_msg("told $told, stayed $stayed, heard $heard, dropped $dropped, moved $moved") }
+}
+
+const OFFICE_DAY: u64 = 1_790_000_000 * SECOND
+
+/// The office with everybody in it who has asked once and taken what there was.
+priv fn staffed(rules: str, count: u64, by: Identity) -> (Hosted, Vec<Hearer>) needs { std.test.Asserts } fails { HostError } {
+    let h = hidden_office(rules, count, by, OFFICE_DAY)?
+    let all: Vec<Hearer> = [Hearer { key: numbered_key(i) } for i in 1..=count]
+    for k in 0..all.len() { assert asks_controller(mut h, mut all[k], by, OFFICE_DAY) }
+    (h, all)
+}
+
+/// Each of `who` asks the controller twice, so that it takes what there is and then says that it has it.
+priv fn all_ask(mut h: Hosted, mut all: Vec<Hearer>, who: Vec<u64>, by: Identity, wall: u64) needs { std.test.Asserts } {
+    for _ in 0..2u64 { for k in who { assert asks_controller(mut h, mut all[k], by, wall) } }
+}
+
+/// What member `k` said last that it has.
+priv fn said_by_member(h: Hosted, k: u64) -> u64 { if h.find(numbered_key(k + 1).addr()) is .Some(i) { h.applicants[i].has ?? 0 } else { 0 } }
+
+/// Who of the first five has something to fetch. Whoever has the last revision gets the head that it knows.
+priv fn news_in(mut h: Hosted, by: Identity) -> Vec<u64> { [k for k in 0..5u64 if said_by_member(h, k) != h.revision && h.has_news_for(numbered_key(k + 1), said_by_member(h, k), by, OFFICE_DAY)] }
+
+/// The numbers of those that member `k` works with, counted from 0.
+priv fn mates_of(all: Vec<Hearer>, k: u64) -> Vec<u64> {
+    let c = in_force(all[k])
+    [i for i in 0..all.len() if i != k && c.members.any({ m => m.key == all[i].key })]
+}
+
+test "whoever was out and is in again trusts nobody from its old part before the controller has spoken" {
+    let by = vector_identity()
+    let (h, all) = staffed("", 4, by)?
+    // Number 3 is away, so it hears of none of this.
+    h.deauthorize(all[3].key.addr(), by, OFFICE_DAY)?
+    h.deauthorize(all[0].key.addr(), by, OFFICE_DAY)?
+    all_ask(mut h, mut all, [0, 1, 2], by, OFFICE_DAY)
+    h.set_name("the day after", by, OFFICE_DAY)?
+    h.authorize(all[3].key.addr(), 0, by, OFFICE_DAY)?
+    // Everybody else knows that number 0 is out, so that number has gone. The one of the old certificate of number 3 is still there.
+    assert h.void.len() == 1 && h.void[0].addr == all[3].key.addr() && mates_of(all, 3) == [0, 1, 2]
+    assert hears_others(h, mut all[3], by) && mates_of(all, 3).is_empty() && in_force(all[3]).members.len() == 1
+    all_ask(mut h, mut all, [3], by, OFFICE_DAY)
+    assert mates_of(all, 3) == [1, 2]
+    // Now it has said what it has, and nobody needs its old number any more either.
+    h.set_name("another day", by, OFFICE_DAY)?
+    assert h.void.is_empty()
+}
+
+test "whoever was forgotten while it was away trusts nobody from its old part once it is in again" {
+    let by = vector_identity()
+    let (h, all) = staffed("", 4, by)?
+    // The controller knows nothing of these two any more, and they know nothing of that.
+    for k in [2u64, 3] { h.remove_applicant(all[k].key.addr(), by, OFFICE_DAY)? }
+    all_ask(mut h, mut all, [0, 1], by, OFFICE_DAY)
+    h.set_name("the day after", by, OFFICE_DAY)?
+    // Nobody on the network needs to hear of their numbers, so the charter does not have them. The controller does.
+    let said = opened_by(h.signed, h.signed[HEAD_LEN..], by) ?? bare_config()
+    assert said.name == "the day after" && said.void.is_empty() && h.void.is_empty() && h.gone.len() == 2 && mates_of(all, 3) == [0, 1, 2]
+    // One of them asks and is let in, and no answer gets through to it. Then it hears from another member what there is.
+    let _ = h.admit(all[3].key, by, OFFICE_DAY)
+    h.authorize(all[3].key.addr(), 0, by, OFFICE_DAY)?
+    assert hears_others(h, mut all[3], by) && mates_of(all, 3).is_empty()
+    all_ask(mut h, mut all, [3, 0, 1], by, OFFICE_DAY)
+    assert mates_of(all, 3) == [0, 1]
+    h.set_name("another day", by, OFFICE_DAY)?
+    assert h.void.is_empty() && h.gone.len() == 1 && h.gone[0].addr == all[2].key.addr()
+    // That does not go on for ever. The first ones make way.
+    for i in 0..MAX_GONE { h.gone.push(Void { number: number_of(1000 + i), addr: numbered_key(1000 + i).addr(), revision: h.revision }) }
+    h.set_name("a year later", by, OFFICE_DAY)?
+    assert h.gone.len() == MAX_GONE && !h.gone.any({ v => v.addr == all[2].key.addr() })
+    h.remove_applicant(all[1].key.addr(), by, OFFICE_DAY)?
+    all_ask(mut h, mut all, [0, 3], by, OFFICE_DAY)
+    h.set_name("two years later", by, OFFICE_DAY)?
+    assert h.gone.len() == MAX_GONE && h.gone.any({ v => v.addr == all[1].key.addr() }) && h.void.is_empty()
+}
+
+test "a change is news for those whom it concerns, and the others go on with what they have" {
+    let by = vector_identity()
+    let (h, all) = staffed("accept from @laptops to @servers\ndrop", 5, by)?
+    for (k, group) in [(0u64, "laptops"), (1, "laptops"), (2, "servers"), (3, "guests")] { h.set_groups_of(all[k].key.addr(), [group.clone()], by, OFFICE_DAY)? }
+    all_ask(mut h, mut all, [0, 1, 2, 3, 4], by, OFFICE_DAY)
+    assert mates_of(all, 0) == [2] && mates_of(all, 1) == [2] && mates_of(all, 2) == [0, 1] && mates_of(all, 3).is_empty() && mates_of(all, 4).is_empty()
+    assert news_in(mut h, by).is_empty()
+    // A laptop is called something else: that is about itself and the server.
+    h.set_member(all[0].key.addr(), false, "other", by, OFFICE_DAY)?
+    assert news_in(mut h, by) == [0, 2]
+    all_ask(mut h, mut all, [0, 2], by, OFFICE_DAY)
+    // It is out. The other laptop never knew that it was there. The one who is out may ask as well, and hears that.
+    h.deauthorize(all[0].key.addr(), by, OFFICE_DAY)?
+    assert h.newest_for(h.applicants[2]) == h.revision && h.newest_for(h.applicants[1]) < h.revision && news_in(mut h, by) == [0, 2]
+    all_ask(mut h, mut all, [0, 2], by, OFFICE_DAY)
+    assert mates_of(all, 2) == [1] && news_in(mut h, by) == [0]
+    // A guest becomes a laptop. The server gets it, and the guest gets the server.
+    h.set_groups_of(all[3].key.addr(), ["laptops"], by, OFFICE_DAY)?
+    assert news_in(mut h, by) == [0, 2, 3]
+    all_ask(mut h, mut all, [2, 3], by, OFFICE_DAY)
+    // What the settings say is for everybody, also if nobody sees anybody else for it.
+    h.set_name("another day", by, OFFICE_DAY)?
+    assert news_in(mut h, by) == [0, 1, 2, 3, 4]
+}
+
+test "numbers of old certificates reach those whom somebody sees who may still need them, once an hour" {
+    let by = vector_identity()
+    let (h, all) = staffed("accept from @laptops to @servers\ndrop", 6, by)?
+    for (k, group) in [(0u64, "laptops"), (1, "servers"), (2, "laptops"), (3, "laptops"), (4, "guests")] { h.set_groups_of(all[k].key.addr(), [group.clone()], by, OFFICE_DAY)? }
+    all_ask(mut h, mut all, [0, 1, 2, 3, 4, 5], by, OFFICE_DAY)
+    let late = OFFICE_DAY + 60 * SECOND
+    h.deauthorize(all[0].key.addr(), by, late)?
+    // The server is away. So the other laptops carry the number, whom this does not concern: each from a moment of its own on, within the hour.
+    let next: Vec<u64> = []
+    for k in 0..6u64 { next.push(late + SPREAD_EVERY - (late + std.bytes.load_u64_be(all[k].key.addr().b, 0) % SPREAD_EVERY) % SPREAD_EVERY) }
+    for k in [2u64, 3] {
+        let have = said_by_member(h, k)
+        assert !h.has_news_for(all[k].key, have, by, late) && !h.has_news_for(all[k].key, have, by, next[k] - 1) && h.has_news_for(all[k].key, have, by, next[k])
+    }
+    // Whoever the server does not see could not tell it anything.
+    for k in [4u64, 5] { assert !h.has_news_for(all[k].key, said_by_member(h, k), by, late + 3 * SPREAD_EVERY) }
+    // One that has just got the list gets the next change with the next turn, and not before.
+    all_ask(mut h, mut all, [2], by, next[2])
+    h.deauthorize(all[3].key.addr(), by, next[2] + SECOND)?
+    let have = said_by_member(h, 2)
+    assert !h.has_news_for(all[2].key, have, by, next[2] + 2 * SECOND) && !h.has_news_for(all[2].key, have, by, next[2] + SPREAD_EVERY - 1) && h.has_news_for(all[2].key, have, by, next[2] + SPREAD_EVERY)
+    // Once the server knows as well there is nobody to tell.
+    all_ask(mut h, mut all, [1], by, next[2] + SPREAD_EVERY)
+    assert !h.has_news_for(all[2].key, have, by, next[2] + 2 * SPREAD_EVERY)
+}
+
+test "a list of numbers that gets too long makes way, and then no part from before counts" {
+    let by = vector_identity()
+    let (h, all) = staffed("", 3, by)?
+    let first = h.revision
+    // As if there had been many in the meantime, two in each revision, while number 2 was away.
+    for i in 0..MAX_VOID { h.void.push(Void { number: number_of(1000 + i), addr: all[2].key.addr(), revision: first + 1 + i / 2 }) }
+    h.revision = first + MAX_VOID / 2
+    h.set_name("full", by, OFFICE_DAY)?
+    assert h.void.len() == MAX_VOID && h.oldest < first && h.signed.len() > HEAD_LEN + 16 * MAX_VOID
+    let before = all[2].clone()
+    assert hears_others(h, mut all[2], by) && mates_of(all, 2) == [0, 1]
+    // One more, and half of them go.
+    all_ask(mut h, mut all, [0, 1], by, OFFICE_DAY)
+    h.deauthorize(all[0].key.addr(), by, OFFICE_DAY)?
+    assert h.void.len() == MAX_VOID / 2 - 1 && h.void.all({ v => v.revision > h.oldest }) && h.oldest > first
+    // So everybody needs a part anew, and whoever cannot get it works with nobody.
+    assert h.has_news_for(all[1].key, said_by_member(h, 1), by, OFFICE_DAY)
+    all[2] = move before
+    assert hears_others(h, mut all[2], by) && mates_of(all, 2).is_empty()
+    all_ask(mut h, mut all, [1, 2], by, OFFICE_DAY)
+    assert mates_of(all, 2) == [1] && mates_of(all, 1) == [2]
+}

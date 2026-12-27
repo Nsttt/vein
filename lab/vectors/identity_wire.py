@@ -143,6 +143,40 @@ class Network:
     def config(self, revision, date, charter, certificates):
         return self.head(revision, date, charter, certificates) + pieces(charter, certificates)
 
+    def hidden(self, revision, date, charter, certificates, sees):
+        """The whole list, the part of each member by address, and what everybody may have, for a network that hides its members.
+        `sees` has the addresses that each one sees, with its own if it sees others like itself."""
+        certificates = {c[14:24]: c for c in certificates}
+        salts = {a: hashlib.sha256(b"salt" + a).digest()[:16] for a in [bytes(10), *certificates]}
+
+        def listed(addresses):
+            return blake(*[blake(certificates[a]) for a in sorted(addresses)])
+
+        def leaf(kind, addr, own, addresses):
+            return blake(b"\0", bytes([kind]), addr, salts[addr], own, listed(addresses))
+
+        kinds = {a: 2 if a in sees[a] else 3 for a in certificates}
+        leaves = {a: leaf(kinds[a], a, blake(certificates[a]), sees[a]) for a in certificates}
+        leaves[bytes(10)] = leaf(1, bytes(10), bytes(32), certificates)
+        level, levels = sorted(leaves.values()), []
+        while len(level) > 1:
+            levels.append(level)
+            level = [blake(b"\1", *level[i:i + 2]) if i + 1 < len(level) else level[i] for i in range(0, len(level), 2)]
+        body = self.start + struct.pack(">QQI", revision, date, 0) + blake(charter) + level[0]
+        head = body + ed_sign(self.by.seed, b"vein head v5" + body)
+
+        def proof(kind, addr):
+            at, steps, sides = levels[0].index(leaves[addr]), [], 0
+            for row in levels:
+                if at ^ 1 < len(row):
+                    sides |= (at & 1) << len(steps)
+                    steps.append(row[at ^ 1])
+                at //= 2
+            return bytes([kind]) + addr + salts[addr] + struct.pack(">BI", len(steps), sides) + b"".join(steps)
+
+        parts = {a: head + pieces(charter, [certificates[b] for b in {a, *sees[a]}]) + proof(kinds[a], a) for a in certificates}
+        return head + pieces(charter, certificates.values()) + proof(1, bytes(10)), parts, head + pieces(charter, []) + b"\0"
+
 
 def pieces(charter, certificates, gone=()):
     entries = [(c[14:24], struct.pack(">H", len(c)) + c) for c in certificates] + [(a, bytes(2) + a) for a in gone]
@@ -234,7 +268,17 @@ def main():
     grouped = three.config(9, date, three.charter(date, *settings[:3], groups, *settings[3:-1], field(0x8007, rule3(1, tcp, field(8, b"\x01\x2c"), field(9, b"\x00\x00")))),
                            [boss, three.certificate(date, peer.addr, *member(peer, "caf\u00e9", 0x0A0700FE, True, field(0x8006, struct.pack(">HH", 1, 300))))])
 
-    knows = known([0x8004, 0x8005, 0x8006, 0x8007, 0x800C], [0x8002, 0x8003, 0x8004, 0x8005, 0x8006, 0x8007, 0x8008], range(1, 10), [0, 1])
+    # The same network, hiding its members, with a third one. The controller sees both others and may take over from itself, and those two see only the controller.
+    third = Node(bytes(3 * i & 255 for i in range(96)))
+    secret = three.charter(date, *settings, field(0x800D, b""), field(0x800E, bytes([1] * 16) + bytes([2] * 16)), field(0x800F, struct.pack(">Q", 8)))
+    boss_too = three.certificate(date, heart.addr, *member(heart, "controller", 0x0A070001), field(0x8009, bytes([3] * 16)))
+    boss_too = boss_too.replace(field(1, b"controller"), field(1, b"controller") + field(10, b""))
+    hidden = [boss_too] + [three.certificate(date, who.addr, *member(who, called, v4), field(0x8009, bytes([number] * 16)))
+                           for who, called, v4, number in [(peer, "caf\u00e9", 0x0A0700FE, 4), (third, "phone", 0x0A070003, 5)]]
+    hidden_all, hidden_parts, hidden_news = three.hidden(9, date, secret, hidden, {heart.addr: [peer.addr, third.addr], peer.addr: [heart.addr], third.addr: [heart.addr]})
+
+    knows = known([0x8004, 0x8005, 0x8006, 0x8007, 0x800C, 0x800D, 0x800E, 0x800F], [0x8002, 0x8003, 0x8004, 0x8005, 0x8006, 0x8007, 0x8008, 0x8009], range(1, 10),
+                  [0, 1])
     # The second key exchange, with bytes in place of real public keys and ciphertexts: here only what is done with them counts.
     offer, answer = bytes(i % 251 for i in range(1184 + 1088)), bytes(i % 241 for i in range(2 * 1088))
     seal = blake(b"vein exchange v2", b"\x01", txid, bytes(range(96)), heart.keys, peer.keys, blake(offer, answer))
@@ -285,6 +329,8 @@ def main():
         ("SKIPPABLE", skippable), ("NEW_CHARTER", new_charter), ("NEW_MEMBER", new_member), ("OTHER_KEYS", other_keys), ("ASKING", asking), ("LIMITED", limited),
         ("NEW_RULE", new_rule), ("NEW_ACTION", new_action), ("GROUPED", grouped),
         ("KEYED", keyed), ("HANDOVER", handover), ("VESSEL", vessel), ("UNTIL", until),
+        ("THIRD_ADDR", third.addr), ("HIDDEN_ALL", hidden_all), ("HIDDEN_PART", hidden_parts[peer.addr]), ("HIDDEN_CONTROLLER", hidden_parts[heart.addr]),
+        ("HIDDEN_NEWS", hidden_news),
     ]
     print("/// Generated by lab/vectors/identity_wire.py with hashlib and OpenSSL. Do not edit.")
     print("namespace vein\n")

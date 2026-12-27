@@ -392,7 +392,7 @@ test "no request makes a node trap, and whatever it took, it starts again with t
         let ticket = std.text.join(["0" for _k in 0..vein.TICKET_DIGITS], "")
         let heir = key_line([7; 32])
         let list = list_of("9.0.0", "2027-01-10T08:00:00Z")
-        let paths = [net.clone(), net.clone(), net.clone(), "$net/ticket", "$net/ticket", "$net/ticket/0123456789", "$net/test", "$net/handover", "/controller/handover", "/controller/handover/$id", "$net/rival", "$net/rival", "/controller/copy", "/controller/copy/now", "/controller/copy/piece/0", "/controller/restore/piece", "/controller/restore", "/newer", "/controller/network", member.clone(), member.clone(), "$net/member", "$net/change", "$net/subnet", "/network/$id", "/network/$id", "/network", "/status", "/peer", "/artery/${who[2]}",
+        let paths = [net.clone(), net.clone(), net.clone(), "$net/ticket", "$net/ticket", "$net/ticket/0123456789", "$net/test", "$net/handover", "/controller/handover", "/controller/handover/$id", "$net/rival", "$net/rival", "/controller/copy", "/controller/copy/now", "/controller/copy/piece/0", "/controller/restore/piece", "/controller/restore", "/newer", "/controller/network", member.clone(), member.clone(), "$member/sees", "$net/member", "$net/change", "$net/subnet", "/network/$id", "/network/$id", "/network", "/status", "/peer", "/artery/${who[2]}",
             "/artery", "/machine/pc", "/wake", "/blocked", "/blocked/192.0.2.0%2F24", "/blocked/192.0.2.7", "/controller", "/controller/change", "/network/$id", "/peer/${who[1]}"]
         let took: u64 = 0
         let now = NOW
@@ -419,11 +419,11 @@ test "no request makes a node trap, and whatever it took, it starts again with t
                     ("routes", if r.below(3) == 0 { odd_list(["x"], 2, mut r) } else { "[{\"target\":${odd_text(["192.168.5.0/24", "0.0.0.0/0", "::/0", "fd00::/8"], mut r)},\"via\":${odd_text(["10.77.0.2", "fe80::1"], mut r)}}]" }),
                     ("dns", if r.below(4) == 0 { "null" } else { "{\"domain\":${odd_text(["lab.example", "home.internal"], mut r)},\"servers\":${odd_list(["10.77.0.1", "::1"], 6, mut r)}}" }),
                     ("enableBroadcast", odd_bool(mut r)), ("description", odd_text(["a note"], mut r)), ("mtu", odd_number(mut r)), ("plan", odd_text(["1-00"], mut r)), ("strangerHours", odd_number(mut r)), ("limitHours", odd_number(mut r)),
-                    ("approvalInRush", odd_bool(mut r)), ("approvalSince", odd_number(mut r)), ("leaveBehind", odd_bool(mut r)), ("askLinks", odd_bool(mut r)),
+                    ("approvalInRush", odd_bool(mut r)), ("approvalSince", odd_number(mut r)), ("leaveBehind", odd_bool(mut r)), ("askLinks", odd_bool(mut r)), ("hides", odd_bool(mut r)),
                 ], mut r)
             } else if path == member {
                 object_of([("name", odd_text(["bob"], mut r)), ("authorized", odd_bool(mut r)), ("activeBridge", odd_bool(mut r)), ("ipAssignments", odd_list(["10.77.0.7", "10.77.0.255", "10.78.0.1"], 3, mut r)),
-                    ("description", odd_text(["a note"], mut r)), ("ignored", odd_bool(mut r)), ("leaveBehind", odd_bool(mut r)),
+                    ("description", odd_text(["a note"], mut r)), ("ignored", odd_bool(mut r)), ("leaveBehind", odd_bool(mut r)), ("whole", odd_bool(mut r)),
                     ("groups", odd_list(["laptops", "servers", "phones"], 4, mut r)), ("owner", odd_text(["ann"], mut r)), ("until", if r.below(2) == 0 { "1800100000000" } else { odd_number(mut r) })], mut r)
             } else if path.starts_with("/network") {
                 object_of([("allowManaged", odd_bool(mut r)), ("allowGlobal", odd_bool(mut r)), ("allowDNS", odd_bool(mut r)), ("allowDefault", odd_bool(mut r)), ("preferForGames", odd_bool(mut r)), ("allowWake", odd_bool(mut r)),
@@ -497,6 +497,13 @@ test "whatever a controller signs, a member shows it, takes the network over wit
                 broadcast: r.below(2) == 0, ask_links: r.below(2) == 0, limit: [0u32, 0, 1, vein.MAX_LIMIT][r.below(4)], heir: .Some(vein.Heir { number, key: vein.hand_public(OWNER) }),
             }
             for m in 2..6u8 { c.members.push(vein.Member { key: identity(m).public, v4: 0x0a4d_0000 + m.to_u32(), bridge: r.below(3) == 0, name: one_of(["", "a", "\u{0}b"], mut r), until: if m == 2 && r.below(4) != 0 { 0 } else { far[r.below(9)] } }) }
+            // Half of the networks hide their members. Whoever has the key can write any number and revision into that, as long as it is sound.
+            if r.below(2) == 0 {
+                c.hides = true
+                c.oldest = r.below(2) * (c.revision / 2)
+                for m in 0..4u64 { c.members[m].number = .Some([(m + 1).to_u8(); 16]); c.members[m].whole = m == 0 || r.below(2) == 0 }
+                for x in 0..r.below(3) { c.void.push([(9 + x).to_u8(); 16]) }
+            }
             let signed = c.sign(by)
             let b = Bench { n: node(2), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
             let _ = b.n.join(net)
@@ -505,10 +512,10 @@ test "whatever a controller signs, a member shows it, takes the network over wit
             b.d.links.push(Link { net, name: "vein0", problem: "" })
             let now = NOW
             for step in 0..6u64 {
-                for line in ["GET /status", "GET /network", "GET /network/$net", "GET /peer", "GET /controller", "GET /controller/network", "GET /controller/network/$net", "GET /controller/network/$net/member", "GET /controller/change"] {
+                for line in ["GET /status", "GET /network", "GET /network/$net", "GET /peer", "GET /controller", "GET /controller/network", "GET /controller/network/$net", "GET /controller/network/$net/member", "GET /controller/network/$net/member/${identity(3).public.addr()}/sees", "GET /controller/change"] {
                     let words = line.split(" ")
                     let s = serve_request(words[0], words[1], "", .Full, mut b.d, mut b.n, now, mut b.out).status
-                    assert s == 200 || s == 404
+                    assert s == 200 || s == 404 || (s == 409 && line.ends_with("/sees"))
                 }
                 now = vein.Now { mono: now.mono + 200 * vein.SECOND, wall: now.wall + [200u64, 4000, 1_000_000][r.below(3)] * vein.SECOND }
                 b.n.tick(now, mut b.out)
