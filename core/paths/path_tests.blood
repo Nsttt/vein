@@ -124,6 +124,18 @@ test "whoever leaves is called again only if that is wanted" {
     }
 }
 
+test "who shares no network with us any more owes nothing for the path that is gone, and a heart still owes its answer" {
+    let p = settled()
+    p.note_sent(T)
+    p.begin_doubt(T + vein.SECOND)
+    p.leave(true)
+    assert p.sent == 0 && p.doubt == 0
+    let heart = Path.new()
+    heart.note_sent(T)
+    heart.leave(true)
+    assert heart.sent == T
+}
+
 test "of the last PROBEs those without an answer are counted, and another path begins anew" {
     let p = settled()
     for (txid, comes) in [(1u64, true), (2, false), (3, true), (4, false)] {
