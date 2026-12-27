@@ -3,14 +3,14 @@ namespace veind
 test "check_words knows every command, its length and its choices" {
     for good in ["up", "id", "status", "info", "peers", "path bob", "listpeers", "networks", "listnetworks", "arteries", "listmoons", "orbit I", "deorbit I", "join N", "leave N",
         "set N allowDefault=1", "set N allowDNS=false", "set N preferForGames=1", "get N preferForGames", "set N allowWake=1", "get N allowWake", "wake M", "wake M via B", "wake save N M", "wake save N M via B", "wake list", "wake forget N", "take-back", "start-with F", "get N allowManaged", "graft I", "graft I S", "sever I", "artery init", "artery init a:1 b:2",
-        "artery sign artery.json", "watch", "health", "app allow", "app allow ann", "app forbid ann", "app list", "net broadcast N on", "net broadcast N off", "net links N", "net links N on", "net links N off", "net strangers N", "net strangers N 30d", "net strangers N 12h", "net strangers N forever", "net rush N", "net rush N on", "net rush N off", "net rush N over", "net new N S", "net new N S open", "net list", "net invite N", "net members N", "net allow N M", "net allow N M I", "net expect N M", "net expect N M X", "net ignore N M", "net about N T", "net deny N M",
+        "artery sign artery.json", "watch", "health", "app allow", "app allow ann", "app forbid ann", "app list", "net broadcast N on", "net broadcast N off", "net links N", "net links N on", "net links N off", "net strangers N", "net strangers N 30d", "net strangers N 12h", "net strangers N forever", "net rush N", "net rush N on", "net rush N off", "net rush N over", "net new N S", "net new N S open", "net new N S closed", "net new N S open closed", "net new N S closed open", "net list", "net invite N", "net members N", "net allow N M", "net allow N M I", "net expect N M", "net expect N M X", "net ignore N M", "net about N T", "net deny N M",
         "net name N M X", "net bridge N M on", "net bridge N M off", "net subnet N S", "net subnet N S P", "net rules N", "net rules N FILE", "net route N add T", "net route N add T via I",
         "net route N del T", "net dns N D", "net dns N D I", "net dns N D I I I I", "net dns N off", "service install", "service status",
         "console", "console user list", "console user add ann", "console user add ann viewer", "console user password ann", "console user remove ann"] {
         assert (try check_words(good.split(" "), false)).is_ok()
     }
     for bad in ["", "frob", "up now", "status x", "path", "path a b", "join", "join a b", "set N", "set N allowDefault", "set N allowDefault=2", "set N allowEverything=1", "set N allowDefault=1 x",
-        "get N", "get N name", "graft", "graft a b c", "sever", "artery", "artery frob", "artery sign", "artery sign a b", "net", "net frob", "net new N", "net new N S opne",
+        "get N", "get N name", "graft", "graft a b c", "sever", "artery", "artery frob", "artery sign", "artery sign a b", "net", "net frob", "net new N", "net new N S opne", "net new N S open open", "net new N S closed closed", "net new N S open drop", "net new N S open closed x",
         "net list x", "net members", "net allow N", "net deny N M x", "net expect N", "net expect N M X Y", "net ignore N", "net ignore N M X", "net about N", "net about N two words", "net name N M", "net bridge N M", "net bridge N M yes", "net subnet N", "net subnet N S P x", "net rules", "net rules N a b",
         "net route N add", "net route N", "net route N add T via", "net route N add T by I", "net route N del T via I", "net route N drop T", "net dns N",
         "net dns N D 1 2 3 4 5", "watch x", "health x", "wake", "wake M by B", "wake M via", "wake M via B x", "wake save N", "wake save N M x", "wake save N M via", "wake save N M by B", "wake save N M via B x", "wake list x", "wake forget", "start-with", "start-with F x", "app", "app frob", "app allow a b", "app forbid", "app list x", "net broadcast N", "net broadcast N yes", "net rush", "net rush N yes", "net rush N on x", "net broadcast N on x", "net links", "net links N yes", "net links N on x", "net strangers", "net strangers N 30", "net strangers N 0d", "net strangers N d", "net strangers N 5m", "net strangers N 4000d", "net strangers N 30d x", "service", "service frob", "service install x", "resolve x", "help", "ui",
@@ -20,6 +20,18 @@ test "check_words knows every command, its length and its choices" {
     assert (try check_words([], false)).is_err()
     for has in ["id", "status", "peers", "path bob", "networks", "arteries", "listpeers", "net list", "net members N", "net links N", "net subnet N S", "wake list"] { assert (try check_words(has.split(" "), true)).is_ok() }
     for lacks in ["up", "join N", "net rules N", "service status", "get N allowDNS", "console", "watch", "health", "app list", "console user list", "wake M", "wake save N M"] { assert (try check_words(lacks.split(" "), true)).is_err() }
+}
+
+test "a new network is private and lets everything through, unless the command says otherwise" {
+    let empty = HostBody { name: .None, private: .None, subnet: .None, rules: .None, routes: .None, dns: .None, enable_broadcast: .None }
+    // Somebody may well call a network open or closed.
+    for (line, private, closed) in [("net new open 10.1.0.0/24", true, false), ("net new closed 10.1.0.0/24 open", false, false), ("net new lab 10.1.0.0/24 closed", true, true),
+        ("net new lab 10.1.0.0/24 open closed", false, true), ("net new lab 10.1.0.0/24 closed open", false, true)] {
+        let words = line.split(" ")
+        let b = new_network(words, empty)
+        assert (b.name ?? "") == words[2] && (b.subnet ?? "") == words[3] && b.private == .Some(private)
+        assert std.text.join(b.rules ?? [], "|") == if closed { "drop" } else { "" }
+    }
 }
 
 test "days and hours read back as they are shown" {

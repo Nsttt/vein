@@ -103,7 +103,8 @@ drop tcp dport 23
 ```
 
 The first rule that fits decides, and what fits none passes. End the list with a bare `drop`, and it is the other way round: only what a rule allows
-passes. Answers find their way back by themselves, over TCP and UDP and for pings, and so do large packets in pieces. Machines still find each other:
+passes. Such a network is **closed**, and `vein net new NAME SUBNET closed` makes one that is so from the start. Answers find their way back by themselves, over TCP
+and UDP and for pings, and so do large packets in pieces. Machines still find each other:
 
 ```
 accept tcp from @laptops to @servers dport 443

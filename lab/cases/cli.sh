@@ -89,6 +89,9 @@ expect "a name with control characters" 1 "no control characters" ctl net new "$
 expect "a name nobody can see" 1 "something that can be seen" ctl net new "$(printf '\302\240 ')" 10.1.0.0/24
 NET=$(vein_in ctl net new lab 10.77.0.0/24); NET2=$(vein_in ctl net new open 10.78.0.0/24 open)
 expect "net list" 0 "10.77.0.0/24" ctl net list
+vein_in ctl net new shut 10.83.0.0/24 closed >/dev/null
+expect "a closed network starts with the rule that closes it" 0 "drop" ctl net rules shut
+check "and is private all the same" same "$(vein_in ctl net list | grep shut | grep -c 'by approval')" 1
 expect "net rules of an unknown network" 1 "does not host" ctl net rules nope
 expect "allow for a stranger" 1 "it has to ask to join first" ctl net allow lab "$(address_of heart)"
 expect "allow for nonsense" 1 "is not a node address" ctl net allow lab bob
