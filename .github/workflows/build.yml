@@ -244,9 +244,15 @@ jobs:
         with: { persist-credentials: false }
       - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood" && echo "$RUNNER_TEMP/blood" >>"$GITHUB_PATH"
       - run: blood pkg fetch
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: corepack enable
+      - run: cd app/phone && pnpm install --frozen-lockfile --ignore-scripts && pnpm check && pnpm test
+        env: { COREPACK_ENABLE_DOWNLOAD_PROMPT: 0 }
       - run: app/android/test/library.sh
       # The machine has the tools of Android. This gets the ones that are missing, and nothing if none is.
-      - run: yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.14206865' >/dev/null || true
+      - run: yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.14206865' 'cmake;3.30.5' >/dev/null || true
       # Signed with a key that is gone after this job, so this is a test and no release.
       - run: ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865 app/android/build.sh out/android/vein.apk
+        env: { COREPACK_ENABLE_DOWNLOAD_PROMPT: 0 }
       - run: app/android/test/sign.sh out/android/vein.apk

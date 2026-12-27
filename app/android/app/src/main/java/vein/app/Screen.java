@@ -2,15 +2,19 @@
 // comes from app/phone, where each has the name that is given here.
 package vein.app;
 
+import android.content.res.Configuration;
+import android.graphics.drawable.ColorDrawable;
 import android.net.VpnService;
 import android.os.Bundle;
 import android.view.View;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.facebook.react.ReactActivity;
 import com.facebook.react.ReactActivityDelegate;
 import com.facebook.react.defaults.DefaultReactActivityDelegate;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
 
 abstract class Screen extends ReactActivity {
     /** Its name in app/phone/index.js. React Native asks for it before this class has any fields. */
@@ -37,6 +41,16 @@ abstract class Screen extends ReactActivity {
             v.setPadding(in.left, in.top, in.right, in.bottom);
             return WindowInsetsCompat.CONSUMED;
         });
+    }
+
+    /** Turned, resized, or dark now. The screen stays as it is, with all that somebody has typed, and only what is around it has to follow. */
+    @Override public void onConfigurationChanged(Configuration now) {
+        super.onConfigurationChanged(now);
+        getWindow().setBackgroundDrawable(new ColorDrawable(getColor(R.color.sheet)));
+        WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        boolean light = getResources().getBoolean(R.bool.light);
+        bars.setAppearanceLightStatusBars(light);
+        bars.setAppearanceLightNavigationBars(light);
     }
 
     @Override protected void onStart() {
