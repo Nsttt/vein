@@ -16,8 +16,13 @@ const work = mkdtempSync(join(tmpdir(), "vein-console-"));
 const children = [];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// The system may give the same port again once it is free, so whoever asks twice before using the first could get one port for two programs.
+const handedOut = new Set();
 const freePort = () => new Promise((good, bad) => {
-  const s = createServer().once("error", bad).listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => good(port)); });
+  const s = createServer().once("error", bad).listen(0, "127.0.0.1", () => {
+    const { port } = s.address();
+    s.close(() => { if (handedOut.has(port)) return freePort().then(good, bad); handedOut.add(port); good(port); });
+  });
 });
 
 async function until(what, f, ms = 8000) {
