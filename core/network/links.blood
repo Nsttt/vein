@@ -63,35 +63,6 @@ pub struct Links {
     pub unnamed: u64
 }
 
-// ---- What a direct path loses ----
-
-/// The answers to the last 64 PROBEs on the path in use to a peer.
-@derive(Copy)
-struct Tally {
-    at: Option<Endpoint> = .None
-    /// One bit for each, the latest lowest. 1: it had no answer.
-    priv lost: u64 = 0
-    priv count: u64 = 0
-    /// The one that we wait for, or 0.
-    priv open: u64 = 0
-}
-
-fn Tally.settle(mut t: Tally, lost: bool) {
-    t.lost = (t.lost << 1) | if lost { 1 } else { 0 }
-    t.count = std.num.min(t.count + 1, 64)
-    t.open = 0
-}
-
-/// Counts the PROBE with number `txid` to `to`, which is the path in use. Only the one that comes every 5 s is worth counting: those that
-/// follow when it has no answer are sent because something is wrong, and would make a short trouble look like a bad path.
-fn Tally.ask(mut t: Tally, to: Endpoint, txid: u64) {
-    if t.at != .Some(to) { t = Tally { at: .Some(to) } }
-    if t.open != 0 { t.settle(true) }
-    t.open = txid
-}
-
-fn Tally.answer(mut t: Tally, txid: u64) { if t.open == txid && txid != 0 { t.settle(false) } }
-
 // ---- On the wire ----
 
 priv fn code_of(why: Obstacle) -> u8 {
@@ -186,12 +157,12 @@ priv fn link_to(n: Node, i: u32, peer: Addr, now: Now) -> Link {
     let p = n.peers[i.to_u64()]
     let l = Link { peer, why: obstacle(n, i, now) }
     if !l.is_up() { return l }
-    let rtt = if l.why == .Nothing { p.rtt } else { p.far_rtt }
+    let rtt = if l.why == .Nothing { p.path.rtt } else { p.path.far_rtt }
     // One that is too short to measure is still known.
     if rtt != 0 { l.tenths = std.num.clamp(rtt / (MILLI / 10), 1, 0xffff).to_u16() }
-    if l.why == .Nothing && p.tally.at == p.direct {
-        l.asked = p.tally.count.to_u8()
-        l.lost = p.tally.lost.popcount().to_u8()
+    if l.why == .Nothing && p.path.tally.at == p.path.direct {
+        l.asked = p.path.tally.count.to_u8()
+        l.lost = p.path.tally.lost.popcount().to_u8()
     }
     l
 }

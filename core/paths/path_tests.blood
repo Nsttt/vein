@@ -1,0 +1,155 @@
+/// What tests pretend about a path, since only this name space may change it, and what a path does by itself.
+namespace vein.paths
+
+/// We do not look for a direct path now.
+fn Path.stop_punching(mut p: Path) { p.punch_until = 0 }
+
+/// The path in use has just answered.
+fn Path.answered(mut p: Path, t: u64) { p.direct_ack = t }
+
+priv const T: u64 = 1000 * vein.SECOND
+priv const RTT: u64 = 100 * vein.MILLI
+
+priv fn place(k: u8) -> vein.Endpoint { vein.Endpoint.v4(192, 0, 2, k, 9) }
+
+/// A path to place 1 that works.
+priv fn settled() -> Path {
+    let p = Path.new()
+    assert p.move_to(place(1), T, RTT, false, T)
+    p
+}
+
+test "an answer on the path in use is no move, and the path before stays as the second one" {
+    let p = settled()
+    assert !p.move_to(place(1), T + vein.SECOND, 2 * RTT, true, T + vein.SECOND) && p.moved_at == T && p.rtt == 2 * RTT && p.spare.at is .None
+    let t = T + 2 * vein.SECOND
+    assert p.move_to(place(2), t, RTT, true, t) && p.direct == .Some(place(2)) && p.moved_at == t
+    assert p.spare.at == .Some(place(1)) && p.spare.ack == T + vein.SECOND && p.spare.rtt == 2 * RTT && !p.spare.died && p.spare.is_fresh(t)
+    // Back again, in doubt this time. What it leaves has died, and nobody may go there without asking.
+    p.begin_doubt(t + vein.SECOND)
+    assert p.move_to(place(1), t + vein.SECOND, RTT, true, t + vein.SECOND)
+    assert p.spare.at == .Some(place(2)) && p.spare.died && !p.spare.is_fresh(t + vein.SECOND) && p.doubt == 0 && p.direct_late == 0
+}
+
+test "a path that answered a while ago is asked at once, and a new one after five seconds" {
+    let p = Path.new()
+    let _ = p.move_to(place(1), T, RTT, false, T)
+    assert p.next_probe == T + vein.DIRECT_PROBE
+    let _ = p.move_to(place(2), T - vein.SECOND, RTT, true, T)
+    assert p.next_probe == T
+}
+
+test "a path that owes an answer is dead after two seconds and two round trips, and one that says nothing after its time" {
+    let p = settled()
+    let ttl = 15 * vein.SECOND
+    assert p.is_alive(ttl, T + ttl - 1) && !p.is_alive(ttl, T + ttl)
+    p.owe(T + vein.SECOND)
+    // The first question counts, not the last.
+    p.owe(T + 2 * vein.SECOND)
+    let end = T + vein.SECOND + PATH_DEAD + 2 * RTT
+    assert p.is_alive(ttl, end - 1) && !p.is_alive(ttl, end)
+    p.lose()
+    assert !p.is_alive(ttl, T) && p.direct_late == 0 && p.last_direct == .Some(place(1))
+}
+
+test "a doubt counts after a round trip, and then frames take the second path if that has answered since" {
+    let p = settled()
+    p.keep_spare(place(2), T)
+    p.begin_doubt(T + vein.SECOND)
+    p.begin_doubt(T + 2 * vein.SECOND)
+    let ripe = T + vein.SECOND + vein.PATH_QUIET + RTT
+    assert !p.is_doubted(ripe - 1) && p.is_doubted(ripe) && !p.is_turning(ripe)
+    p.hear_spare(RTT, false, vein.SECOND, ripe)
+    assert p.is_turning(ripe)
+    p.settle()
+    assert !p.is_doubted(ripe) && !p.is_turning(ripe)
+    // Its frames come through the heart, which therefore works. There is nothing to wait for.
+    p.doubt_at_once(ripe)
+    assert p.is_doubted(ripe)
+}
+
+test "the second path wins once in a while, and not with many answers at one moment, nor when we left it for the peer's sake" {
+    let p = settled()
+    let gap = 14 * vein.SECOND
+    p.keep_spare(place(2), T)
+    for k in 0..3u64 { for _ in 0..5u64 { p.hear_spare(RTT, true, gap, T + k * gap) } }
+    assert p.spare.wins == 3
+    p.hear_spare(RTT, false, gap, T + 3 * gap)
+    assert p.spare.wins == 0
+    p.hear_spare(RTT, true, gap, T + 4 * gap)
+    // A question that is asked while the one before has no answer.
+    p.ask_spare(T + 5 * gap)
+    assert p.spare.wins == 1 && p.spare.missed == 1
+    p.ask_spare(T + 5 * gap + vein.SECOND)
+    assert p.spare.wins == 0 && p.spare.missed == 2
+    p.shun_spare()
+    for k in 6..12u64 { p.hear_spare(RTT, true, gap, T + k * gap) }
+    assert p.spare.wins == 0
+}
+
+test "a peer that is met on the path does not talk any more after two answers without a frame" {
+    let p = settled()
+    p.note_sent(T + 1)
+    p.note_sent(T + 2)
+    assert p.sent == T + 1
+    // It may have been on its way when we moved.
+    p.meet(T + RTT)
+    assert p.sent == 0 && p.on_it && !p.together
+    p.meet(T + RTT + vein.PATH_QUIET)
+    assert p.together
+    for left in [1u8, 0, 0] { p.note_answer(); assert p.talk == left }
+    p.note_talk()
+    assert p.talk == 2
+}
+
+test "places are kept once, up to sixteen, and those inside of our networks beside them" {
+    let p = Path.new()
+    for _ in 0..2u64 { for k in 1..=20u8 { p.add_place(place(k)) } }
+    p.pass_over(place(77))
+    assert p.candidates.len() == 16
+    let (places, inside) = p.take_places()
+    assert places.len() == 16 && places[0] == place(1) && inside == [place(77)] && p.candidates.is_empty() && p.passed_over.is_empty()
+}
+
+test "whoever leaves is called again only if that is wanted" {
+    for again in [true, false] {
+        let p = settled()
+        p.keep_spare(place(2), T)
+        p.add_place(place(3))
+        p.leave(again)
+        assert p.direct is .None && p.spare.at is .None && p.candidates.is_empty() && (p.last_direct is .Some(_)) == again
+    }
+}
+
+test "of the last PROBEs those without an answer are counted, and another path begins anew" {
+    let p = settled()
+    for (txid, comes) in [(1u64, true), (2, false), (3, true), (4, false)] {
+        p.count_probe(place(1), txid)
+        // An answer to another one, or a second answer, says nothing.
+        p.count_answer(99)
+        if comes { p.count_answer(txid); p.count_answer(txid) }
+    }
+    // The last one may still be on its way.
+    assert p.tally.count == 3 && p.tally.lost == 2
+    p.count_probe(place(1), 5)
+    assert p.tally.count == 4 && p.tally.lost == 5
+    p.count_probe(place(2), 6)
+    assert p.tally.count == 0 && p.tally.at == .Some(place(2))
+    // No PROBE has the number 0.
+    p.count_answer(6)
+    p.count_answer(0)
+    assert p.tally.count == 1 && p.tally.lost == 0
+}
+
+test "the trace knows what was named last, and when the time before that was" {
+    let r = Trace.new()
+    r.name([place(1)], T)
+    r.name([place(2)], T + 5)
+    assert r.named == [place(2)] && r.named_before == T && r.named_at == T + 5
+    // How long a heart sees us in one place.
+    r.see(true, T)
+    r.see(false, T + 7)
+    assert r.seen_from == T && r.seen_till == T + 7
+    r.see(true, T + 9)
+    assert r.seen_from == T + 9
+}

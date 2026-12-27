@@ -23,7 +23,7 @@ pub struct Lane {
 }
 
 /// `e` without its lane.
-pub fn on_main(e: Endpoint) -> Endpoint { Endpoint { lane: 0, ..e } }
+fn on_main(e: Endpoint) -> Endpoint { Endpoint { lane: 0, ..e } }
 
 priv fn lane_of(n: Node, number: u8) -> Option<Lane> {
     if number == 0 { return .Some(n.main) }
@@ -54,7 +54,7 @@ pub fn Node.set_lanes(mut n: Node, main: Lane, move list: Vec<Lane>, now: Now, m
     for i in 0..n.peers.len() {
         if !n.peers[i].live { continue }
         if n.peers[i].post.home is .Some(e) && e.lane == 0 { n.peers[i].post.ask_soon() }
-        if n.peers[i].direct is .Some(e) && e.lane == 0 && !e.is_stream() && punches(n, i.to_u32()) && direct_alive(n, i.to_u32(), now.mono) { begin_doubt(mut n, i.to_u32(), now.mono) }
+        if n.peers[i].path.direct is .Some(e) && e.lane == 0 && !e.is_stream() && punches(n, i.to_u32()) && direct_alive(n, i.to_u32(), now.mono) { n.peers[i].path.begin_doubt(now.mono) }
     }
 }
 
@@ -66,19 +66,18 @@ priv fn drop_lanes(mut n: Node, now: Now, mut out: Outbox) {
     let t = now.mono
     for i in 0..n.peers.len() {
         if !n.peers[i].live { continue }
-        if n.peers[i].last_direct is .Some(e) && is_shut(n, e.lane) { n.peers[i].last_direct = .Some(on_main(e)) }
+        if n.peers[i].path.last_direct is .Some(e) && is_shut(n, e.lane) { n.peers[i].path.forget_lane() }
         if n.peers[i].post.trying is .Some(e) && is_shut(n, e.lane) { n.peers[i].post.knock_at(.None) }
-        if n.peers[i].spare.at is .Some(e) && is_shut(n, e.lane) { n.peers[i].spare = Spare {} }
-        if n.peers[i].direct is .Some(e) && is_shut(n, e.lane) {
-            if is_fresh(n.peers[i].spare, t) { take_spare(mut n, i.to_u32(), t, mut out) } else {
-                n.peers[i].direct = .None
-                settle_path(mut n, i.to_u32())
-                n.peers[i].offers = 0
+        if n.peers[i].path.spare.at is .Some(e) && is_shut(n, e.lane) { n.peers[i].path.drop_spare() }
+        if n.peers[i].path.direct is .Some(e) && is_shut(n, e.lane) {
+            if n.peers[i].path.spare.is_fresh(t) { take_spare(mut n, i.to_u32(), t, mut out) } else {
+                n.peers[i].path.lose()
+                n.peers[i].path.try_anew()
                 if n.peers[i].addr is .Some(a) { out.events.push(Event.PathRelayed(a)) }
             }
         }
         // The lane that the second path is on may be gone, or on the card of the first now.
-        if n.peers[i].spare.at is .Some(s) && (is_shut(n, s.lane) || (n.peers[i].direct is .Some(_) && !is_elsewhere(n, n.peers[i].direct, s))) { n.peers[i].spare = Spare {} }
+        if n.peers[i].path.spare.at is .Some(s) && (is_shut(n, s.lane) || (n.peers[i].path.direct is .Some(_) && !is_elsewhere(n, n.peers[i].path.direct, s))) { n.peers[i].path.drop_spare() }
         if n.peers[i].post.home is .Some(e) && is_shut(n, e.lane) {
             let w = n.peers[i].post.way_to(0)
             let way = n.peers[i].post.way_at(w, on_main(e))
@@ -98,7 +97,7 @@ priv fn tick_ways(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let .Some(home) = n.peers[at].post.home else { return }
     if n.lanes.is_empty() || n.is_heart || n.peers[at].post.fallen { return }
     let asked = n.peers[at].asked
-    let step = PATH_QUIET + n.peers[at].rtt
+    let step = PATH_QUIET + n.peers[at].path.rtt
     let late = asked != 0 && asked + step <= t
     let own = rank_of(n, home)
     let sent = false
@@ -169,7 +168,7 @@ priv fn move_home(mut n: Node, i: u32, way: vein.hearts.Way, now: Now, mut out: 
     let (.Some(old), .Some(to)) = (n.peers[at].post.home, way.at) else { return }
     let keep = !is_shut(n, old.lane)
     n.peers[at].post.change_way(way, to, keep, SPARE_TRIES, now.mono)
-    if way.rtt != 0 { n.peers[at].rtt = way.rtt }
+    if way.rtt != 0 { n.peers[at].path.measure(way.rtt) }
     n.peers[at].asked = 0
     // It answers at the place from which it last heard something other than a PROBE, if that was IPv6 and this is IPv4.
     if usable(n, n.peers[at].current, now.mono) { let _ = send_on(mut n, i, Route.Direct(to), "", now.mono, mut out) }
@@ -200,11 +199,11 @@ priv fn tick_reserve(mut n: Node, now: Now, mut out: Outbox) {
     let needed = n.peers.any({ p => p.live && is_lifeline(p) && p.post.home is .Some(e) && (rank_of(n, e) == 0 || p.asked != 0) })
     if needed { n.reserve_until = 0; return }
     if n.reserve_until == 0 { n.reserve_until = t + RESERVE_REST }
-    let peers = n.peers.any({ p => p.live && p.direct is .Some(e) && !e.is_stream() && rank_of(n, e) == 0 })
+    let peers = n.peers.any({ p => p.live && p.path.direct is .Some(e) && !e.is_stream() && rank_of(n, e) == 0 })
     if peers && t < n.reserve_until { return }
     n.reserve_on = false
     drop_lanes(mut n, now, mut out)
 }
 
 /// Since when `p` has owed us an answer on the way in use, or 0.
-priv fn owes(p: Peer) -> u64 { if p.post.heart || p.post.seed { if p.asked != 0 { p.asked } else { p.post.mute } } else { p.doubt } }
+priv fn owes(p: Peer) -> u64 { if p.post.heart || p.post.seed { if p.asked != 0 { p.asked } else { p.post.mute } } else { p.path.doubt } }

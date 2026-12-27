@@ -411,4 +411,21 @@ test "no lane on the card of the system is another way, nor one for emergencies 
     assert rank_of(n, Endpoint { lane: 3, ..e }) == 0 && rank_of(n, Endpoint { lane: 8, ..e }) == 0
 }
 
-fn forget_spare(mut n: Node, at: u64) { n.peers[at].spare = Spare {} }
+test "whoever is put out while its path is in doubt owes nothing any more" {
+    // What somebody owes for two seconds brings a card for emergencies into use: see tick_reserve.
+    let r = rig(2)
+    // It has a network of its own, so it does not forget the other one altogether.
+    let _ = host_on(mut r, 1, true)
+    pass(mut r, 2 * SECOND, [0, 1, 2])
+    say(mut r, 1, 2, 1)
+    pass(mut r, 2 * SECOND, [0, 1, 2])
+    let (at, now) = (peer_no(r, 1, 2).to_u64(), r.now.mono)
+    assert r.nodes[1].peers[at].path.direct is .Some(_)
+    r.nodes[1].peers[at].path.begin_doubt(now)
+    assert owes(r.nodes[1].peers[at]) == now
+    admit_only(mut r, 2, [1])
+    assert r.nodes[1].peers[at].live && !r.nodes[1].peers[at].net.shared && r.nodes[1].peers[at].path.direct is .None
+    assert owes(r.nodes[1].peers[at]) == 0
+}
+
+fn forget_spare(mut n: Node, at: u64) { n.peers[at].path.drop_spare() }

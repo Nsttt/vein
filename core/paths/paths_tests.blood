@@ -13,7 +13,7 @@ fn two_ways(seed: u64) -> Lab {
 fn uses_four(l: Lab, a: u64, b: u64) -> bool { direct_between(l, a, b) is .Some(e) && e.is_v4() }
 fn uses_six(l: Lab, a: u64, b: u64) -> bool { direct_between(l, a, b) is .Some(e) && !e.is_v4() }
 
-fn spare_of(l: Lab, a: u64, b: u64) -> vein.Spare { l.w.hosts[l.members[a].to_u64()].node.peers[slot_at(l, l.members[a], l.members[b])].spare }
+fn spare_of(l: Lab, a: u64, b: u64) -> vein.paths.Spare { path_to(l, l.members[a], l.members[b]).spare }
 
 /// How often members 0 and 1 have changed their direct path.
 fn moves(l: Lab) -> u64 { l.w.events.filter({ e => e.2 is .PathDirect(_, _) && (e.1 == l.members[0] || e.1 == l.members[1]) }).len() }

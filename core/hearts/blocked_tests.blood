@@ -60,10 +60,10 @@ test "a member at a blocked address stays a member, without a direct path" {
     say(mut r, 1, 2, 1)
     pass(mut r, 3 * SECOND, [0, 1, 2])
     let two = peer_no(r, 1, 2).to_u64()
-    assert r.nodes[1].peers[two].direct == .Some(rig_endpoint(2))
+    assert r.nodes[1].peers[two].path.direct == .Some(rig_endpoint(2))
     let out = Outbox.new()
     r.nodes[1].set_blocked([range_of(198, 51, 100, 3, 32)], mut out)
-    assert r.nodes[1].peers[two].live && r.nodes[1].peers[two].direct is .None && out.events.contains(Event.PathRelayed(r.nodes[2].address()))
+    assert r.nodes[1].peers[two].live && r.nodes[1].peers[two].path.direct is .None && out.events.contains(Event.PathRelayed(r.nodes[2].address()))
 }
 
 // ---- A full table ----

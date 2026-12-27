@@ -21,23 +21,6 @@ pub enum Outside {
 pub fn Outside.code(o: Outside) -> u8 { match o { .Unknown => 0, .Steady => 1, .Changing => 2, .NoUdp => 3 } }
 pub fn outside_of(code: u8) -> Outside { match code { 1 => .Steady, 2 => .Changing, 3 => .NoUdp, _ => .Unknown } }
 
-/// What a node remembers of its tries to reach one peer.
-priv struct Trace {
-    /// Where the peer said it can be reached, when it said so last, and the time before that.
-    named: Vec<Endpoint> = []
-    named_at: u64 = 0
-    named_before: u64 = 0
-    /// When a PROBE from it last came straight to us.
-    knocked: u64 = 0
-    /// When a heart last said that the peer is not there.
-    missed: u64 = 0
-    /// How others see it, as it says.
-    outside: Outside = .Unknown
-    /// For a heart: since when it has seen us at the IPv4 endpoint it sees now, and when it last said so.
-    seen_from: u64 = 0
-    seen_till: u64 = 0
-}
-
 /// Why there is no direct path.
 @derive(Copy, Eq, Show)
 pub enum Obstacle {
@@ -110,13 +93,6 @@ priv fn is_near(e: Endpoint) -> bool {
     is_private(Cidr { ip: e.ip, prefix: 128 }) || (if e.is_v4() { e.ip[12] == 169 && e.ip[13] == 254 } else { e.ip[0] == 0xfe && e.ip[1] & 0xc0 == 0x80 })
 }
 
-/// Notes how heart `i` sees us over IPv4. `old` is what it saw before.
-priv fn note_sight(mut n: Node, i: u32, old: Option<Endpoint>, seen: Endpoint, t: u64) {
-    let at = i.to_u64()
-    if old != .Some(seen) { n.peers[at].trace.seen_from = t }
-    n.peers[at].trace.seen_till = t
-}
-
 /// Whether to ask heart `i` once more soon: how long it sees us in one place counts only when there is another one to compare with.
 priv fn wants_second_look(n: Node, i: u32) -> bool {
     let p = n.peers[i.to_u64()]
@@ -169,18 +145,16 @@ priv fn tick_outside(mut n: Node, now: Now, mut out: Outbox) {
 
 /// Notes the endpoints that peer `i` names.
 priv fn note_named(mut n: Node, i: u32, raw: [u8], t: u64) {
-    let at = i.to_u64()
-    n.peers[at].trace.named.clear()
+    let list: Vec<Endpoint> = []
     for k in 0..MAX_CANDIDATES {
         let .Some(e) = endpoint_at(raw, k) else { break }
-        if !n.peers[at].trace.named.contains(e) { n.peers[at].trace.named.push(e) }
+        if !list.contains(e) { list.push(e) }
     }
-    n.peers[at].trace.named_before = n.peers[at].trace.named_at
-    n.peers[at].trace.named_at = t
+    n.peers[i.to_u64()].trace.name(move list, t)
 }
 
 /// Whether a PROBE from peer `i` came straight to us in the last round of tries that is over, or since.
-priv fn has_knocked(p: Peer, t: u64) -> bool { p.trace.knocked != 0 && p.trace.knocked > if p.punch_until > t { p.trace.named_before } else { p.trace.named_at } }
+priv fn has_knocked(p: Peer, t: u64) -> bool { p.trace.knocked != 0 && p.trace.knocked > if p.path.punch_until > t { p.trace.named_before } else { p.trace.named_at } }
 
 /// Whether others outside our LAN can reach us over IPv6, for all we know. An address starting with fd does not say so.
 priv fn has_far_six(n: Node) -> bool { our_places(n).any({ e => !e.is_v4() && !is_near(e) }) }
@@ -200,14 +174,14 @@ priv fn obstacle(n: Node, i: u32, now: Now) -> Obstacle {
     if !punches(n, i) { return .Heart }
     if n.on_tcp() { return .NoUdpHere }
     if p.trace.outside == .NoUdp { return .NoUdpThere }
-    if p.offers <= 1 {
+    if p.path.offers <= 1 {
         if !is_busy(n, i, t) { return .Idle }
-        if p.endpoints_sent + offer_gap(1) > t || p.punch_until > t { return .Looking }
+        if p.path.endpoints_sent + offer_gap(1) > t || p.path.punch_until > t { return .Looking }
     }
     if p.trace.named.is_empty() { return .NoAddresses }
-    if p.candidates.is_empty() { return .AllLeftOut }
+    if p.path.candidates.is_empty() { return .AllLeftOut }
     if has_knocked(p, t) { return .OneWay }
-    let far = p.candidates.filter({ e => !is_near(e) })
+    let far = p.path.candidates.filter({ e => !is_near(e) })
     if far.is_empty() { return .OnlyNear }
     if !far.any({ e => if e.is_v4() { our_places(n).any({ o => o.is_v4() }) } else { has_far_six(n) } }) { return .OtherFamily }
     match (n.outside, p.trace.outside) {
@@ -223,15 +197,15 @@ priv fn obstacle(n: Node, i: u32, now: Now) -> Obstacle {
 pub fn Node.path_facts(n: Node, who: Addr, now: Now) -> Option<PathFacts> {
     let i = n.by_addr.get_cloned(who)?
     let p = n.peers[i.to_u64()]
-    let far = p.candidates.filter({ e => !is_near(e) })
+    let far = p.path.candidates.filter({ e => !is_near(e) })
     let left_out: Vec<(Endpoint, LeftOut)> = []
     for e in p.trace.named {
-        if p.candidates.contains(e) { continue }
+        if p.path.candidates.contains(e) { continue }
         left_out.push((e, if n.is_ignored(e) { .Ignored } else if is_overlay(n, e) { .Inside } else { .Useless }))
     }
     .Some(PathFacts {
         why: obstacle(n, i, now), here: n.outside, there: p.trace.outside, missed: p.trace.missed != 0 && p.trace.missed + BUSY_FOR > now.mono,
         six: far.any({ e => !e.is_v4() }) && has_far_six(n), four_only: !far.any({ e => !e.is_v4() }),
-        tried: p.candidates.clone(), left_out,
+        tried: p.path.candidates.clone(), left_out,
     })
 }

@@ -446,7 +446,7 @@ test "a peer that one heart cannot reach is tried through the other" {
     // A last heard of it through the first heart, which has no session with it.
     let i = slot_for(l.w, LAB_A, far)
     let first = slot_for(l.w, LAB_A, LAB_HEART)
-    l.w.hosts[LAB_A.to_u64()].node.peers[i.to_u64()].via = first
+    l.w.hosts[LAB_A.to_u64()].node.peers[i.to_u64()].path.go_via(first)
     for _k in 0..15u64 {
         let f = vein.sim.frame_to(l, 0, vein.sim.mac_of(l, 1), 1)
         l.w.send_frame(LAB_A, 0, f)
@@ -491,10 +491,10 @@ test "endpoints are traded only with peers of a shared network" {
     l.w.now += 3 * SECOND
     assert hear(mut l.w, LAB_A, LAB_CONTROLLER, m).datagrams.is_empty()
     let c = slot_for(l.w, LAB_A, LAB_CONTROLLER)
-    assert l.w.hosts[LAB_A.to_u64()].node.peers[c.to_u64()].candidates.is_empty()
+    assert l.w.hosts[LAB_A.to_u64()].node.peers[c.to_u64()].path.candidates.is_empty()
     let _ = hear(mut l.w, LAB_A, LAB_B, m)
     let b = slot_for(l.w, LAB_A, LAB_B)
-    assert l.w.hosts[LAB_A.to_u64()].node.peers[b.to_u64()].candidates.len() == 1
+    assert l.w.hosts[LAB_A.to_u64()].node.peers[b.to_u64()].path.candidates.len() == 1
 }
 
 test "a peer cannot aim our probes at groups, ourselves or the network itself" {
@@ -517,7 +517,7 @@ test "a peer cannot aim our probes at groups, ourselves or the network itself" {
     put_endpoints(mut m, list)
     let _ = hear(mut l.w, LAB_A, LAB_B, m)
     let b = slot_for(l.w, LAB_A, LAB_B)
-    assert l.w.hosts[LAB_A.to_u64()].node.peers[b.to_u64()].candidates == [good, good6]
+    assert l.w.hosts[LAB_A.to_u64()].node.peers[b.to_u64()].path.candidates == [good, good6]
 }
 
 // ---- Sessions over time ----
@@ -619,7 +619,8 @@ test "a cookie works at once on a machine that has just started" { check_cookie_
 test "a heart answers a client where it last spoke, for 45 seconds" {
     let l = settled_lab(49, 1)
     let i = slot_for(l.w, LAB_HEART, LAB_A)
-    let heard = l.w.hosts[LAB_HEART.to_u64()].node.peers[i.to_u64()].direct_ack
+    let slot = i.to_u64()
+    let heard = l.w.hosts[LAB_HEART.to_u64()].node.peers[slot].path.direct_ack
     let at = l.w.hosts[LAB_A.to_u64()].endpoint
     assert route_to(l.w.hosts[LAB_HEART.to_u64()].node, i, heard + 45 * SECOND - 1) == .Some(Route.Direct(at))
     assert route_to(l.w.hosts[LAB_HEART.to_u64()].node, i, heard + 45 * SECOND) is .None
@@ -652,28 +653,28 @@ test "traffic moves to a path only if it is a fifth faster, and to the second on
     let home = l.w.hosts[LAB_B.to_u64()].endpoint
     let other = Endpoint.v4(192, 0, 2, 9, 9)
     // Both hosts are 20 ms from the middle.
-    assert l.w.hosts[LAB_A.to_u64()].node.peers[b].rtt == 80 * MILLI
-    l.w.hosts[LAB_A.to_u64()].node.peers[b].punch_until = 0
+    assert l.w.hosts[LAB_A.to_u64()].node.peers[b].path.rtt == 80 * MILLI
+    l.w.hosts[LAB_A.to_u64()].node.peers[b].path.stop_punching()
     let third = Endpoint.v4(192, 0, 2, 10, 9)
     for rtt in [80u64, 64, 63, 63, 63, 64, 63, 63, 63] {
         l.w.skip(15 * SECOND)
-        l.w.hosts[LAB_A.to_u64()].node.peers[b].direct_ack = l.w.clock().mono
+        l.w.hosts[LAB_A.to_u64()].node.peers[b].path.answered(l.w.now)
         // Several answers at one moment count once.
         for _k in 0..5u64 { ack_after(mut l.w, other, rtt * MILLI) }
-        assert l.w.hosts[LAB_A.to_u64()].node.peers[b].direct == .Some(home)
-        assert l.w.hosts[LAB_A.to_u64()].node.peers[b].spare.at == .Some(other)
+        assert l.w.hosts[LAB_A.to_u64()].node.peers[b].path.direct == .Some(home)
+        assert l.w.hosts[LAB_A.to_u64()].node.peers[b].path.spare.at == .Some(other)
     }
     l.w.skip(15 * SECOND)
-    l.w.hosts[LAB_A.to_u64()].node.peers[b].direct_ack = l.w.clock().mono
+    l.w.hosts[LAB_A.to_u64()].node.peers[b].path.answered(l.w.now)
     ack_after(mut l.w, other, 63 * MILLI)
-    assert l.w.hosts[LAB_A.to_u64()].node.peers[b].direct == .Some(other)
+    assert l.w.hosts[LAB_A.to_u64()].node.peers[b].path.direct == .Some(other)
     // The one before stays as the second.
-    assert l.w.hosts[LAB_A.to_u64()].node.peers[b].spare.at == .Some(home)
+    assert l.w.hosts[LAB_A.to_u64()].node.peers[b].path.spare.at == .Some(home)
     // One that we did not know has to win once. 63 ms are the measure now.
     ack_after(mut l.w, third, 51 * MILLI)
-    assert l.w.hosts[LAB_A.to_u64()].node.peers[b].direct == .Some(other)
+    assert l.w.hosts[LAB_A.to_u64()].node.peers[b].path.direct == .Some(other)
     ack_after(mut l.w, third, 50 * MILLI)
-    assert l.w.hosts[LAB_A.to_u64()].node.peers[b].direct == .Some(third)
+    assert l.w.hosts[LAB_A.to_u64()].node.peers[b].path.direct == .Some(third)
 }
 
 // ---- Frames ----

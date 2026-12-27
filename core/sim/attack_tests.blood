@@ -564,7 +564,7 @@ test "a list of endpoints does not turn a member into a flood" {
     put_endpoints(mut m, list)
     for _k in 0..200u64 {
         let v = peer_no(r, 1, 2).to_u64()
-        r.nodes[1].peers[v].direct = .None
+        r.nodes[1].peers[v].path.lose()
         tell(mut r, 2, 1, m)
         pass(mut r, 100 * MILLI, [0, 1])
     }
@@ -613,7 +613,7 @@ test "a member that provokes probes does not hide the answers to ours" {
     pass(mut r, 2 * SECOND, [0, 1, 2, 3, 4])
     let friend = peer_no(r, 1, 3).to_u64()
     assert direct_alive(r.nodes[1], friend.to_u32(), r.now.mono)
-    let start = r.nodes[1].peers[friend].direct_ack
+    let start = r.nodes[1].peers[friend].path.direct_ack
     // Node 3's answer to the next keepalive probe is slow.
     r.hold = .Some(3)
     while r.held.is_empty() { say(mut r, 1, 3, 1); pass(mut r, 100 * MILLI, [0, 1]) }
@@ -623,14 +623,14 @@ test "a member that provokes probes does not hide the answers to ours" {
     for _k in 0..40u64 {
         for foe in [2u64, 4] {
             let v = peer_no(r, 1, foe).to_u64()
-            r.nodes[1].peers[v].direct = .None
+            r.nodes[1].peers[v].path.lose()
             tell(mut r, foe, 1, m)
         }
         pass(mut r, 100 * MILLI, [0, 1])
     }
     r.hold = .None
     for k in 0..r.held.len() { release(mut r, k) }
-    assert r.nodes[1].peers[friend].direct_ack > start
+    assert r.nodes[1].peers[friend].path.direct_ack > start
 }
 
 test "a removed member does not get the frames that waited for it" {
@@ -803,11 +803,12 @@ test "a heart cannot stop a node from using its other hearts" {
     // About a peer: believed once, for the path through this heart, and not about the path that replaced it.
     say(mut r, 1, 2, 1)
     let v = peer_no(r, 1, 2).to_u64()
-    r.nodes[1].peers[v].direct = .None
-    r.nodes[1].peers[v].via = peer_no(r, 1, 0)
+    let heart = peer_no(r, 1, 0)
+    r.nodes[1].peers[v].path.lose()
+    r.nodes[1].peers[v].path.go_via(heart)
     let gone = unreachable_of(r.nodes[2].address())
     tell(mut r, 0, 1, gone)
-    assert r.nodes[1].peers[v].via == peer_no(r, 1, 3)
+    assert r.nodes[1].peers[v].path.via == peer_no(r, 1, 3)
     let until = r.nodes[1].peers[v].backoff_until
     advance(mut r, SECOND / 2)
     tell(mut r, 0, 1, gone)
@@ -840,10 +841,10 @@ test "everything ever sent, played back from elsewhere, changes nothing" {
 priv fn snapshot(r: Rig, i: u64) -> str {
     let s: str = ""
     for p in r.nodes[i].peers {
-        s.push("${p.current} ${p.previous} ${p.next} ${p.pending} ${p.via} ${p.last_rx} ${p.direct_ack} ${p.backoff_until} ")
-        s.push("${p.net.shared} ${p.live} ${p.candidates.len()} ${p.waiting.len()} ")
+        s.push("${p.current} ${p.previous} ${p.next} ${p.pending} ${p.path.via} ${p.last_rx} ${p.path.direct_ack} ${p.backoff_until} ")
+        s.push("${p.net.shared} ${p.live} ${p.path.candidates.len()} ${p.waiting.len()} ")
         s.push("${p.exchange.proven.id} ${p.exchange.fresh.id} ${p.exchange.number} ${p.exchange.answered} ")
-        if p.direct is .Some(e) { s.push("${e.port} ${e.ip[12]}.${e.ip[13]}.${e.ip[14]}.${e.ip[15]}") }
+        if p.path.direct is .Some(e) { s.push("${e.port} ${e.ip[12]}.${e.ip[13]}.${e.ip[14]}.${e.ip[15]}") }
         s.push("\n")
     }
     s
