@@ -93,7 +93,11 @@ go to, and not the engine that sends it.
 B09, GR10, GR18, LR05, PS23, V07, WK07 and Y06 broke what was there for older machines, and went with it. KN10 is about tickets since then. OV01 and OV02 are for
 what a machine that speaks another version must not get or hold up. Both are caught.
 
-The full run takes about seven minutes on ten cores. The slow tests run only for mutants the others miss.
+When the engine got parts, 138 mutants got a new text, and 31 of them another file. Each was tried against the test that had caught it before, or against the tests of the file that
+it changes, and what slipped through there against all of them. Those that were caught before still are, and those that survive are the ones that did before.
+
+A full run took seven minutes on ten cores once. With Blood 0.0.24 a single mutant takes two to four minutes, four of them at a time, since each has nearly everything compiled anew. So
+name the ones that you want with `--only`. The slow tests run only for mutants the others miss.
 
 FZ01 to FZ10 each take away a check that bytes from others would get past. FZ03 was caught, but not by the random input that it is about, and FZ06 survived. Both
 tests have better input now. All are caught. FZ08 is the end date of a config that stopped whoever took the network over: [THREATS.md](THREATS.md#whoever-runs-a-controller).
@@ -127,7 +131,7 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | C07 | controller.blood | publish a change under the same revision | caught | caught | a removed applicant is forgotten, and its address is free (+3) |
 | E01 | engine.blood | accept frames from non-members | survived | caught | a removed member cannot speak from the seat it had (+2) |
 | E02 | engine.blood | keep the seats of removed members | survived | caught | a removed member cannot speak from the seat it had (+1) |
-| E03 | engine.blood | skip the handshake timestamp check | survived | caught | a replayed handshake gets no answer (+1) |
+| E03 | line.blood | skip the handshake timestamp check | survived | caught | a replayed handshake gets no answer (+1) |
 | E04 | engine.blood | answer handshakes from strangers | survived | caught | a member ignores handshakes from strangers, and a heart answers them (+1) |
 | E05 | engine.blood | accept a card for another session key | survived | caught | a card must vouch for the key of the session it comes in |
 | E06 | engine.blood | let any peer send NET_STATUS | survived | caught | only the controller says who is in a network |
@@ -148,12 +152,12 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | E21 | engine.blood | never rekey with a heart | survived | caught | sessions with members and hearts are renewed before they are 145 seconds old |
 | E22 | engine.blood | never send a keepalive | survived | caught | a peer that only listens keeps the session alive |
 | E23 | engine.blood | never notice a silent peer | survived | caught | sim.a wall clock that went backwards does not lock a node out (+2) |
-| E24 | engine.blood | drop what is sent while a handshake runs | caught | caught | only a heart can say a peer is unreachable (+13) |
+| E24 | line.blood | drop what is sent while a handshake runs | caught | caught | only a heart can say a peer is unreachable (+13) |
 | E25 | engine.blood | never ask for a cookie under load | survived | caught | a cookie works at once on a machine that has just started (+2) |
-| E26 | engine.blood | do not retry at once when a cookie arrives | survived | caught | a cookie is used at the endpoint that asked for it (+2) |
-| E27 | engine.blood | never expire a direct path | caught | caught | a heart answers a client where it last spoke, for 45 seconds |
+| E26 | line.blood | do not retry at once when a cookie arrives | survived | caught | a cookie is used at the endpoint that asked for it (+2) |
+| E27 | path.blood | never expire a direct path | caught | caught | a heart answers a client where it last spoke, for 45 seconds |
 | E28 | engine.blood | send on a direct path that has expired | survived | caught | a heart answers a client where it last spoke, for 45 seconds |
-| E29 | engine.blood | leave a path for one that is no faster | survived | caught | traffic moves to a path only if it is a fifth faster |
+| E29 | paths.blood | leave a path for one that is no faster | survived | caught | traffic moves to a path only if it is a fifth faster |
 | E30 | engine.blood | a heart keeps the first address of a client | survived | caught | a heart follows a client that moves (+4) |
 | E31 | engine.blood | never ask again for a lost config chunk | caught | caught | sim.a network forms and carries frames at 20% loss with reordering and duplicates |
 | E32 | engine.blood | send unknown unicast to every member, not to bridges | survived | caught | unknown unicast goes to bridges and broadcast to everyone |
@@ -272,7 +276,7 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | H05 | settings.blood | protect the guess instead of the subnet | - | caught | a subnet the system tells replaces the guess |
 | H06 | settings.blood | protect nothing around an address whose subnet is unknown | - | caught | a network cannot take the machine's router, its LAN or a heart (+1) |
 | K01 | streams.blood | follow a client to UDP as soon as it tries it | - | caught | sim.a listener gets everything while UDP only gets out, and while it returns |
-| K02 | streams.blood | tell peers nothing when UDP works again | - | caught | sim.both ends on TCP reach each other, and find each other when UDP is allowed |
+| K02 | post.blood | tell peers nothing when UDP works again | - | caught | sim.both ends on TCP reach each other, and find each other when UDP is allowed |
 | K03 | streams.blood | keep a connection on which the heart is silent | - | caught | sim.a heart that restarts is found again over TCP |
 | K04 | streams.blood | stay on UDP when it fails again | - | caught | sim.a relapse right after UDP returned costs four seconds |
 | K05 | streams.blood | take an answer over TCP for one over UDP | - | caught | sim.UDP that comes and goes costs little (+9) |
@@ -282,7 +286,7 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | K09 | engine.blood | count all connections as one address | - | caught | a stream keeps the address that limits are counted by |
 | K10 | engine.blood | send to an interface the user wants left alone | - | caught | sim.an interface the user wants left alone carries nothing either way |
 | K11 | engine.blood | listen to an interface the user wants left alone | - | caught | sim.an interface the user wants left alone carries nothing either way |
-| A08 | page.blood | prove nothing about the port in the proof of the token | - | caught | an answer with the page allows nothing from outside, and proves the token without saying it |
+| A08 | invite.blood | prove nothing about the port in the proof of the token | - | caught | an answer with the page allows nothing from outside, and proves the token without saying it |
 | A09 | http.blood | let any host name ask for the page | - | caught | admit wants the token, a local Host and no foreign Origin |
 | Q01 | fair_queue.blood | drop from the first lane instead of the fattest | - | caught | a warm queue allocates nothing (+1) |
 | Q02 | fair_queue.blood | put fragments in lanes by bytes that are not ports | - | caught | the pieces of one packet stay together, whatever they carry where ports would be |
@@ -451,12 +455,12 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | CV09 | netconf.blood | forget the addresses of members we cannot read | - | caught | a member with a certificate that we do not understand is kept apart, with its addresses |
 | CV10 | netconf.blood | sign every piece anew | - | caught | a new name for one of 1000 members costs each of them less than 1 KB (+3) |
 | CV11 | netconf.blood | keep an old piece that says something else | - | caught | a chosen address must be a free host of the subnet (+8) |
-| CV12 | controller.blood | forget that the charter changed | - | caught | after any changes, whoever fetches what is new ends where whoever fetches everything does (+2) |
-| CV13 | controller.blood | claim to know what came before when we do not | - | caught | a controller remembers the last 1024 changes, and whole revisions of them (+1) |
-| CV14 | controller.blood | drop half a revision from what is remembered | - | caught | a controller remembers the last 1024 changes, and whole revisions of them |
-| CV15 | controller.blood | send the changes of one revision less | - | caught | a transfer goes on when the controller forgets what led to it (+3) |
-| CV16 | controller.blood | keep every transfer | - | caught | a controller remembers the last 1024 changes, and whole revisions of them (+2) |
-| CV17 | controller.blood | serve a present config under any revision | - | caught | a revision that is gone is not handed out, and one that somebody is halfway through is (+1) |
+| CV12 | ledger.blood | forget that the charter changed | - | caught | after any changes, whoever fetches what is new ends where whoever fetches everything does (+2) |
+| CV13 | ledger.blood | claim to know what came before when we do not | - | caught | a controller remembers the last 1024 changes, and whole revisions of them (+1) |
+| CV14 | ledger.blood | drop half a revision from what is remembered | - | caught | a controller remembers the last 1024 changes, and whole revisions of them |
+| CV15 | ledger.blood | send the changes of one revision less | - | caught | a transfer goes on when the controller forgets what led to it (+3) |
+| CV16 | ledger.blood | keep every transfer | - | caught | a controller remembers the last 1024 changes, and whole revisions of them (+2) |
+| CV17 | ledger.blood | serve a present config under any revision | - | caught | a revision that is gone is not handed out, and one that somebody is halfway through is (+1) |
 | CV18 | engine.blood | let a head count that we have not asked for after a refusal | - | caught | a refusal in the middle of a fetch stays a refusal, until the controller answers a new question (+1) |
 | CV19 | engine.blood | take another config under the revision in force | - | caught | after a refusal the same revision may come back, and another one under its number may not |
 | CV20 | engine.blood | take another config under the revision we are fetching | - | caught | two configs under one revision: the first stays, and the node says so once |
@@ -473,11 +477,11 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | CV31 | l2.blood | let others use the IPv4 address of a member that we cannot read | - | caught | nobody can speak for the IPv4 or IPv6 address of a member that we do not understand |
 | CV32 | state.blood | leave a network of version 2 as it is | - | caught | networks that a Vein with config version 2 saved go on: the controller signs them anew, and a member keeps what it had |
 | CV33 | engine.blood | forget what a member saved from version 2 | - | caught | a member goes on with what it saved from version 2, until the controller has something newer |
-| CV34 | controller.blood | let a member push out what others are halfway through | - | caught | no member can push out what another one is halfway through (+1) |
-| CV35 | controller.blood | take pieces for the right ones whatever somebody has | - | caught | a broadcast from the wire goes to the TAP and nowhere else (+68) |
+| CV34 | ledger.blood | let a member push out what others are halfway through | - | caught | no member can push out what another one is halfway through (+1) |
+| CV35 | ledger.blood | take pieces for the right ones whatever somebody has | - | caught | a broadcast from the wire goes to the TAP and nowhere else (+68) |
 | CV36 | engine.blood | let approvals wait for the next question | - | caught | a listener keeps a relayed session alive by answering now and then (+48) |
-| CV37 | controller.blood | take what several members fetch for the property of the first | - | caught | what several members fetch does not go because the one who asked first asks for more |
-| CV38 | controller.blood | leave a member stuck that wanted what is new and gets everything | - | caught | a controller that restarts in the middle of a fetch, and has less to send then, does not leave the member stuck |
+| CV37 | ledger.blood | take what several members fetch for the property of the first | - | caught | what several members fetch does not go because the one who asked first asks for more |
+| CV38 | ledger.blood | leave a member stuck that wanted what is new and gets everything | - | caught | a controller that restarts in the middle of a fetch, and has less to send then, does not leave the member stuck |
 | CV39 | engine.blood | check every head that a controller sends | - | caught | a controller cannot keep a member busy with heads to check |
 | CV40 | engine.blood | trust the size in a chunk that does not fit | - | caught | a chunk that does not fit does not spoil the fetch, and one that spoils it does not do so for good |
 | CV41 | engine.blood | go on for ever with a fetch that a wrong chunk has spoilt | - | caught | a chunk that does not fit does not spoil the fetch, and one that spoils it does not do so for good |
@@ -485,7 +489,7 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | CV43 | engine.blood | forget where the controller is that has the config we can read | - | caught | a network that is off until Vein is updated comes back without a heart, also after a restart |
 | CV44 | alone.blood | do not save where the controller is that has the config we can read | - | caught | a network that is off until Vein is updated comes back without a heart, also after a restart |
 | CV45 | alone.blood | do not take back where the controller is that has the config we can read | - | caught | a network that is off until Vein is updated comes back without a heart, also after a restart |
-| CV46 | controller.blood | do not count the transfer that wants room | - | caught | whoever asks for one more makes room for it, and not another one who fetches as much |
+| CV46 | ledger.blood | do not count the transfer that wants room | - | caught | whoever asks for one more makes room for it, and not another one who fetches as much |
 | CV47 | engine.blood | take the answer of a controller of version 2 for none | - | caught | a controller that still has version 2 is asked once a minute, and not all the time |
 | CV48 | engine.blood | remember a controller that has put us out | survived | caught | a network that is off until Vein is updated comes back without a heart, also after a restart |
 | CV49 | engine.blood | wait for a heart to say who the controller is that has the config we can read | - | caught | a network that is off until Vein is updated comes back without a heart, also after a restart |
@@ -504,7 +508,7 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | LR14 | links.blood | read more links than one report may have | - | caught | every reason comes out as it went in, and what a later version may say is read for what we know |
 | LR15 | links.blood | believe that more was lost than was sent | - | caught | every reason comes out as it went in, and what a later version may say is read for what we know |
 | LR16 | engine.blood | count the quick questions after a lost one too | - | caught | what is lost on a direct path shows, and a short trouble does not count many times |
-| LR17 | links.blood | never count a question as lost | - | caught | what is lost on a direct path shows, and a short trouble does not count many times |
+| LR17 | path.blood | never count a question as lost | - | caught | what is lost on a direct path shows, and a short trouble does not count many times |
 | LR18 | links.blood | name those that do not answer first | - | caught | when they do not all fit, those that need a heart are named, and those that do not answer are left out |
 | LR19 | netconf.blood | turn the network off for whoever does not know that it asks | - | caught | a pair sends no more because of it: one packet a minute goes to the controller, and none to each other (+9) |
 | LR20 | conf.blood | tell whom we talk to though nothing may be reported | - | caught | controllers hear nothing unasked if the owner says so, or may have said so |
@@ -559,8 +563,8 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | ED41 | engine.blood | stay off when the controller answers again | - | caught | a member whose time was over finds its controller again without a heart, also after a restart |
 | ED42 | state.blood | forget end dates over a restart | - | caught | a member gets an end date, which the log names, and is out when it comes |
 | ED43 | known.blood | tell nobody that older members lose sight of one with an end date | - | caught | members with a Vein from before end dates lose the one who has it, and that is said before (+2) |
-| ED44 | handover.blood | lose the end dates with a handover | - | caught | a new controller signs all that the config said, whatever a charter or a certificate can say (+1) |
-| ED45 | handover.blood | let in again whose time is over with a handover | - | caught | a new controller signs all that the config said, whatever a charter or a certificate can say |
+| ED44 | spare.blood | lose the end dates with a handover | - | caught | a new controller signs all that the config said, whatever a charter or a certificate can say (+1) |
+| ED45 | spare.blood | let in again whose time is over with a handover | - | caught | a new controller signs all that the config said, whatever a charter or a certificate can say |
 | ED46 | handover.blood | refuse to take over once the time of a member has come | - | caught | whoever takes over a network has its end dates, and those whose time came meanwhile are out with their address |
 | ED47 | ends.blood | take what the old controller signed for a config of the new one | - | caught | an end date counts also while the new controller has not said anything yet |
 | ED48 | replace.blood | give a new key more time than the old one had | - | caught | a new key gives nobody more time than the old one had |
