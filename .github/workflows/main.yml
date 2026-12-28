@@ -14,6 +14,7 @@ on:
       - web/console/DESIGN.md
       - web/console/PRODUCT.md
       - SECURITY.md
+      - docs/ARCHITECTURE.md
       - docs/BLOOD.md
       - docs/FROM_ZEROTIER.md
       - docs/HOW_IT_WORKS.md

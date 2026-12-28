@@ -53,6 +53,8 @@ meaning, or a new thing gets a name, change it there in the same commit.
 ## What to read
 
 - `GLOSSARY.md`: the words. `docs/adr/`: the decisions that are hard to undo, a short file for each. A new one gets the next number.
+- `docs/ARCHITECTURE.md`: the parts, how they talk, who believes whom, and *When you change something*: what else has to change with it. When a part comes or goes, or may do more or
+  less than before, change it there in the same commit.
 - `README.md`: what Vein is, install, the first network and building. `docs/GUIDE.md`: what else one can do. `docs/HOW_IT_WORKS.md`: how it works, and
   its limits. `docs/TESTING.md`: how it is tested. `docs/SPEC.md`: the protocol, and house rules for the code in section 8.
 - `docs/THREATS.md`: what Vein withstands. Read it before touching anything that a stranger's packet can reach.
