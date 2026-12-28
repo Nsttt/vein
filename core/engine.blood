@@ -62,6 +62,8 @@ pub const DEFAULT_ROOM: u64 = 4096
 pub const MOST_ROOM: u64 = 65_536
 /// Sessions and handshakes under way that each of them can have at one time.
 priv const SLOTS_EACH: u64 = 4
+/// Which bits of an index say where in `slots` it is: room for 131,072 nodes, which are as many clients as anybody can want and 65,536 members beside them.
+const SLOT_MASK: u32 = 0x7ffff
 /// How many strangers to pick at once when there is no place for the next.
 priv const VICTIMS: u64 = 64
 const MAX_CANDIDATES: u64 = 16
@@ -217,8 +219,8 @@ priv struct Probe {
     sent: u64
 }
 
-/// A session or a handshake in progress. The low bits of `index` are the position in `Node.slots`, 14 of them or as many as
-/// [[Node.set_room]] needs, and the rest is random, so a packet finds its slot without a table.
+/// A session or a handshake in progress. The low bits of `index` are the position in `Node.slots`, as [[SLOT_MASK]] has them, and the rest is random, so a packet
+/// finds its slot without a table.
 priv struct Slot {
     index: u32
     peer: u32
@@ -498,9 +500,9 @@ pub struct Node {
     priv free_slots: Vec<u32>
     priv peers: Vec<Peer>
     priv free_peers: Vec<u32>
-    /// Most nodes in `peers`, and which bits of an index say where in `slots` it is.
+    /// Most nodes in `peers` beside those that we have dealings with because of a network, and how many of these there can be.
     priv room: u64 = DEFAULT_ROOM
-    priv slot_mask: u32 = 0x3fff
+    priv kin: u64 = 0
     /// Since when no heart answers, or 0, whom we still call in this round, and when the next one and the next round are due.
     priv alone_since: u64 = 0
     priv calls: Vec<u32> = []
@@ -608,12 +610,18 @@ pub fn Node.new(move identity: Identity, move drbg: Drbg, is_heart: bool, now: N
 
 pub fn Node.address(n: Node) -> Addr { n.addr }
 
-/// Sets how many nodes this one keeps, from [[DEFAULT_ROOM]] to [[MOST_ROOM]]. They take memory only once they are there. Call it before the
-/// node talks to anybody: later it changes nothing.
-pub fn Node.set_room(mut n: Node, clients: u64) {
-    if !n.slots.is_empty() { return }
-    n.room = std.num.clamp(clients, DEFAULT_ROOM, MOST_ROOM)
-    while n.slot_mask.to_u64() + 1 < n.room * SLOTS_EACH { n.slot_mask = n.slot_mask * 2 + 1 }
+/// Sets how many nodes this one keeps, from [[DEFAULT_ROOM]] to [[MOST_ROOM]]. They take memory only once they are there. The members of the networks that it
+/// controls or is on have places beside those, so strangers cannot take them.
+pub fn Node.set_room(mut n: Node, clients: u64) { n.room = std.num.clamp(clients, DEFAULT_ROOM, MOST_ROOM) }
+
+/// How many nodes can be there at one time.
+fn Node.places(n: Node) -> u64 { std.num.min(n.room + n.kin, (SLOT_MASK.to_u64() + 1) / SLOTS_EACH) }
+
+/// Counts anew who may come because of a network. One that is on two of them has two places.
+priv fn count_kin(mut n: Node) {
+    n.kin = 0
+    for h in n.hosted { for a in h.applicants { if a.authorized { n.kin += 1 } } }
+    for w in n.networks { if !w.config.is_empty() && w.controller != n.addr { n.kin += w.config[0].members.len() } }
 }
 
 // ---- Peers and slots ----
@@ -621,7 +629,8 @@ pub fn Node.set_room(mut n: Node, clients: u64) {
 /// Finds or creates the peer with X25519 key `x`. Fails when the table is full of peers we need.
 priv fn peer_for(mut n: Node, x: [u8; 32]) -> Option<u32> {
     if n.by_x.get_cloned(PeerKey { x }) is .Some(i) { return .Some(i) }
-    if n.peers.len() - n.free_peers.len() >= n.room && !evict_stranger(mut n) { return .None }
+    // Two go for one that comes if there are more than there should be: when a network of ours is gone its members have no places of their own any more.
+    for look in 0..2u64 { if n.peers.len() - n.free_peers.len() >= n.places() && !evict_stranger(mut n) && look == 0 { return .None } }
     let peer = Peer { live: true, x, line: vein.session.Line.new(x) }
     let spare = (try n.free_peers.pop()).ok()
     let i = if spare is .Some(at) {
@@ -734,11 +743,11 @@ priv fn find_victims(mut n: Node) {
 priv fn new_slot(mut n: Node, peer: u32) -> Option<u32> {
     let spare = (try n.free_slots.pop()).ok()
     let at = if spare is .Some(s) { s } else {
-        if n.slots.len() >= n.room * SLOTS_EACH { return .None }
+        if n.slots.len() >= n.places() * SLOTS_EACH { return .None }
         n.slots.push(Slot { index: 0, peer: NONE, handshake: [], session: [] })
         (n.slots.len() - 1).to_u32()
     }
-    n.slots[at.to_u64()].index = (n.drbg.u32() & ~n.slot_mask) | at
+    n.slots[at.to_u64()].index = (n.drbg.u32() & ~SLOT_MASK) | at
     n.slots[at.to_u64()].peer = peer
     .Some(at)
 }
@@ -758,7 +767,7 @@ priv fn free_slot(mut n: Node, slot: u32) {
 }
 
 priv fn slot_of(n: Node, index: u32) -> Option<u32> {
-    let at = index & n.slot_mask
+    let at = index & SLOT_MASK
     if at.to_u64() >= n.slots.len() { return .None }
     if n.slots[at.to_u64()].peer == NONE || n.slots[at.to_u64()].index != index { return .None }
     .Some(at)
@@ -2998,6 +3007,7 @@ pub fn Node.tick(mut n: Node, now: Now, mut out: Outbox) {
         if punches(n, i.to_u32()) { tick_doubt(mut n, i.to_u32(), now.mono, mut out) }
     }
     ask_hearts(mut n, now.mono)
+    count_kin(mut n)
     for i in 0..n.peers.len() { if n.peers[i].live { tick_peer(mut n, i.to_u32(), now, mut out); tick_origin(mut n, i.to_u32(), now, mut out) } }
     tick_wanted(mut n, now, mut out)
     tick_alone(mut n, now, mut out)
