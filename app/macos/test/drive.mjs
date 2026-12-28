@@ -8,25 +8,13 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
+import { ended, sleep, until } from "../../../tools/waiting.mjs";
 
 const [APP, VEIN, PICTURES] = process.argv.slice(2).map(p => resolve(p));
 const work = realpathSync(mkdtempSync(join(tmpdir(), "vein-app-")));
 const children = [];
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const at = name => join(work, name);
 const vein = (dir, ...args) => execFileSync(VEIN, ["--dir", at(dir), ...args], { encoding: "utf8", timeout: 20000, stdio: ["ignore", "pipe", "pipe"], cwd: work });
-
-async function until(what, f, ms = 15000) {
-  const end = Date.now() + ms;
-  for (;;) {
-    let got, why;
-    try { got = await f(); } catch (e) { why = e; }
-    if (got) return got;
-    if (Date.now() > end) throw why || new Error(`timed out: ${what}`);
-    await sleep(50);
-  }
-}
-const ended = child => child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : new Promise(r => child.once("exit", r));
 
 async function node(dir, ...args) {
   const child = spawn(VEIN, ["--dir", at(dir), "up", "--port", "0", ...args], { stdio: ["ignore", "ignore", "pipe"] });

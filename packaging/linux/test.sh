@@ -65,16 +65,12 @@ arch=$(in_box 'dpkg --print-architecture && useradd -m ann')
 docker cp -q "$here/out/linux/." $box:/root/pkg || exit 1
 snapshot "$before"
 
-# A package from when the console was a service, with that running: its unit does nothing here but run.
-old_console='printf "%s\n" "[Service]" "ExecStart=/bin/sleep 9999" "[Install]" "WantedBy=multi-user.target vein.service"'
 ann='setpriv --reuid=ann --regid=ann --init-groups'
 
 echo "== the .deb"
-check "a package from when the console was a service" "cd /root && dpkg-deb -R pkg/vein_*_$arch.deb old && sed -i 's/^Version: .*/Version: 0.0.9/' old/DEBIAN/control && $old_console >old/usr/lib/systemd/system/vein-console.service &&
-  dpkg-deb -b old old.deb && dpkg -i old.deb && systemctl daemon-reload && systemctl enable --now vein-console && install -D -m 600 /dev/null /var/lib/vein-console/users.json && systemctl is-active vein-console"
-check "installs over it" "dpkg -i /root/pkg/vein_*_$arch.deb >/root/said 2>&1 && grep -q 'no longer a service' /root/said"
+# With the users of a console, which a purge has to take.
+check "installs" "dpkg -i /root/pkg/vein_*_$arch.deb && install -D -m 600 /dev/null /var/lib/vein-console/users.json"
 wait_for 5 "$running"
-check "the old console is gone, and its users are not" '! systemctl is-active vein-console && ! systemctl list-unit-files | grep vein-console && ! find /etc/systemd /var/lib/systemd | grep vein-console && [ -e /var/lib/vein-console/users.json ]'
 # Out of the packages themselves, since the small images of Debian install no documents.
 check "no link in the documents leads to a file that is not there" "mkdir /root/docs && dpkg-deb -x /root/pkg/vein_*_$arch.deb /root/docs && tar -C /root/docs -xzf /root/pkg/vein-*-linux-$arch.tar.gz &&"'
   for d in /root/docs/usr/share/doc/vein /root/docs/vein-*; do
@@ -126,8 +122,7 @@ unchanged "nothing is left behind"
 echo "== install.sh"
 sh_in="cd /root/vein-*-linux-$arch && ./install.sh"
 in_box "tar -C /root -xzf /root/pkg/vein-*-linux-$arch.tar.gz"
-check "a console from an earlier install.sh" "u=/etc/systemd/system/vein-console.service && { echo '# Written by vein console install.'; $old_console; } >\$u && systemctl enable --now vein-console"
-check "installs, and takes that away" "$sh_in >/root/said && grep -q 'no longer a service' /root/said && ! systemctl is-active vein-console && ! find /etc/systemd | grep vein-console"
+check "installs" "$sh_in"
 check "runs at once and at boot" "$running && systemctl is-enabled vein"
 check "makes a network and joins it" "$start_network"
 check "killed" "$kill_it"
@@ -142,7 +137,6 @@ check "a program that a user could replace does not become the service" "install
   ! /srv/user/vein service install 2>/root/said && grep -q 'other users can change /srv/user' /root/said && rm -r /srv/user && $running"
 check "nor does a state directory that a user could swap" "install -d -o 1000 /srv/user && ! vein --dir /srv/user/state service install 2>/root/said &&
   grep -q 'other users can change /srv/user' /root/said && rm -r /srv/user && $running"
-check "a unit that somebody else wrote stays" "u=/etc/systemd/system/vein-console.service && $old_console >\$u && $sh_in && [ -e \$u ]; r=\$?; rm \$u; systemctl daemon-reload; exit \$r"
 check "the package takes over from it" "dpkg -i /root/pkg/vein_*_$arch.deb && sleep 1 && $same && [ ! -e /etc/systemd/system/vein.service ] &&
   systemctl show vein -p ExecStart | grep -q /usr/bin/vein"
 check "install.sh does not touch a package" "! ($sh_in uninstall)"

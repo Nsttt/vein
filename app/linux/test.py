@@ -355,6 +355,18 @@ def app(*words, program=VEIN):
     return child
 
 
+def stand_in(name, said, rest=""):
+    """A program in the place of `vein`: `watch` says `said` once and stays, and for all else it runs `rest`."""
+    with open(f"/tmp/{name}.json", "w") as f:
+        f.write(json.dumps({"state": "on", "line": "Connected", "networks": [], **said}) + "\n")
+    with open(f"/tmp/{name}", "w") as f:
+        f.write(f"""#!/bin/sh
+[ "$1" != watch ] || {{ cat /tmp/{name}.json; exec sleep 30; }}
+{rest}""")
+    os.chmod(f"/tmp/{name}", 0o755)
+    return f"/tmp/{name}"
+
+
 def ends(child, seconds=10):
     until("the app ends", lambda: child.poll() is not None, seconds)
     return child.returncode
@@ -447,13 +459,8 @@ def main():
     def _():
         why = "Both routers change ports: every place sees another one, so neither side knows where to send."
         slow = [{"name": "nas", "line": "nas\u202e is reached through a heart", "help": why, "later": 1}, {"line": "<b>eve</b>"}]
-        with open("/tmp/slow.json", "w") as f:
-            f.write(json.dumps({"state": "on", "line": "Connected", "slow": slow, "networks": []}) + "\n")
-        with open("/tmp/slow", "w") as f:
-            f.write("#!/bin/sh\ncat /tmp/slow.json; exec sleep 30\n")
-        os.chmod("/tmp/slow", 0o755)
         desk.start()
-        child = app(program="/tmp/slow")
+        child = app(program=stand_in("slow", {"slow": slow}))
         entry("nas? is reached through a heart")
         entry("<b>eve</b>")
         assert " ".join(e.split(" / ")[1] for e in desk.menu if e.startswith("nas? is reached through a heart / ")) == why, list(desk.menu)
@@ -467,19 +474,13 @@ def main():
 
     @check("machines that were saved are woken from the menu and from the window, and it says what came of it")
     def _():
-        with open("/tmp/wake.json", "w") as f:
-            f.write(json.dumps({"state": "on", "line": "Connected", "networks": [], "machines": ["desk", "shed"]}) + "\n")
-        with open("/tmp/wake", "w") as f:
-            f.write("""#!/bin/sh
-[ "$1" != watch ] || { cat /tmp/wake.json; exec sleep 30; }
-echo "$*" >>/tmp/woken
+        wake = stand_in("wake", {"machines": ["desk", "shed"]}, """echo "$*" >>/tmp/woken
 [ "$2" != desk ] || { echo "nas sent the packet on its LAN."; echo "The machine takes a moment to start."; exit 0; }
 echo "vein: nas does not answer, so nothing was sent" >&2
 exit 1
 """)
-        os.chmod("/tmp/wake", 0o755)
         desk.start()
-        child = app(program="/tmp/wake")
+        child = app(program=wake)
         entry("Wake a machine / shed")
         desk.click("Wake a machine / desk")
         says("“desk” should wake up now")
@@ -499,13 +500,9 @@ exit 1
     @check("a network of a Vein that cannot turn it off has no such entry, and one that stays on keeps its mark")
     def _():
         known = {"id": home, "name": "old", "state": "ok", "line": "Connected", "addresses": ["10.9.0.1"], "allowManaged": True}
-        with open("/tmp/old.json", "w") as f:
-            f.write(json.dumps({"state": "on", "line": "Connected", "networks": [known, {**known, "id": home[:-1] + "z", "name": "new", "on": True}]}) + "\n")
-        with open("/tmp/old", "w") as f:
-            f.write("#!/bin/sh\n[ \"$1\" != watch ] || { cat /tmp/old.json; exec sleep 30; }\necho 'vein: the disk is full' >&2\nexit 1\n")
-        os.chmod("/tmp/old", 0o755)
+        networks = [known, {**known, "id": home[:-1] + "z", "name": "new", "on": True}]
         desk.start()
-        child = app(program="/tmp/old")
+        child = app(program=stand_in("old", {"networks": networks}, "echo 'vein: the disk is full' >&2\nexit 1\n"))
         entry("new: 10.9.0.1 / On")
         assert "old: 10.9.0.1 / On" not in desk.menu and "old: 10.9.0.1 / Leave…" in desk.menu
         marks = lambda: [n for n in on_screen() if n.get_role_name() in CHECK and n.get_name().endswith(": On")]
@@ -559,13 +556,9 @@ exit 1
     @check("the grey texts that explain something can be read, and are paler than the rest")
     def _():
         off = "Nothing is sent or received, and nobody on the network sees this machine. Its settings are kept."
-        with open("/tmp/grey.json", "w") as f:
-            f.write(json.dumps({"state": "on", "line": "Connected", "networks": [{"id": home, "name": "shed", "state": "off", "line": "Off", "help": off, "addresses": [], "on": False}]}) + "\n")
-        with open("/tmp/grey", "w") as f:
-            f.write("#!/bin/sh\n[ \"$1\" != watch ] || { cat /tmp/grey.json; exec sleep 30; }\n")
-        os.chmod("/tmp/grey", 0o755)
+        shed = {"id": home, "name": "shed", "state": "off", "line": "Off", "help": off, "addresses": [], "on": False}
         portal = Portal(bus, 2)
-        child = app(program="/tmp/grey")
+        child = app(program=stand_in("grey", {"networks": [shed]}))
         says(off)
 
         def can_be_read():
