@@ -274,7 +274,8 @@ pub fn route_handover(method: str, parts: Vec<str>, body: [u8], mut d: Desk, mut
     let before = if made.owed is .Some(k) { k.addr().text() } else { "" }
     n.begin(move made, now, mut out)
     log_changes(mut d, n.hosted[n.hosted.len() - 1], [ChangeRow { what: "tookOver", was: before }], now.wall)
-    std.json.encode(hosted_view(n.hosted[n.hosted.len() - 1], invite_way(n, now), now))
+    let last = n.hosted.len() - 1
+    std.json.encode(compared(hosted_view(n.hosted[last], invite_way(n, now), now), n.hosted[last], d))
 }
 
 /// What is wrong with who runs network `w`, or nothing.

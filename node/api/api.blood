@@ -625,13 +625,13 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], access: Acces
         if !post { fail move wrong }
         if !is_owner(access, d) { fail Refusal { status: 403, message: "whoever has the handover key can take the network for good, so only an administrator of this machine can name it. Run this where the controller runs: vein net handover $id KEY" } }
         change_hosted(h, .Heir { line: read_body<HeirBody>(body)?.key }, mut d, mut n, now, mut out)?
-        return std.json.encode(hosted_view(n.hosted[h], invite_way(n, now), now))
+        return std.json.encode(compared(hosted_view(n.hosted[h], invite_way(n, now), now), n.hosted[h], d))
     }
     if parts[3] == "ticket" && parts.len() <= 5 { return route_ticket(method, parts[4..].to_vec(), body, h, mut d, mut n, now)? }
     if parts[3] == "rival" && parts.len() == 4 {
         if !post { fail move wrong }
         end_rivalry(h, read_body<RivalBody>(body)?, mut d, mut n, now, mut out)?
-        return std.json.encode(hosted_view(n.hosted[h], invite_way(n, now), now))
+        return std.json.encode(compared(hosted_view(n.hosted[h], invite_way(n, now), now), n.hosted[h], d))
     }
     if parts[3] == "change" && parts.len() == 4 { if !get { fail move wrong }; return std.json.encode(d.log.views(.Some(id.text()))) }
     if parts[3] == "test" && parts.len() == 4 {
@@ -843,7 +843,8 @@ priv fn change_settings(mut h: vein.Hosted, b: HostBody, me: vein.Identity, wall
 /// Applies POST /controller/network/ID/member/ADDRESS.
 priv fn change_member(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, me: vein.Identity, wall: u64) fails { Refusal, BadText } {
     if b.replaced_by is .Some(text) {
-        if b.name is .Some(_) || b.authorized is .Some(_) || b.active_bridge is .Some(_) || b.ip_assignments is .Some(_) || b.description is .Some(_) || b.ignored is .Some(_) {
+        if b.name is .Some(_) || b.authorized is .Some(_) || b.active_bridge is .Some(_) || b.ip_assignments is .Some(_) || b.description is .Some(_) || b.ignored is .Some(_)
+            || b.until is .Some(_) || b.groups is .Some(_) || b.owner is .Some(_) || b.whole is .Some(_) {
             fail Refusal { status: 400, message: "replacedBy goes with nothing else: the new machine gets what the old one has. Change it after that" }
         }
         let new = parse_address(text)?
