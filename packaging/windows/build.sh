@@ -50,7 +50,7 @@ tar -xzf "$pack/driver/tap-windows6-9.27.0-source.tar.gz" -C "$pack/driver" --st
 cp "$here/install.ps1" "$here/uninstall.ps1" "$here/README.txt" "$pack/"
 # The common hearts, for a machine that has never run Vein.
 if [ -e "$root/packaging/aorta" ]; then cp "$root/packaging/aorta" "$pack/"; fi
-mkdir "$pack/doc"; cp "$root/LICENSE" "$pack/doc/LICENSE.txt"; cp "$root/THIRD-PARTY.md" "$root/docs/CONSOLE.md" "$root/docs/API.md" "$root/docs/APP.md" "$pack/doc/"
+mkdir "$pack/doc"; cp "$root/LICENSE" "$pack/doc/LICENSE.txt"; "$root/packaging/linux/docs.sh" "$pack/doc"
 # The same bytes from the same commit: one time and one order for all, and a zip has times without a zone.
 chmod -R u=rwX,go=rX "$pack"; "$root/packaging/when.sh" "$pack"
 rm -f "$out"; (cd "$work" && find vein | LC_ALL=C sort | TZ=UTC zip -q -X -@ "$out")
