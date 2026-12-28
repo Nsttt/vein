@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { startMock } from "./mock_console.mjs";
+import { ipNumber, ipText, startMock } from "./mock_console.mjs";
 
 const PASSWORD = "open sesame";
 const TAB = ["Tab", 9], ENTER = ["Enter", 13], ESCAPE = ["Escape", 27];
@@ -2399,12 +2399,25 @@ export async function crowdTest(given) {
     await signIn(v, "admin");
     await v.click("office");
     await v.sees("These are the first 200 of 1000.");
+    // Somebody is about to press a button in a row that moves to where nobody sees it. It stays until they have gone on.
+    const row = n.members[20], one = `more-${n.id}-${row.address}`, was = row.name, held = () => v.eval("document.activeElement.id");
+    await v.eval(`document.getElementById("${one}").focus()`);
+    row.name = "zz at the end"; n.revision++;
+    await v.sees("zz at the end");
+    assert.equal(await held(), one, "the button has the focus still");
+    await v.eval(`document.getElementById("find-${n.id}").focus()`);
+    n.members[21].name = "machine 21 b"; n.revision++;
+    await v.lacks("zz at the end");
+    row.name = was; n.members[21].name = "machine 21"; n.revision++;
     const count = () => v.eval("new Promise(done => { let n = 0; const o = new MutationObserver(l => { n += l.length; }); o.observe(document.getElementById('app'), { subtree: true, childList: true, attributes: true, characterData: true }); setTimeout(() => { o.disconnect(); done(n); }, 5000); })");
     // How long the page is busy after a key, up to the next picture.
     const key = () => v.eval(`(async () => { const f = ${field(`find-${n.id}`)}, all = []; for (const word of ["m", "ma", "machine 9", "machine 99", "", "x", ""]) { const at = performance.now(); typeInto(f, word); all.push(performance.now() - at); await new Promise(r => requestAnimationFrame(() => setTimeout(r))); } return Math.max(...all); })()`);
     const some = { mutations: await count(), key: await key() };
     await v.click("Show all");
     await until("all of them", () => v.eval("document.querySelectorAll('.people .m-name').length === 1000"));
+    // The button is gone, and whoever has pressed it goes on with the first row that is new.
+    const goesOn = () => v.eval("document.querySelectorAll('.people .m-name')[200].closest('tr').contains(document.activeElement)");
+    await until("the first new row has the focus", goesOn);
     const all = { mutations: await count(), key: await key() };
     await v.send("Performance.enable");
     const busy = async () => (await v.send("Performance.getMetrics")).metrics.find(m => m.name === "TaskDuration").value * 1000;
@@ -2419,6 +2432,48 @@ export async function crowdTest(given) {
     await v.send("Input.insertText", { text: "the middle one" });
     await v.key(...ENTER);
     await until("the name", () => n.members[500].name === "the middle one");
+    await big.close();
+  });
+  await test("console: ten thousand members, of whom nobody has to see all", async () => {
+    let asked = 0;
+    const big = await startMock({ members: 10000 }), n = big.state.networks[0], v = await visit(big, "/console/");
+    await signIn(v, "admin");
+    await v.click("office");
+    await v.sees("These are the first 200 of 10000.");
+    // With so many something is always new, and the list is long. So the page takes its time to ask for it, but for what it has changed itself.
+    const lists = () => v.requests.filter(r => r.url.endsWith(`/controller/network/${n.id}/member`)).length;
+    asked = lists();
+    for (let i = 0; i < 6; i++) { n.revision++; await sleep(1000); }
+    assert(lists() <= asked + 1, "not every time");
+    asked = lists();
+    await v.click("machine 100, change the name");
+    // It comes first by its name, so it stays among those that are shown.
+    await v.send("Input.insertText", { text: "a laptop" });
+    await v.key(...ENTER);
+    await v.sees("a laptop");
+    assert(lists() > asked, "and now at once");
+    await v.click("Show 2000");
+    await v.sees("These are the first 2000 of 10000. For another one, type a part of its name or address above.");
+    await until("the first new row has the focus", () => v.eval("document.querySelectorAll('.people .m-name')[200].closest('tr').contains(document.activeElement)"));
+    assert.equal(await v.eval("document.querySelectorAll('.people .m-name').length"), 2000);
+    await v.eval(`typeInto(${field(`find-${n.id}`)}, "machine 9876")`);
+    await v.sees("1 of 10000");
+    assert.equal(await v.eval("document.querySelectorAll('.people .m-name').length"), 1);
+    // Another range changes the address of each of them. What few there are of comes first, and all can be read before anybody goes on.
+    n.dns.servers = [ipText(n.members[3].ip)];
+    await v.settings("IPv4 range");
+    await v.type("IPv4 range", "10.128.0.0/16");
+    await v.click("See what changes");
+    await v.sees("What 10.128.0.0/16 changes");
+    assert((await v.eval("document.querySelector('.look tbody tr').innerText")).startsWith("Name server"), "not behind ten thousand machines");
+    const all = n.members.filter(m => m.ip).length + 1, last = n.members[9999], line = `${last.name}: ${ipText(last.ip)} \u2192 ${ipText(ipNumber("10.128.0.0") + last.ip - n.range.at)}`;
+    await v.click(`All ${all} as text`);
+    const text = await until("the text", () => v.eval("document.querySelector('.look pre')?.innerText"));
+    assert.equal(text.trim().split("\n").length, all);
+    assert(text.includes(line), line);
+    await v.click("Show 2000");
+    await v.sees(`These are the first 2000 of ${all}.`);
+    assert.equal(await v.eval("document.activeElement.id"), `range-look-${n.id}`, "nothing in these rows takes the focus, so it is at their heading");
     await big.close();
   });
   done();
