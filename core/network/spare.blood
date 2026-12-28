@@ -218,6 +218,14 @@ fn Hosted.take_config(mut h: Hosted, c: NetConfig, wall: u64) {
     }
     for i in 0..h.expected.len() { h.expected[i].groups.retain({ g => same.contains(g) }) }
     h.expected.retain({ e => !c.members.any({ m => m.v4 == e.v4 || m.key.addr() == e.addr }) })
+    // The range or the routes may be others now. Whose address does not fit any more gets a free one.
+    for i in 0..h.expected.len() {
+        let v4 = h.expected[i].v4
+        if usable_v4(h.v4_net, h.v4_prefix, v4) && !routed_away(h, v4) { continue }
+        h.expected[i].v4 = 0
+        h.expected[i].v4 = next_v4(h) ?? 0
+    }
+    h.expected.retain({ e => e.v4 != 0 })
 }
 
 /// A member knows revision `have` of hosted network `h`. If that is not newer than ours, the copy that we were started from had all there was.
