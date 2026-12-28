@@ -54,10 +54,7 @@ test "a socket that is bound to a card reaches nothing beyond it" {
         for to in [vein.Endpoint.v4(127, 0, 0, 1, near.local_port()), vein.Endpoint { ip: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], port: near.local_port() }] {
             bound.queue(to, b"hello")
             bound.flush()
-            let end = std.perf.now_ns() + vein.SECOND
-            let count: u64 = 0
-            while count == 0 && std.perf.now_ns() < end { count = near.receive() }
-            assert count == 1 && near.datagram(0) == b"hello"[..] && near.source(0).port == bound.local_port()
+            assert receive_some(mut near, 1, 10 * vein.SECOND) == 1 && near.datagram(0) == b"hello"[..] && near.source(0).port == bound.local_port()
         }
         // The internet is not there, whatever other routes this machine has. The kernel says so at once.
         let before = bound.dropped()

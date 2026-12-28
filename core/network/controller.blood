@@ -251,12 +251,7 @@ priv fn seat_of(h: Hosted, who: Public) -> Option<u64> { if h.find(who.addr()) i
 
 /// Where applicant `who` is, if it was there when somebody last [[Hosted.sort_seats]], and is at the same place still. This does not look at all of them.
 priv fn noted_seat(h: Hosted, who: Addr) -> Option<u64> {
-    let from: u64 = 0
-    let to = h.seats.len()
-    while from < to {
-        let mid = (from + to) / 2
-        if h.seats[mid].0 < who { from = mid + 1 } else { to = mid }
-    }
+    let from = h.seats.view_of().partition_point({ s => s.0 < who })
     if from < h.seats.len() && h.seats[from].0 == who && h.seats[from].1 < h.applicants.len() && h.applicants[h.seats[from].1].addr == who { .Some(h.seats[from].1) } else { .None }
 }
 
@@ -706,9 +701,9 @@ pub fn Hosted.note_seen(mut h: Hosted, who: Public, at: Option<Endpoint>, wall: 
 pub fn Hosted.note_claim(mut h: Hosted, who: Public, fields: [u8]) -> bool {
     let .Some(i) = seat_of(h, who) else { return false }
     let news = h.applicants[i].claim.hear(fields)
-    // A first request has no fields at all. One that has some and not this is from a Vein that knows only what there was before it.
-    if fields.is_empty() { return news }
-    let known = if field_of(fields, FIELD_KNOWS) is .Some(v) { read_known(v) } else { [] }
+    // Every NET_HELLO has this one. What [[hear_origin]] hands on has no fields at all.
+    let .Some(v) = field_of(fields, FIELD_KNOWS) else { return news }
+    let known = read_known(v)
     if known == h.applicants[i].known { return news }
     h.applicants[i].known = move known
     true

@@ -61,13 +61,7 @@ priv struct Listed { address: str, name: str, online: bool }
 /// Where in `list`, which is sorted by address, the one at `a` is.
 priv fn listed_at(list: Vec<Listed>, a: vein.Addr) -> Option<u64> {
     let text = a.text()
-    let low: u64 = 0
-    let high = list.len()
-    while low < high {
-        let middle = low + (high - low) / 2
-        if list[middle].address < text { low = middle + 1 } else { high = middle }
-    }
-    if low < list.len() && list[low].address == text { .Some(low) } else { .None }
+    (try list.view_of().binary_search_by({ x => x.address.cmp(text) })).ok()
 }
 
 /// What the members of a network say, for the API. `members` are those that it shows.

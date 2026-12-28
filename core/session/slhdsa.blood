@@ -12,18 +12,11 @@ namespace vein.slhdsa
 
 /// Bytes of every hash in here, for the security of AES-128.
 priv const N: u64 = 16
-/// `SK.seed || SK.prf || PK.seed`: 48 random bytes, from which a key pair follows.
-pub const SLH_SEED_LEN: u64 = 48
-/// `PK.seed || PK.root`.
-pub const SLH_PUBLIC_LEN: u64 = 32
 /// Longest context of a signature.
 pub const SLH_MAX_CONTEXT: u64 = 255
 
 /// Digits of a WOTS+ signature: 32 for the message, 3 for their sum. Each is below 16.
 priv const DIGITS: u64 = 35
-/// The most that any of our sets has: height of one tree, and trees and height of FORS.
-priv const MAX_HEIGHT: u64 = 12
-priv const MAX_FORS: u64 = 33
 
 /// One of the sets of table 2: how many layers of trees there are and how high each is, then the same for FORS.
 @derive(Copy, Eq)
@@ -47,7 +40,7 @@ pub struct SlhKey {
     priv set: SlhSet
     priv seed: [u8; 16]
     priv prf: [u8; 16]
-    priv public: [u8; 32]
+    priv public: [u8; 32] // PK.seed || PK.root
 }
 
 // ---- addresses and hashes: sections 4 and 11.2 ----
@@ -162,7 +155,7 @@ priv fn wots_from(begun: std.crypto.Sha256, mut p: Place, pair: u32, m: [u8], si
 
 // ---- trees: sections 6 and 8 ----
 
-/// The nodes that wait for their neighbour while a tree is built from the left, one for each height.
+/// The nodes that wait for their neighbour while a tree is built from the left, one for each height up to 12, that of the highest tree.
 priv struct Waiting { nodes: [[u8; 16]; 13] }
 
 /// Adds leaf number `leaf` of a tree of `height`, and keeps in `path` what somebody with leaf `mine` needs to reach the root. After the last leaf
@@ -267,7 +260,7 @@ priv fn choose(set: SlhSet, random: [u8], public: [u8; 32], context: [u8], messa
     Chosen { fors: fors_leaves(set, digest), tree: tree & ((1u64 << tree_bits) - 1), leaf: (leaf & ((1u64 << set.height) - 1)).to_u32() }
 }
 
-/// The key pair that follows from `seed` (algorithm 18). The caller wipes the seed. With SLH_128S this takes a seventh of a signature.
+/// The key pair that follows from `SK.seed || SK.prf || PK.seed` (algorithm 18). The caller wipes the seed. With SLH_128S this takes a seventh of a signature.
 pub fn SlhKey.from_seed(set: SlhSet, seed: [u8; 48]) -> SlhKey {
     let k = SlhKey { set, seed: [0; 16], prf: [0; 16], public: [0; 32] }
     let _ = std.slice.copy_bytes(mut k.seed, seed[0..16])

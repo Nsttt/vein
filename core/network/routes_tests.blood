@@ -15,15 +15,7 @@ priv fn me() -> Addr { numbered_member(1, 0).key.addr() }
 
 /// Routes as "TARGET" or "TARGET via GATEWAY".
 priv fn texts(routes: Vec<IpRoute>) -> Vec<str> {
-    [if r.via is .Some(ip) { "${range_text(r.target)} via ${range_text(Cidr { ip, prefix: 128 })}" } else { range_text(r.target) } for r in routes]
-}
-
-priv fn range_text(c: Cidr) -> str {
-    let rule = Rule {
-        accept: true, syn: false, ethertype: .None, proto: .None, from: .None, to: .Some(c),
-        sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535,
-    }
-    vein.l2.rule_text(rule).replace("accept to ", "")
+    [if r.via is .Some(ip) { "${vein.l2.cidr_text(r.target)} via ${vein.l2.cidr_text(Cidr { ip, prefix: 128 })}" } else { vein.l2.cidr_text(r.target) } for r in routes]
 }
 
 /// Checks what every combination of settings makes of these single routes. `global` and `default` say what they need.
@@ -105,7 +97,7 @@ test "a default route comes as two halves" {
         IpRoute { target: range("::/0"), via: .Some(v6) },
     ])
     assert texts(allowed_routes(c, Allow {})) == ["192.168.7.0/24 via 10.7.0.2/32"]
-    let gate = range_text(Cidr { ip: v6, prefix: 128 })
+    let gate = vein.l2.cidr_text(Cidr { ip: v6, prefix: 128 })
     assert texts(allowed_routes(c, Allow { default: true })) == [
         "192.168.7.0/24 via 10.7.0.2/32", "0.0.0.0/1 via 10.7.0.2/32", "128.0.0.0/1 via 10.7.0.2/32", "::/1 via $gate", "8000::/1 via $gate",
     ]
@@ -189,8 +181,8 @@ test "a gateway does not route to itself, and a machine without IPv4 gets no IPv
         IpRoute { target: range("fd42::/32"), via: .Some(v6_1) }, IpRoute { target: range("fd43::/32"), via: .Some(v6_2) },
     ])
     let a = Allow { default: true }
-    let two = range_text(Cidr { ip: v6_2, prefix: 128 })
-    let one = range_text(Cidr { ip: v6_1, prefix: 128 })
+    let two = vein.l2.cidr_text(Cidr { ip: v6_2, prefix: 128 })
+    let one = vein.l2.cidr_text(Cidr { ip: v6_1, prefix: 128 })
     assert texts(safe_routes(c, a, me(), nowhere)) == ["192.168.8.0/24 via 10.7.0.2/32", "172.20.0.0/16", "fd43::/32 via $two"]
     assert texts(safe_routes(c, a, numbered_member(2, 0).key.addr(), nowhere)) == [
         "192.168.7.0/24 via 10.7.0.1/32", "172.20.0.0/16", "fd42::/32 via $one", "0.0.0.0/1 via 10.7.0.1/32", "128.0.0.0/1 via 10.7.0.1/32",

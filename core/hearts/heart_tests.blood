@@ -75,12 +75,12 @@ priv fn a_day_at_the_heart() -> (Rig, Vec<Overheard>) {
     // One uses an artery of its own as well, and wants another one. That heart is not there.
     let own = stranger(77).public
     let artery = Vessel { kind: .Artery, id: own.addr(), timestamp: 5, next: own.ed, hearts: [VesselHeart { key: own, endpoints: [bystander(9)] }] }
-    assert r.nodes[1].add_vessel(artery.sign([5; 32]) ?? [], r.now)
-    r.nodes[1].graft(stranger(78).public.addr(), .Some(stranger(79).public.addr()), r.now)
+    assert r.nodes[1].add_vessel(artery.sign([5; 32]) ?? [])
+    r.nodes[1].graft(stranger(78).public.addr(), .Some(stranger(79).public.addr()))
     // And one is in a vessel together with the heart.
     let shared = Vessel { kind: .Aorta, id: r.nodes[0].address(), timestamp: 5, next: own.ed, hearts: [VesselHeart { key: r.nodes[0].identity.public, endpoints: [rig_endpoint(0)] }] }
     let signed = shared.sign([6; 32]) ?? []
-    for i in 0..4u64 { assert r.nodes[i].add_vessel(signed, r.now) }
+    for i in 0..4u64 { assert r.nodes[i].add_vessel(signed) }
     let all: Vec<Overheard> = []
     overhear(mut r, 3 * SECOND, mut all)
     for round in 0..40u64 {
@@ -219,38 +219,25 @@ test "a log may name whom a node has dealings with, and no stranger" {
 /// For the tests in the simulator: as if nothing had been saved about where members were.
 fn forget_places_of_members(mut n: Node) { for i in 0..n.peers.len() { n.peers[i].path.forget_last() } }
 
-/// Version `t` of a list with the heart as its only one, signed with a key made of `seed`.
-priv fn signed_list(key: Public, t: u64, seed: u8, kind: VesselType) -> Vec<u8> {
-    let next = hand_public([6; 32])
-    (Vessel { kind, id: key.addr(), timestamp: t, next, hearts: [VesselHeart { key, endpoints: [rig_endpoint(0)] }] }).sign([seed; 32]) ?? []
-}
-
 /// The version that node 2 has.
 priv fn held_version(r: Rig, kind: VesselType) -> u64 { version_of(r.nodes[2].grafts[graft_of(r.nodes[2], kind, r.nodes[0].address()) ?? 9]) }
 
-/// Node `from` sends a vessel to node 2.
-priv fn pass_on_list(mut r: Rig, from: u64, signed: [u8]) {
-    let m = std.bytes.Bytes.new()
-    put_vessel(mut m, signed)
-    tell(mut r, from, 2, m)
-}
-
 test "members hand each other the aorta, only with the signature that has to be on it, and nothing about arteries" {
     let r = rig(3)
-    let key = r.nodes[0].identity.public
-    for i in 1..3u64 { assert r.nodes[i].add_vessel(signed_list(key, if i == 1 { 5 } else { 1 }, 6, .Aorta), r.now) && r.nodes[i].add_vessel(signed_list(key, if i == 1 { 5 } else { 1 }, 6, .Artery), r.now) }
+    let id = r.nodes[0].address()
+    for i in 1..3u64 { for kind in [VesselType.Aorta, .Artery] { assert give(mut r, i, vessel_of(r, kind, id, if i == 1 { 5 } else { 1 }, [0], 6, 6)) } }
     pass(mut r, 2 * SECOND, [0, 1, 2, 3])
     say(mut r, 1, 2, 1)
     say(mut r, 1, 3, 1)
     pass(mut r, 3 * SECOND, [0, 1, 2, 3])
     assert held_version(r, .Aorta) == 1
     // Signed by somebody else, an older one, and an artery, which only its hearts may hand over.
-    pass_on_list(mut r, 1, signed_list(key, 9, 7, .Aorta))
-    pass_on_list(mut r, 1, signed_list(key, 9, 6, .Artery))
+    push_to(mut r, 1, 2, vessel_of(r, .Aorta, id, 9, [0], 7, 6))
+    push_to(mut r, 1, 2, vessel_of(r, .Artery, id, 9, [0], 6, 6))
     assert held_version(r, .Aorta) == 1 && held_version(r, .Artery) == 1
     // The true one counts, from any member.
     let m = std.bytes.Bytes.new()
-    put_vessels(mut m, [VesselRef { kind: .Aorta, id: key.addr(), timestamp: 1 }, VesselRef { kind: .Artery, id: key.addr(), timestamp: 1 }])
+    put_vessels(mut m, [VesselRef { kind: .Aorta, id, timestamp: 1 }, VesselRef { kind: .Artery, id, timestamp: 1 }])
     tell(mut r, 2, 1, m)
     assert held_version(r, .Aorta) == 5 && held_version(r, .Artery) == 1
     // One that has none is not told, and tells nothing.

@@ -93,11 +93,6 @@ test "a request that nobody can carry out says why" {
     }
 }
 
-priv fn by(mut b: Bench, access: Access, line: str, body: str) -> Reply needs { std.sys.Host, std.os.Libc } {
-    let words = line.split(" ")
-    serve_request(words[0], words[1], body, access, mut b.d, mut b.n, NOW, mut b.out)
-}
-
 test "a user wakes what an administrator has saved, that way and no other" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?

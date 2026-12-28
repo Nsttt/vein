@@ -125,7 +125,7 @@ test "only members lose something: not who waits, was put out or comes with the 
     assert h.left_behind([]).is_empty() && h.left_behind([1, 2, 3]).is_empty()
 }
 
-test "a member says what it knows, and one that was put back to an older Vein takes it back" {
+test "a member says what it knows, and a request without fields takes nothing back" {
     let r = rig(2)
     let net = host_on(mut r, 1, false)
     let _ = r.nodes[2].join(net)
@@ -134,17 +134,8 @@ test "a member says what it knows, and one that was put back to an older Vein ta
     assert known == own_known() && !known.is_empty()
     let i = peer_no(r, 1, 2)
     let out = Outbox.new()
-    // The first request of a session has no fields, and says nothing about it.
     on_net_hello(mut r.nodes[1], i, Route.Direct(rig_endpoint(2)), net, 0, [], r.now, mut out)
-    assert r.nodes[1].hosted[0].applicants[0].known == known
-    // One of an older Vein has fields, and not this one.
-    let old = std.bytes.Bytes.new()
-    push_field(mut old, FIELD_VEIN, b"0.0.9")
-    let changes = r.nodes[1].hosted[0].changes
-    on_net_hello(mut r.nodes[1], i, Route.Direct(rig_endpoint(2)), net, 0, old, r.now, mut out)
-    assert r.nodes[1].hosted[0].applicants[0].known.is_empty() && r.nodes[1].hosted[0].changes > changes
-    // It is no revision, and nothing to save.
-    assert out.events.is_empty()
+    assert r.nodes[1].hosted[0].applicants[0].known == known && out.events.is_empty()
 }
 
 test "the controller knows what a new member knows by the time that one has the network" {
@@ -176,11 +167,10 @@ test "a member that comes back with a newer Vein says so before it has what has 
         let had = l.w.hosts[m].node.networks[0].revision
         assert had != 0
         l.w.hosts[m].online = false
-        l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+        vein.sim.change(mut l) { mut h, by, wall =>
             // As an older Vein would have left it.
-            n.hosted[0].applicants[0].known = [0, 0, 0, 0]
-            let _ = try n.hosted[0].set_name("office", n.identity, now.wall)
-            n.announce(0, now, mut out)
+            h.applicants[0].known = [0, 0, 0, 0]
+            let _ = try h.set_name("office", by, wall)
         }
         // Each comes back at another moment between two ticks.
         l.w.run(2 * SECOND + seed * 13 * MILLI)

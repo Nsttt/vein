@@ -172,8 +172,7 @@ priv fn ticket_field(n: Node, k: u64, c: u32) -> Vec<u8> {
     let p = n.peers[c.to_u64()]
     if w.pass.secret.is_empty() || !p.vouched || p.addr != .Some(w.controller) { return [] }
     let out = std.bytes.Bytes.with_capacity(FIELD_HEAD + TICKET_LEN)
-    push_field_head(mut out, FIELD_TICKET, w.pass.secret.len())
-    out.push_bytes(w.pass.secret)
+    push_field(mut out, FIELD_TICKET, w.pass.secret)
     std.bytes.Bytes.into_vec(move out)
 }
 

@@ -192,7 +192,7 @@ priv fn wide_rig(members: u64, more: u64) -> Rig {
     r
 }
 
-priv fn give(mut r: Rig, i: u64, signed: [u8]) -> bool { r.nodes[i].add_vessel(signed, r.now) }
+priv fn give(mut r: Rig, i: u64, signed: [u8]) -> bool { r.nodes[i].add_vessel(signed) }
 
 /// Sends `signed` as a VESSEL from node `i` to node `j`.
 priv fn push_to(mut r: Rig, i: u64, j: u64, signed: [u8]) {
@@ -260,7 +260,7 @@ test "the first copy of an artery counts only from the seed, and only when the s
     // Node 2 is the seed. Node 3 is a heart of the artery too, and node 1 uses it by hand.
     let third = r.nodes[3].identity.public
     r.nodes[1].add_heart(third, rig_endpoint(3))
-    r.nodes[1].graft(ARTERY, .Some(r.nodes[2].address()), r.now)
+    r.nodes[1].graft(ARTERY, .Some(r.nodes[2].address()))
     assert give(mut r, 2, vessel_of(r, .Artery, OTHER_ARTERY, 1, [2], 50, 50))
     assert give(mut r, 3, vessel_of(r, .Artery, OTHER_ARTERY, 1, [3], 50, 50))
     pass(mut r, 5 * SECOND, [0, 1, 2, 3])
@@ -275,7 +275,7 @@ test "the first copy of an artery counts only from the seed, and only when the s
     push_to(mut r, 2, 1, artery_of(r, 10, [2, 3]))
     assert artery_at(r, 1) == .Some(10)
     // Without a seed there is nobody to believe.
-    r.nodes[1].graft(OTHER_ARTERY, .None, r.now)
+    r.nodes[1].graft(OTHER_ARTERY, .None)
     push_to(mut r, 2, 1, vessel_of(r, .Artery, OTHER_ARTERY, 10, [2], 50, 50))
     assert version_at(r, 1, .Artery, OTHER_ARTERY) == .Some(0)
     assert give(mut r, 1, vessel_of(r, .Artery, OTHER_ARTERY, 10, [2], 50, 50))
@@ -285,7 +285,7 @@ test "the first copy of an artery counts only from the seed, and only when the s
 test "a heart cannot pass off another node as the seed" {
     let r = wide_rig(2, 0)
     let seed = stranger(5).public.addr()
-    r.nodes[1].graft(ARTERY, .Some(seed), r.now)
+    r.nodes[1].graft(ARTERY, .Some(seed))
     pass(mut r, 3 * SECOND, [0, 1, 2])
     // The heart answers the WHOIS with a card that is valid, and someone else's.
     let m = std.bytes.Bytes.new()
@@ -301,7 +301,7 @@ test "a heart cannot pass off another node as the seed" {
     let i = (r.nodes[1].by_addr.get_cloned(seed) ?? NONE).to_u64()
     assert i != NONE.to_u64() && r.nodes[1].peers[i].post.seed && r.nodes[1].peers.filter({ p => p.post.seed }).len() == 1
     // Giving up forgets it.
-    assert r.nodes[1].sever(ARTERY, r.now) && !r.nodes[1].sever(ARTERY, r.now)
+    assert r.nodes[1].sever(ARTERY) && !r.nodes[1].sever(ARTERY)
     assert r.nodes[1].by_addr.get_cloned(seed) is .None && r.nodes[1].wanted.any({ w => w.0 == r.net.controller }) && r.nodes[1].wanted.len() == 1
     check_tables(r.nodes[1])
 }
@@ -312,7 +312,7 @@ test "a seed is found by its key and place without any heart" {
         now: START, hold: .None, held: [], sent: [], log: false, taps: [],
     }
     let seed = r.nodes[0].identity.public
-    r.nodes[1].graft_at(ARTERY, seed, rig_endpoint(0), r.now)
+    r.nodes[1].graft_at(ARTERY, seed, rig_endpoint(0))
     // The seed is not even running as a heart yet.
     pass(mut r, 30 * SECOND, [0, 1])
     assert artery_at(r, 1) == .Some(0) && r.nodes[1].vessel_infos()[0].seed == .Some(r.nodes[0].address())
@@ -339,7 +339,7 @@ test "a heart that two vessels share stays until the last of them lets go" {
     assert give(mut r, 1, vessel_of(r, .Aorta, ARTERY, 11, [3], 50, 50))
     assert is_heart_to(r, 1, 2) && r.nodes[1].peers[two].post.homes == [second, rig_endpoint(2)] && r.nodes[1].peers[two].post.home == .Some(rig_endpoint(2))
     assert [p.role for p in r.nodes[1].peer_infos(r.now)] == [.Heart, .Artery, .Aorta]
-    assert r.nodes[1].sever(OTHER_ARTERY, r.now)
+    assert r.nodes[1].sever(OTHER_ARTERY)
     assert peer_no(r, 1, 2) == NONE && is_heart_to(r, 1, 3) && is_heart_to(r, 1, 0)
     // The daemon has to delete the file.
     let out = Outbox.new()
@@ -408,7 +408,7 @@ test "a node is a heart while a vessel lists its own key, and no longer" {
     check_tables(r.nodes[1])
     // One that was told to serve does so in any case.
     assert give(mut r, 0, artery_of(r, 10, [1])) && r.nodes[0].is_heart()
-    assert r.nodes[0].sever(ARTERY, r.now) && r.nodes[0].is_heart()
+    assert r.nodes[0].sever(ARTERY) && r.nodes[0].is_heart()
 }
 
 test "the signing key can be handed on, one version at a time" {
@@ -490,10 +490,10 @@ test "there is one aorta, and at most fifteen arteries" {
     // Another aorta does not push it out, and neither does an older one or the same one twice.
     assert !give(mut r, 1, vessel_of(r, .Aorta, OTHER_ARTERY, 20, [2], 50, 50))
     assert give(mut r, 1, vessel_of(r, .Aorta, ARTERY, 10, [0], 50, 50)) && !give(mut r, 1, vessel_of(r, .Aorta, ARTERY, 9, [0], 50, 50))
-    for k in 0..20u8 { r.nodes[1].graft(Addr { b: [k; 10] }, .None, r.now) }
+    for k in 0..20u8 { r.nodes[1].graft(Addr { b: [k; 10] }, .None) }
     assert r.nodes[1].vessel_infos().len() == 16 && !give(mut r, 1, artery_of(r, 10, [0]))
     // The aorta has a place also when it comes last.
-    for k in 0..20u8 { r.nodes[2].graft(Addr { b: [k; 10] }, .None, r.now) }
+    for k in 0..20u8 { r.nodes[2].graft(Addr { b: [k; 10] }, .None) }
     assert r.nodes[2].vessel_infos().len() == 15 && give(mut r, 2, vessel_of(r, .Aorta, ARTERY, 10, [0], 50, 50))
     assert !give(mut r, 1, []) && !give(mut r, 1, "not a vessel")
 }
@@ -547,11 +547,11 @@ test "random vessels come and go, and the tables stay whole" (seed: u64) {
         r.promises.clear()
         match what {
             0 | 1 => { let _ = give(mut r, a, signed) }
-            2 => { let _ = r.nodes[a].sever(id, r.now) }
-            3 => r.nodes[a].graft(id, .Some(r.nodes[b].address()), r.now)
+            2 => { let _ = r.nodes[a].sever(id) }
+            3 => r.nodes[a].graft(id, .Some(r.nodes[b].address()))
             4 => {
                 let seed = r.nodes[b].identity.public
-                r.nodes[a].graft_at(id, seed, rig_endpoint(b), r.now)
+                r.nodes[a].graft_at(id, seed, rig_endpoint(b))
             }
             5 => { if peer_no(r, a, b) != NONE { push_to(mut r, a, b, signed) } }
             6 => { revision += 1; admit_only(mut r, revision, if revision % 2 == 0 { [1, 2] } else { [1, 2, 3] }) }

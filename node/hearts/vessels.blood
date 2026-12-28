@@ -42,12 +42,12 @@ pub fn parse_seed(text: str) -> Seed fails { BadText } {
 
 /// Tells the node to get artery `id`, from the start of the program or from a command. A seed named by a DNS name is
 /// also looked up by the [[Finder]].
-pub fn begin_graft(mut n: vein.Node, id: vein.Addr, seed: Seed, now: vein.Now) {
+pub fn begin_graft(mut n: vein.Node, id: vein.Addr, seed: Seed) {
     match seed {
-        .None => n.graft(id, .None, now)
-        .Node(a) => n.graft(id, .Some(a), now)
+        .None => n.graft(id, .None)
+        .Node(a) => n.graft(id, .Some(a))
         .At { line } => {
-            if endpoint_of(line.host, line.port) is .Some(e) { n.graft_at(id, line.key, e, now) } else { n.graft(id, .Some(line.key.addr()), now) }
+            if endpoint_of(line.host, line.port) is .Some(e) { n.graft_at(id, line.key, e) } else { n.graft(id, .Some(line.key.addr())) }
         }
     }
 }
@@ -146,25 +146,25 @@ pub fn give_common(dir: str, file: str) -> str needs { std.sys.Fs, std.os.Libc, 
 /// Gives a new node its aorta and arteries, and answers which arteries were asked for. A damaged artery is reported and
 /// skipped, since its other hearts may still send it. A damaged aorta or `grafts.json` is an error. With `own_only` the node never
 /// hears of the aorta, so nothing can go to its hearts, and none can send a later version.
-pub fn load_vessels(dir: str, own_only: bool, mut n: vein.Node, now: vein.Now) -> Vec<Graft> needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { StateError } {
+pub fn load_vessels(dir: str, own_only: bool, mut n: vein.Node) -> Vec<Graft> needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { StateError } {
     let path = std.path.join(dir, "aorta")
     if !own_only && read_bytes_if_there(path)? is .Some(signed) {
         let good = if (try vein.open_vessel(signed)) is .Ok(w) { w.kind is .Aorta } else { false }
-        if !good || !n.add_vessel(signed, now) { fail StateError { message: "$path: not a signed aorta" } }
+        if !good || !n.add_vessel(signed) { fail StateError { message: "$path: not a signed aorta" } }
     }
     // Made here, so that there is a place to put one.
     make_private(std.path.join(dir, "arteries.d"))?
     for path in files_in(std.path.join(dir, "arteries.d"), ".artery")? {
         let signed = read_bytes_if_there(path)? ?? []
         let good = if (try vein.open_vessel(signed)) is .Ok(w) { w.kind is .Artery } else { false }
-        if !good || !n.add_vessel(signed, now) { std.sys.Stdio.eprintln("vein: $path: not an artery this node can use: skipped") }
+        if !good || !n.add_vessel(signed) { std.sys.Stdio.eprintln("vein: $path: not an artery this node can use: skipped") }
     }
     load_older(dir, mut n)
     let path = std.path.join(dir, "grafts.json")
     let .Some(text) = read_if_there(path)? else { return [] }
     let file = std.json.decode<GraftsFile>(text) catch { b => fail StateError { message: "$path: ${b.format()}" } }
     for o in file.grafts {
-        try { begin_graft(mut n, parse_address(o.id)?, parse_seed(o.seed)?, now) } catch {
+        try { begin_graft(mut n, parse_address(o.id)?, parse_seed(o.seed)?) } catch {
             BadText { message } => fail StateError { message: "$path: $message" }
         }
     }

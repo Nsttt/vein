@@ -114,14 +114,14 @@ priv fn linux_ways(four: str, six: str) -> Vec<WayOut> {
     let list: Vec<WayOut> = []
     for line in four.lines() {
         // Interface, target, gateway, flags, three counters with the metric last, mask. Flag 1 is up and 0x200 a refusal.
-        let w = words_of(line)
+        let w = line.split_whitespace()
         if w.len() < 8 || w[1] != "00000000" || w[7] != "00000000" || is_link_name(w[0]) { continue }
         let .Some(flags) = table_number(w[3]) else { continue }
         if flags & 1 != 0 && flags & 0x200 == 0 { list.push(WayOut { name: w[0].clone(), index: 0, cost: std.num.parse_u64(w[6]) ?? 0 }) }
     }
     for line in six.lines() {
         // Target, prefix, source, prefix, gateway, metric, two counters, flags, interface.
-        let w = words_of(line)
+        let w = line.split_whitespace()
         if w.len() < 10 || w[1] != "00" || is_link_name(w[9]) || w[0] != "00000000000000000000000000000000" { continue }
         let (.Some(metric), .Some(flags)) = (table_number(w[5]), table_number(w[8])) else { continue }
         if flags & 1 != 0 && flags & 0x200 == 0 { list.push(WayOut { name: w[9].clone(), index: 0, cost: ONLY_SIX + metric.to_u64() }) }

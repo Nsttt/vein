@@ -123,10 +123,7 @@ test "the members hear of it at once: the old key is out, and the new one is in"
     let new = address_of(l.w, LAB_C)
     let was = config_at(l.w, LAB_B)
     let v4 = was.members[was.members.find_index({ m => m.key.addr() == old }) ?? 99].v4
-    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
-        let _ = try n.hosted[0].replace(old, new, n.identity, now.wall)
-        n.announce(0, now, mut out)
-    }
+    vein.sim.change(mut l) { mut h, by, wall => let _ = try h.replace(old, new, by, wall) }
     l.w.run(2 * SECOND)
     assert l.w.hosts[LAB_A.to_u64()].node.config(0) is .None && l.w.hosts[LAB_A.to_u64()].node.networks[0].state == .Denied
     let c = config_at(l.w, LAB_B)

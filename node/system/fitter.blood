@@ -180,8 +180,7 @@ pub struct Fit {
 /// The IPv4 address in `setup`, or nothing.
 priv fn address_in(setup: LinkSetup) -> Vec<vein.Cidr> {
     if setup.v4 == 0 { return [] }
-    let v4 = setup.v4
-    [vein.Cidr { ip: vein.Endpoint.v4((v4 >> 24).to_u8(), (v4 >> 16 & 255).to_u8(), (v4 >> 8 & 255).to_u8(), (v4 & 255).to_u8(), 0).ip, prefix: 96 + setup.v4_prefix }]
+    [vein.Cidr { ip: mapped_bits(setup.v4), prefix: 96 + setup.v4_prefix }]
 }
 
 /// What may be on the interface once the fitter has been asked for `setup`.

@@ -158,15 +158,8 @@ pub fn Mapper.problems(m: Mapper) -> Vec<str> {
 /// Interfaces the user wants left alone. A router behind one of them is not asked.
 pub fn Mapper.set_ignored(mut m: Mapper, list: Vec<vein.Cidr>) { m.ignored = list.clone() }
 
-/// Private, shared (RFC 6598) or link-local: an address that others cannot send to.
-priv fn is_inner(ip: [u8; 16]) -> bool {
-    let a = ip[12]
-    let b = ip[13]
-    a == 10 || (a == 172 && b & 0xf0 == 16) || (a == 192 && b == 168) || (a == 100 && b & 0xc0 == 64) || (a == 169 && b == 254)
-}
-
 /// Whether `e` can be our address outside.
-priv fn is_outer(e: vein.Endpoint) -> bool { e.is_v4() && vein.may_probe(e) && !is_inner(e.ip) }
+priv fn is_outer(e: vein.Endpoint) -> bool { e.is_v4() && vein.may_probe(e) && !vein.is_near(e) }
 
 // ---- Steps ----
 
@@ -267,7 +260,7 @@ priv fn look_for_router(mut m: Mapper, now: u64) needs { Native } {
 priv fn begin(mut m: Mapper, now: u64) needs { Native } {
     let .Some(router) = m.router else { m.note = "no router"; m.next = now + GATEWAY_EVERY; return }
     let .Some(me) = m.me else { m.note = "no router"; m.next = now + GATEWAY_EVERY; return }
-    if !is_inner(me.ip) { m.note = "not needed: this machine has a public address"; m.next = now + MAP_REST; return }
+    if !vein.is_near(me) { m.note = "not needed: this machine has a public address"; m.next = now + MAP_REST; return }
     m.ports_tried = 0
     if m.held is .Some(h) && h.way is .Upnp && !m.services.is_empty() {
         ask_service(mut m, .Address, now)

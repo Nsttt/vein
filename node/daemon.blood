@@ -248,10 +248,7 @@ priv fn serve(o: Options) -> bool needs { Native }
     let permits = load_permits(o.dir)?
     let machines = load_machines(o.dir)?
     let blocked = load_blocked(o.dir)?
-    let entropy = std.sys.Random.bytes(32)?
-    let seed: [u8; 32] = [0; 32]
-    for i in 0..32u64 { seed[i] = entropy[i] }
-    std.mem.volatile_zero_slice(mut entropy)
+    let seed = random_key()?
     let map_nonce: [u8; 12] = [0; 12]
     let draw = std.sys.Random.bytes(12)?
     for i in 0..12u64 { map_nonce[i] = draw[i] }
@@ -260,9 +257,9 @@ priv fn serve(o: Options) -> bool needs { Native }
     n.set_room(o.conf.max_clients)
     let out = vein.Outbox.new()
     n.set_blocked(blocked, mut out)
-    let grafts = load_vessels(o.dir, o.conf.own_hearts_only, mut n, read_clock())?
+    let grafts = load_vessels(o.dir, o.conf.own_hearts_only, mut n)?
     let links = load_networks(o.dir, mut n, read_clock(), mut out)?
-    rest_networks(permits, mut links, mut n, read_clock(), mut out)
+    rest_networks(permits, mut links, mut n, mut out)
     let remembered = load_remembered(o.dir)
     n.remember(remembered)
 

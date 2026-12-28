@@ -127,10 +127,7 @@ priv fn sign_ask(f: KeyFile, ask: str) -> vein.Handover fails { BadText } {
 /// `vein handover init`: writes handover.json here and answers what to do with it.
 priv fn init_handover() -> str needs { Native } fails { StateError } {
     if read_bytes_if_there(KEY_FILE)? is .Some(_) { fail StateError { message: "$KEY_FILE is here already: it may hold the only key that can hand a network over" } }
-    let fresh = std.sys.Random.bytes(32) catch { _ => fail StateError { message: "no randomness from the system" } }
-    let seed: [u8; 32] = [0; 32]
-    for i in 0..32u64 { seed[i] = fresh[i] }
-    std.mem.volatile_zero_slice(mut fresh)
+    let seed = random_key()?
     let key = std.enc.hex_str(vein.hand_public(seed))
     let line = key_line(seed)
     let f = KeyFile { handover_key: key.clone(), handover_key_secret: std.enc.hex_str(seed), next_must_be_signed_by: key }

@@ -30,52 +30,16 @@ priv const LINUX_GAMES: [vein.Cidr; 2] = [
     vein.Cidr { ip: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 224, 0, 0, 0], prefix: 100 },
 ]
 
-priv const LINUX_V4_MAPPED: [u8; 12] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255]
-
-priv fn linux_is_v4(ip: [u8; 16]) -> bool {
-    for i in 0..12u64 { if ip[i] != LINUX_V4_MAPPED[i] { return false } }
-    true
-}
-
-priv fn linux_cidr_v4(c: vein.Cidr) -> bool { c.prefix >= 96 && linux_is_v4(c.ip) }
-
-/// An address the way `ip` writes it.
-priv fn linux_ip(ip: [u8; 16]) -> str {
-    if linux_is_v4(ip) { std.sys.Ipv4Addr.from_octets([ip[12], ip[13], ip[14], ip[15]]).text() }
-    else { std.sys.Ipv6Addr.from_octets(ip).text() }
-}
-
-priv fn linux_cidr(c: vein.Cidr) -> str {
-    if linux_cidr_v4(c) { "${linux_ip(c.ip)}/${c.prefix - 96}" } else { "${linux_ip(c.ip)}/${c.prefix}" }
-}
-
-priv fn linux_read_ip(text: str) -> Option<[u8; 16]> {
-    let .Some(e) = endpoint_of(text, 0) else { return .None }
-    .Some(e.ip)
-}
+priv fn linux_cidr_v4(c: vein.Cidr) -> bool { c.prefix >= 96 && is_mapped(c.ip) }
 
 /// `c` without the bits after its prefix. The kernel refuses those.
-priv fn linux_masked(c: vein.Cidr) -> vein.Cidr {
-    let m = c
-    if m.prefix > 128 { m.prefix = 128 }
-    for i in 0..16u64 {
-        let from = i * 8
-        let keep = m.prefix.to_u64().saturating_sub(from)
-        if keep == 0 { m.ip[i] = 0 } else if keep < 8 { m.ip[i] = m.ip[i] & ((0xff00u16 >> keep.to_u16()) & 0xff).to_u8() }
-    }
-    m
-}
-
-priv fn linux_covers(c: vein.Cidr, ip: [u8; 16]) -> bool {
-    linux_cidr_v4(c) == linux_is_v4(ip) && linux_masked(vein.Cidr { ip, prefix: c.prefix }).ip == c.ip
-}
+priv fn linux_masked(c: vein.Cidr) -> vein.Cidr { vein.Cidr { ip: network_of(c.ip, c.prefix), prefix: std.num.min(c.prefix, 128) } }
 
 /// What `ip -o route show` printed. Lines that send no packets anywhere are left out, except our own.
 priv fn linux_listed_routes(text: str, v6: bool) -> Vec<LinuxRoute> {
     let list: Vec<LinuxRoute> = []
     for line in text.lines() {
-        let words: Vec<str> = []
-        for w in line.replace("\t", " ").split(" ") { if !w.is_empty() { words.push(w.clone()) } }
+        let words = line.split_whitespace()
         let refuses = words.len() > 1 && words[0] == "unreachable"
         let at: u64 = if refuses { 1 } else { 0 }
         if at >= words.len() { continue }
@@ -110,16 +74,16 @@ priv fn linux_listed_routes(text: str, v6: bool) -> Vec<LinuxRoute> {
 priv fn linux_target(word: str, v6: bool) -> Option<vein.Cidr> {
     if word == "default" { return .Some(if v6 { vein.Cidr { ip: [0; 16], prefix: 0 } } else { vein.Cidr { ip: vein.Endpoint.v4(0, 0, 0, 0, 0).ip, prefix: 96 } }) }
     let slash = word.find("/") ?? word.len()
-    let ip = linux_read_ip(word[..slash])?
+    let ip = (try parse_ip(word[..slash])).ok()?
     let full: u64 = if v6 { 128 } else { 32 }
     let prefix = if slash < word.len() { std.num.parse_u64(word[slash + 1..]) ?? 999 } else { full }
-    if prefix > full || linux_is_v4(ip) == v6 { return .None }
+    if prefix > full || is_mapped(ip) == v6 { return .None }
     .Some(vein.Cidr { ip, prefix: (if v6 { prefix } else { prefix + 96 }).to_u8() })
 }
 
 /// The arguments that add or remove `r`.
 priv fn linux_route_words(verb: str, r: LinuxRoute) -> str {
-    let s = "${if linux_cidr_v4(r.to) { "-4" } else { "-6" }} route $verb ${if r.dev.is_empty() { "unreachable " } else { "" }}${linux_cidr(r.to)}"
+    let s = "${if linux_cidr_v4(r.to) { "-4" } else { "-6" }} route $verb ${if r.dev.is_empty() { "unreachable " } else { "" }}${cidr_text(r.to)}"
     if !r.via.is_empty() { s.push(" via ${r.via}") }
     if !r.dev.is_empty() { s.push(" dev ${r.dev}") }
     if !r.src.is_empty() { s.push(" src ${r.src}") }
@@ -133,10 +97,10 @@ priv fn linux_tunnel_routes(c: LinkConfig, dev: str, metric: u64) -> Vec<LinuxRo
     let list: Vec<LinuxRoute> = []
     for r in c.routes {
         // We are the way there ourselves.
-        if r.via is .Some(v) && (v == c.v6 || (linux_is_v4(v) && linux_own_v4(c, v))) { continue }
+        if r.via is .Some(v) && (v == c.v6 || (is_mapped(v) && linux_own_v4(c, v))) { continue }
         let to = linux_masked(r.target)
         let via = match r.via {
-            .Some(v) => if linux_cidr_v4(to) && !linux_is_v4(v) { "inet6 ${linux_ip(v)}" } else { linux_ip(v) }
+            .Some(v) => if linux_cidr_v4(to) && !is_mapped(v) { "inet6 ${ip_text(v)}" } else { ip_text(v) }
             .None => ""
         }
         for half in linux_halves(to) {
@@ -167,7 +131,7 @@ priv fn linux_halves(to: vein.Cidr) -> Vec<vein.Cidr> {
 
 /// Whether packets to `ip` can leave the machine by a route at all.
 priv fn linux_routable(ip: [u8; 16]) -> bool {
-    if linux_is_v4(ip) { return !(ip[12] == 0 || ip[12] == 127 || ip[12] >= 224 || (ip[12] == 169 && ip[13] == 254)) }
+    if is_mapped(ip) { return !(ip[12] == 0 || ip[12] == 127 || ip[12] >= 224 || (ip[12] == 169 && ip[13] == 254)) }
     if ip[0] == 0 || ip[0] == 255 { return false }
     !(ip[0] == 0xfe && ip[1] & 0xc0 == 0x80)
 }
@@ -180,13 +144,13 @@ priv fn linux_outer_routes(underlay: Vec<vein.Endpoint>, tunnel: Vec<LinuxRoute>
         let best: Option<u64> = .None
         for i in 0..have.len() {
             // A tunnel must not run through another one of ours.
-            if have[i].ours || have[i].dev.starts_with("vein") || !linux_covers(have[i].to, e.ip) { continue }
+            if have[i].ours || have[i].dev.starts_with("vein") || !covers(have[i].to.ip, have[i].to.prefix, e.ip) { continue }
             if best is .Some(b) && (have[b].to.prefix > have[i].to.prefix
                 || (have[b].to.prefix == have[i].to.prefix && have[b].metric <= have[i].metric)) { continue }
             best = .Some(i)
         }
         let taken = false
-        for t in tunnel { if linux_covers(t.to, e.ip) && (best is .None || (best is .Some(b) && have[b].to.prefix <= t.to.prefix)) { taken = true } }
+        for t in tunnel { if covers(t.to.ip, t.to.prefix, e.ip) && (best is .None || (best is .Some(b) && have[b].to.prefix <= t.to.prefix)) { taken = true } }
         if !taken { continue }
         let r = LinuxRoute { to: vein.Cidr { ip: e.ip, prefix: 128 }, via: "", dev: "", src: "", onlink: false, metric, ours: true }
         // With no way there it is refused, or it would go round through the tunnel for ever.
@@ -267,5 +231,5 @@ priv fn linux_set_dns(dev: str, want: Option<vein.Dns>) needs { std.sys.Process 
     // The tilde: use the servers for this domain, but do not add it to short names. Before the servers, which would
     // be asked about everything while they have no domain.
     let _ = linux_run("resolvectl", "domain $dev ~${d.domain}")?
-    let _ = linux_run("resolvectl", "dns $dev ${std.text.join([linux_ip(s) for s in d.servers], " ")}")?
+    let _ = linux_run("resolvectl", "dns $dev ${std.text.join([ip_text(s) for s in d.servers], " ")}")?
 }

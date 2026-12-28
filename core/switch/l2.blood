@@ -353,17 +353,6 @@ priv fn Switch.place_of(s: Switch, to: u64, now: u64) -> u64 {
     if i < s.stations.len() && s.stations[i].mac == to && since(now, s.stations[i].seen) < MAX_AGE { s.stations[i].member.to_u64() } else { s.peers.len() }
 }
 
-/// The MACs learned behind bridges, with the bridge's member index, in MAC order.
-pub fn Switch.learned(s: Switch) -> Vec<(vein.Mac, u32)> {
-    let out: Vec<(vein.Mac, u32)> = Vec.with_capacity(s.stations.len())
-    for x in s.stations {
-        let m = vein.Mac { b: [0; 6] }
-        for i in 0..6u64 { m.b[i] = ((x.mac >> (40 - 8 * i)) & 255).to_u8() }
-        out.push((m, x.member))
-    }
-    out
-}
-
 // ---- Frames ----
 
 /// The MAC at `at` as a 48-bit number.
@@ -563,32 +552,7 @@ priv fn answer_solicitation(s: Switch, me: u32, frame: [u8], mut reply: std.byte
     let probe = std.bytes.load_u64_be(frame, 22) == 0 && std.bytes.load_u64_be(frame, 30) == 0
     if frame[22] == 255 || !options_ok(frame[78..54 + size], probe) { return false }
     if checksum(frame[22..54], frame[54..54 + size]) != 0 { return false }
-
-    // Someone probing for a free address has none to answer to yet, so all nodes get the answer.
-    if probe { push_mac(mut reply, 0x3333_0000_0001) } else { reply.push_bytes(frame[6..12]) }
-    push_mac(mut reply, mac)
-    reply.push_u16_be(IPV6)
-    reply.push_u32_be(0x6000_0000)
-    reply.push_u16_be(32)
-    reply.push_byte(ICMP6)
-    reply.push_byte(255)
-    reply.push_bytes(frame[62..78])
-    if probe {
-        reply.push_u64_be(0xff02_0000_0000_0000)
-        reply.push_u64_be(1)
-    } else {
-        reply.push_bytes(frame[22..38])
-    }
-    // Neighbour advertisement, checksum filled in below.
-    reply.push_u32_be(0x8800_0000)
-    // Override, and solicited when there is someone who asked.
-    reply.push_u32_be(if probe { 0x2000_0000 } else { 0x6000_0000 })
-    reply.push_bytes(frame[62..78])
-    // Target link-layer address option.
-    reply.push_u16_be(0x0201)
-    push_mac(mut reply, mac)
-    let sum = checksum(reply.view_range(22, 54), reply.view_range(54, 86))
-    reply.put_u16_be(56, sum)
+    push_advertisement(mut reply, mac_bits(frame, 6), mac, ip6_at(frame, 62), ip6_at(frame, 22))
     true
 }
 

@@ -92,7 +92,7 @@ priv fn busy_history(seed: u64, rests: bool) -> Tale {
             13 => { let e = l.w.hosts[l.members[o].to_u64()].endpoint; node_mut(mut l, who) { mut n, now, mut out => n.set_inside(if k % 2 == 0 { [vein.Cidr { ip: e.ip, prefix: 128 }] } else { [] }, now, mut out) } }
             // An hour in which nobody but the hearts was heard.
             14 => node_mut(mut l, CONTROLLER) { mut n, _now, mut _out => n.hosted[0].awake += 3590 }
-            15 => { let id = l.net; node_mut(mut l, who) { mut n, now, mut _out => if k % 2 == 0 { n.leave(id, now) } else { let _ = n.join(id) } } }
+            15 => { let id = l.net; node_mut(mut l, who) { mut n, _now, mut _out => if k % 2 == 0 { n.leave(id) } else { let _ = n.join(id) } } }
             16 => l.w.graft(who, CONTROLLER, second, k % 2 == 0)
             17 => l.w.reset_gateway(l.w.random.below(l.w.gateways.len()).to_u32())
             // Its system listens to other groups than before, or to everything.

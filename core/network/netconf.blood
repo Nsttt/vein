@@ -121,6 +121,7 @@ pub struct Rule {
 }
 
 /// A machine the controller let in. `v4` is 0 when it has no IPv4 address.
+@derive(Eq)
 pub struct Member {
     pub key: Public
     pub v4: u32
@@ -147,6 +148,7 @@ pub struct Barred {
 
 /// Everything a member needs to know about a network. `v4_net` and `v4_prefix` are both 0 when the
 /// network has no IPv4 subnet.
+@derive(Eq)
 pub struct NetConfig {
     pub id: NetId
     pub revision: u64
@@ -363,17 +365,7 @@ priv fn list_hash(b: [u8], p: Pieces) -> [u8; 32] {
 }
 
 priv fn find_entry(p: Pieces, a: Addr) -> Option<Entry> {
-    let from: u64 = 0
-    let to = p.entries.len()
-    while from < to {
-        let mid = (from + to) / 2
-        match std.bytes.cmp(p.entries[mid].addr.b, a.b) {
-            .Less => from = mid + 1,
-            .Greater => to = mid,
-            .Equal => return .Some(p.entries[mid]),
-        }
-    }
-    .None
+    if (try p.entries.view_of().binary_search_by({ e => e.addr.cmp(a) })) is .Ok(i) { .Some(p.entries[i]) } else { .None }
 }
 
 /// The signed config that `news` makes out of `base`, under the signed head `head`. `base` is empty when `news` has everything.

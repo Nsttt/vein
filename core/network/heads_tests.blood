@@ -220,7 +220,7 @@ test "a refusal in the middle of the first fetch is one too" {
     let net = l.net
     let next = next_config(l, LAB_A, FUTURE, "next")
     // As if it had just joined: there is no config, and no head to compare with.
-    l.w.with_node(LAB_A) { mut n, now, mut _out => n.leave(net, now); let _ = n.join(net) }
+    l.w.with_node(LAB_A) { mut n, _now, mut _out => n.leave(net); let _ = n.join(net) }
     a_waits(mut l, SECOND)
     let _ = told(mut l, head_message(next))
     assert fetches(l) == 1
@@ -242,7 +242,7 @@ test "an approval reaches somebody who waits for it without another question" {
     let l = settled_lab(86, 1)
     let net = l.net
     let next = next_config(l, LAB_A, FUTURE, "next")
-    l.w.with_node(LAB_A) { mut n, now, mut _out => n.leave(net, now); let _ = n.join(net) }
+    l.w.with_node(LAB_A) { mut n, _now, mut _out => n.leave(net); let _ = n.join(net) }
     a_waits(mut l, SECOND)
     let _ = told(mut l, say_status(net, .Pending))
     let _ = told(mut l, head_message(next))
@@ -363,10 +363,9 @@ test "a network that is off until Vein is updated comes back without a heart, al
         assert state_of_a(l) == .Outdated && l.w.hosts[LAB_A.to_u64()].node.remembered().len() == 1
         l.w.run(5 * SECOND)
         // The operator takes back what was too new.
-        l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
-            n.hosted[0].revision = FUTURE
-            n.hosted[0].set_mtu(1300, n.identity, now.wall) ?? {}
-            n.announce(0, now, mut out)
+        vein.sim.change(mut l) { mut h, by, wall =>
+            h.revision = FUTURE
+            h.set_mtu(1300, by, wall) ?? {}
         }
         l.w.run(90 * SECOND)
         assert is_up(l) && config_at(l.w, LAB_A).revision == l.w.hosts[c].node.hosted[0].revision
@@ -459,10 +458,7 @@ priv fn sent_to_a(l: vein.sim.Lab) -> u64 {
 /// Renames the member that A is, and waits until A has heard.
 priv fn rename_a(mut l: vein.sim.Lab, name: str) {
     let who = address_of(l.w, LAB_A)
-    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
-        n.hosted[0].set_member(who, false, name, n.identity, now.wall) ?? {}
-        n.announce(0, now, mut out)
-    }
+    vein.sim.change(mut l) { mut h, by, wall => h.set_member(who, false, name, by, wall) ?? {} }
     l.w.run(3 * SECOND)
 }
 

@@ -105,7 +105,7 @@ priv fn bring_up(mut n: Node, k: u64, move c: NetConfig, now: Now, mut out: Outb
         n.networks[k].me = NONE
         n.networks[k].state = .Over
         out.events.push(Event.NetworkDown(n.networks[k].id))
-        settle_peers(mut n, now)
+        settle_peers(mut n)
         return
     }
     n.networks[k].me = m.to_u32()
@@ -115,7 +115,7 @@ priv fn bring_up(mut n: Node, k: u64, move c: NetConfig, now: Now, mut out: Outb
     let stale = must_stop(n, k, now)
     let was_stale = is_stale(n.networks[k])
     n.networks[k].state = if stale { .Stale } else { .Ok }
-    settle_peers(mut n, now)
+    settle_peers(mut n)
     if !stale { out.events.push(Event.NetworkUp(n.networks[k].id)) } else if !was_stale { out.events.push(Event.NetworkDown(n.networks[k].id)) }
 }
 

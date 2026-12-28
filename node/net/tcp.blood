@@ -223,7 +223,7 @@ priv fn wanted_doors(s: Streams) -> Vec<vein.Endpoint> needs { std.sys.Net } {
 priv fn mind_doors(mut s: Streams, mut poll: std.sys.Poller) needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Stdio } {
     let wanted: Vec<vein.Endpoint> = if s.serves && s.on { wanted_doors(s) } else { [] }
     let i: u64 = 0
-    while i < s.doors.len_linear() { if wanted.contains(s.doors[i].at) { i += 1 } else { close_door(mut s, i, mut poll) } }
+    while i < s.doors.len_linear() { if wanted.contains(s.doors[i].at) { i += 1 } else { close_door(mut s.doors, i, mut poll) } }
     let problem: str = ""
     for w in wanted {
         if has_door(s, w) { continue }
@@ -267,8 +267,9 @@ priv fn open_door(at: vein.Endpoint) -> std.os.Fd needs { std.sys.Net } fails { 
     fd
 }
 
-priv fn close_door(mut s: Streams, i: u64, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
-    let gone = s.doors.try_remove(i)
+/// Stops listening at door `i`.
+priv fn close_door(mut doors: Vec<Door>, i: u64, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
+    let gone = doors.try_remove(i)
     if move gone is .Some(d) {
         let Door { fd, .. } = move d
         let _ = try std.sys.Poll.deregister(mut poll, std.os.Fd.borrow(fd).raw_fd())
@@ -310,7 +311,7 @@ pub fn Streams.knock(mut s: Streams, raw: i32, mut n: vein.Node, mut poll: std.s
             if move taken is .Ok(fd) { greet(mut s, move fd, mut n, mut poll) }
             if none { return }
             // Out of descriptors, most likely. Left open it would wake us at once, for ever.
-            if hopeless { close_door(mut s, d, mut poll); s.next_doors = now + vein.SECOND; return }
+            if hopeless { close_door(mut s.doors, d, mut poll); s.next_doors = now + vein.SECOND; return }
         }
         return
     }

@@ -142,11 +142,7 @@ priv fn der_time(t: std.time.Timestamp) -> Vec<u8> {
 /// A new key and a certificate for `names` that it signs itself, both in PEM.
 priv fn make_cert(names: Vec<str>, now: std.time.Timestamp) -> (Vec<u8>, Vec<u8>) needs { std.sys.Random } fails { StateError } {
     let key: [u8; 32] = [0; 32]
-    while !tls.p256_scalar_valid(key) {
-        let draw = std.sys.Random.bytes(32) catch { _ => fail StateError { message: "no randomness from the system" } }
-        for i in 0..32u64 { key[i] = draw[i] }
-        std.mem.volatile_zero_slice(mut draw)
-    }
+    while !tls.p256_scalar_valid(key) { key = random_key()? }
     let serial = std.sys.Random.bytes(16) catch { _ => fail StateError { message: "no randomness from the system" } }
     // Positive, and without zeros at the front.
     serial[0] = serial[0] & 0x7f | 0x40

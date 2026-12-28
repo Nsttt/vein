@@ -2,9 +2,10 @@ namespace veind
 
 priv const LOOP6: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
 
-/// Collects until `want` datagrams arrived or a second passed. Only the last batch stays readable.
-priv fn receive_some(mut u: Udp, want: u64) -> u64 needs { std.os.Libc, UdpSys } {
-    let end = std.perf.now_ns() + 1_000_000_000
+/// Collects until `want` datagrams arrived or `most` passed. Only the last batch stays readable. One that has to come may need a
+/// longer time than a second, since a busy machine hands it over late.
+priv fn receive_some(mut u: Udp, want: u64, most: u64 = vein.SECOND) -> u64 needs { std.os.Libc, UdpSys } {
+    let end = std.perf.now_ns() + most
     let got: u64 = 0
     while got < want && std.perf.now_ns() < end { got += u.receive() }
     got

@@ -63,10 +63,8 @@ test "packets match OpenSSL byte for byte" {
 test "the peer opens packets from OpenSSL" {
     let s = right()
     let out = std.bytes.Bytes.new()
-    assert !s.confirmed
     s.open(hex(P32_AT_1)?, T0, mut out)?
     assert std.bytes.eq(out, pattern(32))
-    assert s.confirmed
     s.open(hex(EMPTY_AT_0)?, T0, mut out)?
     assert out.len() == 32
 }
@@ -74,7 +72,6 @@ test "the peer opens packets from OpenSSL" {
 test "every size round-trips both ways and appends after what is there" {
     let a = left()
     let b = right()
-    assert a.confirmed && !b.confirmed
     for n in [0u64, 1, 16, 64, 112, 128, 144, 176, 192, 193, 208, 432, 448, 464, 960, 1152, 1168, 1408, 1472, 9008] {
         let plain = pattern(n)
         let packet = std.bytes.Bytes.new()
@@ -131,7 +128,7 @@ test "a packet with any bit changed is refused and leaves no mark" {
                 packet.set(i, was)
             }
         }
-        assert std.bytes.eq(out, "kept") && !b.confirmed
+        assert std.bytes.eq(out, "kept")
         for cut in 0..packet.len() {
             let want: Error = if cut < OVERHEAD { .Length } else { .Decrypt }
             assert open_error(mut b, packet.view_range(0, cut), T0, mut out) == .Some(want)
@@ -252,7 +249,7 @@ test "arbitrary bytes never open and never trap" (seed: u64) {
         let out = std.bytes.Bytes.new()
         let _ = receiver_index(packet)
         let refused = open_error(mut s, packet, t.draw<u64>(), mut out) is .Some(_)
-        refused && out.is_empty() && !s.confirmed && s.window.last == 0 && s.window.fresh(0)
+        refused && out.is_empty() && s.window.last == 0 && s.window.fresh(0)
     }
 }
 

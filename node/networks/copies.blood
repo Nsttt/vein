@@ -163,7 +163,7 @@ priv fn files_to_copy(dir: str) -> Vec<CopiedFile> needs { std.sys.Fs } fails { 
     for name in COPIED { if read_bytes_if_there(std.path.join(dir, name))? is .Some(bytes) { files.push(CopiedFile { name: name.clone(), bytes }) } }
     for d in COPIED_DIRS {
         for path in files_in(std.path.join(dir, d.0), d.1)? {
-            let name = "${d.0}/${file_name(path)}"
+            let name = "${d.0}/${std.path.file_name(path) ?? ""}"
             if is_copied(name) && read_bytes_if_there(path)? is .Some(bytes) { files.push(CopiedFile { name, bytes }) }
         }
     }
@@ -176,20 +176,14 @@ priv fn copy_name(who: vein.Addr, made: u64) -> str { "vein-$who-${std.time.form
 /// The copies in `folder` of node `who`, the oldest first.
 priv fn copies_in(folder: str, who: vein.Addr) -> Vec<str> needs { std.sys.Fs } fails { StateError } {
     let start = "vein-$who-"
-    files_in(folder, ".age")?.filter({ p => file_name(p).starts_with(start) })
+    files_in(folder, ".age")?.filter({ p => (std.path.file_name(p) ?? "").starts_with(start) })
 }
 
 /// The copies in `list` in the order in which they can go. One from after `now`, in Unix milliseconds, was made by a clock that was wrong, and goes first.
 priv fn by_worth(list: Vec<str>, now: u64) -> Vec<str> {
-    let out = list.filter({ p => made_at(file_name(p)) > now })
-    out.append_move(list.filter({ p => made_at(file_name(p)) <= now }))
+    let out = list.filter({ p => made_at(std.path.file_name(p) ?? "") > now })
+    out.append_move(list.filter({ p => made_at(std.path.file_name(p) ?? "") <= now }))
     out
-}
-
-priv fn file_name(path: str) -> str {
-    let from: u64 = 0
-    for i in 0..path.len() { if path.byte(i) == '/' || path.byte(i) == '\\' { from = i + 1 } }
-    path[from..].clone()
 }
 
 /// Makes a copy of the node in `dir` for whoever has the secret key of `key`, and answers what is in it.
@@ -227,7 +221,7 @@ pub fn load_copies(dir: str, elsewhere: str, who: vein.Addr) -> Copies needs { s
     c.key = f.key.clone()
     c.hours = std.num.clamp(f.hours, 1, 8760)
     let there = try copies_in(c.folder, who)
-    if there is .Ok(list) && !list.is_empty() { c.last = made_at(file_name(list[list.len() - 1])) }
+    if there is .Ok(list) && !list.is_empty() { c.last = made_at(std.path.file_name(list[list.len() - 1]) ?? "") }
     c
 }
 
@@ -464,7 +458,7 @@ priv fn copy_piece(d: Desk, n: vein.Node, at: u64, now: vein.Now) -> PieceView n
     let path = list[list.len() - 1]
     let bytes = read_bytes_if_there(path)? ?? []
     if at > bytes.len() { fail Refusal { status: 400, message: "the copy is shorter than that" } }
-    PieceView { name: file_name(path), size: bytes.len(), at, data: std.enc.base64_str(bytes[at..std.num.min(at + COPY_PIECE, bytes.len())], .Standard) }
+    PieceView { name: std.path.file_name(path) ?? "", size: bytes.len(), at, data: std.enc.base64_str(bytes[at..std.num.min(at + COPY_PIECE, bytes.len())], .Standard) }
 }
 
 /// /controller/copy and /controller/restore. A copy has every network in it, so neither is for an admin of single ones.
@@ -591,10 +585,7 @@ priv const COPY_KEY_FILE: str = "copy.key"
 
 priv fn init_copy() -> str needs { Native } fails { StateError } {
     if read_bytes_if_there(COPY_KEY_FILE)? is .Some(_) { fail StateError { message: "$COPY_KEY_FILE is here already: it may hold the only key that opens your copies" } }
-    let drawn = std.sys.Random.bytes(32) catch { _ => fail StateError { message: "no randomness from the system" } }
-    let secret: [u8; 32] = [0; 32]
-    for i in 0..32u64 { secret[i] = drawn[i] }
-    std.mem.volatile_zero_slice(mut drawn)
+    let secret = random_key()?
     let public = age_public_text(std.crypto.x25519_public(secret))
     write_file(COPY_KEY_FILE, "# opens the copies of a Vein controller: age -d -i $COPY_KEY_FILE FILE | tar -xf -\n# public key: $public\n${age_secret_text(secret)}\n")?
     std.mem.volatile_zero(mut secret)

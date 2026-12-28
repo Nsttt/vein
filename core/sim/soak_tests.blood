@@ -84,11 +84,7 @@ fn number_of(s: Soak, h: u32, id: vein.NetId) -> Option<u32> {
 fn send_between(mut s: Soak, a: u32, b: u32, id: vein.NetId) {
     let .Some(net) = number_of(s, a, id) else { return }
     if !s.w.hosts[a.to_u64()].online { return }
-    let f = std.bytes.Bytes.new()
-    f.push_bytes(id.mac(s.w.hosts[b.to_u64()].node.address()).b)
-    f.push_bytes(id.mac(s.w.hosts[a.to_u64()].node.address()).b)
-    f.push_u16_be(0x88b5)
-    f.resize(60, 0)
+    let f = marked_frame(id.mac(s.w.hosts[b.to_u64()].node.address()), id.mac(s.w.hosts[a.to_u64()].node.address()), 0)
     s.w.send_frame(a, net, f)
 }
 
@@ -136,7 +132,7 @@ fn trouble(mut s: Soak) {
         }
         13 => {
             if number_of(s, h, id) is .Some(_) {
-                s.w.with_node(h) { mut n, now, mut _out => n.leave(id, now) }
+                s.w.with_node(h) { mut n, _now, mut _out => n.leave(id) }
                 note(mut s, "$h leaves $k")
             } else {
                 s.w.with_node(h) { mut n, _now, mut _out => let _ = n.join(id) }

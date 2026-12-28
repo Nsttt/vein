@@ -34,7 +34,7 @@ test "a network that is turned off keeps its name and settings, and the engine d
         let out = vein.Outbox.new()
         let links = load_networks(t.path(), mut n, NOW, mut out)?
         let permits = load_permits(t.path())?
-        rest_networks(permits, mut links, mut n, NOW, mut out)
+        rest_networks(permits, mut links, mut n, mut out)
         assert links.len() == 1 && links[0].called == "lab" && n.network_infos().is_empty() && !out.events.any({ e => e is .NetworkUp(_) })
 
         b.out.clear()

@@ -122,19 +122,7 @@ fn Hosted.tally(h: Hosted, next: u64, by: Identity) -> Tally {
     t
 }
 
-priv fn place_in(list: Vec<Numbered>, who: Addr) -> Option<u64> {
-    let from: u64 = 0
-    let to = list.len()
-    while from < to {
-        let mid = (from + to) / 2
-        match std.bytes.cmp(list[mid].addr.b, who.b) {
-            .Less => from = mid + 1,
-            .Greater => to = mid,
-            .Equal => return .Some(mid),
-        }
-    }
-    .None
-}
+priv fn place_in(list: Vec<Numbered>, who: Addr) -> Option<u64> { (try list.view_of().binary_search_by({ x => x.addr.cmp(who) })).ok() }
 
 fn Hosted.numbered(h: Hosted, who: Addr) -> Option<Numbered> { if place_in(h.numbers, who) is .Some(i) { .Some(h.numbers[i]) } else { .None } }
 

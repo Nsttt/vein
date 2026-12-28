@@ -8,10 +8,10 @@ namespace veind
 pub fn is_off(permits: Vec<Permit>, id: vein.NetId) -> bool { permits.any({ p => p.net == id && p.off }) }
 
 /// Takes network `id`, which is in the list of links, out of the engine.
-priv fn put_to_rest(id: vein.NetId, mut links: Vec<Link>, mut n: vein.Node, now: vein.Now) {
+priv fn put_to_rest(id: vein.NetId, mut links: Vec<Link>, mut n: vein.Node) {
     let .Some(l) = link_at(links, id) else { return }
     for w in n.network_infos() { if w.id == id && n.last_config(w.number) is .Some(c) { links[l].called = c.name.clone() } }
-    n.leave(id, now)
+    n.leave(id)
     links[l].told = .None
 }
 
@@ -24,8 +24,8 @@ priv fn wake_network(dir: str, id: vein.NetId, mut n: vein.Node, now: vein.Now, 
 }
 
 /// After the start: takes out all that are off, and what they have already asked for.
-pub fn rest_networks(permits: Vec<Permit>, mut links: Vec<Link>, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) {
-    for p in permits { if p.off { put_to_rest(p.net, mut links, mut n, now) } }
+pub fn rest_networks(permits: Vec<Permit>, mut links: Vec<Link>, mut n: vein.Node, mut out: vein.Outbox) {
+    for p in permits { if p.off { put_to_rest(p.net, mut links, mut n) } }
     out.events.retain({ e => !(e is .NetworkUp(id) && is_off(permits, id)) })
 }
 
@@ -86,7 +86,7 @@ priv fn saved_links(dir: str) -> Vec<Link> needs { Native } fails { StateError }
     let n = vein.Node.new(load_identity(dir)?, vein.Drbg.new(mut seed), false, now)
     let out = vein.Outbox.new()
     let links = load_networks(dir, mut n, now, mut out)?
-    for l in [l.net for l in links] { put_to_rest(l, mut links, mut n, now) }
+    for l in [l.net for l in links] { put_to_rest(l, mut links, mut n) }
     links
 }
 

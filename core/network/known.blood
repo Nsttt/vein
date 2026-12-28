@@ -140,15 +140,7 @@ pub struct Lacks {
 }
 
 /// The first place in `n.each` that is not before this one.
-priv fn Needs.place(n: Needs, who: Addr, kind: u16) -> u64 {
-    let from: u64 = 0
-    let to = n.each.len()
-    while from < to {
-        let mid = (from + to) / 2
-        if n.each[mid] < (who, kind) { from = mid + 1 } else { to = mid }
-    }
-    from
-}
+priv fn Needs.place(n: Needs, who: Addr, kind: u16) -> u64 { n.each.view_of().partition_point({ x => x < (who, kind) }) }
 
 /// Whether `who` is a member there, and whether its certificate has this kind.
 priv fn Needs.names(n: Needs, who: Addr) -> bool { let at = n.place(who, 0); at < n.each.len() && n.each[at].0 == who }

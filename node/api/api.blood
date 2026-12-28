@@ -78,7 +78,7 @@ priv fn route(method: str, parts: Vec<str>, body: [u8], access: Access, mut d: D
         "network" if parts.len() == 2 => {
             let id = parse_network(parts[1])?
             if post { join_network(id, read_body<JoinBody>(body)?, mut d, mut n, now, mut out)? }
-            if !get && !post { leave_network(id, mut d, mut n, now, mut out)?; return done() }
+            if !get && !post { leave_network(id, mut d, mut n, mut out)?; return done() }
             for v in network_views(n, d) { if v.id == parts[1] { return std.json.encode(v) } }
             fail Refusal { status: 404, message: "this node has not joined $id" }
         }
@@ -86,8 +86,8 @@ priv fn route(method: str, parts: Vec<str>, body: [u8], access: Access, mut d: D
         "artery" if parts.len() == 2 => {
             let id = parse_address(parts[1])?
             if access is .User && !get { user_graft(id, post, d, n)? }
-            if post { graft_artery(id, read_body<GraftBody>(body)?.seed ?? "", access is .User, mut d, mut n, now)? }
-            if !get && !post { leave_artery(id, mut d, mut n, now)?; return done() }
+            if post { graft_artery(id, read_body<GraftBody>(body)?.seed ?? "", access is .User, mut d, mut n)? }
+            if !get && !post { leave_artery(id, mut d, mut n)?; return done() }
             for v in artery_views(n) { if v.id == parts[1] { return std.json.encode(v) } }
             fail Refusal { status: 404, message: "this node has no graft to $id" }
         }
@@ -267,14 +267,8 @@ priv fn name_peers(n: vein.Node, mut rows: Vec<PeerView>) {
         let .Some(c) = n.config(w.number) else { continue }
         for m in c.members {
             let who = m.key.addr().text()
-            let low: u64 = 0
-            let high = order.len()
-            while low < high {
-                let middle = low + (high - low) / 2
-                if order[middle].0 < who { low = middle + 1 } else { high = middle }
-            }
-            if low == order.len() || order[low].0 != who { continue }
-            let i = order[low].1
+            let .Ok(at) = try order.view_of().binary_search_by({ x => x.0.cmp(who) }) else { continue }
+            let i = order[at].1
             if rows[i].name.is_empty() { rows[i].name = m.name.clone() }
             if m.v4 != 0 { rows[i].ip_assignments.push(v4_text(m.v4)) }
         }
@@ -367,11 +361,11 @@ priv fn join_network(id: vein.NetId, b: JoinBody, mut d: Desk, mut n: vein.Node,
     let off = if b.on is .Some(on) { !on } else { was_off && b.ticket is .None && b.controller is .None }
     // First, since what follows asks the engine about it.
     if was_off && !off { wake_network(d.dir, id, mut n, now, mut out)? }
-    change_network(id, b, off, mut d, mut n, mut out) catch { e => { if was_off && !off { put_to_rest(id, mut d.links, mut n, now) }; fail e } }
+    change_network(id, b, off, mut d, mut n, mut out) catch { e => { if was_off && !off { put_to_rest(id, mut d.links, mut n) }; fail e } }
     if off && !was_off && link_at(d.links, id) is .Some(l) {
         // What it has now is what it goes on with later.
         let _ = try save_joined(d.dir, n, id, d.links[l].name)
-        put_to_rest(id, mut d.links, mut n, now)
+        put_to_rest(id, mut d.links, mut n)
         out.events.push(vein.Event.NetworkDown(id))
     }
 }
@@ -419,7 +413,7 @@ priv fn change_network(id: vein.NetId, b: JoinBody, off: bool, mut d: Desk, mut 
     if ticket.is_some() || (joins && by.is_some()) { if link_at(d.links, id) is .Some(l) { save_joined(d.dir, n, id, d.links[l].name)? } }
 }
 
-priv fn leave_network(id: vein.NetId, mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox)
+priv fn leave_network(id: vein.NetId, mut d: Desk, mut n: vein.Node, mut out: vein.Outbox)
     needs { std.sys.Fs, std.os.Libc } fails { Refusal, StateError } {
     let .Some(l) = link_at(d.links, id) else { fail Refusal { status: 404, message: "this node has not joined $id" } }
     // Joined again, it starts with the safe settings.
@@ -429,7 +423,7 @@ priv fn leave_network(id: vein.NetId, mut d: Desk, mut n: vein.Node, now: vein.N
     if had { save_permits(d.dir, next)? }
     forget(d.dir, "networks", id) catch { e => { if had { let _ = try save_permits(d.dir, d.permits) }; fail e } }
     d.permits = move next
-    n.leave(id, now)
+    n.leave(id)
     let _ = try d.links.remove(l)
     out.events.push(vein.Event.NetworkDown(id))
 }
@@ -450,7 +444,7 @@ priv fn artery_views(n: vein.Node) -> Vec<ArteryView> {
     rows
 }
 
-priv fn graft_artery(id: vein.Addr, seed: str, user: bool, mut d: Desk, mut n: vein.Node, now: vein.Now)
+priv fn graft_artery(id: vein.Addr, seed: str, user: bool, mut d: Desk, mut n: vein.Node)
     needs { std.sys.Fs, std.os.Libc } fails { Refusal, BadText, StateError } {
     let from = parse_seed(seed)?
     let held = n.vessel_infos().any({ w => w.kind is .Artery && w.id == id && !w.waiting })
@@ -466,11 +460,11 @@ priv fn graft_artery(id: vein.Addr, seed: str, user: bool, mut d: Desk, mut n: v
     save_grafts(d.dir, next)?
     d.grafts = move next
     // False when a version as new is in force already.
-    if file is .Some(signed) { let _ = n.add_vessel(signed, now) }
-    begin_graft(mut n, id, from, now)
+    if file is .Some(signed) { let _ = n.add_vessel(signed) }
+    begin_graft(mut n, id, from)
 }
 
-priv fn leave_artery(id: vein.Addr, mut d: Desk, mut n: vein.Node, now: vein.Now) needs { std.sys.Fs, std.os.Libc } fails { Refusal, StateError } {
+priv fn leave_artery(id: vein.Addr, mut d: Desk, mut n: vein.Node) needs { std.sys.Fs, std.os.Libc } fails { Refusal, StateError } {
     if !n.vessel_infos().any({ w => w.kind is .Artery && w.id == id }) { fail Refusal { status: 404, message: "this node has no graft to $id" } }
     let next = d.grafts.clone()
     next.retain({ o => o.id != id.text() })
@@ -478,7 +472,7 @@ priv fn leave_artery(id: vein.Addr, mut d: Desk, mut n: vein.Node, now: vein.Now
     // Or it would be back after the next start.
     forget_artery(d.dir, id) catch { e => { let _ = try save_grafts(d.dir, d.grafts); fail e } }
     d.grafts = move next
-    let _ = n.sever(id, now)
+    let _ = n.sever(id)
 }
 
 // ---- Hosted networks ----
@@ -773,7 +767,6 @@ priv fn change_hosted(h: u64, change: Change, mut d: Desk, mut n: vein.Node, now
                 n.hosted[h].set_heir(key, n.identity, now.wall) catch { e => fail host_refusal(e) }
             }
         }
-        if n.hosted[h].signed.is_empty() { fail host_refusal(.BadSettings) }
         if !leaves { check_left_behind(n.hosted[h], before.signed)? }
         n.hosted[h].touch(now.wall)
         save_hosted(d.dir, n.hosted[h])?

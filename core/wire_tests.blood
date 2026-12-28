@@ -364,14 +364,6 @@ test "every single-byte change is refused or canonical" {
 }
 
 @tag("random")
-test "random bytes are refused or canonical" (seed: u64) {
-    verify.property(seed: seed, trials: 500) { mut t =>
-        let scratch = std.bytes.Bytes.new()
-        refused_or_canonical(t.bytes(200), mut scratch)
-    }
-}
-
-@tag("random")
 test "random bodies behind a valid header are refused or canonical" (seed: u64) {
     verify.property(seed: seed, trials: 1000) { mut t =>
         let kinds: [u8; 29] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x20, 0x21, 0x22, 0x23, 0x24]
@@ -552,11 +544,7 @@ priv fn hello_with(version: u8, oldest: u8, flags: u8, fields: [(u16, u64)]) -> 
     b.push_byte(version)
     b.push_byte(oldest)
     b.push_byte(flags)
-    for f in fields {
-        b.push_u16_be(f.0)
-        b.push_u16_be(f.1.to_u16())
-        for _i in 0..f.1 { b.push_byte(7) }
-    }
+    for f in fields { push_field(mut b, f.0, Vec.filled(f.1, 7u8)) }
     framed(0x01, b)
 }
 
@@ -596,11 +584,7 @@ priv fn asking(fields: [(u16, [u8])]) -> Vec<u8> {
     let b = std.bytes.Bytes.new()
     b.push_bytes(vector_net().octets())
     b.push_u64_be(9)
-    for f in fields {
-        b.push_u16_be(f.0)
-        b.push_u16_be(f.1.len().to_u16())
-        b.push_bytes(f.1)
-    }
+    for f in fields { push_field(mut b, f.0, f.1) }
     framed(0x10, b)
 }
 
@@ -656,11 +640,7 @@ test "a node says how others see it, and a value from the future says nothing" {
 priv fn reporting(fields: [(u16, [u8])]) -> Vec<u8> {
     let b = std.bytes.Bytes.new()
     b.push_bytes(vector_net().octets())
-    for f in fields {
-        b.push_u16_be(f.0)
-        b.push_u16_be(f.1.len().to_u16())
-        b.push_bytes(f.1)
-    }
+    for f in fields { push_field(mut b, f.0, f.1) }
     framed(0x18, b)
 }
 

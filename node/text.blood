@@ -32,11 +32,30 @@ priv fn is_blank(c: u32) -> bool {
         || (c >= 0xfe00 && c <= 0xfe0f) || c == 0xffa0 || (c >= 0xe0000 && c <= 0xe0fff)
 }
 
+/// Whether `ip` is an IPv4 address, mapped into IPv6.
+priv fn is_mapped(ip: [u8; 16]) -> bool { (vein.Endpoint { ip, port: 0 }).is_v4() }
+
+/// An IPv4 address in host byte order, mapped into IPv6.
+priv fn mapped_bits(v4: u32) -> [u8; 16] { vein.Endpoint.v4((v4 >> 24).to_u8(), (v4 >> 16 & 255).to_u8(), (v4 >> 8 & 255).to_u8(), (v4 & 255).to_u8(), 0).ip }
+
+/// `ip` with everything after `prefix` bits cleared.
+priv fn network_of(ip: [u8; 16], prefix: u8) -> [u8; 16] {
+    let net = ip
+    for i in 0..16u64 {
+        let used = prefix.to_u64().saturating_sub(i * 8)
+        if used < 8 { net[i] = net[i] & (0xff00u32 >> used.to_u32()).to_u8() }
+    }
+    net
+}
+
+/// Whether `ip` lies in `net`/`prefix`. IPv4 and IPv6 never cover one another.
+priv fn covers(net: [u8; 16], prefix: u8, ip: [u8; 16]) -> bool { is_mapped(net) == is_mapped(ip) && (vein.Cidr { ip: net, prefix }).contains(ip) }
+
 pub fn v4_text(ip: u32) -> str { std.sys.Ipv4Addr { addr: ip }.text() }
 
 /// An IPv4-mapped or IPv6 address.
 pub fn ip_text(ip: [u8; 16]) -> str {
-    if (vein.Endpoint { ip, port: 0 }).is_v4() { return v4_text(std.bytes.load_u32_be(ip, 12)) }
+    if is_mapped(ip) { return v4_text(std.bytes.load_u32_be(ip, 12)) }
     std.sys.Ipv6Addr.from_octets(ip).text()
 }
 
@@ -45,10 +64,7 @@ pub fn endpoint_text(e: vein.Endpoint) -> str {
 }
 
 /// An address range the way people write it.
-pub fn cidr_text(c: vein.Cidr) -> str {
-    let v4 = c.prefix >= 96 && (vein.Endpoint { ip: c.ip, port: 0 }).is_v4()
-    "${ip_text(c.ip)}/${if v4 { c.prefix - 96 } else { c.prefix }}"
-}
+pub fn cidr_text(c: vein.Cidr) -> str { vein.l2.cidr_text(c) }
 
 /// Reads an IPv4 or IPv6 address, IPv4 as IPv4-mapped.
 pub fn parse_ip(text: str) -> [u8; 16] fails { BadText } {
@@ -68,15 +84,11 @@ pub fn parse_v4(text: str) -> u32 fails { BadText } {
 pub fn parse_cidr(text: str) -> vein.Cidr fails { BadText } {
     let slash = text.find("/") ?? text.len()
     let ip = parse_ip(text[0..slash])?
-    let base: u64 = if (vein.Endpoint { ip, port: 0 }).is_v4() { 96 } else { 0 }
+    let base: u64 = if is_mapped(ip) { 96 } else { 0 }
     let prefix: u64 = if slash < text.len() { std.num.parse_u64(text[slash + 1..]) ?? 999 } else { 999 }
     if prefix > 128 - base { fail BadText { message: "\"${shown(text)}\" is not a range such as 10.1.2.0/24" } }
-    let bits = base + prefix
-    for i in 0..16u64 {
-        let keep = bits.saturating_sub(i * 8)
-        if keep < 8 { ip[i] &= (0xff00u32 >> keep.to_u32()).to_u8() }
-    }
-    vein.Cidr { ip, prefix: bits.to_u8() }
+    let bits = (base + prefix).to_u8()
+    vein.Cidr { ip: network_of(ip, bits), prefix: bits }
 }
 
 /// Reads A.B.C.D/N as a subnet people can use.

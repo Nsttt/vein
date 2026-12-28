@@ -62,7 +62,7 @@ test "nobody says anything unless the config asks, and one that refuses says not
     talk_to_both(mut l, 150)
     let two = vein.sim.addr_of(l, 2)
     assert links_at(l).telling.len() == 2 && !links_at(l).telling.contains(two)
-    assert ends_of(l, 0, 1).0.is_some() && ends_of(l, 0, 1).1.is_some() && ends_of(l, 0, 2).0.is_some() && ends_of(l, 0, 2).1.is_none()
+    assert ends_of(l, 0, 1).0.is_some() && ends_of(l, 0, 1).1.is_some() && ends_of(l, 0, 2).0.is_some() && ends_of(l, 0, 2).1.is_none() && vein.sim.members_up(l) == 3
     // Its owner changes their mind, and then that of the network.
     tells(mut l, [2])
     talk_to_both(mut l, 70)
@@ -147,14 +147,6 @@ test "what two members do on another network of theirs stays there" {
     vein.sim.chatter(mut l, 0, 1, 500, 1)
     let heard = l.w.hosts[1].node.hosted[1].links(l.w.clock().mono)
     assert heard.telling.len() == 2 && heard.pairs.is_empty() && links_at(l).telling.is_empty()
-}
-
-test "a member that says nothing is not known, and works like any other" {
-    let l = vein.sim.seen_lab(2, [.PortRestricted, .PortRestricted], true)
-    tells(mut l, [0])
-    net_asks(mut l, true)
-    vein.sim.chatter(mut l, 0, 1, 500, 2)
-    assert ends_of(l, 0, 1).0.is_some() && ends_of(l, 0, 1).1.is_none() && vein.sim.got(l, 1, 2) > 480 && vein.sim.members_up(l) == 2
 }
 
 /// An open network that asks, with `count` members.

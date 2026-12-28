@@ -87,22 +87,13 @@ priv fn marked(mac: [u8; 6]) -> bool {
     true
 }
 
-priv fn parse_plain(text: str) -> Option<[u8; 16]> {
-    let read = try std.sys.IpAddr.parse(text)
-    match read {
-        .Ok(.V4(ip)) => .Some(mapped_bits(ip.bits()))
-        .Ok(.V6(ip)) => .Some(ip.octets())
-        .Err(_) => .None
-    }
-}
-
 priv fn note_of(r: MacRoute) -> MacNote {
-    MacNote { ip: plain_ip(r.ip), via: if r.via is .Some(v) { plain_ip(v) } else { "" }, link: r.link, reject: r.reject }
+    MacNote { ip: ip_text(r.ip), via: if r.via is .Some(v) { ip_text(v) } else { "" }, link: r.link, reject: r.reject }
 }
 
 priv fn route_of(n: MacNote) -> Option<MacRoute> {
-    let .Some(ip) = parse_plain(n.ip) else { return .None }
-    .Some(MacRoute { ip, prefix: 128, via: parse_plain(n.via), link: n.link, reject: n.reject })
+    let ip = (try parse_ip(n.ip)).ok()?
+    .Some(MacRoute { ip, prefix: 128, via: (try parse_ip(n.via)).ok(), link: n.link, reject: n.reject })
 }
 
 // ---- Small kernel requests ----
@@ -563,10 +554,10 @@ priv fn mac_set_addresses(name: str, link: u16, c: LinkConfig) needs { std.os.Li
     if c.v4 is .Some(a) { wanted.push(MacAddress { link, ip: mapped_bits(a.0), prefix: 96 + std.num.min(a.1, 32) }) }
     let have = read_links(kernel_table(3)).addresses
     for a in have {
-        if a.link == link && !wanted.contains(a) { need("remove ${plain_ip(a.ip)} from $name", remove_address(name, a.ip))? }
+        if a.link == link && !wanted.contains(a) { need("remove ${ip_text(a.ip)} from $name", remove_address(name, a.ip))? }
     }
     for a in wanted {
-        if !have.contains(a) { need("add ${plain_ip(a.ip)} to $name", add_address(name, a.ip, a.prefix))? }
+        if !have.contains(a) { need("add ${ip_text(a.ip)} to $name", add_address(name, a.ip, a.prefix))? }
     }
 }
 

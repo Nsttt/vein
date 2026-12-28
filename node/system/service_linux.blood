@@ -82,19 +82,9 @@ priv fn linux_path_ok(path: str) -> bool {
     true
 }
 
-/// Runs systemctl and returns what it printed.
+/// Runs systemctl and returns what it printed. To stop a service may take a while.
 priv fn systemctl(step: str, args: str) -> str needs { Native } fails { ServiceError } {
-    let cmd = linux_command("systemctl")
-    for a in args.split(" ") { std.sys.arg(mut cmd, a) }
-    std.sys.timeout(mut cmd, 60 * vein.SECOND)
-    let out = try { std.sys.Process.run_status(cmd)? } catch {
-        e => fail ServiceError.Failed { step: step.clone(), reason: "systemctl: ${e.kind.message()}" }
-    }
-    if out.status != std.sys.Exit.Code(0) {
-        let said = out.stderr.trim()
-        fail ServiceError.Failed { step: step.clone(), reason: if said.is_empty() { "systemctl $args: exit status ${out.status}" } else { said } }
-    }
-    out.stdout
+    try { linux_run("systemctl", args, 60 * vein.SECOND)? } catch { e => fail ServiceError.Failed { step: step.clone(), reason: e.message() } }
 }
 
 priv fn linux_exists(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }

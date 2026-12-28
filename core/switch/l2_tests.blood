@@ -74,7 +74,7 @@ priv fn out(mut s: Switch, c: vein.NetConfig, frame: [u8], now: u64) -> Plan {
 /// The learned table as text, one `mac>member` per entry.
 priv fn stations(s: Switch) -> str {
     let text: str = ""
-    for (mac, member) in s.learned() { text.push("${mac.text()}>$member ") }
+    for x in s.stations { text.push("${std.text.fmt_hex_u64(x.mac, 12)}>${x.member} ") }
     text
 }
 
@@ -82,9 +82,7 @@ priv fn stations(s: Switch) -> str {
 priv fn answer_to(mut s: Switch, c: vein.NetConfig, frame: str) -> str {
     let reply = std.bytes.Bytes.new()
     let plan = s.outbound(c, hex(frame), T0, mut reply)
-    let text = std.bytes.Bytes.new()
-    for b in reply.view_of() { text.push_hex(b.to_u64(), 2, .Lower) }
-    if plan is .Answer { text.to_str() ?? "?" } else { "" }
+    if plan is .Answer { std.enc.hex_str(reply) } else { "" }
 }
 
 test "addresses follow the spec" {
@@ -260,7 +258,7 @@ test "members send only from their own MAC" {
     assert s.inbound(c, 3, eth(MACS[1], MACS[1]), T0) == .Some(.Loop)
     assert s.inbound(c, 3, eth(MACS[1], BROADCAST), T0) == .Some(.SpoofedSource)
     assert s.inbound(c, 3, eth(MACS[1], "000000000000"), T0) == .Some(.SpoofedSource)
-    assert stations(s) == "02:aa:aa:aa:aa:01>3 "
+    assert stations(s) == "02aaaaaaaa01>3 "
 }
 
 test "the wire reaches only this node and what it bridges" {
@@ -293,7 +291,7 @@ test "stations are learned, move between bridges and age out" {
     let t1 = T0 + 100 * vein.SECOND
     assert s.inbound(c, 2, eth(BROADCAST, STATION), t1) == .None
     assert out(mut s, c, to, t1) == .Unicast(2)
-    assert stations(s) == "02:aa:aa:aa:aa:01>2 "
+    assert stations(s) == "02aaaaaaaa01>2 "
     // 300 s after the last frame, to the nanosecond.
     let end = t1 + 300 * vein.SECOND
     assert out(mut s, c, to, end - 1) == .Unicast(2)
@@ -315,7 +313,7 @@ test "a station that moves behind this bridge is forgotten" {
     let c = network([1, 2, 3], [1, 2])
     let s = switch_of(1, c)
     assert s.inbound(c, 1, eth(BROADCAST, STATION), T0) == .None
-    assert stations(s) == "02:aa:aa:aa:aa:01>1 "
+    assert stations(s) == "02aaaaaaaa01>1 "
     assert out(mut s, c, eth(MACS[3], STATION), T0) == .Unicast(2)
     assert stations(s) == ""
 }
@@ -323,19 +321,19 @@ test "a station that moves behind this bridge is forgotten" {
 test "a new config keeps the learned MACs that still make sense" {
     let c = network([1, 2, 3], [2, 3])
     let s = switch_of(1, c)
-    s.inbound(c, 1, eth(BROADCAST, "02aaaaaaaa02"), T0) is .None
-    s.inbound(c, 2, eth(BROADCAST, "02aaaaaaaa03"), T0) is .None
-    s.inbound(c, 2, eth(BROADCAST, MACS[4]), T0) is .None
-    assert stations(s) == "02:aa:aa:aa:aa:02>1 02:aa:aa:aa:aa:03>2 42:85:45:1e:34:b4>2 "
+    assert s.inbound(c, 1, eth(BROADCAST, "02aaaaaaaa02"), T0) is .None
+    assert s.inbound(c, 2, eth(BROADCAST, "02aaaaaaaa03"), T0) is .None
+    assert s.inbound(c, 2, eth(BROADCAST, MACS[4]), T0) is .None
+    assert stations(s) == "02aaaaaaaa02>1 02aaaaaaaa03>2 4285451e34b4>2 "
     // Member 4 joins, so its MAC is its own now. The list is reordered.
     let bigger = network([4, 3, 2, 1], [2, 3])
     s.configure(bigger, T0 + vein.SECOND)
-    assert stations(s) == "02:aa:aa:aa:aa:02>2 02:aa:aa:aa:aa:03>1 "
+    assert stations(s) == "02aaaaaaaa02>2 02aaaaaaaa03>1 "
     assert out(mut s, bigger, eth(MACS[4], MACS[1]), T0) == .Unicast(0)
     // Member 2 stops being a bridge.
     let fewer = network([1, 2, 3], [3])
     s.configure(fewer, T0 + 2 * vein.SECOND)
-    assert stations(s) == "02:aa:aa:aa:aa:03>2 "
+    assert stations(s) == "02aaaaaaaa03>2 "
     // Too old, or the bridge left.
     let same = s.clone()
     same.configure(fewer, T0 + 300 * vein.SECOND)
@@ -359,32 +357,31 @@ test "one bridge cannot fill the table for the others" {
         from_station(mut f, n.wrapping_mul(2654435761))
         assert s.inbound(c, 1, f, T0) == .None
     }
-    assert s.learned().len() == 2048
+    assert s.stations.len() == 2048
     for n in 0..5000u32 {
         from_station(mut f, n.wrapping_mul(2654435761) ^ 0x8000_0000)
-        s.inbound(c, 2, f, T0) is .None
+        assert s.inbound(c, 2, f, T0) is .None
     }
-    let held = s.learned()
-    assert held.len() == 4096
+    assert s.stations.len() == 4096
     let second: u64 = 0
-    for i in 0..held.len() {
-        if held[i].1 == 2 { second += 1 }
-        if i > 0 { assert held[i - 1].0 < held[i].0 }
+    for i in 0..s.stations.len() {
+        if s.stations[i].member == 2 { second += 1 }
+        if i > 0 { assert s.stations[i - 1].mac < s.stations[i].mac }
     }
     assert second == 2048
     // Room again once they age out.
     let later = T0 + 301 * vein.SECOND
-    s.inbound(c, 1, eth(MACS[1], STATION), later) is .None
-    assert stations(s) == "02:aa:aa:aa:aa:01>1 "
+    assert s.inbound(c, 1, eth(MACS[1], STATION), later) is .None
+    assert stations(s) == "02aaaaaaaa01>1 "
     // With a third bridge the shares shrink, and a config change applies that.
     let three = network([1, 2, 3, 4], [2, 3, 4])
     let again = switch_of(1, c)
     for n in 0..2048u32 {
         from_station(mut f, n)
-        again.inbound(c, 1, f, T0) is .None
+        assert again.inbound(c, 1, f, T0) is .None
     }
     again.configure(three, T0)
-    assert again.learned().len() == 1365
+    assert again.stations.len() == 1365
 }
 
 test "the learned table agrees with a plain map" {
@@ -530,7 +527,6 @@ test "forwarding allocates nothing once warm" {
     let reply = std.bytes.Bytes.with_capacity(128)
     let f = eth(MACS[1], STATION)
     let start = std.perf.heap_allocs()
-    s.learned().len().black_box()
     let grown = std.bytes.Bytes.with_capacity(4096 + frames.len())
     let before = std.perf.heap_allocs()
     // The counter does count.
@@ -546,7 +542,7 @@ test "forwarding allocates nothing once warm" {
     let spent = std.perf.heap_allocs() - before
     assert spent == 0
     assert passed > 30_000
-    assert s.learned().len() > 1000
+    assert s.stations.len() > 1000
 }
 
 test "drops are counted by reason, and long frames by themselves" {

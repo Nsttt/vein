@@ -66,7 +66,7 @@ test "an invite with the aorta joins only where that aorta is, and says why not 
             if has != 0 {
                 let key = identity(has).public
                 let w = vein.Vessel { kind: .Aorta, id: key.addr(), timestamp: 1, next: key.ed, hearts: [vein.VesselHeart { key, endpoints: [vein.Endpoint.v4(192, 0, 2, 2, 9797)] }] }
-                assert b.n.add_vessel(w.sign([8; 32])?, NOW)
+                assert b.n.add_vessel(w.sign([8; 32])?)
             }
             start_with(mut b, word)?
             assert b.d.grafts.is_empty()
@@ -76,7 +76,7 @@ test "an invite with the aorta joins only where that aorta is, and says why not 
             b.d.own_hearts_only = false
             if has != 0 { continue }
             let w = vein.Vessel { kind: .Aorta, id: common.addr(), timestamp: 1, next: common.ed, hearts: [vein.VesselHeart { key: common, endpoints: [vein.Endpoint.v4(192, 0, 2, 2, 9797)] }] }
-            assert b.n.add_vessel(w.sign([8; 32])?, NOW)
+            assert b.n.add_vessel(w.sign([8; 32])?)
             start_with(mut b, word)?
             assert on_networks(b) == [asked_net(1)] && b.d.asked_problems.is_empty()
         }

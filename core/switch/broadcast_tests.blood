@@ -38,6 +38,6 @@ test "a stopped broadcast costs no storm credit and teaches nothing" {
     let f = hex("${BROADCAST}${STATION}0800")
     f.resize(60, 0)
     for _ in 0..3000u64 { assert s.inbound(c, 1, f, T0) == .Some(.Broadcast) }
-    assert s.learned().is_empty()
+    assert s.stations.is_empty()
     assert s.inbound(c, 1, frame_to(BROADCAST, 2, "0806"), T0) == .None
 }

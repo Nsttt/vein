@@ -16,9 +16,8 @@ priv struct UsedFile {
 /// The invites in `text`, each once, and what is wrong with the others. White space, commas and quotes may stand between them.
 pub fn read_invites(text: str) -> (Vec<Invite>, Vec<str>) {
     let plain = text.clone()
-    for c in [",", "\n", "\r", "\t", "\"", "'"] { plain = plain.replace(c, " ") }
-    let words: Vec<str> = []
-    for w in plain.split(" ") { if !w.is_empty() { words.push(w.clone()) } }
+    for c in [",", "\"", "'"] { plain = plain.replace(c, " ") }
+    let words = plain.split_whitespace()
     let invites: Vec<Invite> = []
     let problems: Vec<str> = []
     for k in 0..words.len() {
@@ -77,7 +76,7 @@ priv fn use_invite(i: Invite, mut d: Desk, mut n: vein.Node, now: vein.Now, mut 
         .Artery { id, seed } => {
             // An artery that is here and has this address needs nothing. With another address the hearts may have moved, and the invite knows where to.
             let known = n.vessel_infos().any({ w => w.kind is .Artery && w.id == id && w.hearts.any({ r => r.endpoints.any({ e => "${r.key.text()}@${endpoint_text(e)}" == seed }) }) })
-            if !known { graft_artery(id, seed, false, mut d, mut n, now)? }
+            if !known { graft_artery(id, seed, false, mut d, mut n)? }
         }
         .Aorta(id) => {
             let problem = aorta_problem(i.net, id, aorta_id(n), d.own_hearts_only)

@@ -20,6 +20,9 @@ priv fn refusal(text: str) -> str {
     }
 }
 
+/// Whether the rules let `frame` through between two machines in no group.
+priv fn allowed(rules: Vec<vein.Rule>, frame: [u8]) -> bool { rules.is_empty() || judge(rules, [], examine(frame), Ends { from: SEVERAL, to: SEVERAL }) == .Accept }
+
 priv fn verdict(rules: str, frame: [u8]) -> bool fails { RuleError } { allowed(parse_rules(rules)?, frame) }
 
 /// What a test packet should look like. `l4` is everything after the IP header.

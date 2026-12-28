@@ -28,6 +28,6 @@ test "the API lists a route that this machine does not use, and why" {
         assert v.routes.len() == 1 && v.refused_routes.len() == 1 && v.refused_routes[0].target == "0.0.0.0/0" && v.refused_routes[0].via == .Some("10.77.0.9") && v.refused_routes[0].reason.contains("allowDefault")
         assert view<NetworkView>(mut b, "POST /network/$net", "{\"allowDefault\":true}")?.refused_routes.is_empty()
         // Nobody is relayed here, and a user may ask for that much.
-        assert view<StatusView>(mut b, "GET /status", "")?.slow.is_empty() && user_says(mut b, "GET /status", "").body.contains("\"slow\":[]")
+        assert view<StatusView>(mut b, "GET /status", "")?.slow.is_empty() && by(mut b, .User, "GET /status", "").body.contains("\"slow\":[]")
     }
 }

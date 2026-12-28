@@ -21,9 +21,9 @@ priv fn linux_gateway(text: str, ignored: Vec<vein.Cidr>) -> Option<vein.Endpoin
         let words = line.trim().split("\t")
         // Interface, target, gateway, flags, references, use, metric, mask.
         if words.len() < 8 || words[0].starts_with("vein") { continue }
-        let .Some(target) = linux_hex(words[1].trim()) else { continue }
-        let .Some(via) = linux_hex(words[2].trim()) else { continue }
-        let .Some(mask) = linux_hex(words[7].trim()) else { continue }
+        let .Some(target) = table_number(words[1].trim()) else { continue }
+        let .Some(via) = table_number(words[2].trim()) else { continue }
+        let .Some(mask) = table_number(words[7].trim()) else { continue }
         if target != 0 || mask != 0 || via == 0 { continue }
         let at = vein.Endpoint.v4((via & 255).to_u8(), (via >> 8 & 255).to_u8(), (via >> 16 & 255).to_u8(), (via >> 24).to_u8(), 0)
         let metric = std.num.parse_u64(words[6].trim()) ?? std.u64.MAX
@@ -32,17 +32,6 @@ priv fn linux_gateway(text: str, ignored: Vec<vein.Cidr>) -> Option<vein.Endpoin
         cost = metric
     }
     best
-}
-
-/// Exactly eight hex digits.
-priv fn linux_hex(text: str) -> Option<u32> {
-    if text.len() != 8 { return .None }
-    let n: u32 = 0
-    for i in 0..8u64 {
-        let .Some(d) = std.enc.hex_nibble(text.byte(i)) else { return .None }
-        n = n << 4 | d.to_u32()
-    }
-    .Some(n)
 }
 
 priv fn mac_gateway(routes: Vec<MacRoute>, ignored: Vec<vein.Cidr>) -> Option<vein.Endpoint> {

@@ -86,10 +86,7 @@ test "whoever is put out is not remembered, and what was saved for them does not
     assert saved.len() == 1 && saved[0].who == who && Option.Some(saved[0].at) == l.w.hosts[node_at(l, 0)].node.peers[slot_at(l, l.members[0], l.members[1])].path.last_direct
     // The heart is a member of nothing and saves nothing.
     assert l.w.hosts[HEART.to_u64()].node.remembered().is_empty()
-    l.w.with_node(CONTROLLER) { mut n, now, mut out =>
-        let _ = try n.hosted[0].deauthorize(who, n.identity, now.wall)
-        n.announce(0, now, mut out)
-    }
+    change(mut l) { mut h, by, wall => let _ = try h.deauthorize(who, by, wall) }
     l.w.run(5 * vein.SECOND)
     assert l.w.hosts[node_at(l, 0)].node.remembered().is_empty()
     l.w.hosts[node_at(l, 0)].node.remember(saved)

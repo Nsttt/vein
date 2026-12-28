@@ -11,8 +11,6 @@
 /// - Nothing here allocates.
 namespace vein.mlkem
 
-/// `d || z` of FIPS 203: 64 random bytes, from which a key pair follows.
-pub const MLKEM768_SEED_LEN: u64 = 64
 /// Bytes in the public key.
 pub const MLKEM768_EK_LEN: u64 = 1184
 /// Bytes in the secret key when it is written out.
@@ -460,7 +458,7 @@ pub fn Mlkem768EncapsKey.from_bytes(ek: [u8]) -> Mlkem768EncapsKey fails { Mlkem
 
 pub fn Mlkem768EncapsKey.to_bytes(ek: Mlkem768EncapsKey) -> [u8; 1184] { ek.bytes }
 
-/// The key pair that follows from `seed` (algorithm 16). The caller wipes the seed.
+/// The key pair that follows from `seed`, which is `d || z` (algorithm 16). The caller wipes the seed.
 pub fn Mlkem768DecapsKey.from_seed(seed: [u8; 64]) -> Mlkem768DecapsKey {
     let k = Mlkem768DecapsKey { bytes: [0; 2400], wiped: false }
     let ek: [u8; 1184] = [0; 1184]

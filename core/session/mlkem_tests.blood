@@ -18,10 +18,7 @@ priv fn message_of(bytes: [u8]) -> [u8; 32] {
 }
 
 /// Numbers that look random, the same each time.
-priv fn numbers(seed: u8) -> vein.Drbg {
-    let s: [u8; 32] = [seed; 32]
-    vein.Drbg.new(mut s)
-}
+priv fn numbers(seed: u8) -> vein.Drbg { vein.Drbg.new(mut [seed; 32]) }
 
 priv fn random_poly(mut d: vein.Drbg) -> Poly {
     let p = zero_poly()

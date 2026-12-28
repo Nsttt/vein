@@ -6,10 +6,7 @@ priv const OFFICE_RULES: str = "accept from @laptops to @servers\naccept from @s
 /// Has the operator do something to the network of the lab, which has to work, and tells its members.
 priv fn runs_it(mut l: vein.sim.Lab, f: (mut Hosted, Identity, u64) -> bool) needs { std.test.Asserts } {
     let worked = false
-    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
-        worked = f(mut n.hosted[0], n.identity, now.wall)
-        n.announce(0, now, mut out)
-    }
+    vein.sim.change(mut l) { mut h, by, wall => worked = f(mut h, by, wall) }
     assert worked
     l.w.run(3 * SECOND)
 }
@@ -312,13 +309,12 @@ test "an old copy of the controller cannot know what members got since, so with 
 
 test "a server that sees thousands of laptops has all of its part in a moment, and a laptop gets no more at once than before" {
     let l = hiding_lab(1022, 1, 1)
-    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+    vein.sim.change(mut l) { mut h, by, wall =>
         for k in 0..5000u64 {
             let key = numbered_key(10_000 + k)
-            n.hosted[0].applicants.push(Applicant { key, addr: key.addr(), name: "laptop $k", v4: 0, bridge: false, authorized: true, asked_at: 0, groups: [1] })
+            h.applicants.push(Applicant { key, addr: key.addr(), name: "laptop $k", v4: 0, bridge: false, authorized: true, asked_at: 0, groups: [1] })
         }
-        let _ = try n.hosted[0].set_name("large", n.identity, now.wall)
-        n.announce(0, now, mut out)
+        let _ = try h.set_name("large", by, wall)
     }
     let took: u64 = 0
     while took < 40 && (l.w.hosts[l.members[1].to_u64()].node.config(0) ?? bare_config()).name != "large" { l.w.run(SECOND); took += 1 }

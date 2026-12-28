@@ -86,13 +86,11 @@ pub struct Session {
     /// Packets sent, which is also the next counter.
     pub sent: u64
     pub window: ReplayWindow
-    /// Whether the peer is known to hold the keys. A responder learns it from the first packet.
-    pub confirmed: bool
 }
 
 /// A session born at `now`.
 pub fn Session.new(move keys: vein.TransportKeys, initiator: bool, now: u64) -> Session {
-    Session { keys, initiator, born: now, sent: 0, window: ReplayWindow.new(), confirmed: initiator }
+    Session { keys, initiator, born: now, sent: 0, window: ReplayWindow.new() }
 }
 
 /// WireGuard's nonce: four zero bytes, then the counter.
@@ -139,7 +137,6 @@ pub fn Session.open(mut s: Session, packet: [u8], now: u64, mut out: std.bytes.B
         std.crypto.AeadOpenError.InputTooLong => fail .Length
     }
     let _ = s.window.accept(counter)
-    s.confirmed = true
 }
 
 /// Time since the session was born, or 0 if `now` is earlier.

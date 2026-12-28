@@ -110,7 +110,6 @@ priv const GAMES_METRIC: u32 = 1
 priv const HOST_METRIC: u32 = 0x5600_0000
 /// `MIB_IPPROTO_NETMGMT`: a route that a program or a person made.
 priv const BY_HAND: u32 = 3
-priv const NOT_FOUND: u32 = 1168
 priv const EXISTS: u32 = 5010
 priv const DNS_RULES: str = "SYSTEM\\CurrentControlSet\\Services\\Dnscache\\Parameters\\DnsPolicyConfig"
 
@@ -151,7 +150,7 @@ pub fn WindowsSetup.in_use(mut l: WindowsSetup) { l.used = true }
 
 /// `ip` as Windows takes it.
 priv fn inet(ip: [u8; 16]) -> WinInet {
-    if (vein.Endpoint { ip, port: 0 }).is_v4() {
+    if is_mapped(ip) {
         return WinInet { family: V4, port: 0, v4: [ip[12], ip[13], ip[14], ip[15]], v6: [0; 16], scope: 0 }
     }
     WinInet { family: V6, port: 0, v4: [0; 4], v6: ip, scope: 0 }
@@ -163,14 +162,7 @@ priv fn octets(a: WinInet) -> [u8; 16] {
     [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, a.v4[0], a.v4[1], a.v4[2], a.v4[3]]
 }
 
-priv fn mapped(v4: u32) -> [u8; 16] {
-    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, (v4 >> 24).to_u8(), (v4 >> 16 & 255).to_u8(), (v4 >> 8 & 255).to_u8(), (v4 & 255).to_u8()]
-}
-
-priv fn inet_text(a: WinInet) -> str {
-    let o = octets(a)
-    if a.family == V6 { std.sys.Ipv6Addr.from_octets(o).text() } else { "${o[12]}.${o[13]}.${o[14]}.${o[15]}" }
-}
+priv fn inet_text(a: WinInet) -> str { ip_text(octets(a)) }
 
 /// One route as we compare them: an address, how many of its bits count, and the next hop.
 @derive(Copy, Eq)
@@ -184,28 +176,14 @@ priv fn way_of(r: WinRoute) -> Way { Way { target: r.target, prefix: r.prefix, v
 
 /// A route of the network, with the bits behind its prefix cleared: Windows refuses it otherwise.
 priv fn way_to(target: vein.Cidr, via: Option<[u8; 16]>) -> Way {
-    let ip = target.ip
-    for i in 0..16u64 {
-        let keep = target.prefix.to_u64().saturating_sub(8 * i)
-        if keep < 8 { ip[i] = (ip[i].to_u32() & (0xff00u32 >> keep.to_u32() & 255)).to_u8() }
-    }
     // A prefix of 96 and more keeps the bytes that say "IPv4".
-    let to = inet(ip)
+    let to = inet(network_of(target.ip, target.prefix))
     let hop = if via is .Some(v) { inet(v) } else { WinInet { family: to.family, port: 0, v4: [0; 4], v6: [0; 16], scope: 0 } }
     Way { target: to, prefix: if to.family == V4 && target.prefix >= 96 { target.prefix - 96 } else { target.prefix }, via: hop }
 }
 
 /// Whether `way` leads to `ip`.
-priv fn leads_to(w: Way, ip: WinInet) -> bool {
-    if w.target.family != ip.family { return false }
-    let from = octets(w.target)
-    let to = octets(ip)
-    let bits = w.prefix.to_u64() + if ip.family == V4 { 96u64 } else { 0u64 }
-    for i in 0..std.num.min(bits, 128) {
-        if (from[i / 8] ^ to[i / 8]) >> (7 - i % 8).to_u8() & 1 != 0 { return false }
-    }
-    true
-}
+priv fn leads_to(w: Way, ip: WinInet) -> bool { covers(octets(w.target), w.prefix.saturating_add(if w.target.family == V4 { 96 } else { 0 }), octets(ip)) }
 
 /// Every route of this machine.
 priv fn all_routes() -> Vec<WinRoute> needs { WinSys } {
@@ -338,7 +316,7 @@ pub fn WindowsSetup.configure(mut l: WindowsSetup, c: LinkConfig) needs { Fittin
     no_dhcp(l, c.v4)?
     set_name(l)?
     let wanted: Vec<(WinInet, u8)> = []
-    if c.v4 is .Some(a) { wanted.push((inet(mapped(a.0)), a.1)) }
+    if c.v4 is .Some(a) { wanted.push((inet(mapped_bits(a.0)), a.1)) }
     if six is .Some(_) { wanted.push((inet(c.v6), 48)) }
     set_addresses(l, wanted)?
     let ways: Vec<Way> = []

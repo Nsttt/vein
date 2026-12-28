@@ -54,7 +54,7 @@ test "a copy has what makes the controller, and neither tokens nor what belongs 
         tick_copies(mut b.d, b.n, NOW)
         assert b.d.copies.last == NOW.wall / vein.MILLI && b.d.copies.problem.is_empty()
         let list = copies_in(b.d.copies.folder, b.n.address())?
-        assert list.len() == 1 && made_at(file_name(list[0])) == b.d.copies.last / 1000 * 1000
+        assert list.len() == 1 && made_at(std.path.file_name(list[0]) ?? "") == b.d.copies.last / 1000 * 1000
         assert std.sys.Fs.stat(list[0])?.mode & 0o777 == 0o600 && std.sys.Fs.stat(b.d.copies.folder)?.mode & 0o777 == 0o700
         let sealed = std.sys.Fs.read(list[0])?
         // Without the key there is nothing to see: neither the network, nor the member, nor the identity.
@@ -125,8 +125,7 @@ priv fn send_piece(mut b: Bench, sealed: Vec<u8>, from: u64, to: u64) -> u16 nee
 /// Sends a request with the token of the controller, as the console does for `who`, or a program for nobody.
 priv fn as_console(mut b: Bench, who: str, access: Access, line: str, body: str) -> Reply needs { std.sys.Fs, std.os.Libc } {
     b.d.author = if who.is_empty() { .Program } else { .User(who.clone()) }
-    let words = line.split(" ")
-    let r = serve_request(words[0], words[1], body, access, mut b.d, mut b.n, NOW, mut b.out)
+    let r = by(mut b, access, line, body)
     b.d.author = .Command
     r
 }
@@ -381,7 +380,7 @@ test "whatever another controller has signed as a date, this one shows it, goes 
             let out = vein.Outbox.new()
             let _ = load_networks(t.path(), mut n, NOW, mut out)?
             assert n.hosted[0].applicants.filter({ a => a.until == vein.END_LATEST }).len() == 2
-            // What an older Vein saved may say it as well, and so may a copy that somebody else made.
+            // A copy that somebody else made may say it as well.
             for i in 0..n.hosted[0].applicants.len() { n.hosted[0].applicants[i].until = odd }
             for i in 0..n.hosted[0].expected.len() { n.hosted[0].expected[i].until = odd }
             save_hosted(t.path(), n.hosted[0])?
@@ -466,7 +465,7 @@ test "after a clock that was ahead, a new copy stays, and it is the one to load"
         tick_copies(mut b.d, b.n, vein.Now { mono: NOW.mono + 7 * day, wall: NOW.wall })
         let name = copy_name(b.n.address(), NOW.wall / vein.MILLI)
         let list = copies_in(b.d.copies.folder, b.n.address())?
-        assert list.len() == 7 && list.any({ p => file_name(p) == name })
+        assert list.len() == 7 && list.any({ p => (std.path.file_name(p) ?? "") == name })
         assert view<PieceView>(mut b, "GET /controller/copy/piece/0", "")?.name == name
     }
 }

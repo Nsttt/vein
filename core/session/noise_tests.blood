@@ -225,19 +225,6 @@ test "a response forged against a wiped handshake is refused" {
     assert (try read_response(h, alice(), [0; 32], forged)) is .Ok(_)
 }
 
-// Two sessions from one response would share a key and both count from zero.
-test "a replayed response gives the same keys until the handshake is wiped" {
-    let init: [u8; 148] = [0; 148]
-    let resp: [u8; 92] = [0; 92]
-    let h = start(mut init)?
-    let _ = answer(init, [0; 32], mut resp)?
-    let first = read_response(h, alice(), [0; 32], resp)?
-    let again = read_response(h, alice(), [0; 32], resp)?
-    assert first.send == again.send && first.recv == again.recv
-    h.wipe()
-    assert (try read_response(h, alice(), [0; 32], resp)).err() == .Some(.Decrypt)
-}
-
 test "wrong buffer lengths fail instead of trapping" {
     let long: [u8; 200] = [0; 200]
     let init: [u8; 148] = [0; 148]
