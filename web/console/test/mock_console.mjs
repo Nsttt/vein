@@ -34,8 +34,8 @@ const refuseBehind = (message, leftBehind) => { throw Object.assign(new Refusal(
 /** The same numbers in every run. */
 function dice(seed) { return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; }; }
 
-const ipNumber = t => { const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(t); return m && m.slice(1).every(x => x < 256) ? m.slice(1).reduce((n, x) => n * 256 + Number(x), 0) : -1; };
-const ipText = n => [24, 16, 8, 0].map(s => Math.floor(n / 2 ** s) % 256).join(".");
+export const ipNumber = t => { const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(t); return m && m.slice(1).every(x => x < 256) ? m.slice(1).reduce((n, x) => n * 256 + Number(x), 0) : -1; };
+export const ipText = n => [24, 16, 8, 0].map(s => Math.floor(n / 2 ** s) % 256).join(".");
 function cidr(text) {
   const [ip, bits, more] = String(text).split("/"), at = ipNumber(ip), n = Number(bits);
   return at < 0 || !/^\d{1,2}$/.test(bits || "") || n > 32 || more !== undefined || at % 2 ** (32 - n) ? null : { at, size: 2 ** (32 - n) };
@@ -50,7 +50,7 @@ function makeState({ members = 12, access = "controller", old = false } = {}) {
   };
   state.arteries = [{ id: word(16), seeds: [`${state.key}@192.0.2.10:9797`] }];
   const now = Date.now(), minute = 60000, day = 86400000;
-  const office = addNetwork(state, "office", "10.77.0.0/22", { description: "Everything in the building. Ask Ada before you change routes.", creationTime: now - 90 * day });
+  const office = addNetwork(state, "office", members > 1000 ? "10.77.0.0/16" : "10.77.0.0/22", { description: "Everything in the building. Ask Ada before you change routes.", creationTime: now - 90 * day });
   for (let i = 0; i < members; i++) {
     const m = addMember(state, office, { name: i === 5 ? "" : i < NAMES.length ? NAMES[i] : `machine ${i}`, authorized: true, creationTime: now - Math.floor(roll() * 80 * day) });
     m.ip = office.range.at + 1 + i;
@@ -81,8 +81,14 @@ function makeState({ members = 12, access = "controller", old = false } = {}) {
 
 /** Where nodes answer for names themselves, and what a name is there. */
 const OWN_DNS = "fd00:7665:696e::53";
-const dnsLabel = name => name.normalize("NFD").replace(/[\u0300-\u036f'’]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-const sharesName = (n, m, name) => n.members.some(x => x !== m && x.authorized && dnsLabel(x.name) && dnsLabel(x.name) === dnsLabel(name));
+/** Each name is worked out once: with ten thousand members they are compared very often. */
+const madeLabels = new Map();
+function dnsLabel(name) {
+  let label = madeLabels.get(name);
+  if (label === undefined) madeLabels.set(name, label = name.normalize("NFD").replace(/[\u0300-\u036f'’]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""));
+  return label;
+}
+const sharesName = (n, m, name) => { const label = dnsLabel(name); return label !== "" && n.members.some(x => x !== m && x.authorized && dnsLabel(x.name) === label); };
 
 function addNetwork(state, name, subnet, more = {}) {
   const made = state.made++, id = `${state.address}00${LETTERS[made >> 5]}${LETTERS[made & 31]}`;
@@ -158,7 +164,9 @@ function networkView(state, n) {
   return v;
 }
 
-function memberView(state, n, m) {
+/** How often each name is on the network, for DNS. */
+const labelsOf = n => n.members.reduce((all, m) => { const label = m.authorized ? dnsLabel(m.name) : ""; return label ? all.set(label, (all.get(label) || 0) + 1) : all; }, new Map());
+function memberView(state, n, m, labels = labelsOf(n)) {
   const v = {
     id: m.address, address: m.address, nwid: n.id, identity: m.identity, name: m.name, description: m.description, authorized: m.authorized, ignored: m.ignored, stranger: m.stranger, expected: m.expected, activeBridge: m.activeBridge,
     ipAssignments: m.ip ? [ipText(m.ip)] : [], ipv6: `fd00:7665:696e::${m.address.slice(0, 4).replace(/[^0-9a-f]/g, "0")}`, creationTime: m.creationTime, lastSeen: m.on ? Date.now() - Date.now() % 60000 : m.lastSeen, online: m.on, physicalAddress: m.on ? m.physicalAddress : "",
@@ -168,7 +176,7 @@ function memberView(state, n, m) {
     tooOldFor: m.old && n.rules.length ? ["rules"] : [], cutOff: Boolean(m.old && n.rules.length),
   };
   if (n.dns.servers.includes(OWN_DNS) && m.authorized && dnsLabel(m.name)) {
-    v.dnsNameShared = sharesName(n, m, m.name);
+    v.dnsNameShared = labels.get(dnsLabel(m.name)) > 1;
     if (!v.dnsNameShared) v.dnsName = `${dnsLabel(m.name)}.${n.dns.domain}`;
   }
   if (state.old) for (const f of ["description", "ignored", "stranger", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion", "behind", "invitedBy", "owner", "until", "dnsName", "dnsNameShared", "usedTwice", "notFollowed", "mayMiss", "tooOldFor", "cutOff", "groups", "whole", "sees"]) delete v[f];
@@ -482,7 +490,7 @@ function node(state, method, path, body) {
     if (post) changeNetwork(state, n, body); else only(get);
     return n.askLinks && !state.old ? { ...networkView(state, n), links: linksView(n) } : networkView(state, n);
   }
-  if (parts.length === 4) { only(get); return n.members.map(m => memberView(state, n, m)); }
+  if (parts.length === 4) { only(get); const labels = labelsOf(n); return n.members.map(m => memberView(state, n, m, labels)); }
   if (!/^[0-9a-hjkmnp-tv-z]{16}$/.test(parts[4])) refuse(400, `"${parts[4]}" is not a node address (16 characters)`);
   if (post) return memberView(state, n, changeMember(state, n, parts[4], body));
   const m = n.members.find(m => m.address === parts[4]) || refuse(404, "no such member: it has to ask to join first");
