@@ -36,16 +36,15 @@ lists. Each HTML page says where its Markdown is, in its head and in a line that
 `src/skill/SKILL.md` is a skill for agents that work on somebody's machine. It is written by hand, and
 each command in it has to be in the docs. `test/agents.test.mjs` keeps this together.
 
-Some agents ask for a page with `Accept: text/markdown` instead. Files alone cannot answer that, so a URL rewrite rule of Cloudflare gives them the `index.md` of the page. It belongs to the domain and
-not to the site, so no deploy makes it, and the addresses on `workers.dev` do not have it. Make it once, after the first deploy that has these files:
+Some agents ask for a page with `Accept: text/markdown` instead, and browsers get HTML at the same address. Files alone cannot tell the two apart, so a URL rewrite rule of Cloudflare gives agents the
+`index.md` of the page. It is in `markdown-rule.json`, and belongs to the domain. `pnpm run deploy` has `scripts/rule.mjs` make or change it once the files are online, and look whether both get what they asked
+for. The addresses on `workers.dev` are on another domain and do not have it.
 
 ```sh
-cf --profile personal rulesets create --zone nstlopez.com --name default --kind zone --phase http_request_transform --rules "$(cat markdown-rule.json)"
-curl -sI -H "Accept: text/markdown" https://vein.nstlopez.com/docs/ | grep -i content-type      # text/markdown
+node scripts/rule.mjs --profile personal --validate-only      # has Cloudflare look at the rule, and changes nothing
 ```
 
-With `--validate-only` Cloudflare looks at it and keeps nothing. If the domain has rewrite rules already, this command fails: add the rule to those with `cf rulesets rules create`. Cloudflare's own *Markdown
-for Agents* would do the same out of the HTML, but needs a paid plan. A Worker in front would count each page against a daily limit, and people would get an error once agents used it up.
+Cloudflare's own *Markdown for Agents* would do the same out of the HTML, but needs a paid plan. A Worker in front would count each page against a limit, and `cf deploy dist` takes no site that has one.
 
 To see how agents fare with the site: `npx afdocs check https://vein.nstlopez.com/docs/`, or https://isitagentready.com.
 

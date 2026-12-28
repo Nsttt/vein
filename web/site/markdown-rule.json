@@ -1,4 +1,5 @@
 [{
+  "ref": "vein_markdown",
   "description": "vein: Markdown for AI agents",
   "expression": "http.host eq \"vein.nstlopez.com\" and ends_with(http.request.uri.path, \"/\") and (http.request.uri.path in {\"/\" \"/get/\"} or starts_with(http.request.uri.path, \"/docs/\")) and any(http.request.headers[\"accept\"][*] contains \"text/markdown\")",
   "action": "rewrite",
