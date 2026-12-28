@@ -225,7 +225,7 @@ class App(Gtk.Application):
         text = window.text
         # What starts like that would be an option of `vein`.
         if not text or text.startswith("-"):
-            window.failed("Paste an invite, which starts with vein1/, or the ID of a network." if not text else "This is neither an invite nor the ID of a network.")
+            window.failed("Paste an invite, or the ID of a network." if not text else "This is neither an invite nor the ID of a network.")
             return
         window.busy("Joining…")
 
