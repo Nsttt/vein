@@ -24,7 +24,11 @@ say that the version is on its way. Cloudflare takes files of up to 25 MiB here.
 Put the site online only once anybody can fetch that image: `docs/RELEASING.md` says how to make it public.
 
 **Pull requests** get a site of their own. Cloudflare is connected to the repository, builds each push to a branch that changes the site, and names the address in a comment. It is on
-`workers.dev`, and search engines leave it out. `main` is not put online by itself: `pnpm run deploy` does that. The settings are at Cloudflare, under *Builds* of the Worker `vein-site`.
+`workers.dev`, and search engines leave it out. The settings are at Cloudflare, under *Builds* of the Worker `vein-site`.
+
+**`main`** has such a site too, always at the same address: https://main-vein-site.nstsh.workers.dev. Each merge that changes the site renews it. It can be ahead of the last release.
+
+**The site itself** goes with a release, so it tells of nothing that nobody can install yet. A merge does not change it: `pnpm run deploy` does that, as the last step in `docs/RELEASING.md`.
 
 **What pages may load** is in `public/_headers`: files of the site, and the Web Analytics that Cloudflare adds to all sites of the domain.
 

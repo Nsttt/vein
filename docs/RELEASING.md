@@ -117,6 +117,8 @@ change what is offered, and cannot sign it.
    it on GitHub. That starts the workflow *image*. After the first release, make the package `vein` public in its settings on GitHub: a new one is private.
 
 6. Make the [apt repository](#the-apt-repository) again from the release, and put it on its web server.
+7. Put the site online, once anybody can fetch the image: write the version into `web/site/src/data/release.json`, merge that, and run `pnpm run deploy` in `web/site` on that commit of `main`.
+   No merge does this by itself. [What `main` has](../web/site/README.md) is at an address of its own before that.
 
 **At least every two months,** also when there is nothing to release: `tools/release.sh renew v0.1.0 KEY`, with the newest tag. It signs the
 list again with the date of today, and changes nothing else. Then load the release and make the apt repository again. Without that nobody can tell a quiet time from somebody who keeps the news
