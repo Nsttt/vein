@@ -15,24 +15,6 @@ six_nat() { # GW
   in_ns "$1" ip6tables -P FORWARD DROP
   in_ns "$1" ip6tables -A INPUT -i eth0 -p udp -m state --state NEW -j DROP
 }
-at() { # GW
-  local n=${LAN_OF[$1]}
-  six "$1" "2001:db8::$n/64" nodad; IF=lan six "$1" "fd00:$n::1/64" nodad
-  in_ns "$1" sysctl -qw net.ipv6.conf.all.forwarding=1
-  in_ns "$1" ip6tables -t nat -A POSTROUTING -o eth0 -j MASQUERADE
-  in_ns "$1" ip6tables -A FORWARD -i lan -j ACCEPT
-  in_ns "$1" ip6tables -A FORWARD -m state --state ESTABLISHED,RELATED -j ACCEPT
-  in_ns "$1" ip6tables -P FORWARD DROP
-  in_ns "$1" ip6tables -A INPUT -i eth0 -p udp -m state --state NEW -j DROP
-}
-# Delays what a machine sends over IPv4 (ip) or IPv6 (ipv6).
-slow() { # NAME ip|ipv6
-  in_ns "$1" tc qdisc add dev eth0 root handle 1: prio
-  in_ns "$1" tc qdisc add dev eth0 parent 1:3 netem delay 20ms
-  in_ns "$1" tc filter add dev eth0 parent 1: protocol "$2" u32 match u32 0 0 flowid 1:3
-}
-at() { vein_in "$1" peers | grep "$(address_of "$2")" | grep -qF "direct $3:"; } # FROM TO ADDRESS
-talks_at() { in_ns "$1" ping -c1 -W1 "10.77.0.$2" && at "$1" "$3" "$4"; } # FROM LAST TO ADDRESS
 
 backbone
 six heart 2001:db8::1/64 nodad
@@ -81,9 +63,9 @@ for m in alice bob; do vein_in $m join "$NET" >/dev/null; wait_for 10 has_asked 
 vein_in ctl net allow "$NET" "$(address_of alice)" 10.77.0.1 >/dev/null
 vein_in ctl net allow "$NET" "$(address_of bob)" 10.77.0.2 >/dev/null
 START=$(seconds)
-check "without IPv4, alice reaches bob at his LAN address" wait_for 15 talks_at alice 2 bob '[fd00:11::3]'
+check "without IPv4, alice reaches bob at his LAN address" wait_for 15 pings_to alice 10.77.0.2 "direct [fd00:11::3]:" bob
 echo "      after $(since "$START") s"
-check "and bob reaches alice at one of hers" wait_for 5 eval 'at bob alice "[fd00:11::2]" || at bob alice "[fd00:11::2a]"'
+check "and bob reaches alice at one of hers" wait_for 5 eval 'path_is bob alice "direct [fd00:11::2]:" || path_is bob alice "direct [fd00:11::2a]:"'
 check "bob was told of alice's second address" eval '[ "$(sent fd00:11::2a)" -gt 0 ]'
 check "alice has a temporary address" [ -n "$TEMPORARY" ]
 check "bob was not told of it" unsent "$TEMPORARY"
@@ -109,18 +91,18 @@ changes() { # FILE OLD NEW WORDS
   sleep 1
   START=$(seconds)
   renumber "$2" "$3"
-  check "$4, and bob finds the new one" wait_for 15 at bob alice "[$3]"
+  check "$4, and bob finds the new one" wait_for 15 path_is bob alice "direct [$3]:"
   echo "      after $(since "$START") s"
   sleep 3
   stop_ping
   check "the break was at most $FEW s" short "$1" "$START"
   sed 's/^/      /' "$STATE/last"
 }
-check "bob is at alice's first address" wait_for 15 talks_at bob 1 alice '[fd00:11::2]'
+check "bob is at alice's first address" wait_for 15 pings_to bob 10.77.0.1 "direct [fd00:11::2]:" alice
 changes first fd00:11::2 fd00:11::22 "alice gets another address"
 in_ns gw1 ip link set eth0 down
 check "no ping lost in 18 s without internet" lossless in_ns alice ping -c90 -i0.2 -W1 10.77.0.2
 sed 's/^/      /' "$STATE/last"
-check "still on the LAN" at alice bob '[fd00:11::3]'
+check "still on the LAN" path_is alice bob "direct [fd00:11::3]:"
 changes second fd00:11::22 fd00:11::23 "she gets another one while there is no internet"
 complete

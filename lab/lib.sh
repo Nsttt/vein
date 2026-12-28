@@ -163,16 +163,23 @@ has_addresses() { in_ns "$1" ip -4 addr show dev vein0 to "${RANGE%.*}.$2" up | 
 v6_of() { in_ns "$1" ip -6 -o addr show dev vein0 scope global -tentative 2>/dev/null | awk '{print $4}' | cut -d/ -f1; }
 has_asked() { vein_in ctl net members "$NET" | grep -q "$(address_of "$1")"; }
 
-path_is() { # FROM TO direct|relayed
-  vein_in "$1" peers | grep "$(address_of "$2")" | grep -q "$3"
+path_is() { # FROM TO direct|relayed|"direct ADDRESS:"
+  vein_in "$1" peers | grep "$(address_of "$2")" | grep -qF "$3"
 }
 
 # Whether `vein path` gives a reason with these words. With pings, since a pair that says nothing looks for no path.
 why_is() { vein_in "$1" path "$2"; vein_in "$1" path "$2" | grep "^why " | grep -qF "$3"; } # FROM TO WORDS
+pings() { in_ns "$1" ping -c2 -i0.2 -W1 "$2"; } # FROM ADDRESS
 pings_and() { in_ns "$1" ping -c2 -i0.3 -W1 "$2" >/dev/null; shift 2; "$@"; } # FROM ADDRESS COMMAND...
 
 # Pings until the pair's path is what it should be: a pair that says nothing looks for none.
-pings_to() { in_ns "$1" ping -c1 -W1 "$2" && path_is "$1" "$4" "$3"; } # FROM ADDRESS direct|relayed TO
+pings_to() { in_ns "$1" ping -c1 -W1 "$2" && path_is "$1" "$4" "$3"; } # FROM ADDRESS WAY TO, with WAY as in path_is
+# Stops a ping that the lab has started in the background, with its number in PING_NAME.
+stop_ping() { local p; eval "p=\$PING_$1"; kill -INT "$p"; wait "$p"; } # NAME
+
+controller_is() { vein_in "$1" networks --json | grep -o '"controller":"[0-9a-z]*"' | grep -q "\"$2\""; } # NAME ADDRESS
+# What the owner of the network runs, on a machine of their own without a node.
+owner() { (mkdir -p "$STATE/owner" && cd "$STATE/owner" && "$VEIN" --dir "$STATE/owner/none" "$@"); }
 
 # Run from the EXIT trap. The status says whether every check passed, not how the last command went.
 finish() {
@@ -201,12 +208,10 @@ background() { # NAME MACHINE COMMAND...
 
 listening() { [ -n "$(in_ns "$1" ss -Hltn "sport = :$2")" ]; } # MACHINE PORT
 
-# Kills a node without letting it say goodbye. `node` with the same name starts it again.
-crash() {
-  local p; eval "p=\$PID_$1"
-  kill -9 "$p"; wait "$p" 2>/dev/null
-  return 0
-}
+# Stops a node and passes on its status. `node` with the same name starts it again.
+stop() { local p; eval "p=\$PID_$1"; kill "-${2:-TERM}" "$p"; wait "$p" 2>/dev/null; } # NAME [SIGNAL]
+# Kills a node without letting it say goodbye.
+crash() { stop "$1" KILL; return 0; }
 
 seconds() { date +%s.%N; }
 since() { awk -v a="$1" -v b="$(seconds)" 'BEGIN { printf "%.1f", b - a }'; }

@@ -6,7 +6,6 @@ backbone
 nat gw1 11; nat gw2 12; nat gw3 13
 behind anna gw1 2; behind ben gw2 2; behind cora gw3 2
 member anna 1; member ben 2; member cora 3
-pings() { in_ns "$1" ping -c2 -i0.2 -W1 "$2"; }
 says() { local want=$1; shift; "$@" >"$STATE/said" 2>&1; cat "$STATE/said"; tr -s " " <"$STATE/said" | grep -qF -- "$want"; }
 gone() { ! in_ns "$1" ip link show vein0; }
 # Through the API, since the command line has hours. END is when, in seconds.

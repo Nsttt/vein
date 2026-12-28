@@ -6,7 +6,6 @@ backbone
 nat gw1 11; nat gw2 12; nat gw3 13
 behind alice gw1 2; behind bob gw2 2; behind carol gw3 2; behind dave gw2 3
 member alice 1; member bob 2; member carol 3
-pings() { in_ns "$1" ping -c2 -i0.2 -W1 "$2"; }
 has_interface() { in_ns "$1" ip link show vein0; }
 identity_of() { in_ns "$1" ip -o addr show dev vein0 | awk '{print $4}' | sort | xargs; in_ns "$1" cat /sys/class/net/vein0/address; }
 ALICE=$(address_of alice)
@@ -80,7 +79,7 @@ vein_in ctl net allow "$NET" "$ALICE" >/dev/null
 nat gw4 14; behind erin gw4 2; member erin 5
 public heart2 3; HEART2="$(key_of heart2)@198.51.100.3:9797"
 node heart2 --serve-heart; wait_for 5 vein_in heart2 status
-for m in bob erin; do eval "p=\$PID_$m"; kill "$p"; wait "$p" 2>/dev/null; node $m --heart "$HEART" --heart "$HEART2"; done
+for m in bob erin; do stop $m; node $m --heart "$HEART" --heart "$HEART2"; done
 check "she is back" wait_for 20 pings_to alice 10.77.0.2 direct bob
 check "bob and erin talk" wait_for 20 pings_to bob 10.77.0.5 direct erin
 strand gw1; strand gw2

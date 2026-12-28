@@ -59,7 +59,7 @@ check "alice and bob have not lost a ping" unbroken "$STATE/pings"
 
 echo "--- Gone, and back"
 crash eve; crash dave
-kill "$PID_ctl"; wait "$PID_ctl"
+stop ctl
 # Nobody can wait for a day here. So the time that the controller has listened becomes a day longer, and three were heard just now.
 FILE=$STATE/ctl/hosted/$NET.json
 check "a clean stop saves who was heard" jq -e '.awake > 20 and ([.applicants[] | select(.stranger)] | length) > 250' "$FILE"
@@ -122,7 +122,7 @@ vein_in frank join "$RUSH" >/dev/null
 sleep 3
 refute "an honest newcomer has to wait" rush_up frank
 SINCE=$(rush .approvalSince)
-kill "$PID_ctl"; wait "$PID_ctl"
+stop ctl
 node ctl --heart "$HEART"
 wait_for 5 vein_in ctl status
 check "a restart of the controller ends nothing" [ "$(rush .approvalSince)" = "$SINCE" ]

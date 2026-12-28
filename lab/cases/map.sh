@@ -77,14 +77,14 @@ if command -v miniupnpd >/dev/null; then
   member real 9
   check "miniupnpd: PCP" wait_for 15 mapped real "198.51.100.$N_real:9797 by PCP"
   check "it is reached through the mapped port" wait_for 15 pings_to bob 10.77.0.9 direct real
-  kill "$PID_real"; wait "$PID_real" 2>/dev/null
+  stop real
   check "the mapping is gone after the node" eval '! in_ns gwreal nft list ruleset | grep -q "dport 9797"'
   kill "$REAL_PID"; wait "$REAL_PID" 2>/dev/null
   sed -i 's/enable_pcp_pmp=yes/enable_pcp_pmp=no/' "$STATE/miniupnpd.conf"; start_real
   node real --heart "$HEART"
   check "miniupnpd: UPnP" wait_for 20 mapped real "198.51.100.$N_real:9797 by UPnP"
   check "in the router" eval 'in_ns gwreal nft list ruleset | grep "dport 9797"'
-  kill "$PID_real"; wait "$PID_real" 2>/dev/null
+  stop real
   check "and gone again" eval '! in_ns gwreal nft list ruleset | grep -q "dport 9797"'
 else echo "      no miniupnpd here: left out"; fi
 
@@ -137,7 +137,7 @@ open_for lap $lan.3 9797 9797 "by hand"; open_for lap $lan.3 "$p" 9797 "also by 
 lap_up
 check "on another network, whose router has the same address, it uses what leads to it already" wait_for 20 eval '[ "$(lap_port)" = 9797 ]'
 check "and still knows of the opening at home" eval 'vein_in lap status | grep "UDP port $p to $lan.3:9797.* back when it is there"'
-kill "$PID_lap"; wait "$PID_lap" 2>/dev/null
+stop lap
 check "what somebody else made there is there after the node" eval 'leads gwaway 9797 $lan.3:9797 && leads gwaway $p $lan.3:9797'
 move lap gwhome 4; lap_up
 check "home again with another address, the old opening goes" wait_for 20 none_to gwhome $lan.3
@@ -176,9 +176,9 @@ move lap gwstrict 2; lap_up; wait_for 20 lap_has gwstrict 192.168.$strict.2
 crash lap; renumber $strict 3; lap_up
 check "when the router does not let go of it, the owner hears which one to remove" wait_for 20 eval 'vein_in lap status | grep "problem: .*router at 192.168.$strict.1: UDP port .* to 192.168.$strict.2:9797"'
 wait_for 20 lap_has gwstrict 192.168.$strict.3
-kill "$PID_lap"; wait "$PID_lap" 2>/dev/null
+stop lap
 check "and the one in use goes with the node" none_to gwstrict 192.168.$strict.3
 
-for m in pcp pmp upnp; do eval "p=\$PID_$m"; kill "$p"; wait "$p" 2>/dev/null; done
+for m in pcp pmp upnp; do stop $m; done
 check "each took its mapping away at the end" eval 'for m in pcp pmp upnp; do tail -1 "$STATE/$m.requests" | grep -q " 0$" || { echo $m; exit 1; }; done'
 complete

@@ -126,8 +126,3 @@ def cookie_reply(message, pub_r, cookie, nonce):
     mac1 = message[-32:-16]
     sealed = sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(cookie, mac1, nonce, key)
     return b"\x03\0\0\0" + message[4:8] + nonce + sealed
-
-
-def open_cookie(reply, mac1, pub_r):
-    key = hash_(b"cookie--", pub_r)
-    return sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(reply[32:], mac1, reply[8:32], key)

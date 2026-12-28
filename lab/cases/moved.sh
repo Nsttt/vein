@@ -18,7 +18,6 @@ for m in "alice 1" "bob 2"; do
   vein_in ctl net allow "$NET" "$(address_of "$1")" "10.77.0.$2" >/dev/null; wait_for 10 has_addresses "$1" "$2"
 done
 check "alice and bob are direct" wait_for 15 pings_to alice 10.77.0.2 direct bob
-stop() { local p; eval "p=\$PID_$1"; kill "$p"; wait "$p" 2>/dev/null; return 0; }
 stop alice
 check "she has written down where bob is" grep -q '198.51.100.12:' "$STATE/alice/places.json"
 

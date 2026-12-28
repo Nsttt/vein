@@ -8,23 +8,12 @@ import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
+import { sleep, until } from "./waiting.mjs";
 
 const VEIN = resolve(process.argv[2] || join(import.meta.dirname, "../out/vein"));
 const work = realpathSync(mkdtempSync(join(tmpdir(), "vein-newer-")));
 const children = [];
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const at = (...name) => join(work, ...name);
-
-async function until(what, f, ms = 15000) {
-  const end = Date.now() + ms;
-  for (;;) {
-    let got, why;
-    try { got = await f(); } catch (e) { why = e; }
-    if (got) return got;
-    if (Date.now() > end) throw why || new Error(`timed out: ${what}`);
-    await sleep(50);
-  }
-}
 
 // curl of macOS and of Linux take the certificate from this. A person has none of it set.
 const env = { ...process.env, CURL_CA_BUNDLE: at("cert.pem"), HOME: at("home"), http_proxy: "", https_proxy: "", HTTPS_PROXY: "", ALL_PROXY: "", all_proxy: "" };

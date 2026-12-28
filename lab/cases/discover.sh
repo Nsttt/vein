@@ -31,7 +31,6 @@ together() {
   done
   for i in "${!pid[@]}"; do wait "${pid[$i]}" && check "${what[$i]}" true || check "${what[$i]}" eval "cat $STATE/side$i; false"; done
 }
-pings() { in_ns "$1" ping -c2 -i0.2 -W1 "$2"; }
 together <<'T'
 alice pings the printer | wait_for 15 pings alice $P
 so does carol | wait_for 15 pings carol $P

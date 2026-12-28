@@ -23,7 +23,7 @@ grep -E 'receiver' "$STATE/last"
 # With a second heart there is something to compare.
 public heart2 3; HEART2="$(key_of heart2)@198.51.100.3:9797"
 node heart2 --serve-heart
-for m in alice bob; do eval "p=\$PID_$m"; kill "$p"; wait "$p" 2>/dev/null; node $m --heart "$HEART" --heart "$HEART2"; done
+for m in alice bob; do stop $m; node $m --heart "$HEART" --heart "$HEART2"; done
 for m in alice bob; do wait_for 10 vein_in $m status; done
 check "with two hearts, vein path says that both routers change ports" wait_for 40 pings_and alice 10.77.0.2 why_is alice bob "Both routers change ports"
 check "on both sides" wait_for 20 pings_and bob 10.77.0.1 why_is bob alice "Both routers change ports"

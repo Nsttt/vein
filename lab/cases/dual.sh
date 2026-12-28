@@ -62,7 +62,6 @@ check "bob and dave have nothing in common but the heart" wait_for 8 pings_to bo
 
 # Pings that run until told to stop, one for each second machine.
 start_ping() { background "alice-$1" alice ping -D -i0.1 "$2"; eval "PING_$1=$LAST_PID"; } # TO ADDRESS
-stop_ping() { local p; eval "p=\$PING_$1"; kill -INT "$p"; wait "$p"; }
 stop4() { in_ns gw1 iptables "$1" FORWARD -j DROP; } # -I or -D
 stop6() { in_ns gw1 ip6tables "$1" FORWARD -j DROP; }
 
