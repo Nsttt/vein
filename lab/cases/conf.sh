@@ -16,7 +16,7 @@ says() { vein_in "$1" status --json | jq -e "$2"; }
 check "alice uses the port in the file" says alice '.port == 7000 and .problems == []'
 check "without a word about interfaces, the cable is used" wait_for 15 eval 'pings_to alice 10.77.0.2 direct bob && vein_in alice peers | grep -q "direct 172.17.0.2:"'
 
-kill "$PID_alice"; wait "$PID_alice" 2>/dev/null
+stop alice
 conf alice '{"port": 7000, "interfacePrefixBlacklist": ["dock"]}'
 in_ns alice iptables -I OUTPUT -o docker0 -p udp
 node alice --heart "$HEART"
@@ -25,19 +25,17 @@ check "with the interface ignored, the pair is direct over the internet" wait_fo
 check "and bob does not reach alice over the cable" wait_for 20 eval 'pings_to bob 10.77.0.1 direct alice && vein_in bob peers | grep -q "direct 198.51.100.11:"'
 check "alice sent nothing into the cable" eval '[ "$(in_ns alice iptables -nvxL OUTPUT | awk "/docker0/ {print \$1; exit}")" = 0 ]'
 
-kill "$PID_alice"; wait "$PID_alice" 2>/dev/null
-conf alice '{"port": 7000, "tcpFallBack": false}'
-node alice --heart "$HEART"
+restart() { stop alice; conf alice "$1"; node alice --heart "$HEART"; wait_for 5 vein_in alice status; } # JSON
+restart '{"port": 7000, "tcpFallBack": false}'
 check "a file with an unknown key does not stop the node" wait_for 15 in_ns alice ping -c1 -W1 10.77.0.2
 check "the defaults apply" says alice '.port == 9797'
 check "and the status names the key" eval 'vein_in alice status | grep -q "^problem: .*vein.conf.*tcpFallBack"'
-kill "$PID_alice"; wait "$PID_alice" 2>/dev/null
+stop alice
 conf alice '{"port": 7000}'
 node alice --heart "$HEART" --port 7001
 wait_for 5 vein_in alice status
 check "what is typed wins over the file" says alice '.port == 7001'
 
-restart() { kill "$PID_alice"; wait "$PID_alice" 2>/dev/null; conf alice "$1"; node alice --heart "$HEART"; wait_for 5 vein_in alice status; } # JSON
 # Asks the API of alice from another machine, with her token for the controller. Prints the body, a space and the status.
 ask() { local n=$1 u=$2; shift 2; in_ns "$n" curl -s -m 5 -w ' %{http_code}' -H "X-Vein-Auth: $(cat "$STATE/alice/controllertoken.secret")" "$@" "http://$u"; } # NAME ADDRESS/PATH [curl arguments]
 gets() { local want=$1; shift; ask "$@" >"$STATE/got"; grep -qF -- "$want" "$STATE/got" || { cat "$STATE/got"; false; }; } # TEXT NAME ADDRESS/PATH [curl arguments]

@@ -9,8 +9,6 @@ member alice 1; member bob 2
 CTL=$(address_of ctl); CAROL_IP=10.77.0.3
 
 # Another machine, which runs no node.
-mkdir -p "$STATE/owner"
-owner() { (cd "$STATE/owner" && "$VEIN" --dir "$STATE/owner/none" "$@"); }
 check "the owner makes a key for copies" owner copy init
 KEY=$(sed -n 's/.*vein copy key //p' "$STATE/last")
 check "in a file that only they can read" [ "$(stat -c %a "$STATE/owner/copy.key")" = 600 ]

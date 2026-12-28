@@ -9,8 +9,6 @@ slow() { # NAME ip|ipv6
   in_ns "$1" tc qdisc add dev eth0 parent 1:3 netem delay 20ms
   in_ns "$1" tc filter add dev eth0 parent 1: protocol "$2" u32 match u32 0 0 flowid 1:3
 }
-at() { vein_in "$1" peers | grep "$(address_of "$2")" | grep -qF "direct $3:"; } # FROM TO ADDRESS
-talks_at() { in_ns "$1" ping -c1 -W1 "10.77.0.$2" && at "$1" "$3" "$4"; } # FROM LAST TO ADDRESS
 
 backbone
 nat gw2 12; nat gw3 13
@@ -21,16 +19,16 @@ for m in "carol gw2 2 ip" "dave gw2 3 ip" "erin gw3 2 ipv6" "frank gw3 3 ipv6"; 
 done
 six erin fd00:13::2/64 nodad; six frank fd00:13::3/64 nodad
 member carol 3; member dave 4; member erin 5; member frank 6
-check "carol is direct with dave over IPv4, which is slow" wait_for 15 talks_at carol 4 dave 192.168.12.3
+check "carol is direct with dave over IPv4, which is slow" wait_for 15 pings_to carol 10.77.0.4 "direct 192.168.12.3:" dave
 six carol fd00:12::2/64; six dave fd00:12::3/64
 START=$(seconds)
-check "both get IPv6, which is fast, and carol moves to it" wait_for 20 talks_at carol 4 dave '[fd00:12::3]'
+check "both get IPv6, which is fast, and carol moves to it" wait_for 20 pings_to carol 10.77.0.4 "direct [fd00:12::3]:" dave
 echo "      after $(since "$START") s"
-check "so does dave" wait_for 20 talks_at dave 3 carol '[fd00:12::2]'
+check "so does dave" wait_for 20 pings_to dave 10.77.0.3 "direct [fd00:12::2]:" carol
 crash carol; node carol --heart "$HEART"
-check "with both from the start, carol takes IPv6" wait_for 20 talks_at carol 4 dave '[fd00:12::3]'
-check "erin and frank, whose IPv6 is slow, take IPv4" wait_for 15 talks_at erin 6 frank 192.168.13.3
-check "both ways" wait_for 10 talks_at frank 5 erin 192.168.13.2
+check "with both from the start, carol takes IPv6" wait_for 20 pings_to carol 10.77.0.4 "direct [fd00:12::3]:" dave
+check "erin and frank, whose IPv6 is slow, take IPv4" wait_for 15 pings_to erin 10.77.0.6 "direct 192.168.13.3:" frank
+check "both ways" wait_for 10 pings_to frank 10.77.0.5 "direct 192.168.13.2:" erin
 # Most of them, and not their mean: a busy machine may hold up one ping for longer than the slow way takes for all.
 quick() { in_ns "$1" ping -c10 -i0.1 "$2" | tee /dev/stderr | awk -F'time=' 'NF > 1 && $2 + 0 < 15 { n++ } END { exit !(n >= 7) }'; } # NAME ADDRESS
 check "carol's pings take the fast way" quick carol 10.77.0.4
@@ -50,12 +48,12 @@ second() { vein_in "$1" peers --json | jq -e --arg a "$(address_of "$2")" --arg 
 check "carol has IPv4 as a second path" wait_for 20 second carol dave 192.168.12.3
 gap_when six_dies carol dave
 check "IPv6 dies, and pings go over IPv4 after $GAP s" short
-check "carol and dave are direct there" eval 'at carol dave 192.168.12.3 && at dave carol 192.168.12.2'
+check "carol and dave are direct there" eval 'path_is carol dave "direct 192.168.12.3:" && path_is dave carol "direct 192.168.12.2:"'
 six_lives carol dave
 check "IPv6 is back, and is the second path now" wait_for 25 second carol dave '[fd00:12::3]'
 in_ns carol ping -c20 -i0.1 10.77.0.4 >/dev/null
 crash carol; node carol --heart "$HEART"
-check "carol starts again, and takes IPv6" wait_for 20 talks_at carol 4 dave '[fd00:12::3]'
+check "carol starts again, and takes IPv6" wait_for 20 pings_to carol 10.77.0.4 "direct [fd00:12::3]:" dave
 check "with IPv4 as a second path" wait_for 20 second carol dave 192.168.12.3
 check "and dave has one too" wait_for 20 second dave carol 192.168.12.2
 gap_when six_dies dave

@@ -11,11 +11,8 @@ v4_of() { in_ns "$1" ip -4 -o addr show dev vein0 | awk '{ print $4 }'; }
 only_has() { [ "$(v4_of "$1")" = "$2" ]; }                             # one address, and this one
 routes_of() { in_ns "$1" ip -4 route show table all dev vein0; }
 nothing_of() { ! { v4_of "$1"; routes_of "$1"; } | grep -F "$2"; }      # MACHINE START-OF-ADDRESS
-direct_at() { vein_in "$1" peers | grep "$(address_of "$2")" | grep -q "direct $3:"; }
-talks_at() { in_ns "$1" ping -c1 -W1 "$(v6_of "$2")" && direct_at "$1" "$2" "$3"; }
 # Pings over IPv6 until stop_ping, and keeps each answer in $STATE/FROM-TO.
 start_ping() { background "$1-$2" "$1" ping -i0.05 "$(v6_of "$2")"; eval "PING_$1=$LAST_PID"; }
-stop_ping() { local p; eval "p=\$PING_$1"; kill -INT "$p"; wait "$p"; }
 relays() { grep -c "$(address_of "$2") is relayed" "$STATE/$1.log"; }
 
 backbone
@@ -26,8 +23,8 @@ ctl route lab add 172.20.0.0/16 via 10.77.0.9 >/dev/null
 printf '%s\n' 'drop tcp from 10.77.0.2/32 dport 23' 'accept from 10.77.0.0/24' >"$STATE/rules"
 ctl rules lab "$STATE/rules" >/dev/null
 check "alice has the route through bob" wait_for 5 eval 'routes_of alice | grep -q "172.20.0.0/16 via 10.77.0.9"'
-check "alice reaches bob on the LAN" wait_for 20 talks_at alice bob 192.168.11.3
-check "and carol through her router" wait_for 20 talks_at alice carol 198.51.100.12
+check "alice reaches bob on the LAN" wait_for 20 pings_to alice "$(v6_of bob)" "direct 192.168.11.3:" bob
+check "and carol through her router" wait_for 20 pings_to alice "$(v6_of carol)" "direct 198.51.100.12:" carol
 
 # What is refused changes nothing.
 before=$(network_says alice netconfRevision)
@@ -76,8 +73,8 @@ sleep 2
 stop_ping alice; stop_ping carol
 check "no ping was lost on the LAN" unbroken "$STATE/alice-bob"
 check "nor from carol" unbroken "$STATE/carol-alice"
-check "alice is still direct on the LAN" talks_at alice bob 192.168.11.3
-check "and so is bob" talks_at bob alice 192.168.11.2
+check "alice is still direct on the LAN" pings_to alice "$(v6_of bob)" "direct 192.168.11.3:" bob
+check "and so is bob" pings_to bob "$(v6_of alice)" "direct 192.168.11.2:" alice
 check "neither was relayed for a moment" eval '[ "$(relays alice bob)" = "$aliced" ] && [ "$(relays bob alice)" = "$bobbed" ]'
 
 # And away from it, to a wider range.
@@ -90,7 +87,7 @@ check "carol has the new one and no other" wait_for 5 only_has carol 10.40.0.5/1
 sleep 1
 stop_ping alice
 check "no ping was lost" unbroken "$STATE/alice-bob"
-check "they are still direct on the LAN" talks_at alice bob 192.168.11.3
+check "they are still direct on the LAN" pings_to alice "$(v6_of bob)" "direct 192.168.11.3:" bob
 check "and never were relayed" eval '[ "$(relays alice bob)" = "$aliced" ] && [ "$(relays bob alice)" = "$bobbed" ]'
 check "alice reaches bob's new address" in_ns alice ping -c3 -i0.2 -W1 10.40.0.9
 

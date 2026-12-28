@@ -12,7 +12,6 @@ for m in alice bob; do for port in 22 80; do
 done; done
 
 says_hello() { [ "$(in_ns "$1" timeout 3 socat -u "TCP:$2,connect-timeout=1.2" - 2>/dev/null)" = hello ]; } # FROM ADDRESS:PORT
-pings() { in_ns "$1" ping -c2 -i0.2 -W1 "$2"; }
 # Sets the rules, and waits until every machine named has them.
 rules() { # TEXT MACHINE...
   printf '%s\n' "$1" >"$STATE/rules"; shift

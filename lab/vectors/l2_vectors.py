@@ -21,14 +21,19 @@ BROADCAST = b"\xff" * 6
 ALL_NODES = bytes.fromhex("ff020000000000000000000000000001")
 
 
+def mac(addr):
+    """The MAC address that the member with this address has on NET."""
+    m = bytearray(blake(b"vein mac v1", NET, addr)[:6])
+    m[0] = m[0] & 0xFE | 0x02
+    return bytes(m)
+
+
 class Member:
     """Member n: X25519 key [n; 32], Ed25519 key [128 + n; 32], zeros for the lasting keys, IPv4 address 10.0.0.n."""
 
     def __init__(self, n):
         addr = blake(b"vein addr v2", bytes([n] * 32), bytes([128 + n] * 32), bytes(32))[:10]
-        mac = bytearray(blake(b"vein mac v1", NET, addr)[:6])
-        mac[0] = mac[0] & 0xFE | 0x02
-        self.mac = bytes(mac)
+        self.mac = mac(addr)
         self.v4 = bytes([10, 0, 0, n])
         self.v6 = PREFIX + addr
 
@@ -89,4 +94,5 @@ def main():
     print(f'\npriv const MACS: [str; 5] = ["", {macs}]')
 
 
-main()
+if __name__ == "__main__":
+    main()

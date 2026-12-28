@@ -10,31 +10,11 @@ import { X509Certificate, createHmac, randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
+import { ended, freePort, sleep, until } from "./waiting.mjs";
 
 const VEIN = resolve(process.argv[2] || join(import.meta.dirname, "../out/vein"));
 const work = mkdtempSync(join(tmpdir(), "vein-console-"));
 const children = [];
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-
-// The system may give the same port again once it is free, so whoever asks twice before using the first could get one port for two programs.
-const handedOut = new Set();
-const freePort = () => new Promise((good, bad) => {
-  const s = createServer().once("error", bad).listen(0, "127.0.0.1", () => {
-    const { port } = s.address();
-    s.close(() => { if (handedOut.has(port)) return freePort().then(good, bad); handedOut.add(port); good(port); });
-  });
-});
-
-async function until(what, f, ms = 8000) {
-  const end = Date.now() + ms;
-  for (;;) {
-    let got;
-    try { got = await f(); } catch (e) { if (Date.now() > end) throw e; }
-    if (got) return got;
-    if (Date.now() > end) throw new Error(`timed out: ${what}`);
-    await sleep(30);
-  }
-}
 
 function start(...args) { return startWith({}, ...args); }
 function startWith(env, ...args) {
@@ -44,7 +24,6 @@ function startWith(env, ...args) {
   children.push(child);
   return child;
 }
-const ended = child => child.exitCode !== null || child.signalCode !== null ? null : new Promise(r => child.once("exit", r));
 const stop = async child => { child.kill("SIGTERM"); await ended(child); };
 
 const users = (dir, input, ...args) => execFileSync(VEIN, ["--console-dir", dir, "console", "user", ...args], { encoding: "utf8", input, timeout: 20000 });

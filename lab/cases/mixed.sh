@@ -17,7 +17,7 @@ node() {
 address_of() { "$(program_of "$1")" --dir "$STATE/$1" id | awk '/^address/ {print $2}'; }
 key_of() { "$(program_of "$1")" --dir "$STATE/$1" id | awk '/^key/ {print $2}'; }
 becomes() { # NAME old|new: as an update does it: stop, another program, start
-  local p; eval "p=\$PID_$1"; kill "$p"; wait "$p" 2>/dev/null
+  stop "$1"
   HAS[$1]=$2; node "$1" ${OPTIONS[$1]}; wait_for 10 vein_in "$1" status
 }
 

@@ -18,7 +18,6 @@ same() { [ "$1" = "$2" ] || { echo "$1"; echo "$2"; false; }; }
 json() { local name=$1 filter=$2; shift 2; vein_in "$name" "$@" --json | python3 -c "import json,sys; j=json.load(sys.stdin); print($filter)"; }
 cpu() { awk '{print $14 + $15}' "/proc/$1/stat"; }
 idle() { local a b; a=$(cpu "$1"); sleep 1; b=$(cpu "$1"); echo "$((b - a)) ticks of 100"; [ $((b - a)) -lt 20 ]; }
-stop() { local p; eval "p=\$PID_$1"; kill "-${2:-TERM}" "$p"; wait "$p" 2>/dev/null; }
 revision() { json ctl "[n['revision'] for n in j if n['id'] == '$NET'][0]" net list; }
 seen_revision() { json "$1" "[n['netconfRevision'] for n in j if n['nwid'] == '$NET'][0]" networks; }
 up_to_date() { [ "$(revision)" = "$(seen_revision "$1")" ]; }

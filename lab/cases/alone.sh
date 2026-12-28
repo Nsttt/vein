@@ -16,7 +16,6 @@ check "dave is put out, and is gone from the file" wait_for 15 eval '! file alic
 check "the heart has no such file" [ ! -e "$STATE/heart/places.json" ]
 
 crash heart; crash ctl
-stop() { local p; eval "p=\$PID_$1"; kill "$p"; wait "$p" 2>/dev/null; return 0; }
 stop alice; crash bob
 sleep 1
 START=$(seconds)

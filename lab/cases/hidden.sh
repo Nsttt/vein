@@ -19,13 +19,12 @@ check "a new network that is closed does so from the start" eval 'vein_in ctl ne
 joins_as() { # NAME LAST GROUP
   member "$1" "$2"
   vein_in ctl net group lab "$(address_of "$1")" "$3" >/dev/null
-  local p; eval "p=\$PID_$1"; kill "$p"; wait "$p" 2>/dev/null
+  stop "$1"
   node "$1" --heart "$HEART" --heart "$HEART2"
 }
 joins_as anna 1 laptops; joins_as ben 2 laptops; joins_as nas 3 servers; joins_as backup 4 servers
 
 ANNA=$(address_of anna); BEN=$(address_of ben); NAS=$(address_of nas); BACKUP=$(address_of backup)
-pings() { in_ns "$1" ping -c2 -i0.2 -W1 "$2"; }
 knows() { vein_in "$1" peers | grep -q "$2"; } # NAME ADDRESS
 # An address as it is in a certificate: 10 bytes, here in hex, as the files of a node have it.
 hex_of() { python3 -c 'import sys
@@ -72,8 +71,6 @@ unstrand gw3
 check "once it reaches the controller it has a part of its own again, without her" wait_for 75 eval 'has_certificate nas signed "$BEN" && [ -z "$(field_of nas part)" ] && ! has_file nas "$ANNA"'
 
 # The controller is lost. The backup is to take the network over.
-mkdir -p "$STATE/owner"
-owner() { (cd "$STATE/owner" && "$VEIN" --dir "$STATE/owner/none" "$@"); }
 owner handover init >"$STATE/key"
 vein_in ctl net handover lab "$(sed -n 's/.*net handover NETWORK //p' "$STATE/key")" >/dev/null
 check "the controller says that nobody could take over" eval 'says ctl net hide lab | grep "none could take over from this controller"'
@@ -88,7 +85,6 @@ check "and the controller knows that it could take over now" wait_for 10 eval 's
 refute "but sees the nas no more than before" knows backup "$NAS"
 crash ctl
 check "now it takes over, with everybody but her" eval 'takes_over backup | tee "$STATE/taken" | grep "this node controls network" && ! grep " not in" "$STATE/taken"'
-controller_is() { vein_in "$1" networks --json | grep -o '"controller":"[0-9a-z]*"' | grep -q "\"$2\""; } # NAME ADDRESS
 for m in ben nas; do check "$m follows" wait_for 30 controller_is $m "$BACKUP"; done
 check "ben reaches the nas" wait_for 15 pings ben 10.77.0.3
 check "the network still hides its members" eval 'says backup net hide lab | grep "^on: "'

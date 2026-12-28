@@ -11,14 +11,11 @@ mkdir -p "$STATE/list"
 for m in alice dave erin; do mkdir -p -m 700 "$STATE/$m"; cp "$STATE/list/aorta" "$STATE/$m/aorta"; done
 member alice 1; member bob 2; member carol 3
 ALICE=$(address_of alice); CTL=$(address_of ctl)
-controller_is() { vein_in "$1" networks --json | grep -o '"controller":"[0-9a-z]*"' | grep -q "\"$2\""; } # NAME ADDRESS
 
 says() { vein_in "$@" 2>&1; }
 check "without a handover key the controller says what that means" eval 'says ctl net handover lab | grep "every machine has to join a new network"'
 check "alice cannot take over what names no key" eval 'says alice net take "$NET" | grep "no handover key"'
 # Another machine, which runs no node and never meets the controller.
-mkdir -p "$STATE/owner"
-owner() { (cd "$STATE/owner" && "$VEIN" --dir "$STATE/owner/none" "$@"); }
 check "the owner makes one" owner handover init
 KEY=$(sed -n 's/.*net handover NETWORK //p' "$STATE/last")
 check "in a file that only they can read" [ "$(stat -c %a "$STATE/owner/handover.json")" = 600 ]

@@ -10,7 +10,6 @@ check "carol and dave are relayed" wait_for 10 pings_to carol 10.77.0.4 relayed 
 
 # Pings that run until told to stop. `ping -D` prints the time of every answer.
 start_ping() { background "$1-$2" "$1" ping -D -i0.1 "$3"; eval "PING_$1=$LAST_PID"; } # FROM TO ADDRESS
-stop_ping() { local p; eval "p=\$PING_$1"; kill -INT "$p"; wait "$p"; }
 answered_since() { tr -d '[]' <"$STATE/$1" | awk -v t="$2" '/ time=/ && $1 > t { found = 1 } END { exit !found }'; } # FILE TIME
 
 start_ping alice bob 10.77.0.2

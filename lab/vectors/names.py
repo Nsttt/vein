@@ -1,54 +1,29 @@
 #!/usr/bin/env python3
 """Questions to a node about names, and its answers, for core/switch/names_tests.blood.
 
-Written from docs/SPEC.md, RFC 1035, RFC 6891 and RFC 4861, with nothing but hashlib. Member n is as in core/switch/l2_tests.blood: X25519 key
-[n; 32], Ed25519 key [128 + n; 32], zeros for the lasting keys, IPv4 address 10.0.0.n, on network 1 of controller [7; 10], and it is called "m<n>".
+Written from docs/SPEC.md, RFC 1035 and RFC 6891, and shares no code with Blood. Member n and the messages between neighbours are those of
+l2_vectors.py, on network 1 of controller [7; 10], and it is called "m<n>".
 
     python3 lab/vectors/names.py
 """
 
-import hashlib
 import ipaddress
 import struct
 
-NET = bytes([7] * 10) + b"\0\1"
+from l2_vectors import PREFIX, Member, checksum, icmp6, mac, solicit
+
 SERVER = bytes(9) + b"\x53"
+SERVER_MAC, SERVER_V6 = mac(SERVER), PREFIX + SERVER
+ME = Member(1)
 A, AAAA, MX, ANY = 1, 28, 15, 255
 
 
-def blake(*parts):
-    return hashlib.blake2s(b"".join(parts)).digest()
-
-
-def addr(n):
-    return blake(b"vein addr v2", bytes([n] * 32), bytes([128 + n] * 32), bytes(32))[:10]
-
-
-def mac(a):
-    m = bytearray(blake(b"vein mac v1", NET, a)[:6])
-    m[0] = m[0] & 0xFE | 2
-    return bytes(m)
-
-
-def v6(a):
-    return b"\xfd" + blake(b"vein v6 v1", NET)[:5] + a
-
-
-def checksum(proto, src, dst, body):
-    data = src + dst + struct.pack(">II", len(body), proto) + body + b"\0" * (len(body) % 2)
-    s = sum(struct.unpack(f">{len(data) // 2}H", data))
-    while s >> 16:
-        s = (s & 0xFFFF) + (s >> 16)
-    return ~s & 0xFFFF
-
-
-def packet(to, frm, src, dst, proto, hops, body, at):
-    body = body[:at] + struct.pack(">H", checksum(proto, src, dst, body) or 0xFFFF) + body[at + 2:]
-    return to + frm + b"\x86\xdd" + struct.pack(">IHBB", 6 << 28, len(body), proto, hops) + src + dst + body
-
-
-def udp(sport, dport, data):
-    return struct.pack(">HHHH", sport, dport, 8 + len(data), 0) + data
+def packet(to, sender, src, dst, sport, dport, data):
+    """A UDP packet over IPv6. A checksum of zero is sent as 0xFFFF."""
+    head = struct.pack(">HHH", sport, dport, 8 + len(data))
+    pseudo = src + dst + struct.pack(">II", 8 + len(data), 17)
+    body = head + struct.pack(">H", checksum(pseudo + head + b"\0\0" + data) or 0xFFFF) + data
+    return to + sender + struct.pack(">HIHBB", 0x86DD, 0x60000000, len(body), 17, 64) + src + dst + body
 
 
 def name(text):
@@ -69,26 +44,22 @@ def answer(text, kind, code, records, extra=b""):
 
 
 def pair(label, text, kind, code, records, extra=b""):
-    me, there = addr(1), v6(SERVER)
-    q = packet(mac(SERVER), mac(me), v6(me), there, 17, 64, udp(40000, 53, ask(text, kind, extra)), 6)
-    r = packet(mac(me), mac(SERVER), there, v6(me), 17, 64, udp(53, 40000, answer(text, kind, code, records, extra)), 6)
+    q = packet(SERVER_MAC, ME.mac, ME.v6, SERVER_V6, 40000, 53, ask(text, kind, extra))
+    r = packet(ME.mac, SERVER_MAC, SERVER_V6, ME.v6, 53, 40000, answer(text, kind, code, records, extra))
     print(f'priv const {label}_ASK: str = "{q.hex()}"\npriv const {label}_ANSWER: str = "{r.hex()}"')
 
 
-v4 = lambda n: bytes([10, 0, 0, n])
-pair("A", "m2.home.internal", A, 0, [(A, v4(2))])
-pair("AAAA", "M2.Home.INTERNAL", AAAA, 0, [(AAAA, v6(addr(2)))], EDNS)
-pair("ANY", "m3.home.internal", ANY, 0, [(A, v4(3)), (AAAA, v6(addr(3)))])
+pair("A", "m2.home.internal", A, 0, [(A, Member(2).v4)])
+pair("AAAA", "M2.Home.INTERNAL", AAAA, 0, [(AAAA, Member(2).v6)], EDNS)
+pair("ANY", "m3.home.internal", ANY, 0, [(A, Member(3).v4), (AAAA, Member(3).v6)])
 pair("MX", "m2.home.internal", MX, 0, [])
 pair("APEX", "home.internal", A, 0, [])
 pair("NOBODY", "m9.home.internal", A, 3, [], EDNS)
 pair("DEEPER", "x.m2.home.internal", A, 3, [])
 pair("ELSEWHERE", "m2.home.example", A, 5, [])
 
-me, there = addr(1), v6(SERVER)
-group = b"\xff\x02" + bytes(9) + b"\1\xff" + there[13:]
-ns = b"\x87\0\0\0" + bytes(4) + there + b"\1\1" + mac(me)
-na = b"\x88\0\0\0" + b"\x60\0\0\0" + there + b"\2\1" + mac(SERVER)
-print(f'priv const SERVER_NS: str = "{packet(bytes([0x33, 0x33]) + group[12:], mac(me), v6(me), group, 58, 255, ns, 2).hex()}"')
-print(f'priv const SERVER_NA: str = "{packet(mac(me), mac(SERVER), there, v6(me), 58, 255, na, 2).hex()}"')
-print(f"// The name server is at {ipaddress.ip_address(there)}.")
+ns = solicit(ME.mac, ME.v6, SERVER_V6, b"\1\1" + ME.mac)
+na = icmp6(ME.mac, SERVER_MAC, SERVER_V6, ME.v6, 136, 0x60000000, SERVER_V6, b"\2\1" + SERVER_MAC)
+print(f'priv const SERVER_NS: str = "{ns.hex()}"')
+print(f'priv const SERVER_NA: str = "{na.hex()}"')
+print(f"// The name server is at {ipaddress.ip_address(SERVER_V6)}.")

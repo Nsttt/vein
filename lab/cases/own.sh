@@ -53,7 +53,6 @@ check "alice and carol, who has not got it, meet at the heart that both have" wa
 graft carol; wait_for 10 has_artery carol
 check "carol gets the artery, and the two move to its heart" wait_for 20 goes_by far near alice 10.77.0.3
 
-stop() { local p; eval "p=\$PID_$1"; kill "$p"; wait "$p" 2>/dev/null; return 0; }
 stop far
 helps() { local before; before=$(passed_on near); in_ns alice ping -q -c5 -i0.2 -W2 -s 1000 10.77.0.2 && [ $(($(passed_on near) - before)) -gt 8000 ]; }
 check "the heart of the artery is off, and the aorta's helps out" wait_for 30 helps
