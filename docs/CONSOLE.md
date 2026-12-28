@@ -406,14 +406,6 @@ Windows in `C:\ProgramData\Vein`. Copy it as an administrator to a place that Do
 A node in another container has to listen for the page there: `apiListen` and `allowManagementFrom` in its `vein.conf`, as
 [API.md](API.md#from-another-machine-or-a-container) says. Then `VEIN_NODE` is the name of that container with the port of `apiListen`.
 
-**The console was a service** in earlier versions, with `vein console install`. An update takes the service away and leaves its users. To
-take them along, run this before the `docker run` above:
-
-```sh
-sudo tar -C /var/lib/vein-console -cf - users.json |
-  docker run --rm -i -v vein-console:/c --entrypoint sh vein -c 'tar -C /c -xf - && chown 9798:9798 /c/users.json'
-```
-
 ## What it protects
 
 The page comes from a program of its own, the console, in a container without rights. The node beside it runs as root and moves packets,

@@ -1,18 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The colours of web/console/DESIGN.md. Red says that something is wrong or waits for you, and it fills the one main button. -->
+<!-- The colours of web/console/DESIGN.md. Red says that something is wrong or waits for you. -->
 <resources>
-  <color name="red">#b3122b</color>
   <color name="alarm">#b3122b</color>
   <color name="sheet">#ffffff</color>
-  <color name="side">#f1f3f4</color>
   <color name="ink">#1c2326</color>
   <color name="soft">#525e66</color>
-  <color name="line">#dde3e6</color>
-  <color name="edge">#7d8a91</color>
   <bool name="light">true</bool>
-  <style name="Vein" parent="Theme.AppCompat.Light.NoActionBar">
+  <style name="Vein" parent="Theme.AppCompat.DayNight.NoActionBar">
     <item name="colorPrimary">@color/sheet</item>
-    <item name="colorAccent">@color/red</item>
+    <item name="colorAccent">@color/alarm</item>
     <item name="android:windowBackground">@color/sheet</item>
     <item name="android:statusBarColor">@color/sheet</item>
     <item name="android:navigationBarColor">@color/sheet</item>
