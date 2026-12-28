@@ -18,7 +18,7 @@ export function drawings() {
         const svg = readFileSync(resolve(dirname(file.path), url), "utf8").trim().replace("<svg ", `<svg role="img" aria-label="${safe(alt)}" `);
         return `<figure>${svg}<figcaption>${safe(title)}</figcaption></figure>`;
       });
-      return { type: "html", value: `<div class="drawing not-content">${panels.join("")}</div>` };
+      return { type: "html", value: `<div class="drawing not-content"><div>${panels.join("")}</div></div>` };
     });
   };
 }

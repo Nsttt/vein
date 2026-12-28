@@ -15,7 +15,7 @@ Every machine with Vein is a **node**, and all of them run the same program. Two
 
 ## How two machines meet
 
-Alice wants to reach Bob. Both are behind home routers that let nobody in from outside.
+Your laptop wants to reach your home PC. Both are behind routers that let nobody in from outside.
 
 ![A laptop and a home PC, each behind a router. Both have a connection to a heart above them, and traffic runs through it.](../../../../assets/docs/meet-1.svg "1. Both keep a connection to a heart, so the first packets go through that.")
 ![The heart tells each of the two under which address it sees them.](../../../../assets/docs/meet-2.svg "2. The heart tells each of them how it looks from outside. They tell each other.")
