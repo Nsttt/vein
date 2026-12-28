@@ -121,6 +121,8 @@ priv fn prove_rival(mut n: Node, h: u64, now: Now, mut out: Outbox) -> bool {
     let proof: Vec<u8> = n.hosted[h].claims[0].fetch.signed_head.clone()
     for b in n.hosted[h].claims[0].fetch.bytes.view_of()[..LASTING_LEN] { proof.push(b) }
     let .Some(r) = Rival.read(proof, net, n.identity.public) else { return false }
+    // We may have signed something newer while the pieces came. Then the other one hears of ours, and stops.
+    if r.head.revision <= n.hosted[h].revision { return false }
     n.hosted[h].claims[0].proven = true
     if n.hosted[h].has_rival() && n.hosted[h].rival[0].head == r.head { return true }
     let known = n.hosted[h].has_rival()
@@ -157,7 +159,7 @@ pub fn Node.go_on(mut n: Node, h: u64, theirs: bool, now: Now) fails { HostError
     // Nobody could put them out while there were two of us.
     for a in mut n.hosted[h].applicants { if has_ended(a.until, now.wall) { a.authorized = false } }
     n.hosted[h].past = Ledger {}
-    n.hosted[h].revision = gone[0].head.revision
+    n.hosted[h].revision = std.num.max(n.hosted[h].revision, gone[0].head.revision)
     n.hosted[h].publish(n.identity, now.wall) catch { e => { n.hosted[h] = move before; fail e } }
     n.hosted[h].copied_at = 0
     // The other one may have let somebody in with one of them, and one that is good once must not let in two.
