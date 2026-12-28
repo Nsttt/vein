@@ -108,11 +108,16 @@ priv fn both_places(s: Seat) -> Vec<vein.Endpoint> {
 }
 
 /// Looks for the seeds of `grafts` that are named by a DNS name, and for no others.
-pub fn Finder.follow(mut f: Finder, grafts: Vec<Graft>) {
-    // The running lookup is for a seat by its number.
-    if f.asking.len_linear() > 0 { return }
+pub fn Finder.follow(mut f: Finder, grafts: Vec<Graft>) needs { std.sys.Process } {
     let wanted: Vec<(vein.Addr, HeartLine)> = []
     for o in grafts { if named_seed(o) is .Some(w) { wanted.push(w) } }
+    // The running lookup is for a seat by its number, so the seats stay as they are until it ends. Nobody needs its answer when that seat goes.
+    if f.asking.len_linear() > 0 || f.until != 0 {
+        let s = f.seats[f.seat].clone()
+        if s.artery is .None || wanted.any({ w => s.artery == .Some(w.0) && same_line(s.line, w.1) }) { return }
+        stop(mut f)
+        f.until = 0
+    }
     f.seats.retain({ s => s.artery is .None || wanted.any({ w => s.artery == .Some(w.0) && same_line(s.line, w.1) }) })
     for w in wanted {
         if f.seats.any({ s => s.artery == .Some(w.0) }) { continue }
@@ -150,7 +155,10 @@ pub fn Finder.tick(mut f: Finder, mut n: vein.Node, now: vein.Now) needs { std.s
         settle(mut f, mut n, now)
         return
     }
-    for i in 0..f.seats.len() {
+    // From behind the last one, or names that are slow to fail would take all the time there is.
+    let last = f.seat
+    for k in 1..f.seats.len() + 1 {
+        let i = (last + k) % f.seats.len()
         if f.seats[i].fixed || f.seats[i].next > now.mono { continue }
         f.seats[i].next = now.mono + ASK_AGAIN
         let who = f.seats[i].line.key.addr()
