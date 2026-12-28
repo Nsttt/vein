@@ -23,35 +23,27 @@ It starts when you log in. If you have quit it, or cannot see the icon, open *Ve
 
 ## What is in the menu
 
-- **How it is.** Connected or not, and what to do if not.
-- **Each network,** with its state and your address in it. In its own menu you can turn it off and on, copy the
-  addresses, leave the network, and set its permissions on this machine. *On* has a check mark while the network is on. Without it the network says
-  *Off*: nothing is sent, and nobody on it sees this machine. It keeps its settings, so you can turn it on again at any time. An invite to it turns it on, too.
-  On Linux, *On* is also in the window, at the top of each network.
+| | |
+|---|---|
+| **How it is** | connected or not, and what to do if not |
+| **Each network** | its state, and your address in it. Its own menu is [below](#the-menu-of-a-network) |
+| **Members that are reached through a heart** | shown while this machine talks to them, since that way is slower. The entry opens to the reason, and what would help |
+| **Wake a machine** | once an administrator has [saved some](WAKE.md). The app says whether the call was sent, and nobody hears whether the machine woke |
+| **Join a network…** | takes an invite |
+| **Copy this machine's address** | for whoever has to let it in |
+| **Open the console** | the page where you manage networks. The first time, the app asks for its address, such as `http://localhost:9798`. After that, one more entry changes it |
+| **A newer Vein** | whether there is one, once an administrator has typed `sudo vein newer on`. The app installs nothing |
+| **Quit** | closes the app. The machine stays on its networks, since Vein itself is a service |
 
-  The permissions of a network:
+### The menu of a network
 
-  | | |
-  |---|---|
-  | Assign an address and private routes | on when you join. Without it this machine has no IPv4 address there |
-  | Use public IP ranges | whoever runs the network could then draw in traffic for public addresses they pick |
-  | Send all internet traffic through the network | the machine at the other end sees where your traffic goes |
-  | Use the network's DNS names | names that end in the domain of the network then lead to its members, or to what its name server says if it has one |
-  | Prefer this network for games | only on Windows. For games that do not list the others: what they send to everybody then goes to this network, and no more to your LAN. One network at a time |
+- **On** has a check mark while the network is on. Without it, nothing is sent, and nobody on it sees this machine. It keeps its settings, so you can turn it on
+  again at any time. An invite to it turns it on, too. On Linux, *On* is also in the window, at the top of each network.
+- **Permissions** say what the network may do, such as answer for names or take all your traffic.
+  [What a network may do to your machine](PERMISSIONS.md#what-you-can-allow) explains each one.
+- You can also copy the addresses, and leave the network.
 
-  These apply to the whole machine, so to everybody who uses it. So does turning a network off.
-- **Members that are reached through a heart,** which is slower, while this machine talks to them. The entry opens to the reason, and what
-  would help. `vein path NAME` also lists where it looked for a direct path.
-- **Wake a machine,** once an administrator of this one has saved some: `sudo vein wake save desktop 02:11:22:33:44:55 via MEMBER`. MEMBER is another machine
-  that is awake on the same LAN. [BRIDGE.md](BRIDGE.md#wake-a-machine) says what the sleeping machine needs. The app says whether the packet was sent.
-  Whether the machine woke, nobody hears.
-- **Join a network…**
-- **Copy this machine's address.**
-- **Open the console.** This is the page where you manage networks. The first time, the app asks for its address, such as `http://localhost:9798`. After that there
-  is one more entry to change it.
-- **Whether there is a newer Vein,** once an administrator has typed `sudo vein newer on`. The app then asks once a day. It does not install
-  anything.
-- **Quit.** The icon goes away. The machine stays on its networks, since the node is a service of its own.
+All of this applies to the whole machine, and so to everybody who uses it.
 
 ## Linux: desktops with and without a tray
 

@@ -68,6 +68,10 @@ A **member** with an end date. A program or an account with fewer rights is neve
 **Bridge**:
 A **member** that may speak for machines behind it, and so brings a whole LAN onto the **network**.
 
+**Gateway**:
+A **member** that a route leads through, to a whole LAN or to the internet.
+_Avoid_: exit node, subnet router
+
 **Group**:
 **Members** that a rule names together. The other kind is always a *multicast group*.
 _Avoid_: tag, role

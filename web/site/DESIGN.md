@@ -351,6 +351,11 @@ group to the open page, in Stamp Red and 5px thick. The name of that page is Lit
   goes below the command. In the docs it is a round button with an icon.
 - **Long lines:** a command wraps, so that none of it hides. Drawings and tables made of letters scroll.
 
+### Notes and warnings
+
+In the docs, a note stands beside a line of 3px at its left, with a title at 800 and no icon, frame or ground of its own. The line is Pale Vessel and the
+title Ink. For a warning the line is Stamp Red and the title Lit Red. A page has few of them, or nobody reads them.
+
 ### Tables and lists
 
 Rows have a hairline above them, and no stripes or frame. Column heads are Soft Ink at 600. In a comparison the Vein side is Lit

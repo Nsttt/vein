@@ -1,4 +1,4 @@
-// Cuts the pages of the site's docs out of README.md and docs/, which stay the only source.
+// Makes the pages of the site's docs from docs/, which stays the only source.
 // Writes .docs/docs/*.md, which Starlight makes pages of. A section or sentence that is gone stops the build,
 // so a change in the repo cannot leave the site behind without a word.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -13,40 +13,49 @@ const repo = new URL("../../../", import.meta.url), target = new URL("../.docs/"
  * `lift` is how many levels the headings of a section go up.
  */
 export const PAGES = [
-  { id: "install", group: "Start", title: "Install", about: "Put Vein on Linux, macOS or Windows, and take it off again.",
-    parts: [{ from: "README.md", section: "Install", bare: true, edit: [
-      ["Each [release](https://github.com/Nsttt/vein/releases) has the packages, and you can [build them](#build) with one command for each system. Each package starts a\nservice", "The packages are on [Get Vein](/get/). Each one starts a service"],
-    ] }] },
-  { id: "first-network", group: "Start", title: "Your first network", about: "Start the container, make a network, and let your machines in.",
-    parts: [{ from: "README.md", section: "Set up your first network", bare: true, lift: 1, edit: [
-      ["packaging/linux/build.sh && packaging/container/build.sh      # makes the image: see Build below\ncd packaging/container\n", "# in the directory that has compose.yaml\n"],
-      ["**1. Start the container** on a machine that is always on and has Docker.", "**1. Start the container** on a machine that is always on and has Docker. [Get Vein](/get/) has its `compose.yaml`, which fetches the image."],
-    ] }] },
+  { id: "install", group: "Start", title: "Install", about: "Put Vein on Linux, macOS or Windows, update it, and take it off again.", parts: [{ from: "docs/INSTALL.md", edit: [
+    ["from the [releases](https://github.com/Nsttt/vein/releases)", "from [Get Vein](/get/)"],
+  ] }] },
+  { id: "first-network", group: "Start", title: "Your first network", about: "From nothing to the first ping: start the container, make a network, and let your machines in.", parts: [{ from: "docs/FIRST_NETWORK.md" }] },
   { id: "laptop-to-server", group: "Start", title: "From your laptop to your server", about: "Reach a server by its name with SSH, and close its port 22 to the internet.", parts: [{ from: "docs/LAPTOP_TO_SERVER.md" }] },
-  { id: "app", group: "Use it", title: "The app in the tray", about: "Join and leave networks from the menu bar or the tray.", parts: [{ from: "docs/APP.md" }] },
-  { id: "android", group: "Use it", title: "The app for Android", about: "Take a phone or a tablet onto your networks.", parts: [{ from: "docs/ANDROID.md", edit: [
+  { id: "troubleshooting", group: "Start", title: "When something does not work", about: "From what you see to what helps.", parts: [{ from: "docs/TROUBLESHOOTING.md" }] },
+  { id: "app", group: "On your machine", title: "The app in the tray", about: "Join and leave networks from the menu bar or the tray.", parts: [{ from: "docs/APP.md" }] },
+  { id: "android", group: "On your machine", title: "The app for Android", about: "Take a phone or a tablet onto your networks.", parts: [{ from: "docs/ANDROID.md", edit: [
     [" [THREATS.md](THREATS.md#whoever-has-your-phone) says what is on the phone, and\nwhat protects it.", ""],
   ] }] },
-  { id: "console", group: "Use it", title: "Manage your networks", about: "The container with the page: settings, users, HTTPS and copies.", parts: [{ from: "docs/CONSOLE.md", edit: [
-    ["```sh\npackaging/linux/build.sh && packaging/container/build.sh\ncd packaging/container\ndocker compose up -d", "[Get Vein](/get/) has the `compose.yaml`, which fetches the image. In the directory with that file:\n\n```sh\ndocker compose up -d"],
-    ["[web/example](../web/example) has a longer one that approves members.\n\n", ""],
+  { id: "permissions", group: "On your machine", title: "What a network may do", about: "What you can allow a network on your machine, and what your machine tells others.", parts: [{ from: "docs/PERMISSIONS.md" }] },
+  { id: "routes", group: "Reach more", title: "Reach a whole LAN", about: "Get to machines without Vein, through one member in their LAN.", parts: [{ from: "docs/ROUTES.md" }] },
+  { id: "exit", group: "Reach more", title: "Send all traffic through a member", about: "Use the internet as if you were somewhere else.", parts: [{ from: "docs/EXIT.md" }] },
+  { id: "bridge", group: "Reach more", title: "Bring a home LAN in", about: "Let printers, media servers and games at home find your machines, and be found.", parts: [{ from: "docs/BRIDGE.md" }] },
+  { id: "names", group: "Reach more", title: "Names and addresses", about: "Type nas.home.internal and not an IP address, and move a network to another range.", parts: [{ from: "docs/NAMES.md" }] },
+  { id: "games", group: "Reach more", title: "Games on a network", about: "For games that look for others in the LAN.", parts: [{ from: "docs/GAMES.md" }] },
+  { id: "wake", group: "Reach more", title: "Wake a machine that sleeps", about: "Turn on the desktop at home from anywhere.", parts: [{ from: "docs/WAKE.md" }] },
+  { id: "console", group: "Run a network", title: "The container and its page", about: "Set it up, reach it from other machines, and give others a login.", parts: [{ from: "docs/CONSOLE.md", edit: [
+    ["To use an image that you have [built yourself](../README.md#build), take `compose.yaml` from `packaging/container` and not from the address above.\n\n", ""],
     ["Blood's TLS is young and nobody has audited it. On the open internet, use a web server in front.", "On the open internet, use a web server in front."],
-    ["To work on a page without a node, `node web/console/test/mock_console.mjs --ui DIR` plays a console with made-up data.\n\n", ""],
   ] }] },
-  { id: "more", group: "Use it", title: "Routes, names and rules", about: "Reach a whole LAN, send all traffic through a member, and set rules for everybody.",
-    parts: [{ from: "docs/GUIDE.md" }] },
-  { id: "bridge", group: "Use it", title: "Bring a home LAN in", about: "Let printers, media servers and games at home find your machines, and be found.", parts: [{ from: "docs/BRIDGE.md" }] },
-  { id: "hearts", group: "Use it", title: "Hearts and arteries", about: "The servers that introduce your machines, and the signed lists of them.", parts: [{ from: "docs/ARTERIES.md" }] },
-  { id: "what-a-heart-learns", group: "Use it", title: "What a heart learns", about: "What whoever runs a heart can know about your machines, what is kept, and what it never sees.", parts: [{ from: "docs/HEARTS.md" }] },
-  { id: "from-zerotier", group: "Use it", title: "Moving from ZeroTier", about: "The words, commands, files and settings side by side.", parts: [{ from: "docs/FROM_ZEROTIER.md" }] },
-  { id: "commands", group: "Reference", title: "Commands and settings", about: "Every command, the files a node keeps, and vein.conf.",
-    parts: [{ from: "docs/COMMANDS.md" }] },
-  { id: "api", group: "Reference", title: "The local API", about: "Write a program or a page of your own.", parts: [{ from: "docs/API.md" }] },
-  { id: "how-it-works", group: "Inside", title: "How it works", about: "Identity, sessions, paths, networks and the switch, and what Vein cannot do.",
-    parts: [{ from: "docs/HOW_IT_WORKS.md", edit: [
-      [" [THREATS.md](THREATS.md#somebody-with-a-quantum-computer) has more.", ""],
-      ["iPhones, for which there is [an app that nobody can install yet](IOS.md), FreeBSD", "iPhones, FreeBSD"],
-    ] }] },
+  { id: "members", group: "Run a network", title: "Manage members", about: "Invites, guests, end dates, and machines with a new key.", parts: [{ from: "docs/MEMBERS.md" }] },
+  { id: "rules", group: "Run a network", title: "Rules and groups", about: "Decide who may reach what, and who sees whom.", parts: [{ from: "docs/RULES.md" }] },
+  { id: "lost-controller", group: "Run a network", title: "If the controller is lost", about: "Copies and handover keys: what to prepare, and what to do when it happens.", parts: [{ from: "docs/CONTROLLER.md" }] },
+  { id: "service", group: "Run a network", title: "Put a service on a network", about: "A container that joins with one setting.", parts: [{ from: "docs/SERVICE.md" }] },
+  { id: "own-page", group: "Run a network", title: "A page of your own", about: "Serve a page that you made, behind the login of the container.", parts: [{ from: "docs/OWN_PAGE.md", edit: [
+    ["[web/example](../web/example) has a longer one that approves members.\n\n", ""],
+    ["\n\nTo work on a page without a node, `node web/console/test/mock_console.mjs --ui DIR` plays a console with made-up data.", ""],
+  ] }] },
+  { id: "hearts", group: "Hearts", title: "Hearts and arteries", about: "How your machines find each other, and which servers they use for that.", parts: [{ from: "docs/ARTERIES.md" }] },
+  { id: "run-a-heart", group: "Hearts", title: "Run your own heart", about: "Set one up, change it, and see how full it is.", parts: [{ from: "docs/RUN_A_HEART.md" }] },
+  { id: "what-a-heart-learns", group: "Hearts", title: "What a heart learns", about: "What whoever runs a heart can know about your machines, what is kept, and what it never sees.", parts: [{ from: "docs/HEARTS.md" }] },
+  { id: "commands", group: "Look it up", title: "Commands", about: "Every command of vein, by what it is for.", parts: [{ from: "docs/COMMANDS.md" }] },
+  { id: "settings", group: "Look it up", title: "Settings and files", about: "Every key of vein.conf, and what is in the state directory.", parts: [{ from: "docs/SETTINGS.md" }] },
+  { id: "api", group: "Look it up", title: "The local API", about: "Write a program or a page of your own.", parts: [{ from: "docs/API.md" }] },
+  { id: "limits", group: "Look it up", title: "Limits", about: "How large a network can be, and what Vein cannot do.", parts: [{ from: "docs/LIMITS.md", edit: [
+    ["- iPhones, for which there is [an app that nobody can install yet](IOS.md).\n- FreeBSD", "- iPhones, FreeBSD"],
+    [" [SPEED.md](SPEED.md) has how fast that is.", ""],
+  ] }] },
+  { id: "from-zerotier", group: "Look it up", title: "Moving from ZeroTier", about: "The words, commands, files and settings side by side.", parts: [{ from: "docs/FROM_ZEROTIER.md" }] },
+  { id: "how-it-works", group: "Inside", title: "How it works", about: "How two machines meet, what is encrypted, and who decides.", parts: [{ from: "docs/HOW_IT_WORKS.md", edit: [
+    ["\n[THREATS.md](THREATS.md#somebody-with-a-quantum-computer) has more.", ""],
+  ] }] },
   { id: "protocol", group: "Inside", title: "The protocol", about: "Every byte on the wire, for people who want to check.",
     parts: [{ from: "docs/SPEC.md", until: "7. What is where", edit: [
       ["\n\nWhat it costs, in nanoseconds for one packet through the switches of both ends, is in [SPEED.md](SPEED.md).", ""],
@@ -96,6 +105,20 @@ function shift(text, by = 0) {
   return [...lines(text)].map(([l, code]) => !code && /^#{1,6} /.test(l) ? "#".repeat(Math.min(6, Math.max(2, /^#+/.exec(l)[0].length - by))) + l.replace(/^#+/, "") : l).join("\n");
 }
 
+/** GitHub writes a note as a quote that starts with [!NOTE], and Starlight as :::note. */
+const KINDS = { NOTE: "note", TIP: "tip", IMPORTANT: "note[Important]", WARNING: "caution[Warning]", CAUTION: "danger[Be careful]" };
+export function notes(text) {
+  const out = []; let open = false;
+  for (const [line, code] of lines(text)) {
+    const start = !code && /^> \[!([A-Z]+)\]$/.exec(line);
+    if (start) { if (!KINDS[start[1]]) throw new Error(`there is no note of the kind ${start[1]}`); out.push(":::" + KINDS[start[1]]); open = true; }
+    else if (open && /^>/.test(line)) out.push(line.replace(/^> ?/, ""));
+    else { if (open) { out.push(":::"); open = false; } out.push(line); }
+  }
+  if (open) out.push(":::");
+  return out.join("\n");
+}
+
 function build() {
   const read = new Map(), source = file => read.get(file) ?? read.set(file, readFileSync(new URL(file, repo), "utf8")).get(file);
   const places = new Map(), pages = [];
@@ -112,11 +135,11 @@ function build() {
       if (part.section) places.set(`${part.from}#${new GithubSlugger().slug(plain(part.section))}`, `/docs/${page.id}/`);
       for (const h of headings(text)) { const s = new GithubSlugger().slug(plain(h.text)); places.set(`${part.from}#${s}`, `/docs/${page.id}/#${slugger.slug(plain(h.text))}`); }
       for (const m of marks(text)) places.set(`${part.from}#${m}`, `/docs/${page.id}/#${m}`);
-      chunks.push([part, shift(text, part.lift)]);
+      chunks.push([part, notes(shift(text, part.lift))]);
     }
     pages.push({ page, chunks });
   }
-  places.set("README.md", "/docs/");
+  for (const all of ["README.md", "docs/GUIDE.md"]) places.set(all, "/docs/");
   const go = (from, href) => {
     if (/^(https?:|\/)/.test(href)) return href;
     const [file, hash] = href.split("#"), path = file ? new URL(file, new URL(from, "file:///r/")).pathname.slice(3) : from;
@@ -140,9 +163,19 @@ function build() {
   });
   const list = GROUPS.map(g => `## ${g}\n\n| | |\n|---|---|\n${PAGES.filter(p => p.group === g).map(p => `| [${p.title}](/docs/${p.id}/) | ${p.about} |`).join("\n")}`).join("\n\n");
   writeFileSync(new URL("docs/index.md", target), `---\ntitle: Docs\ndescription: Install Vein, make a network, and look up what a command or a setting does.\n---\n
-New here? Read [Your first network](/docs/first-network/). It has the whole way, from the container to the first ping. [From your laptop to your server](/docs/laptop-to-server/) does it for one server, up to SSH by its name. If you know ZeroTier, [Moving from ZeroTier](/docs/from-zerotier/) puts the words and commands side by side.
+**New here?** [Install Vein](/docs/install/), and then make [your first network](/docs/first-network/). To get to one server with SSH, follow [From your laptop to your server](/docs/laptop-to-server/) and nothing else.
 
-Three words come up everywhere. A **heart** is a server that introduces your machines to each other. A **controller** decides who is in a network. An **artery** is the signed list of your hearts.
+**Something is wrong?** [When something does not work](/docs/troubleshooting/) goes from what you see to what helps.
+
+**From ZeroTier?** [Moving from ZeroTier](/docs/from-zerotier/) has the words and commands side by side.
+
+## Three words
+
+| | |
+|---|---|
+| **Heart** | a server that introduces your machines to each other, and cannot read what they send |
+| **Controller** | the one machine that decides who is in a network |
+| **Artery** | the signed list of your own hearts, if you run some |
 
 ${list}\n`);
   console.log(`docs: ${pages.length} pages`);
