@@ -111,13 +111,6 @@ components:
   pill-quiet-hover:
     backgroundColor: "{colors.ink}"
     textColor: "{colors.specimen}"
-  pill-quiet-on-red:
-    backgroundColor: "{colors.specimen}"
-    textColor: "{colors.on-blood}"
-    rounded: "{rounded.pill}"
-  pill-quiet-on-red-hover:
-    backgroundColor: "{colors.on-blood}"
-    textColor: "{colors.specimen}"
   stamp:
     backgroundColor: "{colors.stamp}"
     textColor: "{colors.specimen}"
@@ -198,14 +191,14 @@ One hue, in a few strengths, on a black that is slightly warm. The greys lean to
 
 ### Neutral
 
-- **Specimen Black** (`specimen`): the ground of every page, letters on a stamp, and buttons on red under the pointer.
+- **Specimen Black** (`specimen`): the ground of every page, and letters on a stamp.
 - **Sheet** (`sheet`): commands, code blocks, quiet buttons, and the inside of the drawn machines.
 - **Shade** (`shade`): one step up from Sheet. The copy button and code inside a sentence.
 - **Hairline** (`line`): 1px lines between rows.
 - **Pale Vessel** (`pale`): the empty vessels in the list of docs pages.
 - **Ink** (`ink`): headlines, text, the outlines of the drawn machines, and the focus ring.
 - **Soft Ink** (`soft`): text in a rail, notes, column heads, and pages of the docs that are not open.
-- **White** (`on-blood`) and **Soft White** (`on-blood-soft`): text on red, and quieter text on red.
+- **White** (`on-blood`) and **Soft White** (`on-blood-soft`): text on red, and links there under the pointer.
 
 ### Code
 
@@ -295,7 +288,7 @@ There are two families. What people press is a pill (99px). What holds something
 a sentence has less of it (0.3rem).
 
 What was put on by hand has an uneven edge. That is a stamp, and the top of a red region. The edges
-come from SVG filters with noise, so they are drawn and not pictures. A second stamp in the same line uses other noise.
+come from SVG filters with noise, so they are drawn and not pictures.
 
 Vessels branch and bend, with round ends. The logo is made of the same strokes. The drawn machines are simple outlines in Ink with
 round joints, filled with Sheet.
@@ -324,8 +317,7 @@ The mark of the system. It is drawn with WebGL, in `web/site/src/scripts/grow.ts
 ### Stamps
 
 - **Style:** dark letters at 800 on Stamp Red, with uneven edges, on one line.
-- **Use:** one word that matters, in a headline or a lead. The home page has two in its first sentence, and one in a headline
-  further down.
+- **Use:** what matters most in a headline or a lead, one on a page. On the home page it is "private network" in the lead.
 
 ### Buttons
 
@@ -333,7 +325,6 @@ The mark of the system. It is drawn with WebGL, in `web/site/src/scripts/grow.ts
   gets darker and lifts. The colour changes in 0.2s.
 - **Quiet:** a pill on Sheet with an outline of 2px in Ink, 700, at least 2.75rem high. Under the pointer it turns round to dark
   letters on Ink. It is for controls, and for downloads.
-- **On red:** a quiet button is black without an outline, and turns white under the pointer.
 - **Not ready:** 55% strong.
 - **Focus:** a ring of 3px in Ink, 3px away. On red it is white. In the search of the docs it is Lit Red.
 
