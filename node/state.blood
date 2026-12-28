@@ -1,6 +1,6 @@
 /// What a node keeps on disk: its secret, its hearts, the networks it joined and the ones it hosts.
 ///
-///     DIR/identity          the 64-byte secret, in hex
+///     DIR/identity          the 96-byte secret, in hex
 ///     DIR/hearts            one KEY@HOST:PORT per line
 ///     DIR/networks/ID.json  a joined network, with the last config its controller signed
 ///     DIR/hosted/ID.json    a network this node controls
