@@ -1,10 +1,12 @@
 ---
 import "../styles/global.css";
+import ForAgents from "../components/ForAgents.astro";
 import Mark from "../components/Mark.astro";
 import Top from "../components/Top.astro";
+import { asMarkdown } from "../data/agents.mjs";
 interface Props { title: string; about: string; home?: boolean; search?: boolean }
 const { title, about, home = false } = Astro.props;
-const at = Astro.url.pathname;
+const at = Astro.url.pathname, md = asMarkdown(at);
 const link = new URL(at, Astro.site).href, picture = new URL("/og.png", Astro.site).href;
 ---
 <!doctype html>
@@ -15,6 +17,8 @@ const link = new URL(at, Astro.site).href, picture = new URL("/og.png", Astro.si
     <title>{home ? title : `${title} · Vein`}</title>
     <meta name="description" content={about} />
     <link rel="canonical" href={link} />
+    {md && <link rel="alternate" type="text/markdown" href={new URL(md, Astro.site).href} />}
+    <link rel="describedby" type="text/plain" href="/llms.txt" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <meta name="theme-color" content="#0b0a0a" />
     <meta property="og:title" content={title} /><meta property="og:description" content={about} /><meta property="og:url" content={link} />
@@ -26,6 +30,7 @@ const link = new URL(at, Astro.site).href, picture = new URL("/og.png", Astro.si
       <filter id="ink-wide" x="0" y="-100%" width="100%" height="300%"><feTurbulence type="fractalNoise" baseFrequency=".018 .05" numOctaves="3" seed="9" /><feDisplacementMap in="SourceGraphic" scale="13" xChannelSelector="R" yChannelSelector="G" /></filter>
     </svg>
     <a class="skip" href="#content">Skip to the content</a>
+    <ForAgents />
     <header><Top class="pad" data-keep /></header>
     <slot />
     <footer class="drenched pad">

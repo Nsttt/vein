@@ -1,6 +1,8 @@
 ---
+import ForAgents from "../ForAgents.astro";
 const { title, description } = Astro.locals.starlightRoute.entry.data;
 ---
+<ForAgents />
 <h1 id="_top">{title}</h1>
 {description && <p>{description}</p>}
 <style>

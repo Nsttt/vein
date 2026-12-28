@@ -1,0 +1,7 @@
+---
+// A line for AI agents that got the HTML of a page: where its Markdown is. Nobody sees it, and screen readers leave it out.
+import { asMarkdown } from "../data/agents.mjs";
+const site = Astro.site!.origin, md = asMarkdown(Astro.url.pathname);
+---
+<p class="for-agents" aria-hidden="true" data-pagefind-ignore>For AI agents: {md && `this page is also there as Markdown, at ${site}${md}. `}All pages are listed in {`${site}/llms.txt`}.</p>
+<style>.for-agents { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }</style>
