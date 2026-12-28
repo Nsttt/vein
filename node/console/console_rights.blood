@@ -28,7 +28,7 @@ pub fn rights_at(networks: Vec<str>, method: str, path: str) -> Option<Shown> {
     let post = method == "POST" || method == "PUT"
     let good = if parts.len() == 4 { get || post } else {
         match parts[4] {
-            "member" => if parts.len() == 5 { get } else { parts.len() == 6 && (get || post || method == "DELETE") }
+            "member" => if parts.len() == 5 { get } else if parts.len() == 7 { get && parts[6] == "sees" } else { parts.len() == 6 && (get || post || method == "DELETE") }
             "change" => parts.len() == 5 && get
             "subnet" => parts.len() == 5 && post
             // It changes nothing, and knows only who is on that network.
