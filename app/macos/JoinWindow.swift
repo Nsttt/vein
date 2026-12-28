@@ -159,7 +159,7 @@ final class JoinWindow: NSObject, NSTextViewDelegate {
 /// for anything on the clipboard and not only for an invite. So this looks only where there is no question. Pasting always works.
 private func copiedInvite() -> String? {
     if #available(macOS 15.4, *), clipboard.accessBehavior != .alwaysAllow { return nil }
-    guard let text = clipboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), text.hasPrefix("vein1/"), text.utf8.count < 4096 else { return nil }
+    guard let text = clipboard.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), text.range(of: "^vein[12](-secret)?/", options: .regularExpression) != nil, text.utf8.count < 4096 else { return nil }
     return text
 }
 

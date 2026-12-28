@@ -92,10 +92,15 @@ export function statusOf(look: { on: boolean; trouble: string; view: string }): 
 /** Whether the node cannot be asked for anything now. */
 export const isDeaf = (s: Status) => s.state === 'off' || s.state === 'starting';
 
-/** The invite in a text that somebody shares, which may have more around it. All of it if there is none. */
+/** The invite in a text that somebody shares, which may have more around it, and line breaks inside. All of it if there is none. */
 export function inviteIn(text: string): string {
   const all = text.trim();
-  return all.split(/\s+/).find(w => w.startsWith('vein1/') || w.startsWith('vein1-secret/')) ?? all;
+  const mark = /vein([12])(-secret)?\//i.exec(all);
+  if (!mark) return all;
+  // How many parts it has follows from how it starts: node/networks/invite.blood.
+  const parts = all.slice(mark.index).replace(/\s+/g, '').split('/');
+  const end = 4 + (mark[2] ? 1 : 0) + (mark[1] === '2' ? 1 : 0);
+  return parts.length > end ? `${parts.slice(0, end).join('/')}/` : all;
 }
 
 /** How network `n` is, for one line below its name. `on` is whether it works for the user now, or is on its way to it. */

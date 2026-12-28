@@ -1,5 +1,7 @@
 """The windows of the app. Everything the menu in the tray does is here too, since many desktops have no tray."""
 
+import re
+
 from gi.repository import Gdk, Gio, GLib, GObject, Gtk, Pango
 
 # The four settings, in the words of the guide. The first is on after joining.
@@ -200,7 +202,7 @@ class Join(Dialog):
             text = (clipboard.read_text_finish(result) or "").strip()
         except GLib.Error:
             return
-        if text.startswith("vein1/") and len(text) < 2000 and not self.text and not self.pasted:
+        if re.match(r"vein[12](-secret)?/", text) and len(text) < 2000 and not self.text and not self.pasted:
             self.pasted = True
             self.field.get_buffer().set_text(text)
 

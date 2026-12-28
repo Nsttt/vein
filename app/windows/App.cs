@@ -6,6 +6,7 @@ using System.Drawing;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -165,7 +166,7 @@ sealed class Tray : Form, IDeeds {
 
     /// <summary>The invite in the clipboard, if there is one.</summary>
     static string Copied() {
-        try { var text = Clipboard.GetText().Trim(); return text.StartsWith("vein1/", StringComparison.OrdinalIgnoreCase) ? text : ""; } catch (ExternalException) { return ""; }
+        try { var text = Clipboard.GetText().Trim(); return Regex.IsMatch(text, "^vein[12](-secret)?/", RegexOptions.IgnoreCase) ? text : ""; } catch (ExternalException) { return ""; }
     }
 
     public void Copy(string text) {
