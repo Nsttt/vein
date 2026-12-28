@@ -355,7 +355,7 @@ by its weight: a wider name could break into other lines and move all below it.
 ### Drawings in the docs
 
 A drawing shows how something works, next to the words that explain it. It has steps or two cases that one can compare, each with a sentence below. They stand
-side by side, and below each other on a phone.
+side by side. In a narrower window they stand below each other with the sentence beside, and on a phone below each other with the sentence below.
 
 - **Machines** are the outlines in Ink of the home page, with their names at 800.
 - **Vessels** are what goes through Vein, in Stamp Red. An empty one is Pale Vessel. What is outside of Vein is a thin line in Ink.
