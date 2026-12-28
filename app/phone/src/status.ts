@@ -95,12 +95,16 @@ export const isDeaf = (s: Status) => s.state === 'off' || s.state === 'starting'
 /** The invite in a text that somebody shares, which may have more around it, and line breaks inside. All of it if there is none. */
 export function inviteIn(text: string): string {
   const all = text.trim();
-  const mark = /vein([12])(-secret)?\//i.exec(all);
-  if (!mark) return all;
-  // How many parts it has follows from how it starts: node/networks/invite.blood.
-  const parts = all.slice(mark.index).replace(/\s+/g, '').split('/');
-  const end = 4 + (mark[2] ? 1 : 0) + (mark[1] === '2' ? 1 : 0);
-  return parts.length > end ? `${parts.slice(0, end).join('/')}/` : all;
+  // Each piece begins like an invite, and somebody may only have written how one begins.
+  for (const piece of all.split(/(?=vein[12](?:-secret)?\/)/i)) {
+    const mark = /^vein([12])(-secret)?\//i.exec(piece);
+    if (!mark) continue;
+    // How many parts it has follows from how it starts: node/networks/invite.blood.
+    const parts = piece.replace(/\s+/g, '').split('/');
+    const end = 4 + (mark[2] ? 1 : 0) + (mark[1] === '2' ? 1 : 0);
+    if (parts.length > end) return `${parts.slice(0, end).join('/')}/`;
+  }
+  return all;
 }
 
 /** How network `n` is, for one line below its name. `on` is whether it works for the user now, or is on its way to it. */

@@ -179,10 +179,11 @@ priv fn copies_in(folder: str, who: vein.Addr) -> Vec<str> needs { std.sys.Fs } 
     files_in(folder, ".age")?.filter({ p => (std.path.file_name(p) ?? "").starts_with(start) })
 }
 
-/// The copies in `list` in the order in which they can go. One from after `now`, in Unix milliseconds, was made by a clock that was wrong, and goes first.
-priv fn by_worth(list: Vec<str>, now: u64) -> Vec<str> {
-    let out = list.filter({ p => made_at(std.path.file_name(p) ?? "") > now })
-    out.append_move(list.filter({ p => made_at(std.path.file_name(p) ?? "") <= now }))
+/// The copies in `list` in the order in which they can go. `last` is when the last one was made, in Unix milliseconds. One with a later date is from a clock that
+/// was wrong, and goes first.
+priv fn by_worth(list: Vec<str>, last: u64) -> Vec<str> {
+    let out = list.filter({ p => made_at(std.path.file_name(p) ?? "") > last })
+    out.append_move(list.filter({ p => made_at(std.path.file_name(p) ?? "") <= last }))
     out
 }
 
@@ -452,8 +453,8 @@ priv fn set_copies(b: CopiesBody, owner: bool, mut d: Desk, wall: u64) needs { s
 }
 
 /// The piece of the newest copy that starts at `at`.
-priv fn copy_piece(d: Desk, n: vein.Node, at: u64, now: vein.Now) -> PieceView needs { std.sys.Fs } fails { Refusal, StateError } {
-    let list = by_worth(copies_in(d.copies.folder, n.address())?, now.wall / vein.MILLI)
+priv fn copy_piece(d: Desk, n: vein.Node, at: u64) -> PieceView needs { std.sys.Fs } fails { Refusal, StateError } {
+    let list = by_worth(copies_in(d.copies.folder, n.address())?, d.copies.last)
     if list.is_empty() { fail Refusal { status: 404, message: "there is no copy yet" } }
     let path = list[list.len() - 1]
     let bytes = read_bytes_if_there(path)? ?? []
@@ -483,7 +484,7 @@ pub fn route_copies(method: str, parts: Vec<str>, body: [u8], access: Access, mu
         if parts.len() == 4 && parts[2] == "piece" {
             if !get { fail move wrong }
             let at = std.num.parse_u64(parts[3]) catch { _ => fail Refusal { status: 400, message: "say from which byte on" } }
-            return std.json.encode(copy_piece(d, n, at, now)?)
+            return std.json.encode(copy_piece(d, n, at)?)
         }
         fail no_such("path")
     }

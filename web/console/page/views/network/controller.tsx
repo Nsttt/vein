@@ -159,11 +159,11 @@ export const FollowPart = ({ n }: { n: Network }) =>
 const SOON = 15000;
 
 /** Who was put out, and the machines that may still talk to it: they have not said that they know. Only the last three, since whoever missed an earlier one has
- * missed those as well. Where members are hidden that is not so, and then all are named. */
+ * missed those as well. While members were hidden that was not so, and the node names them itself. Those all stay. */
 export function PutOutPart({ n, list }: { n: Network; list: Member[] | null }) {
   const late = (o: { revision: number; time: number; missedBy?: string[] }) =>
     (list || []).filter(m => (o.missedBy ? o.missedBy.includes(m.address) : m.mayMiss && m.mayMiss <= o.revision) && (!m.online || status().clock - o.time > SOON));
-  const rows = n.putOut.map(o => ({ o, by: late(o) })).filter(r => r.by.length).slice(n.hides ? 0 : -3).reverse();
+  const rows = n.putOut.map(o => ({ o, by: late(o) })).filter(r => r.by.length).filter((r, i, all) => r.o.missedBy || i >= all.length - 3).reverse();
   if (!rows.length) return null;
   // One whose key was replaced has the name of the machine that has its place now.
   const called = (o: { address: string; name: string }) => (!seen(o.name) ? o.address : `${clean(o.name)}${list!.some(m => m.authorized && m.name === o.name) ? ` (${o.address})` : ""}`);
