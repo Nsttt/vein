@@ -490,13 +490,15 @@ Limits on what others can make a node do:
 
 - Above 100 handshakes a second it asks for a cookie, and then answers 20 a second from each address (each /64 for
   IPv6).
-- It keeps 4096 peers, or up to 65,536 if its administrator says so (`Node.set_room`). When the table is full, a stranger makes room by pushing out one that never finished its
-  handshake, or the quietest one from the address that holds the most places. Hearts, members and controllers stay. A look at the whole table picks 64 at once, so
+- It keeps 4096 peers, or up to 65,536 if its administrator says so (`Node.set_room`), and as many more as the networks that it controls or is on have members. When the table is full, a stranger makes room by pushing out one that never finished its
+  handshake, or the quietest one from the address that holds the most places. If there are more than there should be, since a large network is gone, two go for each that comes. Hearts, members and controllers stay. A look at the whole table picks 64 at once, so
   that a full heart does not look at everybody for each stranger. Whoever speaks after that look stays.
 - Nothing counts from an address that an administrator has blocked (`core/hearts/blocked.blood`): at most 1024 ranges, sorted, so that a packet costs a few comparisons.
 - Strangers in an open network: one revision every 3 s, and a part of the places for each origin. See [Strangers](#strangers-in-an-open-network).
 - Probes to endpoints a peer only named: 160 at once, then 5 a second for each peer.
-- WHOIS_OK, NET_PART and VESSEL, which are longer than their question: 300 at once, then 30 a second for each peer.
+- NET_HELLO from somebody who is no member of that network: 20 at once, then two a second for each peer. A controller goes through its list for each of these, and through it several times if the network is open. A member it finds at once.
+- WHOIS_OK and VESSEL, which are longer than their question: 300 at once, then 30 a second for each peer.
+- NET_PART, which is longer than its question too: twice as many at once as the list or the part of that member has pieces, 300 at least, then 30 a second for each peer. A quarter counts as a quarter. A server that sees 10,000 others needs 1757 for all of its part.
 - Signatures of vessels, handovers and heads from one peer: 32 checked at once, then one a second. Heads from the controller have an allowance of their own.
 - New heads of one network from its controller: a member checks the signatures of 80 at once, then one a second.
 - Pieces for other members: 600 at once for each network, then 100 a second. See [Members pass it on](#members-pass-it-on).
@@ -744,12 +746,13 @@ The pieces travel together, and a signed config is saved as `head || pieces`:
     entry  = len u16be | certificate[len], or 0 u16be | addr[10] for a member that is gone
 
 Entries are in the order of the addresses, each address once. `charter_len` is 0 when the charter stays. A reader takes a charter of up to
-65,535 bytes, a certificate of up to 1024, and up to 2048 entries. In a network that hides its members a [proof](#hidden-members) follows, and
+65,535 bytes, a certificate of up to 1024, and up to 32,768 entries. In a network that hides its members a [proof](#hidden-members) follows, and
 nothing may follow anywhere else. The charter is checked against the head and read before anything
-that stands behind it. If it needs a newer Vein, the network goes down, also if the rest has a form that the reader does not know, or breaks a limit such as 1024 members.
+that stands behind it. If it needs a newer Vein, the network goes down, also if the rest has a form that the reader does not know, or breaks a limit such as the number of members.
 
 A member says which revision it has in force (NET_HELLO), and the controller answers with the head. The controller also sends the head
-when there is a new one, and repeats that for a minute to members that do not react. A member polls every 60 s, every 2 s while it waits for
+when there is a new one, and repeats that for a minute to each member that has not said that it has it. One that asks for the pieces gets 6 s for that first, and hears of
+it again if it has them and its word got lost. A member polls every 60 s, every 2 s while it waits for
 an answer, and at once when a heart comes back or a stranger tries to open a session, who may be a member it has not heard of.
 
 If the head is worth fetching, the member asks for the pieces that lead `from` its revision `to` that of the head (NET_FETCH), chunk by
@@ -851,7 +854,12 @@ the reasons. The code is in `core/network/`: `sight.blood` has who sees whom, `h
 It is what the leaf needs beside the certificates, and the hashes that lead from there to the root, at most 32. Bit k of `sides` is 1 if the hash of step k is the left one. Bits above that are 0. A reader takes the certificates only if all
 of it leads to the root. So nobody can leave one out, add one, or pass off the part of somebody else.
 
-**What the controller sends.** A part always comes whole, with 0 as the revision that it builds on. The controller remembers for each member the last revision that changed its part, or the charter in anything but
+**What the controller sends.** Like anybody else a member says in NET_FETCH which revision its part is of, and gets what is new in it since, with the proof for all of it: the charter if that has changed, each certificate that is new or has
+changed and that it sees now, and an entry without a certificate for each member that it saw and sees no more. The controller knows for each change what the rules could be about for that member before. So nobody hears that somebody has gone whom they
+never saw. All of the part comes, with 0 as the revision that it builds on, if the controller does not remember a revision that old, or if the member sees others since then for another reason than that those have changed: because of
+other rules, routes or groups of its own. Of the last three revisions before the present one everybody can still get their part for 30 seconds, and whoever has begun can finish, though the network goes on changing.
+
+The controller remembers for each member the last revision that changed its part, or the charter in anything but
 the old numbers and the date. If NET_HELLO has that revision or a later one, the answer is NET_STATUS 0, and the member goes on with what it has. It gets the head all the same, and with that its part anew, if an old number
 has come up since and somebody who sees it may not know a revision up to that of the number. This is due once an hour, for all numbers that the controller had before, by its steady clock: whenever that clock plus the first 8 bytes of the
 member's address is a multiple of 3,600 s, in nanoseconds. What members may not know the controller looks up every 10 seconds at most.
@@ -876,6 +884,10 @@ began to hide its members while the controller was out of its reach, can do noth
 **Asking for more.** A member that is told by the controller that nothing is new for it does not know what is new for others. So when another member asks it (NET_ASK) and it has nothing later, it sends the controller
 a NET_ASK of its own with the revision of its part, every 30 s at most, and again after each of its own NET_HELLO for ten minutes. To that the controller answers a member with the present head, if that one has an older one. The
 member fetches its part under it, and tells those that have asked. It does the same for itself when the network has a [limit](#a-limit-for-silence) and its date is older than a tenth of that.
+
+**How many.** A change goes to those who see the member that it is about, so what counts is how many others each member sees, added up over all of them. With more than 1024 members the controller refuses a change if that sum would be more than 1024
+for each member after it, and also more than it was before. So whatever has members see fewer others goes through, and also what leaves the sum as it is. `Hosted.publish` works that out, and a member does not check it. Strangers whom an [open network](#strangers-in-an-open-network) would let in with that change keep nobody from it: without them it goes through, and they wait.
+When a stranger was refused for this, no other one is let in before the next revision.
 
 **Whoever has the whole list** (field 10) gets all certificates, and what has changed in them as on any other network. It works with those that it sees, like all others, and has nothing to do with the rest. Only such a member
 can make a network out of what it has and [take it over](#handovers), and only it can tell the controller what another one with [the same key](#two-controllers-with-one-key) has signed. It counts as ready to
@@ -959,11 +971,11 @@ IPv4 is IPv4-mapped in routes and DNS, with 96 added to the prefix. A route with
 
 No two members may share a key, an address or a MAC. MACs are short enough to grind for a collision, so the
 controller checks a config before it signs it, and a change that would break the config is refused and undone. It
-keeps at most 2048 applicants. After that a newcomer replaces the one that has waited longest.
+keeps as many applicants as there can be members, and 1024 more. After that a newcomer replaces the one that has waited longest.
 
 The operator can decide before an applicant asks. `expect` writes down an address with a name, an IPv4 address and rights.
 Nothing is signed then, because a config lists keys, but the IPv4 address and the MAC are kept from everybody else. The first key
-that hashes to that address is a member at once. People who are expected count toward the 1024 members. `set_ignored` is the
+that hashes to that address is a member at once. People who are expected count toward the members that there can be. `set_ignored` is the
 opposite: that applicant is told ACCESS_DENIED, also by an open network, and no newcomer pushes it out of the list. Letting
 it in clears that. A route that leads away from an address of somebody who is expected is refused, IPv4 or IPv6, since the
 config could not be signed when they come. Older versions took such routes. Then the controller reports `Event.Unwelcome`.
@@ -1009,7 +1021,7 @@ nothing said sends all three empty.
   It is not in the signed config, so members do not see it.
 - A claim that changes causes no write and no revision. It only raises `changes`, so that whoever looks at the list gets it anew. It
   goes to the disk with the next change that is worth a write, like the time when a member was last seen.
-- It is kept only for who is on the list, which holds 2048, and it does not count as something the operator did: who only has a claim
+- It is kept only for who is on the list, which has an end, and it does not count as something the operator did: who only has a claim
   still makes room for a newcomer.
 - `core` keeps the text as it came. Control characters and marks that reorder text are replaced where it leaves the node, in
   `claimed` of `node/text.blood`.
@@ -1080,8 +1092,9 @@ connection, and among each the ones with the most traffic. In the report they st
 
 **What it costs.** One report a minute from each member to the controller, also an empty one: that says "I talk to nobody", which is something else
 than saying nothing. It has 80 bytes of UDP payload for one link, 208 for ten and 1024 for 64, so it always fits into one packet, also through a heart. It
-opens no session. After the setting is turned on, each member waits for a turn of its own, by its address, within 60 ms for each member of
-the network. So a network of five has reported within a second, and in one of 1024 about 17 reports come each second, 17 KB at most. Between two members
+opens no session. After the setting is turned on, each member waits for a turn of its own, by its address, within 60 ms for each member that it
+knows. So a network of five has reported within a second, and in one of 1024 about 17 reports come each second, 17 KB at most. Where members are hidden from each other
+nobody knows how many there are, and each waits by its own part. There the reports come as the controller hands out the config with the setting, one member after the other. Between two members
 nothing is sent for this, whether they talk or not.
 
 **Round trip and loss** come from what is on its way anyway:
@@ -1096,7 +1109,7 @@ nothing is sent for this, whether they talk or not.
 - Through a heart, the round trip is that of the last handshake, which goes there about every two minutes. Only the side that opened the session
   knows it. Loss is not known there: too few questions go that way.
 
-**The controller** keeps the last report of each member in memory, with at most 64 links. That is 1024 reports at most, and about 1 MB. It takes one only from a
+**The controller** keeps the last report of each member in memory, with at most 64 links. That is 1 KB for each member at most. It takes one only from a
 member, only while the network asks, and at most every 10 s. In it only other members count, each once. A report changes no revision, and nothing is saved or
 answered. One counts for 180 s. It goes when the member is put out or the network does not ask any more.
 
@@ -1162,7 +1175,7 @@ with strangers has a place and an address, but is not in a config yet: it hears 
 before that. Every other change signs a revision at once, and that has the ones who wait in it as well. What could keep a config
 from being signed is checked for each stranger when it comes, so none can spoil it for the others.
 
-**Places.** Strangers from one origin hold a part of the places, which are 1024 or as many as the subnet has addresses: a
+**Places.** Strangers from one origin hold a part of the places, which are as many as there can be members, or as many as the subnet has addresses: a
 quarter for an IPv4 address or an IPv6 /56, an eighth for a /64, and never fewer than 8. The next one hears NET_STATUS 1 and is
 not written down. The origin is where the handshake of the session came from, not what a later packet says, and it is saved.
 
@@ -1186,7 +1199,7 @@ for each network (`approval_in_rush`), and it is off otherwise, because honest n
 controller. Members do not see it, and it is not in the config.
 
 - **When.** Strangers who came within a day have as many places as are left, so they took half of what was free, and they are at least 8. The next one waits,
-  and from then on everybody who is new. What was free is what 1024 members and the addresses of the subnet leave. A stranger whom the operator
+  and from then on everybody who is new. What was free is what the limit of members and the addresses of the subnet leave. A stranger whom the operator
   has allowed, named or put out does not count. The day is counted like the time for *Leaving* below, so not while the controller is off.
   Those who came before the setting was turned on count too, so it helps in the middle of a flood.
 - **Why half.** An empty network with 1024 places holds after 512 strangers in one day, and a /24 after 127. No evening among friends does that. One
@@ -1198,7 +1211,7 @@ controller. Members do not see it, and it is not in the config.
 - **Why 8.** That is what one household can always have. So the last 8 free places can go before the network asks, and a /29 or /30
   never asks.
 - **While it holds** the network lets in nobody by itself, as a private one. Newcomers are on the list and hear NET_STATUS 1. The list holds
-  2048, and then a new one replaces the one that has waited longest, which asks again within a minute. Members, strangers who are in, and
+  1024 more than there can be members, and then a new one replaces the one that has waited longest, which asks again within a minute. Members, strangers who are in, and
   whom the operator expects notice nothing. The time for silent strangers goes on.
 - **The end** comes only when the operator says that it is over, makes the network private, or turns the setting off. To say again that the
   network is open ends nothing. Those who wait then go from the list, ask again within a minute, and get in like anyone new. In a private
@@ -1227,7 +1240,7 @@ A new revision is one more than the last, or the controller's clock in Unix mill
 revisions keep rising even when a controller loses its saved state or gets an old copy of it back. The controller
 saves a change to the disk before it tells anyone.
 
-Limits: 1024 members, 256 rules, 128 routes, 4 name servers, names of at most 63 bytes of UTF-8. Decoding is strict:
+Limits: 1024 members, or 16,384 if the network [hides them](#hidden-members), 256 rules, 128 routes, 4 name servers, names of at most 63 bytes of UTF-8. Decoding is strict:
 unknown flags, duplicate members, IPs or route targets, trailing bytes and out-of-range values are refused. For routes and
 DNS that also means:
 
@@ -1832,10 +1845,12 @@ from one to another: a controller has one for each network, and so has a member.
     pub fn NetConfig.sight_of(c, m: Member) -> Sight; NetConfig.sieve(c) -> Sieve; Sieve.sees(s, a: Sight, b: Sight) -> bool
     @derive(Copy, Eq) pub struct Reason { pub first: bool, pub rule: Option<u64> }       // by the rule at that place, about what the first one sends
     pub fn NetConfig.why_seen(c, a: Member, b: Member) -> Option<Reason>
-    pub const MAX_VOID: u64 = 1024                                          // old numbers
+    pub const MAX_HIDDEN: u64 = 16_384                                      // members, where they are hidden from each other
+    pub const MAX_VOID: u64 = 1024; MAX_GONE: u64 = 4096                    // old numbers in the charter, and those of forgotten machines
     pub fn NetConfig.is_void(c, x: [u8; 16]) -> bool; news_of(signed: [u8]) -> Option<Vec<u8>>       // the pieces that anybody may have
     pub fn Hosted.set_hides(mut h, on: bool, by, wall) fails { HostError }; Hosted.set_whole(mut h, who: Addr, on: bool, by, wall)
     pub fn Hosted.newest_for(h, a: Applicant) -> u64                        // the last revision with something for it
+    pub fn Hosted.could_follow(h, a: Applicant) -> bool                     // it says that it has the whole list, so it could take over
     pub fn Hosted.seen_by(h, who: Addr) -> Vec<Seen>; Hosted.seen_counts(h) -> Map<Addr, u64>
     pub fn Hosted.recall_numbers(mut h, c: NetConfig)                       // after a restart, with what was signed
     pub fn Node.part_blob(n, id: NetId) -> Option<(Vec<u8>, Public)>        // to save beside `config_blob`. `restore` gets it first

@@ -130,20 +130,60 @@ BLOOD_LINUX=DIR lab/docker.sh size
 
 | members | the whole config, KB | the controller sends, MB | all have it after, s | its processor, ms | memory of a member, MB | of the controller, MB |
 |---|---|---|---|---|---|---|
-| 10 | 19.6 | 0.20 | 0.05 | 31 | 8.2 | 8.5 |
-| 100 | 38.9 | 2.0 | 0.12 | 46 | 8.4 | 9.4 |
-| 1000 | 231.5 | **32** | 1.55 | 451 | 12.7 | 21.3 |
+| 10 | 18.9 | 0.20 | 0.05 | 31 | 8.3 | 8.5 |
+| 100 | 32.4 | 2.0 | 0.12 | 53 | 8.8 | 9.6 |
+| 1000 | 167.4 | **30** | 1.47 | 292 | 12.1 | 21.6 |
 
-This is the server on 27 December 2026, at commit `8c96057`.
+This is the server on 28 December 2026.
 
 So a change costs each member about 20 KB, whether there are ten of them or a hundred. Nearly all of that is one signature of 17 KB, the one that a quantum computer is not known
-to forge. For the controller, ten times the members are ten times as much. With 1000 it is 32 KB for each, and we have not looked into that yet.
+to forge. For the controller, ten times the members are ten times as much. With 1000 it is 30 KB for each. That is not the controller's doing, since in a network that hides its members it stays at [21 KB](#thousands-of-members): here
+each member reads a list of 1000 again, and there are 250 of them in one program. So they come late to the answers and ask again.
 
 - One member is a real node. The others are the real engine with a socket and a session each, but many of them in one program.
 - The controller is the heart as well, as in our container, and nothing limits the links. **On a real line the time is what the line
-  needs:** 32 MB take 3 s at 100 Mbit/s, and half a minute at 10.
+  needs:** 30 MB take 2.4 s at 100 Mbit/s, and 24 s at 10.
 - An open network lets newcomers in at most once every 3 seconds, so a crowd does not cause a change for each.
 - What idle machines cost a heart is in [ARTERIES.md](ARTERIES.md#a-heart-for-many).
+
+### Thousands of members
+
+A network that [hides its members](CERTIFICATES.md#networks-that-hide-their-members) can have 16,384 of them. Here all but two or three are laptops that may reach the servers and not each other. So a laptop gets the
+certificates of one or two servers, and a server gets those of all laptops.
+
+```sh
+BLOOD_LINUX=DIR lab/docker.sh large
+```
+
+What the controller sends, when all whom it concerns have it, and how long its processor works for it:
+
+| | 1000 members | 10,000 members |
+|---|---|---|
+| All of them come for the first time | 26 MB, 15 s, 1.4 s | 275 MB, 144 s, 29 s |
+| A laptop gets another name | 0.04 MB, 0.08 s, 0.04 s | 0.07 MB, 0.32 s, 0.18 s |
+| A laptop is put out | 0.02 MB, 0.18 s, 0.05 s | 0.04 MB, 0.39 s, 0.19 s |
+| A server comes, which all laptops see | 21 MB, 0.74 s, 0.26 s | 283 MB, 7.0 s, 3.3 s |
+| New rules, so everybody gets a new part | 21 MB, 0.69 s, 0.25 s | 316 MB, 6.7 s, 4.1 s |
+| The controller is killed and starts again, until all are back | 5 MB, 21 s, 1.1 s | 64 MB, 98 s, 20 s |
+
+| memory, MB | 1000 members | 10,000 members |
+|---|---|---|
+| of the controller, which is their heart too | 26 | 167 |
+| of a server | 12 | 62 |
+
+This is the server again, on 28 December 2026.
+
+So a change goes to those who see the one that it is about. When a laptop gets another name or is put out, that is the servers, and other laptops only make the signature take longer. With one list for everybody 1000 members
+cost 30 MB for each such change. What concerns all laptops costs 21 KB for each of them, as above. When ten thousand ask at once some ask again before the controller gets to them, and then it is about 30 KB. On a
+real line 316 MB take 25 s at 100 Mbit/s.
+
+- **When all of them come,** or come back, they wait for a limit and not for the work. They are at four addresses here, and a heart that is busy answers 20 [handshakes](SPEC.md#3-paths) a second from each address.
+- About a second after a change for all, the controller has heard from all of them that they have it. So the list of those who may not know that a machine was put out is right again by then.
+- **At the limit,** with 16,384 members, new rules take 15 s and putting somebody out 0.7 s, and the controller needs 294 MB of memory.
+- The laptops here are the real engine, many of them in one program, and need 330 KB each. So 10,000 of them take 4 GB of memory, and 16,384 take 6.
+- For the controller alone there is `blood bench core/network/large_bench.blood`. With 10,000 members a change takes it 47 ms on the Mac laptop, most of that for hashes and signatures. To tell a member that nothing is new for it takes 2 µs, and a stranger who asks costs
+  0.2 ms at most.
+- What idle machines cost is in [ARTERIES.md](ARTERIES.md#a-heart-for-many). Members ask their controller once a minute besides.
 
 ## Where the time goes
 

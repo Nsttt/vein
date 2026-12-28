@@ -54,9 +54,10 @@ export const PAGES = [
     ] }] },
   { id: "certificates", group: "Inside", title: "Certificates", about: "Why the settings of a network come in pieces, and how to add one.", parts: [{ from: "docs/CERTIFICATES.md", edit: [
     ["\n[The decision](adr/0007-each-member-gets-its-part-of-the-list.md) says why, and what else we thought of. [SPEC.md]", "\n[SPEC.md]"],
+    [" [SPEED.md](SPEED.md#thousands-of-members) has what 10,000 cost with the real program.", ""],
   ] }] },
   { id: "testing", group: "Inside", title: "How it is tested", about: "The simulator, the labs, and breaking the code on purpose.",
-    parts: [{ from: "docs/TESTING.md", edit: [[" [THREATS.md](THREATS.md#everything-that-reads-bytes-from-others) has the list.", ""], [" [SPEED.md](SPEED.md) has how fast Vein is, and where the time goes.", ""], ["\n\nAll of these tests are by the authors of Vein, and none of them is an audit. [THREATS.md](THREATS.md) says what Vein is meant to withstand, and\n[SECURITY.md](../SECURITY.md) where to report a hole.", ""]] }, { from: "docs/MUTATIONS.md", heading: "Can the tests fail?", until: "Every mutant", lift: -1, edit: [["took the network over: [THREATS.md](THREATS.md#whoever-runs-a-controller).", "took the network over."]] }] },
+    parts: [{ from: "docs/TESTING.md", edit: [["[what a change costs there](SPEED.md#thousands-of-members)", "what a change costs there"], [" [THREATS.md](THREATS.md#everything-that-reads-bytes-from-others) has the list.", ""], [" [SPEED.md](SPEED.md) has how fast Vein is, and where the time goes.", ""], ["\n\nAll of these tests are by the authors of Vein, and none of them is an audit. [THREATS.md](THREATS.md) says what Vein is meant to withstand, and\n[SECURITY.md](../SECURITY.md) where to report a hole.", ""]] }, { from: "docs/MUTATIONS.md", heading: "Can the tests fail?", until: "Every mutant", lift: -1, edit: [["took the network over: [THREATS.md](THREATS.md#whoever-runs-a-controller).", "took the network over."]] }] },
   { id: "try", group: "Inside", title: "Three machines in one", about: "Run a heart and two machines inside one Linux machine.", parts: [{ from: "docs/TRY.md" }] },
 ];
 

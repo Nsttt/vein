@@ -130,6 +130,8 @@ network that is closed from the start does this by itself. For any other, `vein 
 
 Everybody on the network can still read its rules, with the names of the groups and every IP address in them. So name groups in rules, and not single machines.
 
+Such a network can also be larger: it can have 16,384 members and not 1024, as long as each of them sees 1024 others on average.
+
 The rules decide, so there is nothing else to set. `vein net sees NETWORK laptop` says whom the laptop sees, and by which rule. Look there when you have changed the rules: one that names nobody, such as `accept icmp`, lets
 everybody reach everybody, and then everybody sees everybody.
 
