@@ -21,6 +21,8 @@ pub struct Transfer {
 pub struct Change {
     priv revision: u64
     priv addr: Option<Addr>
+    /// On a network that hides its members: what the rules could be about for `addr` until then, or nothing if it was not on it.
+    priv was: Option<Sight> = .None
 }
 
 pub struct Ledger {
@@ -48,8 +50,11 @@ struct Wish {
 
 /// Transfers a controller keeps for each network.
 priv const MAX_TRANSFERS: u64 = 16
-/// Parts of members that it keeps for each network. When the rules change all want theirs at once, and one that had to go is made again.
+/// Parts of members that it keeps for each network, and how long they may be together. When the rules change all want theirs at once, and one that had to go is made again.
 priv const MAX_PARTS: u64 = 64
+/// How many of these can be of one member.
+priv const MAX_PARTS_EACH: u64 = 4
+priv const MAX_PARTS_LEN: u64 = 32 << 20
 /// Whoever has not asked for this long is not halfway through a transfer any more.
 priv const TRANSFER_IDLE: u64 = 60 * SECOND
 /// Changes remembered per network. Whoever was away for more than these fetches everything.
@@ -94,31 +99,68 @@ fn Ledger.put_part(mut g: Ledger, id: NetId, signed: [u8], revision: u64, w: Wis
     true
 }
 
-priv fn Ledger.part_at(g: Ledger, who: Addr, to: u64) -> Option<u64> { g.parts.find_index({ t => t.owner == who && t.to == to }) }
-
-/// Whether the part of `who` in revision `to` is here.
-fn Ledger.has_part(g: Ledger, who: Addr, to: u64) -> bool { g.part_at(who, to) is .Some(_) }
-
-/// Keeps the part of `who` in revision `to` for as long as it asks for it.
-fn Ledger.keep_part(mut g: Ledger, who: Addr, to: u64, move bytes: Vec<u8>, now: u64) {
-    g.parts.retain({ t => t.asked + TRANSFER_IDLE > now })
-    while g.parts.len() >= MAX_PARTS {
-        let oldest: u64 = 0
-        for i in 1..g.parts.len() { if g.parts[i].asked < g.parts[oldest].asked { oldest = i } }
-        let _ = try g.parts.swap_remove(oldest)
-    }
-    g.parts.push(Transfer { from: 0, last: 0, to, bytes, owner: who, asked: now })
+/// Where the part is that `w` asks for: what is new in it since `w.from` if `is_news`, and otherwise all of it, whatever that member has.
+priv fn Ledger.part_at(g: Ledger, w: Wish, is_news: bool) -> Option<u64> {
+    let from = if is_news { w.from } else { 0 }
+    g.parts.find_index({ t => t.owner == w.who && t.to == w.to && t.from == from })
 }
 
-/// Appends chunk `chunk` of that part. It builds on nothing that the member has.
-fn Ledger.put_own(mut g: Ledger, id: NetId, who: Addr, to: u64, chunk: u16, now: u64, mut out: std.bytes.Bytes) -> bool {
-    let .Some(t) = g.part_at(who, to) else { return false }
+/// Whether that is here.
+fn Ledger.has_part(g: Ledger, w: Wish, is_news: bool) -> bool { g.part_at(w, is_news) is .Some(_) }
+
+/// Keeps it for as long as it is asked for.
+fn Ledger.keep_part(mut g: Ledger, w: Wish, is_news: bool, move bytes: Vec<u8>, now: u64) {
+    g.parts.retain({ t => t.asked + TRANSFER_IDLE > now })
+    let held = bytes.len()
+    for t in g.parts { held += t.bytes.len() }
+    let own = g.parts.filter({ t => t.owner == w.who }).len()
+    while own >= MAX_PARTS_EACH || g.parts.len() >= MAX_PARTS || held > MAX_PARTS_LEN {
+        // What the same member has asked for before goes first. So one that asks for many does not push out what others are halfway through.
+        let oldest: Option<u64> = .None
+        for i in 0..g.parts.len() {
+            if own > 0 && g.parts[i].owner != w.who { continue }
+            if oldest is .None || (oldest is .Some(o) && g.parts[i].asked < g.parts[o].asked) { oldest = .Some(i) }
+        }
+        let .Some(o) = oldest else { break }
+        own = own.saturating_sub(1)
+        held -= g.parts[o].bytes.len()
+        let _ = try g.parts.swap_remove(o)
+    }
+    let from = if is_news { w.from } else { 0 }
+    g.parts.push(Transfer { from, last: from, to: w.to, bytes, owner: w.who, asked: now })
+}
+
+/// Appends the chunk of it that `w` asks for.
+fn Ledger.put_own(mut g: Ledger, id: NetId, w: Wish, is_news: bool, now: u64, mut out: std.bytes.Bytes) -> bool {
+    let .Some(t) = g.part_at(w, is_news) else { return false }
     g.parts[t].asked = now
     let size = g.parts[t].bytes.len()
+    // As in [[Ledger.put_part]].
+    let chunk = if w.from != 0 && g.parts[t].from == 0 && chunk_span(w.chunk).1 >= size { w.chunk & QUARTERS } else { w.chunk }
     let (unit, start) = chunk_span(chunk)
     if start >= size { return false }
-    put_net_part(mut out, id, 0, to, size.to_u32(), chunk, g.parts[t].bytes.view_of()[start..std.num.min(start + unit, size)])
+    put_net_part(mut out, id, g.parts[t].from, w.to, size.to_u32(), chunk, g.parts[t].bytes.view_of()[start..std.num.min(start + unit, size)])
     true
+}
+
+/// Writes down what the rules could be about before revision `revision` for those whom it changed, going by `before`.
+fn Ledger.note_sights(mut g: Ledger, revision: u64, before: Shares) {
+    for x in mut g.changed { if x.revision == revision && x.addr is .Some(a) { x.was = before.kind_of(a) } }
+}
+
+/// What has changed between revision `from`, which it [[Ledger.knows]], and revision `to`: whether the charter has, and the members by address, each as it was in `from`.
+fn Ledger.touched_since(g: Ledger, from: u64, to: u64) -> (bool, Vec<Touched>) {
+    let charter = false
+    let list: Vec<(Addr, u64)> = []
+    for i in 0..g.changed.len() {
+        if g.changed[i].revision <= from || g.changed[i].revision > to { continue }
+        if g.changed[i].addr is .Some(a) { list.push((a, i)) } else { charter = true }
+    }
+    // Of several changes to one the first says how it was.
+    list.sort()
+    let out: Vec<Touched> = []
+    for x in list { if out.is_empty() || out[out.len() - 1].addr != x.0 { out.push(Touched { addr: x.0, was: g.changed[x.1].was }) } }
+    (charter, out)
 }
 
 /// Forgets what was cut of revision `to`.

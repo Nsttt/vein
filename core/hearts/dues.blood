@@ -7,10 +7,13 @@ namespace vein.hearts
 /// Probes to places that a peer merely named: 160 at once, then 5 a second. The peer could name anyone.
 priv const GUESS_COST: u64 = 200 * vein.MILLI
 priv const GUESS_BURST: u64 = 160 * GUESS_COST
-/// Answers much longer than their question: 300 at once, enough for the largest config, then 30 a second. The question may carry someone
+/// Answers much longer than their question: 300 at once, enough for the largest config where all see all, then 30 a second. The question may carry someone
 /// else's address.
 priv const ANSWER_COST: u64 = vein.SECOND / 30
 priv const ANSWER_BURST: u64 = 300 * ANSWER_COST
+/// Questions about a network from somebody who is no member of it: 20 at once, then two a second. For each the controller looks at everybody on its list.
+priv const KNOCK_COST: u64 = vein.SECOND / 2
+priv const KNOCK_BURST: u64 = 20 * KNOCK_COST
 /// Packets as long as those of the second key exchange that may use all of an allowance: 16 at once, then four a second. See tolls.blood.
 priv const EXCHANGE_COST: u64 = vein.SECOND / 4
 priv const EXCHANGE_BURST: u64 = 16 * EXCHANGE_COST
@@ -18,6 +21,9 @@ priv const EXCHANGE_BURST: u64 = 16 * EXCHANGE_COST
 struct Dues {
     priv guesses: u64 = 0
     priv answers: u64 = 0
+    /// The same for the pieces of a list of members, of which some need many.
+    priv pieces: u64 = 0
+    priv knocks: u64 = 0
     /// The same for what we pass on for it as a heart, and for the key exchanges among that. See tolls.blood.
     priv toll: u64 = 0
     priv exchanges: u64 = 0
@@ -34,6 +40,12 @@ fn Dues.may_guess(mut d: Dues, now: u64) -> bool { vein.spend(mut d.guesses, GUE
 
 /// Whether it gets one more long answer.
 fn Dues.may_answer(mut d: Dues, now: u64) -> bool { vein.spend(mut d.answers, ANSWER_COST, ANSWER_BURST, now) }
+
+/// Whether it gets one more piece, or a `parts`th of one, of what has `all` of them. Some get lost on the way, so it may have twice as many at once.
+fn Dues.may_fetch(mut d: Dues, all: u64, parts: u64, now: u64) -> bool { vein.spend(mut d.pieces, ANSWER_COST / parts, std.num.max(ANSWER_BURST, 2 * all * ANSWER_COST), now) }
+
+/// Whether we listen once more to one that is no member and asks about a network.
+fn Dues.may_knock(mut d: Dues, now: u64) -> bool { vein.spend(mut d.knocks, KNOCK_COST, KNOCK_BURST, now) }
 
 /// Whether one more key exchange of it may use the room for short packets.
 fn Dues.may_exchange(mut d: Dues, now: u64) -> bool { vein.spend(mut d.exchanges, EXCHANGE_COST, EXCHANGE_BURST, now) }

@@ -12,7 +12,8 @@ namespace vein
 pub const MAX_LINKS: u64 = 64
 /// Bytes of each: address, how it is reached, round trip, questions and how many of them were lost.
 priv const LINK_LEN: u64 = 15
-/// In a report the controller has from each member this much of the minute for itself: with 1024 members about 17 come each second.
+/// In a report the controller has from each member this much of the minute for itself: with 1024 members about 17 come each second. Where members are hidden one does not
+/// know how many there are, and goes by its part. Then they come as the controller hands out the config that asks for them.
 priv const LINK_TURN: u64 = 60 * MILLI
 /// The controller takes one from each member in this time.
 priv const LINKS_REST: u64 = 10 * SECOND
@@ -246,7 +247,7 @@ fn Hosted.hear_links(mut h: Hosted, who: Public, total: u64, move links: Vec<Lin
         if l.peer == me || good.any({ g => g.peer == l.peer }) { continue }
         if h.find(l.peer) is .Some(p) && h.applicants[p].authorized { good.push(l) }
     }
-    let told = Told { who: me, at: now, total: good.len() + std.num.min(rest, MAX_MEMBERS), links: move good }
+    let told = Told { who: me, at: now, total: good.len() + std.num.min(rest, MAX_HIDDEN), links: move good }
     if had is .Some(t) { h.told[t] = move told } else { h.told.push(move told) }
 }
 

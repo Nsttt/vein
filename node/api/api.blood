@@ -662,7 +662,7 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], access: Acces
     if !get && !post {
         change_hosted(h, .Dismiss { who }, mut d, mut n, now, mut out)?
         // It has been told by now, so it can go from the list. HostedChanged saves that.
-        if n.hosted[h].applicants.find_index({ a => a.addr == who }) is .Some(a) { let _ = n.hosted[h].applicants.try_remove(a) }
+        if n.hosted[h].applicants.find_index({ a => a.addr == who }) is .Some(a) { let _ = n.hosted[h].take_off(a) }
         // Others ask by themselves when they hear that they are out.
         if who == n.address() { n.ask_again(id) }
         if !out.events.contains(vein.Event.HostedChanged(id)) { out.events.push(vein.Event.HostedChanged(id)) }
@@ -676,7 +676,8 @@ priv fn host_refusal(e: vein.HostError) -> Refusal {
         .NoNetwork => (404, "no such network")
         .NoMember => (404, "no such member: it has to ask to join first")
         .IsMember => (409, "that machine is a member with a name and an address of its own: put it out first, or take one that is not on the network")
-        .Full => (409, "the network is full")
+        .Full => (409, "a network has at most ${vein.MAX_MEMBERS} members, or ${vein.MAX_HIDDEN} if it hides them from each other")
+        .Crowded => (409, "with this a machine would see more than ${vein.MAX_MEMBERS} others on average, which is too much for a network with more than ${vein.MAX_MEMBERS} members. Rules that name a group on both sides show fewer: vein net sees tells whom a machine sees and why")
         .NoAddress => (409, "no IPv4 address of the subnet is free: members and routes inside it have them all")
         .BadAddress => (400, "that address is outside the subnet, reserved or taken")
         .Over => (409, "the end date of this machine has come already: give it a later one, or none, and let it in with that")

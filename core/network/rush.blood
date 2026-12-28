@@ -21,7 +21,7 @@ priv fn is_rush(h: Hosted) -> bool {
     }
     if came < RUSH_LEAST { return false }
     let addresses = (host_bits(h.v4_prefix).to_u64() - 1).saturating_sub(held)
-    came >= std.num.min(MAX_MEMBERS.saturating_sub(seats_taken(h)), addresses)
+    came >= std.num.min(h.most_members().saturating_sub(seats_taken(h)), addresses)
 }
 
 /// Whether whoever is new has to wait for the operator now, although the network is open.
@@ -41,7 +41,7 @@ pub fn Hosted.set_approval_in_rush(mut h: Hosted, on: bool) {
 pub fn Hosted.end_hold(mut h: Hosted) {
     if !h.is_holding() { return }
     forget_rush(mut h)
-    h.applicants.retain({ a => !untouched(a) })
+    h.drop_untouched()
 }
 
 /// Begins to count anew.

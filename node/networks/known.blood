@@ -50,7 +50,7 @@ priv fn behind_text(h: vein.Hosted, list: Vec<vein.Lacks>, off: bool, loss: str)
     for l in list {
         if l.network.is_empty() == off { continue }
         count += 1
-        for a in h.applicants { if a.addr == l.who && names.len() < NAMED { names.push(if a.name.is_empty() { l.who.text() } else { claimed(a.name) }) } }
+        if names.len() < NAMED && h.applicants.find_index({ a => a.addr == l.who }) is .Some(i) { names.push(if h.applicants[i].name.is_empty() { l.who.text() } else { claimed(h.applicants[i].name) }) }
         for k in if off { l.network } else { l.members } { if !what.contains(k) { what.push(k) } }
     }
     if count == 0 { return "" }

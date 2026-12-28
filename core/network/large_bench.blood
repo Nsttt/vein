@@ -1,0 +1,105 @@
+/// What a network of ten thousand members costs its controller, and what a server on it has to read. Laptops may talk to servers only, and one in a hundred is a server.
+namespace vein
+
+priv const LARGE: u64 = 10_000
+priv const LARGE_WALL: u64 = 1_790_000_000 * SECOND
+
+priv fn large_key(n: u64) -> Public {
+    let key = Public { x: [0; 32], ed: [0; 32], lasting: [0; 32] }
+    std.bytes.store_u64_le_slice(mut key.x, 0, n)
+    std.bytes.store_u64_le_slice(mut key.ed, 0, n)
+    key
+}
+
+priv fn large_controller() -> Identity {
+    let secret: [u8; 96] = [7; 96]
+    Identity.from_secret(mut secret)
+}
+
+/// The network. Number 1 is a server, and number 2 a laptop. All of them have what there is.
+priv fn large_network(by: Identity) -> Hosted {
+    let h = Hosted {
+        id: NetId { controller: by.public.addr(), number: 1 }, name: "large", open: false, mtu: DEFAULT_MTU, v4_net: 0x0a4d_0000, v4_prefix: 16, rules: [], applicants: [], revision: 0, signed: [], hides: true,
+        groups: [NamedGroup { number: 1, name: "laptops" }, NamedGroup { number: 2, name: "servers" }],
+    }
+    h.rules = vein.l2.parse_rules("accept tcp from @laptops to @servers dport 443\naccept icmp from @laptops to @servers\ndrop", h.groups) ?? []
+    for i in 0..LARGE {
+        let key = large_key(i + 1)
+        h.applicants.push(Applicant { key, addr: key.addr(), name: "machine-$i", v4: 0x0a4d_0001 + i.to_u32(), bridge: false, authorized: true, asked_at: 0, groups: [if i % 100 == 0 { 2 } else { 1 }] })
+    }
+    let _ = try h.publish(by, LARGE_WALL)
+    for a in mut h.applicants { a.has = .Some(h.revision); a.part_only = true }
+    h
+}
+
+/// A laptop gets another name: one new revision, signed, with the parts of all members.
+pub fn bench_change(mut b: std.perf.Bencher) -> u64 {
+    let by = large_controller()
+    let h = large_network(by)
+    let n: u64 = 0
+    while b.step() { n += 1; let _ = try h.set_member(large_key(2).addr(), false, "m$n", by, LARGE_WALL) }
+    n
+}
+
+/// A laptop asks what is new. That is nothing for it, while a server may not know yet that another laptop is out.
+pub fn bench_question(mut b: std.perf.Bencher) -> u64 {
+    let by = large_controller()
+    let h = large_network(by)
+    let who = large_key(LARGE - 1)
+    let have = h.revision
+    let _ = try h.deauthorize(large_key(3).addr(), by, LARGE_WALL)
+    let part: [u8; 4] = [0, 18, 0, 0]
+    let n: u64 = 0
+    while b.step() {
+        h.note_list(who, have, part)
+        h.note_has(who, have, 0)
+        h.note_seen(who, .None, LARGE_WALL)
+        if h.has_news_for(who, have, by, SECOND) { n += 1 }
+        if h.is_member(who) { n += 1 }
+    }
+    n
+}
+
+/// Cuts the part of a server, which sees nearly everybody, and what is new in it after one change.
+priv fn bench_cut(mut b: std.perf.Bencher, news: bool) -> u64 {
+    let by = large_controller()
+    let h = large_network(by)
+    let from = if news { h.revision } else { 0 }
+    let _ = try h.set_member(large_key(2).addr(), false, "other", by, LARGE_WALL)
+    let m = std.bytes.Bytes.new()
+    let n: u64 = 0
+    while b.step() {
+        h.past.drop_to(h.revision)
+        m.clear()
+        if h.put_share(Wish { who: large_key(1).addr(), from, to: h.revision, chunk: 0 }, by, SECOND, mut m) { n += m.len() }
+    }
+    n
+}
+pub fn bench_part(mut b: std.perf.Bencher) -> u64 { bench_cut(mut b, false) }
+pub fn bench_news(mut b: std.perf.Bencher) -> u64 { bench_cut(mut b, true) }
+
+/// A server reads its part and checks all of it.
+pub fn bench_opened(mut b: std.perf.Bencher) -> u64 {
+    let by = large_controller()
+    let h = large_network(by)
+    let all = h.signed[..HEAD_LEN].to_vec()
+    for x in h.shares[0].part(h.signed, large_key(1).addr()) ?? [] { all.push(x) }
+    let n: u64 = 0
+    while b.step() { if (try open_config_of(all, .Some(h.id), by.public)) is .Ok(c) { n += c.members.len() } }
+    n
+}
+
+/// A stranger asks an open network, and gets a place.
+pub fn bench_stranger(mut b: std.perf.Bencher) -> u64 {
+    let by = large_controller()
+    let h = large_network(by)
+    h.open = true
+    let who = large_key(LARGE + 1)
+    let from = origin_at(Endpoint.v4(100, 64, 0, 1, 1))
+    let n: u64 = 0
+    while b.step() {
+        if h.ask(who, .Some(from), by, LARGE_WALL) == .Pending { n += 1 }
+        let _ = h.send_back(false)
+    }
+    n
+}

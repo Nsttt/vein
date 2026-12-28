@@ -334,7 +334,7 @@ priv fn fetch_offer(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     let peer = n.networks[k].gossip.offers[b].peer
     let head = n.networks[k].gossip.offers[b].head
     let signed = n.networks[k].gossip.offers[b].signed.clone()
-    start_fetch(mut n, k, head, signed, builds_on(n.networks[k]), peer, now, mut out)
+    start_fetch(mut n, k, head, signed, builds_on(n.networks[k], peer), peer, now, mut out)
 }
 
 /// Whether the member that we fetch network `k` from has had its time.
@@ -365,11 +365,12 @@ priv fn give_part(mut n: Node, i: u32, route: Route, net: NetId, from: u64, to: 
     n.message.clear()
     let has = false
     if !hides(n.networks[k]) { has = n.networks[k].gossip.past.put_part(net, signed, revision, Wish { who, from, to, chunk }, now.mono, mut n.message) } else if to == revision {
-        let whose = if who == n.networks[k].controller { who } else { Addr { b: [0; 10] } }
-        if !n.networks[k].gossip.past.has_part(whose, to) {
-            n.networks[k].gossip.past.keep_part(whose, to, if whose == who { signed[HEAD_LEN..].to_vec() } else { news_of(signed) ?? [] }, now.mono)
+        // The same for all others, and all of it: what they have is not for us to know.
+        let w = Wish { who: if who == n.networks[k].controller { who } else { nobody() }, from: 0, to, chunk }
+        if !n.networks[k].gossip.past.has_part(w, false) {
+            n.networks[k].gossip.past.keep_part(w, false, if w.who == who { signed[HEAD_LEN..].to_vec() } else { news_of(signed) ?? [] }, now.mono)
         }
-        has = n.networks[k].gossip.past.put_own(net, whose, to, chunk, now.mono, mut n.message)
+        has = n.networks[k].gossip.past.put_own(net, w, false, now.mono, mut n.message)
     }
     n.networks[k].signed = move signed
     if has { send_message(mut n, i, .Some(route), now, mut out) } else if from < revision { send_news(mut n, k, i, .Some(route), now, mut out) }

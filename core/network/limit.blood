@@ -95,7 +95,7 @@ priv fn seek_date(mut n: Node, k: u64, head: Head, signed: [u8], giver: u32, now
         if f.head.revision > head.revision && giver != NONE { return }
     }
     if giver == NONE { n.networks[k].asked = now.mono }
-    start_fetch(mut n, k, head, signed, builds_on(n.networks[k]), giver, now, mut out)
+    start_fetch(mut n, k, head, signed, builds_on(n.networks[k], giver), giver, now, mut out)
 }
 
 /// The config in force has come with a later date, and both signatures are good. It takes the place of ours, and whoever asked us hears of it.

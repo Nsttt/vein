@@ -53,6 +53,11 @@ pub struct Applicant {
     pub whole: bool = false
     pub part_only: bool = false
     pub part_at: u64 = 0
+    /// The last revision since which it sees others than before, and not only because those have changed. This is not saved: after a restart nobody can be told what
+    /// is new since an earlier one.
+    pub anew_at: u64 = 0
+    /// Its MAC address on this network, once somebody new has been compared with it.
+    pub mac: Option<Mac> = .None
 }
 
 /// Someone the operator let in before they asked. A config lists keys, and so far we know an address only.
@@ -90,6 +95,8 @@ pub struct Hosted {
     /// Hours without news after which members stop, or 0 for never. See limit.blood.
     pub limit: u32 = 0
     pub applicants: Vec<Applicant>
+    /// Where each of them is in there, by address, as it was when the last revision was signed.
+    priv seats: Vec<(Addr, u64)> = []
     /// Nobody is here and among the applicants at once.
     pub expected: Vec<Expected> = []
     /// The operator's own note. It is not in the signed config.
@@ -109,6 +116,8 @@ pub struct Hosted {
     priv past: Ledger = Ledger {}
     /// When strangers last changed the config, and what `awake` was when it was last saved for them.
     priv turned: u64 = 0
+    /// The revision to which no stranger could be added, since members would see too many others.
+    priv crowded_at: u64 = 0
     pub kept: u64 = 0
     /// How many strangers found the share of their place full since this node started, and when that last happened, in Unix
     /// milliseconds, or 0. See joins.blood.
@@ -151,7 +160,9 @@ pub struct Hosted {
     pub oldest: u64 = 0
     priv shares: Vec<Shares> = []
     priv wants: Wants = Wants {}
+    priv earlier: Vec<Earlier> = []
     pub essence: [u8; 32] = [0; 32]
+    priv view: [u8; 32] = [0; 32]
 }
 
 @derive(Copy, Eq, Show)
@@ -162,6 +173,8 @@ pub enum HostError {
     IsMember
     /// As many members as a config can hold.
     Full
+    /// In a large network members would see too many others. See [[is_crowded]].
+    Crowded
     /// Members, and routes inside the subnet, have every address.
     NoAddress
     /// Outside the subnet, reserved, or already held by someone else.
@@ -201,6 +214,8 @@ pub enum HostError {
 /// Applicants kept per network, authorized or not. A stranger can ask for any id we host, so the
 /// list needs a ceiling. Past it, a newcomer takes the place of whoever has waited longest.
 pub const MAX_APPLICANTS: u64 = 2048
+/// The same where there can be more members.
+pub const MAX_HIDDEN_APPLICANTS: u64 = MAX_HIDDEN + MAX_APPLICANTS - MAX_MEMBERS
 pub const CHUNK: u64 = 1024
 /// A quarter of that. A heart that strangers have filled drops what is long and passes this on, so it gets there when a whole chunk does not.
 pub const QUARTER: u64 = CHUNK / 4
@@ -232,14 +247,40 @@ pub fn Hosted.new(id: NetId, name: str, v4_net: u32, v4_prefix: u8, open: bool) 
     }
 }
 
-priv fn seat_of(h: Hosted, who: Public) -> Option<u64> {
-    for i in 0..h.applicants.len() { if h.applicants[i].key == who { return .Some(i) } }
-    .None
+priv fn seat_of(h: Hosted, who: Public) -> Option<u64> { if h.find(who.addr()) is .Some(i) && h.applicants[i].key == who { .Some(i) } else { .None } }
+
+/// Where applicant `who` is, if it was there when somebody last [[Hosted.sort_seats]], and is at the same place still. This does not look at all of them.
+priv fn noted_seat(h: Hosted, who: Addr) -> Option<u64> {
+    let from: u64 = 0
+    let to = h.seats.len()
+    while from < to {
+        let mid = (from + to) / 2
+        if h.seats[mid].0 < who { from = mid + 1 } else { to = mid }
+    }
+    if from < h.seats.len() && h.seats[from].0 == who && h.seats[from].1 < h.applicants.len() && h.applicants[h.seats[from].1].addr == who { .Some(h.seats[from].1) } else { .None }
 }
 
 fn Hosted.find(h: Hosted, who: Addr) -> Option<u64> {
+    if noted_seat(h, who) is .Some(i) { return .Some(i) }
     for i in 0..h.applicants.len() { if h.applicants[i].addr == who { return .Some(i) } }
     .None
+}
+
+/// Whether `who` is a member as far as that is known without a look at all applicants. One who has come since the last revision is not, and is asked to wait like a stranger.
+fn Hosted.is_noted(h: Hosted, who: Public) -> bool { noted_seat(h, who.addr()) is .Some(i) && h.applicants[i].key == who && h.applicants[i].authorized && !h.applicants[i].unsigned }
+
+/// Takes applicant `i` off the list. All who stood behind it move up.
+pub fn Hosted.take_off(mut h: Hosted, i: u64) -> Option<Applicant> {
+    let .Some(gone) = h.applicants.try_remove(i) else { return .None }
+    h.seats.retain({ s => s.1 != i })
+    for s in mut h.seats { if s.1 > i { s.1 -= 1 } }
+    .Some(move gone)
+}
+
+/// Notes where everybody is, for [[Hosted.find]].
+fn Hosted.sort_seats(mut h: Hosted) {
+    h.seats = [(h.applicants[i].addr, i) for i in 0..h.applicants.len()]
+    h.seats.sort()
 }
 
 priv fn v4_taken(h: Hosted, ip: u32) -> bool {
@@ -274,6 +315,10 @@ pub fn Hosted.shared_labels(h: Hosted) -> Vec<str> {
     }
     shared
 }
+
+/// How many members the network can have, and how many applicants.
+pub fn Hosted.most_members(h: Hosted) -> u64 { if h.hides { MAX_HIDDEN } else { MAX_MEMBERS } }
+priv fn most_applicants(h: Hosted) -> u64 { if h.hides { MAX_HIDDEN_APPLICANTS } else { MAX_APPLICANTS } }
 
 /// How many are in, or let in and still to come.
 priv fn seats_taken(h: Hosted) -> u64 {
@@ -344,9 +389,23 @@ fn Hosted.draft(h: Hosted, revision: u64, wall: u64) -> NetConfig {
     }
 }
 
+/// Whether `e` is no more about one change than about another. Then it is not to be taken for a mistake in the one that was made.
+priv fn speaks_for_itself(e: HostError) -> bool { e == .Behind || e == .Last || e == .Crowded }
+
 /// Signs the current state under the next revision. Every change to a network ends here. On failure
 /// nothing was signed and the old blob stands, so the caller must undo its change.
 pub fn Hosted.publish(mut h: Hosted, by: Identity, wall: u64) fails { HostError } {
+    h.sign_next(by, wall) catch { e => {
+        if e != .Crowded { fail e }
+        // Strangers who have come since the last revision keep nobody from anything: without them it may go.
+        let back = h.send_back(true)
+        if back.is_empty() { fail e }
+        h.sign_next(by, wall) catch { x => { h.take_back(back); fail x } }
+    } }
+}
+
+/// The same, for all who are on the list now.
+fn Hosted.sign_next(mut h: Hosted, by: Identity, wall: u64) fails { HostError } {
     if h.has_rival() { fail .Behind }
     if h.revision == std.u64.MAX { fail .Last }
     // The clock keeps revisions rising even if the saved state is lost or restored from an old copy. Members
@@ -357,18 +416,21 @@ pub fn Hosted.publish(mut h: Hosted, by: Identity, wall: u64) fails { HostError 
     for i in 0..c.members.len() { if place_in(t.numbers, c.members[i].key.addr()) is .Some(at) { c.members[i].number = .Some(t.numbers[at].number) } }
     c.void = sorted_numbers(t.void)
     c.oldest = t.oldest
-    let signed = c.sign_after(h.signed, by)
+    let (signed, parts) = c.sign_with_parts(h.signed, by)
     if signed.is_empty() { fail .BadSettings }
     let _ = h.work_out(by)
+    if is_crowded(h.shares, parts) { fail .Crowded }
     let before = std.mem.take(mut h.shares)
     h.past.note(h.signed, h.revision, signed, next)
-    h.revision = next
-    h.signed = move signed
+    let last = std.mem.replace(mut h.revision, next)
+    let old = std.mem.replace(mut h.signed, move signed)
     h.numbers = t.numbers.clone()
     h.void = t.void.clone()
     h.gone = t.gone.clone()
     h.oldest = t.oldest
-    h.settle_parts(before, essence_of(c), next, by)
+    h.settle_parts(before, move parts, c, next)
+    h.keep_earlier(last, move old, move before)
+    h.sort_seats()
     for i in 0..h.applicants.len() { h.applicants[i].unsigned = false }
     h.drop_heard()
     h.drop_told()
@@ -382,13 +444,14 @@ pub fn Hosted.head(h: Hosted) -> [u8] from { h } { h.signed.view_of()[..std.num.
 pub fn Hosted.authorize(mut h: Hosted, who: Addr, v4: u32, by: Identity, wall: u64) fails { HostError } {
     let .Some(i) = h.find(who) else { fail .NoMember }
     if has_ended(h.applicants[i].until, wall) { fail .Over }
-    if !h.applicants[i].authorized && seats_taken(h) >= MAX_MEMBERS { fail .Full }
+    if !h.applicants[i].authorized && seats_taken(h) >= h.most_members() { fail .Full }
     // It would keep out the one we expect. The check of a config does not see those.
     if h.expected.any({ e => h.id.mac(e.addr) == h.id.mac(who) }) { fail .Clash }
     if !h.applicants[i].authorized && name_taken(h, who, h.applicants[i].name) { fail .NameTaken }
     let old_v4 = h.applicants[i].v4
     let was = h.applicants[i].authorized
     let was_ignored = h.applicants[i].ignored
+    let was_stranger = h.applicants[i].stranger
     if v4 != 0 && v4 != h.applicants[i].v4 {
         check_v4(h, v4)?
         h.applicants[i].v4 = v4
@@ -403,7 +466,8 @@ pub fn Hosted.authorize(mut h: Hosted, who: Addr, v4: u32, by: Identity, wall: u
         h.applicants[i].v4 = old_v4
         h.applicants[i].authorized = was
         h.applicants[i].ignored = was_ignored
-        fail if e == .Behind || e == .Last { e } else if v6_routed_away(h.id, h.routes, who) { HostError.BadRoute } else { HostError.Clash }
+        h.applicants[i].stranger = was_stranger
+        fail if speaks_for_itself(e) { e } else if v6_routed_away(h.id, h.routes, who) { HostError.BadRoute } else { HostError.Clash }
     } }
 }
 
@@ -416,7 +480,7 @@ pub fn Hosted.expect(mut h: Hosted, move e: Expected) fails { HostError } {
     let renamed = if at is .Some(i) { h.expected[i].name != e.name } else { true }
     if renamed && name_taken(h, e.addr, e.name) { fail .NameTaken }
     if at is .None {
-        if seats_taken(h) >= MAX_MEMBERS { fail .Full }
+        if seats_taken(h) >= h.most_members() { fail .Full }
         let mac = h.id.mac(e.addr)
         if h.applicants.any({ a => a.authorized && h.id.mac(a.addr) == mac }) || h.expected.any({ x => h.id.mac(x.addr) == mac }) { fail .Clash }
     }
@@ -443,23 +507,24 @@ pub fn Hosted.set_ignored(mut h: Hosted, who: Addr, on: bool, by: Identity, wall
 pub fn Hosted.deauthorize(mut h: Hosted, who: Addr, by: Identity, wall: u64) fails { HostError } {
     let .Some(i) = h.find(who) else { fail .NoMember }
     let was = h.applicants[i].authorized
+    let was_stranger = h.applicants[i].stranger
     let known = is_known(h.applicants[i])
     let seers = h.seers_of(who, by)
     h.applicants[i].authorized = false
     h.applicants[i].stranger = false
-    h.publish(by, wall) catch { e => { h.applicants[i].authorized = was; fail e } }
+    h.publish(by, wall) catch { e => { h.applicants[i].authorized = was; h.applicants[i].stranger = was_stranger; fail e } }
     if known { h.note_out(who, h.applicants[i].name.clone(), move seers, wall) }
 }
 
 /// Forgets someone and frees their address. In an open network they can come straight back: deauthorize them instead.
 pub fn Hosted.remove_applicant(mut h: Hosted, who: Addr, by: Identity, wall: u64) fails { HostError } {
     let .Some(i) = h.find(who) else { fail .NoMember }
-    let .Some(gone) = h.applicants.try_remove(i) else { fail .NoMember }
+    let .Some(gone) = h.take_off(i) else { fail .NoMember }
     if !gone.authorized { return }
     let known = is_known(gone)
     let name = gone.name.clone()
     let seers = h.seers_of(who, by)
-    h.publish(by, wall) catch { e => { h.applicants.insert(i, move gone) ?? {}; fail e } }
+    h.publish(by, wall) catch { e => { h.applicants.insert(i, move gone) ?? {}; h.sort_seats(); fail e } }
     if known { h.note_out(who, name, move seers, wall) }
 }
 
@@ -470,11 +535,13 @@ pub fn Hosted.set_member(mut h: Hosted, who: Addr, bridge: bool, name: str, by: 
     if h.applicants[i].authorized && name != h.applicants[i].name && name_taken(h, who, name) { fail .NameTaken }
     let old_bridge = h.applicants[i].bridge
     let old_name = std.mem.replace(mut h.applicants[i].name, name.clone())
+    let was_stranger = h.applicants[i].stranger
     h.applicants[i].bridge = bridge
     h.applicants[i].stranger = false
     h.publish(by, wall) catch { e => {
         h.applicants[i].bridge = old_bridge
         h.applicants[i].name = move old_name
+        h.applicants[i].stranger = was_stranger
         fail e
     } }
 }
@@ -495,13 +562,13 @@ pub fn Hosted.set_routes(mut h: Hosted, move routes: Vec<IpRoute>, by: Identity,
     // Nor may one take the addresses we keep for somebody.
     if h.expected.any({ e => routes.any({ r => diverts(subnet, r, mapped_v4(e.v4)) }) || v6_routed_away(h.id, routes, e.addr) }) { fail .BadRoute }
     let old = std.mem.replace(mut h.routes, move routes)
-    h.publish(by, wall) catch { e => { h.routes = move old; fail if e == .Behind || e == .Last { e } else { HostError.BadRoute } } }
+    h.publish(by, wall) catch { e => { h.routes = move old; fail if speaks_for_itself(e) { e } else { HostError.BadRoute } } }
 }
 
 /// Sets the name servers for one domain, or none.
 pub fn Hosted.set_dns(mut h: Hosted, move dns: Option<Dns>, by: Identity, wall: u64) fails { HostError } {
     let old = std.mem.replace(mut h.dns, move dns)
-    h.publish(by, wall) catch { e => { h.dns = move old; fail if e == .Behind || e == .Last { e } else { HostError.BadDns } } }
+    h.publish(by, wall) catch { e => { h.dns = move old; fail if speaks_for_itself(e) { e } else { HostError.BadDns } } }
 }
 
 /// Lets Ethernet broadcasts pass, or stops all but ARP.
@@ -536,12 +603,18 @@ pub fn Hosted.set_open(mut h: Hosted, open: bool) {
     if open != h.open { forget_rush(mut h) }
     h.open = open
     // Those who still wait ask again within a minute, and then get in like anyone new.
-    if open && !h.is_holding() { h.applicants.retain({ a => !untouched(a) }) }
+    if open && !h.is_holding() { h.drop_untouched() }
 }
 
 /// Whether the operator never did anything about an applicant. An address means it was a member once.
 priv fn untouched(a: Applicant) -> bool {
     !a.authorized && a.v4 == 0 && a.name.is_empty() && !a.bridge && !a.ignored && a.description.is_empty() && a.groups.is_empty() && a.owner.is_empty() && a.until == 0
+}
+
+/// Drops all of these.
+fn Hosted.drop_untouched(mut h: Hosted) {
+    h.applicants.retain({ a => !untouched(a) })
+    h.sort_seats()
 }
 
 /// Drops the applicant that has waited longest, among those the operator never touched. If it is still there it
@@ -554,7 +627,7 @@ priv fn forget_oldest(mut h: Hosted) -> bool {
         oldest = .Some(i)
     }
     let .Some(o) = oldest else { return false }
-    h.applicants.try_remove(o).is_some()
+    h.take_off(o).is_some()
 }
 
 /// Records that `who` asked to join, signs a new revision if that lets them in, and says where they stand.
@@ -582,7 +655,7 @@ fn Hosted.ask(mut h: Hosted, who: Public, from: Option<Origin>, by: Identity, wa
     if h.applicants.any({ a => a.key.x == who.x || a.key.ed == who.ed }) { return .Denied }
     // It is not even written down, or a crowd would push out others who wait. The operator can expect it.
     if crowd { return .Pending }
-    if h.applicants.len() >= MAX_APPLICANTS && !forget_oldest(mut h) { return .Denied }
+    if h.applicants.len() >= most_applicants(h) && !forget_oldest(mut h) { return .Denied }
     if h.expected.find_index({ e => e.addr == who.addr() }) is .Some(e) { return h.welcome(who, e, by, wall) }
     h.applicants.push(Applicant { key: who, addr: who.addr(), name: "", v4: 0, bridge: false, authorized: false, asked_at: wall / SECOND, origin: from })
     if !h.open || h.is_holding() { return .Pending }
@@ -613,6 +686,8 @@ pub fn Hosted.standing(h: Hosted, who: Public) -> NetState { if seat_of(h, who) 
 
 /// Remembers that `who` asked us something just now, from `at` if that was not through a heart.
 pub fn Hosted.note_seen(mut h: Hosted, who: Public, at: Option<Endpoint>, wall: u64) {
+    // After a start nobody has been noted, and those who have come since the last revision are not either.
+    if h.seats.is_empty() || h.applicants.len() > h.seats.len() + 64 { h.sort_seats() }
     let .Some(i) = seat_of(h, who) else { return }
     h.applicants[i].last_seen = wall / MILLI
     h.applicants[i].heard = h.awake

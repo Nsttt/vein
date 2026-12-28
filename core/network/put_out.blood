@@ -13,7 +13,7 @@ pub struct PutOut {
     /// The first revision without it, and when that was signed, in Unix milliseconds.
     pub revision: u64
     pub at: u64
-    /// Who worked with it, or nothing where everybody did.
+    /// Who worked with it, or nothing where everybody did, or very many.
     pub seers: Option<Vec<Addr>> = .None
 }
 

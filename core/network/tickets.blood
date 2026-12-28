@@ -100,7 +100,7 @@ fn Hosted.redeem(mut h: Hosted, who: Public, secret: [u8], by: Identity, wall: u
     } else {
         // The same checks as for anybody who asks: see [[Hosted.ask]].
         if h.applicants.any({ a => a.addr == who.addr() || a.key.x == who.x || a.key.ed == who.ed }) { return .NotYou }
-        if h.applicants.len() >= MAX_APPLICANTS && !forget_oldest(mut h) { return .Full }
+        if h.applicants.len() >= most_applicants(h) && !forget_oldest(mut h) { return .Full }
         h.applicants.push(Applicant { key: who, addr: who.addr(), name: "", v4: 0, bridge: false, authorized: false, asked_at: wall / SECOND })
     }
     let .Some(i) = seat_of(h, who) else { return .Full }

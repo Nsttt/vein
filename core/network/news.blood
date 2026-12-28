@@ -20,9 +20,11 @@ priv fn hides(w: Network) -> bool { !w.config.is_empty() && w.config[0].hides }
 /// The last revision that the controller gave us something of.
 priv fn own_revision(w: Network) -> u64 { if w.part.is_empty() { w.revision } else { w.part[0].revision } }
 
-/// The revision that what comes next may build on, or 0 if all of it has to come. A part always comes whole.
-priv fn builds_on(w: Network) -> u64 {
-    if w.head is .None || !w.part.is_empty() || has_only_part(w) { 0 } else { w.revision }
+/// The revision that what comes next from peer `giver` may build on, or from the controller if that is `NONE`. 0 if all of it has to come. Where members are hidden the
+/// controller builds on what it gave us last. Another member has nothing for us but a charter, which goes beside that, and it need not know when something last changed for us.
+priv fn builds_on(w: Network, giver: u32) -> u64 {
+    // After a handover nothing compares with what we have.
+    if w.head is .None || (giver != NONE && hides(w)) { 0 } else { own_revision(w) }
 }
 
 /// Whose certificates in `part` count no more once `news` is there: a charter of a later revision. Nothing that one controller has given out compares with what
