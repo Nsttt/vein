@@ -46,7 +46,8 @@ if ($rest -ne $path) { $key.SetValue('Path', $rest, $key.GetValueKind('Path')) }
 $key.Close()
 [Environment]::SetEnvironmentVariable('VEIN_INSTALL', $null, 'Machine')
 
-Remove-Item $to -Recurse -Force
+# With -Purge it may be gone already.
+if (Test-Path $to) { Remove-Item $to -Recurse -Force }
 # rd removes a link and leaves alone what it leads to. If Vein was never installed, any user could have put one there.
 $kept = foreach ($d in "$env:ProgramData\Vein", "$env:ProgramData\Vein App") {
     if (-not (Get-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue)) { continue }

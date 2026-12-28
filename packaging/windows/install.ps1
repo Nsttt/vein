@@ -117,8 +117,8 @@ $script:person = $null
 Try-App 'Cannot find out who is at the desktop:' { $script:person = Find-Person }
 if (-not $person) { Write-Host 'Nobody is at the desktop, so nobody may use the app in the tray yet. Allow somebody with: vein app allow USER' }
 else {
-    # Only the first time. Later an administrator may have decided otherwise.
-    if (-not $update) { Try-App "$person may not use the app in the tray yet:" { & "$to\vein.exe" app allow $person; if ($LASTEXITCODE) { throw "try vein app allow `"$person`"" } } }
+    # Only the first time. Later an administrator may have decided otherwise, and an uninstall keeps that.
+    if (-not $update -and -not (Test-Path $shared)) { Try-App "$person may not use the app in the tray yet:" { & "$to\vein.exe" app allow $person; if ($LASTEXITCODE) { throw "try vein app allow `"$person`"" } } }
     # The first time it shows its window, since Windows hides new icons behind an arrow.
     Try-App 'The app in the tray did not start. It is in the Start menu:' { Start-App $person $(if ($update) { '--at-login' }) }
 }
