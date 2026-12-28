@@ -15,6 +15,9 @@ A route works on every system, but nothing finds each other through it. For that
 | Machines on the LAN can open connections to yours | only if their router has a route back | yes |
 | Runs on | Linux, macOS, Windows | Linux, with a network cable |
 
+![A laptop and a gateway are on your network, 10.77.0.0/24. The gateway and a printer are on the LAN, 192.168.7.0/24.](../../../../assets/docs/route.svg "A route: the gateway is on both, and leads from one to the other. The printer keeps the address that it has.")
+![A laptop, a bridge and a printer are all on one network, 192.168.77.0/24. The printer tells the laptop that it is there.](../../../../assets/docs/bridge.svg "A bridge: the LAN becomes a part of the network, so they share one range, and the printer can say that it is there.")
+
 ## Before you start
 
 - A member in that LAN that is always on. This page calls it the **gateway**.
@@ -64,6 +67,9 @@ A Linux machine that forwards IPv6 stops listening to its own router. If it gets
 ## 3. Give the answers a way back
 
 The printer gets a packet from `10.77.0.2`, and does not know where that is. Do one of these two:
+
+![The laptop sends a packet from 10.77.0.2. After the gateway it says that it comes from 192.168.7.5, the gateway. The answer goes back the same way.](../../../../assets/docs/back-1.svg "The gateway puts its own address on the packets. The printer answers it, and it passes the answer on.")
+![The answer of the printer goes to the router of the LAN, from there to the gateway, and then to the laptop.](../../../../assets/docs/back-2.svg "Or the router of the LAN knows that your network is behind the gateway, and sends the answers there.")
 
 - **On the gateway,** have it put its own address on the packets. On Linux, with `eth0` as the interface that leads to the LAN:
 

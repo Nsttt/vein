@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 172" font-family="Schibsted Grotesk Variable, system-ui, sans-serif">
+  <rect width="360" height="172" fill="#0b0a0a"/>
+  <path d="M78 112H146" fill="none" stroke="#e5304a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M214 112H276" fill="none" stroke="#e5304a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="288,112 273.9,117.1 273.9,106.9" fill="#e5304a" stroke="#e5304a" stroke-width="2" stroke-linejoin="round"/>
+  <text x="112" y="98" fill="#b8acae" font-size="16.2" font-weight="500" text-anchor="middle">IPv4</text>
+  <path d="M50 84C70 10 270 0 316 46" fill="none" stroke="#f4f0f0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="324,57.7 313.2,50.2 320.6,45" fill="#f4f0f0" stroke="#f4f0f0" stroke-width="2" stroke-linejoin="round"/>
+  <text x="180" y="44" fill="#f4f0f0" font-size="16.2" font-weight="500" text-anchor="middle">IPv6 goes past</text>
+  <g transform="translate(16.6 91.3) scale(0.46)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M22 4h84v56H22zM4 78l18-18h84l18 18v8H4z"/></g>
+  <text x="46" y="151.7" fill="#f4f0f0" font-size="17" font-weight="800" text-anchor="middle">Laptop</text>
+  <g transform="translate(152.4 91.8) scale(0.46)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6h112v34H4zM4 48h112v34H4z"/><path d="M18 23h42M18 65h42"/><circle cx="100" cy="23" r="4"/><circle cx="100" cy="65" r="4"/></g>
+  <text x="180" y="151.2" fill="#f4f0f0" font-size="17" font-weight="800" text-anchor="middle">Gateway</text>
+  <rect x="286" y="60" width="70" height="100" rx="16" fill="#181415" stroke="#f4f0f0" stroke-width="2"/>
+  <text x="321" y="106" fill="#f4f0f0" font-size="16.2" font-weight="500" text-anchor="middle">inter-</text>
+  <text x="321" y="126" fill="#f4f0f0" font-size="16.2" font-weight="500" text-anchor="middle">net</text>
+</svg>

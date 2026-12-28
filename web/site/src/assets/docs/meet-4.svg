@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 230" font-family="Schibsted Grotesk Variable, system-ui, sans-serif">
+  <rect width="360" height="230" fill="#0b0a0a"/>
+  <path d="M120 154C120 100 126 52 150 46" fill="none" stroke="#54474a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M240 154C240 100 234 52 210 46" fill="none" stroke="#54474a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M76 178H284" fill="none" stroke="#e5304a" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(16.6 155.3) scale(0.46)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M22 4h84v56H22zM4 78l18-18h84l18 18v8H4z"/></g>
+  <text x="46" y="215.7" fill="#f4f0f0" font-size="17" font-weight="800" text-anchor="middle">Laptop</text>
+  <g transform="translate(284.6 154.4) scale(0.46)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M4 4h120v70H4z"/><path d="M50 74l-4 16h36l-4-16M34 90h60"/></g>
+  <text x="314" y="216.6" fill="#f4f0f0" font-size="17" font-weight="800" text-anchor="middle">Home PC</text>
+  <g transform="translate(98.4 156.9) scale(0.36)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M4 44h112v36H4z"/><path d="M26 44V8M94 44V8"/><circle cx="24" cy="62" r="4"/><circle cx="44" cy="62" r="4"/></g>
+  <text x="120" y="204.1" fill="#b8acae" font-size="16.2" font-weight="500" text-anchor="middle">router</text>
+  <g transform="translate(218.4 156.9) scale(0.36)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M4 44h112v36H4z"/><path d="M26 44V8M94 44V8"/><circle cx="24" cy="62" r="4"/><circle cx="44" cy="62" r="4"/></g>
+  <text x="240" y="204.1" fill="#b8acae" font-size="16.2" font-weight="500" text-anchor="middle">router</text>
+  <g transform="translate(152.4 25.8) scale(0.46)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6h112v34H4zM4 48h112v34H4z"/><path d="M18 23h42M18 65h42"/><circle cx="100" cy="23" r="4"/><circle cx="100" cy="65" r="4"/></g>
+  <text x="180" y="85.2" fill="#f4f0f0" font-size="17" font-weight="800" text-anchor="middle">Heart</text>
+  <text x="180" y="152" fill="#f4495f" font-size="16.2" font-weight="800" text-anchor="middle">direct</text>
+</svg>

@@ -6,18 +6,6 @@ description: How two machines meet, what is encrypted, and who decides.
 Vein gives each machine an interface that is plugged into one virtual switch. What you send there goes to the other machine encrypted, and takes the
 direct way if there is one.
 
-```
-                 heart                     introduces nodes, and forwards
-               .      .                    packets it cannot read
-             .          .
-        [router]      [router]
-            |             |
-          alice ======== bob               direct, once both routers let it through
-
-        controller                         any node, anywhere: signs the list of
-                                           members that alice and bob both check
-```
-
 Every machine with Vein is a **node**, and all of them run the same program. Two kinds have a task for the others:
 
 | | what it does | what it cannot do | when it is off |
@@ -29,10 +17,10 @@ Every machine with Vein is a **node**, and all of them run the same program. Two
 
 Alice wants to reach Bob. Both are behind home routers that let nobody in from outside.
 
-1. **Through a heart.** Both keep a connection to a heart, so the first packets go through that.
-2. **Both learn how they look from outside.** The heart tells each of them which address and port it sees.
-3. **They send probes to each other.** That opens both routers.
-4. **Traffic moves to the direct path.** The heart hears nothing more of the two while they talk.
+![A laptop and a home PC, each behind a router. Both have a connection to a heart above them, and traffic runs through it.](../../../../assets/docs/meet-1.svg "1. Both keep a connection to a heart, so the first packets go through that.")
+![The heart tells each of the two under which address it sees them.](../../../../assets/docs/meet-2.svg "2. The heart tells each of them how it looks from outside. They tell each other.")
+![While traffic runs through the heart, each router lets probes out towards the other.](../../../../assets/docs/meet-3.svg "3. Both send probes to each other. That opens their routers.")
+![Traffic runs straight from router to router, and the vessels to the heart are empty.](../../../../assets/docs/meet-4.svg "4. Traffic moves to the direct path, and the heart hears nothing more of it.")
 
 If no direct path opens, traffic goes on through the heart. `vein path NAME` says why.
 
@@ -58,6 +46,9 @@ has changed.
 
 Each member checks the signatures itself, and decides alone whose frames to take. That is why a heart cannot let anybody in, and why a network goes on while its
 controller is off.
+
+![A controller with a key gives the same signed list to a laptop, a NAS and a home PC. Those three are connected to each other, and not through the controller.](../../../../assets/docs/sign-1.svg "The controller signs the list and gives it to every member. What members send each other does not pass it.")
+![The controller is off. The three members still have the list, and stay connected to each other.](../../../../assets/docs/sign-2.svg "While the controller is off, members go on with the list that they have. Only changes wait.")
 
 A network can also [hide its members](/docs/network/rules/#hide-machines-from-each-other). Then each gets the certificates of those that the rules let it talk to, and learns
 nothing of the others. [Certificates](https://github.com/Nsttt/vein/blob/main/docs/CERTIFICATES.md) has the reasons for all this.

@@ -23,6 +23,9 @@ vein net route home add 0.0.0.0/0 via IP       # IPv4
 vein net route home add ::/0 via IP6           # IPv6
 ```
 
+![IPv4 and IPv6 both go from the laptop to the gateway, and from there to the internet.](../../../../assets/docs/exit-1.svg "With both routes, all traffic goes through the gateway.")
+![IPv4 goes through the gateway, and IPv6 goes from the laptop straight to the internet.](../../../../assets/docs/exit-2.svg "With the first one alone, IPv6 goes past it.")
+
 :::caution[Warning]
 Add both. With the first one alone, a machine that has IPv6 goes on using that directly, past the gateway.
 :::

@@ -10,6 +10,11 @@ program to it.
 It is about the program as it is. Somebody who runs a heart can change theirs, or write down what comes over its line. So read *learns* as what whoever runs a
 heart **can** know, and *keeps* as what Vein does by itself. If you do not want to trust anybody with this, [run your own](/docs/hearts/run-a-heart/).
 
+## What passes through it
+
+![A packet for the heart that says: pass this on to your home PC. Inside it is a second one for the home PC, which is locked.](../../../../assets/docs/layers-1.svg "While there is no direct path, your laptop puts one packet into another. The heart opens the outer one, and learns where to send the rest.")
+![The locked packet goes on alone, and only the home PC opens it.](../../../../assets/docs/layers-2.svg "It passes the inner one on as it is. The key for that is on your home PC, and never at the heart.")
+
 ## What it learns about each client
 
 | | why |

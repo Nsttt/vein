@@ -1,5 +1,7 @@
+import { unified } from "@astrojs/markdown-remark";
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
+import { drawings } from "./scripts/drawings.mjs";
 import { SIDEBAR } from "./src/data/sidebar.mjs";
 
 const own = name => `./src/components/docs/${name}.astro`;
@@ -36,6 +38,7 @@ export default defineConfig({
     "/docs/certificates/": "https://github.com/Nsttt/vein/blob/main/docs/CERTIFICATES.md",
     "/docs/testing/": "https://github.com/Nsttt/vein/blob/main/docs/TESTING.md",
   },
+  markdown: { processor: unified({ remarkPlugins: [drawings] }) },
   integrations: [starlight({
     title: "Vein",
     favicon: "/icon.svg",

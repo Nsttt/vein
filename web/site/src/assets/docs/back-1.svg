@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 222" font-family="Schibsted Grotesk Variable, system-ui, sans-serif">
+  <rect width="360" height="222" fill="#0b0a0a"/>
+  <text x="88" y="24" fill="#f4f0f0" font-size="16.2" font-weight="500" text-anchor="middle" font-family="Atkinson Hyperlegible Mono Variable, ui-monospace, Menlo, monospace">from 10.77.0.2</text>
+  <text x="268" y="24" fill="#f4495f" font-size="16.2" font-weight="500" text-anchor="middle" font-family="Atkinson Hyperlegible Mono Variable, ui-monospace, Menlo, monospace">from 192.168.7.5</text>
+  <text x="88" y="45" fill="#b8acae" font-size="16.2" font-weight="500" text-anchor="middle">as it was sent</text>
+  <text x="268" y="45" fill="#b8acae" font-size="16.2" font-weight="500" text-anchor="middle">the gateway</text>
+  <path d="M80 88H144" fill="none" stroke="#e5304a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="157,88 141.1,93.8 141.1,82.2" fill="#e5304a" stroke="#e5304a" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M216 88H276" fill="none" stroke="#f4f0f0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="288,88 275.6,92.5 275.6,83.5" fill="#f4f0f0" stroke="#f4f0f0" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M280 112H222" fill="none" stroke="#f4f0f0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="209,112 221.4,107.5 221.4,116.5" fill="#f4f0f0" stroke="#f4f0f0" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M148 112H86" fill="none" stroke="#e5304a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="71,112 86.9,106.2 86.9,117.8" fill="#e5304a" stroke="#e5304a" stroke-width="2" stroke-linejoin="round"/>
+  <g transform="translate(16.6 79.3) scale(0.46)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M22 4h84v56H22zM4 78l18-18h84l18 18v8H4z"/></g>
+  <text x="46" y="139.7" fill="#f4f0f0" font-size="17" font-weight="800" text-anchor="middle">Laptop</text>
+  <g transform="translate(155.4 79.8) scale(0.46)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6h112v34H4zM4 48h112v34H4z"/><path d="M18 23h42M18 65h42"/><circle cx="100" cy="23" r="4"/><circle cx="100" cy="65" r="4"/></g>
+  <text x="183" y="139.2" fill="#f4f0f0" font-size="17" font-weight="800" text-anchor="middle">Gateway</text>
+  <g transform="translate(284.4 79.3) scale(0.46)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M30 34V4h60v30M30 66H8V34h104v32H90"/><path d="M30 52h60v34H30z"/></g>
+  <text x="312" y="139.7" fill="#f4f0f0" font-size="17" font-weight="800" text-anchor="middle">Printer</text>
+  <text x="180" y="176" fill="#b8acae" font-size="16.2" font-weight="500" text-anchor="middle">The printer answers a machine</text>
+  <text x="180" y="198" fill="#b8acae" font-size="16.2" font-weight="500" text-anchor="middle">in its own LAN.</text>
+</svg>

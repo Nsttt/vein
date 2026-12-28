@@ -82,6 +82,9 @@ counts as the bridge.
 A network can **hide** its members. Then a machine sees only those that the rules let it talk to, or that may talk to it. Of all others it learns
 no name, no key and no IP address, and not even that they are there. A guest who may use one printer does not learn what else you have.
 
+![A guest, a NAS, a printer and a home PC, each connected to each other one.](../../../../assets/docs/see-1.svg "At first, everybody on a network sees everybody.")
+![The guest is connected to the printer alone. The NAS and the home PC are faint, and have no names.](../../../../assets/docs/see-2.svg "The members are hidden, and one rule lets the guest reach the printer. This is all that the guest learns of.")
+
 A network that was closed from the start does this by itself. For any other:
 
 ```sh

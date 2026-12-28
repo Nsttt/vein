@@ -19,20 +19,22 @@ Vein joins machines on different networks into one virtual Ethernet switch. It i
 
 ## The parts
 
-```
-     laptop                            server                          container
- ---------------                   ---------------                 ------------------
- app in the tray                                                   browser
-     | runs                                                            | HTTP, behind a login
-     v                                                                 v
- vein commands                                                     console
-     | local API                                                       | local API
-     v                                                                 v
- node, a member <--- session --->  node, a heart <--- session ---> node, the controller
-     ^
-     | interface
-     v
- other programs
+```mermaid
+flowchart TB
+  subgraph laptop [Laptop]
+    app[App in the tray] -->|runs| commands[vein commands]
+    commands -->|local API| a[Node, a member]
+    a <-->|interface| programs[Other programs]
+  end
+  subgraph server [Server]
+    h[Node, a heart]
+  end
+  subgraph container [Container]
+    browser[Page, in a browser] -->|HTTP, behind a login| console[Console]
+    console -->|local API| c[Node, the controller]
+  end
+  a <-->|session| h
+  h <-->|session| c
 ```
 
 Here the heart introduces the laptop to the other members, and passes on what they send each other until they have a direct path.
@@ -133,17 +135,21 @@ several of them have to do with.
 
 ### A frame on its way
 
-```
- a program on Alice's machine                       a program on Bob's machine
-     | frame                                            ^ frame
-     v                                                  |
- switch   whom it is for, and the rules             switch   the rules and the addresses again
-     |                                                  ^
-     v                                                  |
- session  sealed for Bob                            session  opened, and only once
-     |                                                  ^
-     v                                                  |
- path     direct, or through a heart  ----------->  path
+```mermaid
+flowchart LR
+  subgraph alice [Alice's machine]
+    direction TB
+    p1[A program] -->|frame| s1[Switch: whom it is for, and the rules]
+    s1 --> c1[Session: sealed for Bob]
+    c1 --> w1[Path: direct, or through a heart]
+  end
+  subgraph bob [Bob's machine]
+    direction BT
+    w2[Path] --> c2[Session: opened, and only once]
+    c2 --> s2[Switch: the rules and the addresses again]
+    s2 -->|frame| p2[A program]
+  end
+  alice ==>|sealed packet| bob
 ```
 
 1. **The switch** finds the member by the MAC address in the frame. That of a member follows from its key, so nobody has to ask around. The switch answers ARP for the addresses of
@@ -161,6 +167,24 @@ when it dies.
 What a controller says comes in pieces: a charter with the settings, a certificate for each member, and a head, which has the hashes of the others and is signed twice.
 [CERTIFICATES.md](CERTIFICATES.md) has the reasons. Letting a machine in goes like this:
 
+```mermaid
+sequenceDiagram
+  actor Admin
+  participant Console
+  participant Node as Node, the controller
+  participant Disk
+  participant Members
+  Admin->>Console: Allow
+  Console->>Node: the request, with its own token
+  Node->>Node: signs the next revision
+  Node->>Disk: writes the network
+  Note over Node,Disk: If that fails, the change is taken back
+  Node->>Members: the new head
+  Members->>Node: which pieces they do not have
+  Node->>Members: those pieces
+  Members->>Members: check signatures and hashes, then all of it counts at once
+```
+
 1. An admin clicks *Allow* on the page. The console knows who that is and what they may do, and passes the request on to the node with its own token.
 2. The node changes the network, and the engine signs the next revision. Every change that members can see ends in the same function, `Hosted.publish`.
 3. If somebody who is on the network already would lose something, because their Vein is too old for the change, the node refuses it and says who that is. The admin can insist. Then the
@@ -175,13 +199,14 @@ What a controller says comes in pieces: a charter with the settings, a certifica
 
 `node/daemon.blood` is a loop. `attend` waits for what comes next and gives it to the engine, and `act` does what the engine wants done:
 
-```
- packets, frames, requests,                           1. save the networks that this node controls
- signals and the clock       --->  engine  --->  out  2. send packets
-     ^                                                3. give frames to the system
-     |                                                4. follow the events: save, log, set up interfaces
-     |                                                       |
-     +---------------------- and again ----------------------+
+```mermaid
+flowchart TB
+  in[Packets, frames, requests, signals and the clock] -->|attend| engine[Engine]
+  engine -->|out| save[1. Save the networks that this node controls]
+  save --> send[2. Send packets]
+  send --> give[3. Give frames to the system]
+  give --> events[4. Follow the events: save, log, set up interfaces]
+  events -->|and again| in
 ```
 
 **The order in `act` matters.** It saves the networks that this node controls first, and sends after that. Otherwise a crash could take back a revision that members have already, and

@@ -12,7 +12,7 @@ const repo = join(import.meta.dirname, "../../.."), pages = join(import.meta.dir
 const SITE = "https://vein.nstlopez.com", HUB = /^https:\/\/github\.com\/Nsttt\/vein\/(?:blob|tree)\/main\/([^#]+)(?:#(.+))?$/;
 /** The text without its blocks of code, where a # is no heading and a link is none. */
 const prose = text => { let code = false; return text.split("\n").filter(l => { if (/^\s*```/.test(l)) { code = !code; return false; } return !code; }); };
-const links = text => prose(text).flatMap(l => [...l.replace(/`[^`]*`/g, "").matchAll(/\]\(([^)\s]+)\)/g)].map(m => m[1]));
+const links = text => prose(text).flatMap(l => [...l.replace(/`[^`]*`/g, "").matchAll(/\]\(([^)\s]+)(?: "[^"]*")?\)/g)].map(m => m[1]));
 const headings = text => { const s = new GithubSlugger(); return new Set(prose(text).flatMap(l => { const m = /^#{1,6} (.+)$/.exec(l); return m ? [s.slug(m[1].replace(/[`*]/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1"))] : [...l.matchAll(/<a id="([^"]+)">/g)].map(a => a[1]); })); };
 /** Every page as a file under `pages`. */
 const all = readdirSync(pages, { recursive: true }).filter(f => f.endsWith(".md"));
@@ -34,6 +34,19 @@ test("what the site says about the repository is there", () => {
     if (link.startsWith("/docs/") && page(link)) bad.push(`${f} -> ${link}: ${page(link)}`);
   }
   assert.deepEqual(bad, []);
+});
+test("the drawings have the colours of the site and letters that can be read, and each is shown", () => {
+  const dir = join(import.meta.dirname, "../src/assets/docs"), text = all.map(f => read(join(pages, f))).join("\n"), look = read(join(import.meta.dirname, "../src/styles/look.css")) + "#ffffff", bad = [];
+  for (const f of readdirSync(dir).filter(f => f.endsWith(".svg"))) {
+    const svg = read(join(dir, f));
+    if (!text.includes(`/docs/${f} "`)) bad.push(`${f} is on no page, or has no words below it`);
+    for (const [c] of svg.matchAll(/#[0-9a-f]{6}\b/gi)) if (!look.includes(c.toLowerCase())) bad.push(`${f} has ${c}`);
+    // A drawing is 360 wide, and gets at least 336 pixels where two stand side by side.
+    if (!svg.includes('viewBox="0 0 360 ')) bad.push(`${f} is not 360 wide`);
+    for (const [, size] of svg.matchAll(/font-size="([\d.]+)"/g)) if (size * 336 / 360 < 15) bad.push(`${f} has letters of ${size}`);
+    if (/ id="|<style|<script/.test(svg)) bad.push(`${f} has an id, a style or a script, which would count for the whole page`);
+  }
+  assert.deepEqual([...new Set(bad)], []);
 });
 test("what the repository says about the site is there", () => {
   const files = execFileSync("git", ["grep", "-lF", `${SITE}/docs/`, "--", ".", ":!CHANGELOG.md", ":!web/site"], { cwd: repo, encoding: "utf8" }).trim().split("\n"), bad = [];

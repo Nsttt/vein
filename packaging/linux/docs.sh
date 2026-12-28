@@ -25,5 +25,5 @@ for page; do
     s{^:::(\w+)(?:\[(.+?)\])?$}{"**" . ($2 // $word{$1}) . "**\n"}gme; s{^:::\n}{}gm;
     s{\]\(/docs/((?:[a-z-]+/)*)(#[^)\s]*)?\)}{my ($path, $at) = ($1, $2 // ""); my $p = $path =~ m{([a-z-]+)/$} ? $1 : "index"; $here{$p} ? "]($p.md$at)" : "](https://vein.nstlopez.com/docs/$path$at)"}ge;
     s{\]\(/(?!docs/)([^)\s]*)\)}{](https://vein.nstlopez.com/$1)}g;
-    s{\]\((?:\.\./)+assets/([^)\s]+)\)}{](https://github.com/Nsttt/vein/raw/main/web/site/src/assets/$1)}g' "$to/$page.md"
+    s{\]\((?:\.\./)+assets/([^)\s]+)}{](https://github.com/Nsttt/vein/raw/main/web/site/src/assets/$1}g' "$to/$page.md"
 done
