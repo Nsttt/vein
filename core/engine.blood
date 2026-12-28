@@ -2336,8 +2336,8 @@ priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, f
         return
     }
     if !n.hosted[h].is_noted(who) && !n.peers[i.to_u64()].dues.may_knock(now.mono) { return }
-    // First, so that it does not wait like a stranger.
-    if field_of(fields, FIELD_TICKET) is .Some(secret) { hear_ticket(mut n, i, route, h, who, secret, now, mut out) }
+    // First, so that it does not wait like a stranger. One that has stopped does not know the tickets of the controller that goes on.
+    if !n.hosted[h].has_rival() && field_of(fields, FIELD_TICKET) is .Some(secret) { hear_ticket(mut n, i, route, h, who, secret, now, mut out) }
     n.hosted[h].note_list(who, have, fields)
     // What it has heard of later may be all that is left of another controller.
     let knows = std.num.max(have, heard_of(fields))
