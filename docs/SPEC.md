@@ -1795,7 +1795,7 @@ from one to another: a controller has one for each network, and so has a member.
     pub fn Rival.read(signed_head: [u8], id: NetId, me: Public) -> Option<Rival>                 // from a file
     pub fn Hosted.has_rival(h: Hosted) -> bool
     pub fn Hosted.with_theirs(h: Hosted) -> Hosted                                              // to show what would be different
-    pub fn Node.go_on(mut n, h: u64, theirs: bool, now, mut out) fails { HostError }
+    pub fn Node.go_on(mut n, h: u64, theirs: bool, now) fails { HostError }                      // save it, and then call Node.announce
 
 ### core/network/limit.blood, `namespace vein`
 

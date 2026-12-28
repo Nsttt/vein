@@ -20,7 +20,7 @@ priv fn change(mut l: vein.sim.Lab, f: (mut Hosted, Identity, u64) -> ()) {
 
 priv fn goes_on(mut l: vein.sim.Lab, theirs: bool) -> bool {
     let good = false
-    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out => good = (try n.go_on(0, theirs, now, mut out)).is_ok() }
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out => good = (try n.go_on(0, theirs, now)).is_ok(); if good { n.announce(0, now, mut out) } }
     good
 }
 
@@ -168,7 +168,7 @@ test "above the highest revision there is a controller signs nothing, and says w
         // Either way goes above the other one, if there is anything above.
         for theirs in [true, false] {
             if highest == std.u64.MAX {
-                l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out => assert (try n.go_on(0, theirs, now, mut out)) is .Err(.Last) }
+                l.w.with_node(LAB_CONTROLLER) { mut n, now, mut _out => assert (try n.go_on(0, theirs, now)) is .Err(.Last) }
                 assert boss_node(l).hosted[0].has_rival()
             }
         }
