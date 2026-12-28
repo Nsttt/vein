@@ -20,7 +20,7 @@ the same again: the app keeps its keys, its networks and its settings.
 
 ## Join a network
 
-1. Get an invite, as for [a computer](/docs/app/#join-a-network). Send it to the phone in any way that you trust.
+1. Get an invite, as for [a computer](/docs/machine/app/#join-a-network). Send it to the phone in any way that you trust.
 2. Open *Vein*, tap *Join a network*, paste the invite, and tap *Join*. You can also share a text with an invite in it with Vein. A link that starts with
    `vein:` and goes on with the invite opens the same page.
 3. Android asks once whether Vein may be the VPN of this phone. Without that it can reach nothing.
@@ -32,10 +32,10 @@ always, choose Vein in the settings of Android, under *VPN*, as *Always-on VPN*.
 
 ## What works
 
-- Members, and [whole LANs](/docs/routes/) behind one of them, over Wi-Fi and mobile data. Members reach the phone, too.
+- Members, and [whole LANs](/docs/reach/routes/) behind one of them, over Wi-Fi and mobile data. Members reach the phone, too.
 - Several networks at the same time.
 - Names of members, once you allow the network to look up names: tap the network, then *Use the network's DNS names*.
-- [All traffic through a member](/docs/exit/), with the same warning about IPv6.
+- [All traffic through a member](/docs/reach/exit/), with the same warning about IPv6.
 - Everything that is not for one of your networks goes on as if there were no VPN.
 
 ## What does not

@@ -79,7 +79,7 @@ If the controller is off when the time is over, the other machines stop with the
 Do this for a new computer, or when a key was stolen or lost.
 
 **1.** Give the machine a new key: install Vein on the new one, or stop Vein on the old one and remove the file `identity` from its
-[state directory](/docs/settings/#the-state-directory).
+[state directory](/docs/reference/settings/#the-state-directory).
 
 **2.** Join the network from it, and look up its new address with `vein id`.
 
@@ -120,4 +120,4 @@ day. Honest newcomers then wait too, until you say `vein net rush party over`.
 ## See how members reach each other
 
 `vein net links home on` asks all members whom they talk to, and whether they do so directly or through a heart. `vein net links home` then shows it,
-and so does the page. It is off at first, since it shows who talks to whom, and each member can [refuse it](/docs/permissions/#reports-that-you-can-turn-off).
+and so does the page. It is off at first, since it shows who talks to whom, and each member can [refuse it](/docs/machine/permissions/#reports-that-you-can-turn-off).

@@ -21,7 +21,7 @@ Then try it:
 ping nas.home.internal
 ```
 
-If the name is not found but the IP address answers, see [A name is not found](/docs/troubleshooting/#a-name-is-not-found).
+If the name is not found but the IP address answers, see [A name is not found](/docs/start/troubleshooting/#a-name-is-not-found).
 
 ## Name a machine
 

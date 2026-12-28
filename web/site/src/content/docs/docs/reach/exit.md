@@ -11,7 +11,7 @@ Only machines that allow it do this. Adding the route changes nothing for the ot
 ## Before you start
 
 - A member with a good line that is always on. This page calls it the **gateway**.
-- On the gateway, do steps 2 to 4 of [Reach a whole LAN](/docs/routes/#2-let-the-gateway-forward-packets). It has to forward packets, put its own
+- On the gateway, do steps 2 to 4 of [Reach a whole LAN](/docs/reach/routes/#2-let-the-gateway-forward-packets). It has to forward packets, put its own
   address on them, and let them through its firewall.
 
 ## 1. Add the routes

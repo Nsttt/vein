@@ -4,7 +4,7 @@ description: Every key of vein.conf, and what is in the state directory.
 ---
 
 You need none of these settings to use Vein. What a network may do on your machine is not here, but in
-[What a network may do](/docs/permissions/). The settings of the page are in [`console.conf`](/docs/console/#consoleconf).
+[What a network may do](/docs/machine/permissions/). The settings of the page are in [`console.conf`](/docs/network/console/#consoleconf).
 
 ## The state directory
 
@@ -46,12 +46,12 @@ nothing about itself. And if the file names `ownHeartsOnly` and does not say `fa
 | key | default | |
 |---|---|---|
 | `port` | 9797 | the UDP port, and the TCP port of the local API. 0 picks one |
-| `advertise` | `[]` | `"IP:PORT"` that reach this node from outside, for a [port forward](/docs/troubleshooting/#forward-a-port-by-hand) made by hand |
+| `advertise` | `[]` | `"IP:PORT"` that reach this node from outside, for a [port forward](/docs/start/troubleshooting/#forward-a-port-by-hand) made by hand |
 | `portMapping` | `true` | asks the router to send the port to us |
 | `tcpFallback` | `true` | talks to hearts over TCP where UDP is blocked. A heart also listens for nodes that do |
 | `interfacePrefixBlacklist` | `[]` | never reaches peers through interfaces whose names start so |
 | `interfacePrefixEmergency` | `[]` | uses interfaces whose names start so only when nothing answers on any other. `["wwan"]` saves mobile data that costs money |
-| `sendRows` | | only on Linux: whether to give the system several datagrams for one peer as one message, which saves processor time. [Below](/docs/settings/#sendrows) is when to set it |
+| `sendRows` | | only on Linux: whether to give the system several datagrams for one peer as one message, which saves processor time. [Below](/docs/reference/settings/#sendrows) is when to set it |
 
 ### What it says about itself
 
@@ -67,7 +67,7 @@ nothing about itself. And if the file names `ownHeartsOnly` and does not say `fa
 |---|---|---|
 | `ownHeartsOnly` | `false` | uses [only your own hearts](/docs/hearts/#only-your-own-hearts), and none of the aorta |
 
-For a machine that is a heart. [Run your own heart](/docs/run-a-heart/#run-a-heart-for-many) says when to change these:
+For a machine that is a heart. [Run your own heart](/docs/hearts/run-a-heart/#run-a-heart-for-many) says when to change these:
 
 | key | default | |
 |---|---|---|
@@ -83,14 +83,14 @@ A stranger here is a machine that is on none of the heart's networks. A heart on
 
 | key | default | |
 |---|---|---|
-| `copyDirectory` | | the whole path of a directory for the [copies of a controller](/docs/lost-controller/#keep-copies), in place of `copies` in the state directory |
+| `copyDirectory` | | the whole path of a directory for the [copies of a controller](/docs/network/lost-controller/#keep-copies), in place of `copies` in the state directory |
 | `newerFrom` | | `"https://..."`: where to ask for the newest release, for whoever makes packages of their own. The keys for it go into the file `release-signers`, in the form of `docs/release-signers`, and count in place of ours |
 
 ### The local API
 
 | key | default | |
 |---|---|---|
-| `apiListen` | | `"IP:PORT"`: the [local API](/docs/api/#from-another-machine-or-a-container) also listens here, for other machines |
+| `apiListen` | | `"IP:PORT"`: the [local API](/docs/reference/api/#from-another-machine-or-a-container) also listens here, for other machines |
 | `allowManagementFrom` | `[]` | addresses and ranges that get an answer there. They need a token too |
 
 These two go together, and one without the other is a mistake. While the node cannot listen there, it tries again every 5 seconds, and `vein status` says why.
@@ -109,16 +109,16 @@ These are in the state directory. You write only `vein.conf`, and leave the rest
 | file | |
 |---|---|
 | `identity` | the keys of this node. Whoever has them is this machine, so keep them secret |
-| `vein.conf` | [settings](/docs/settings/#veinconf) that you write |
-| `hosted/` | the networks that it controls. Nobody can change them without this, so [keep copies](/docs/lost-controller/#keep-copies) |
+| `vein.conf` | [settings](/docs/reference/settings/#veinconf) that you write |
+| `hosted/` | the networks that it controls. Nobody can change them without this, so [keep copies](/docs/network/lost-controller/#keep-copies) |
 | `networks/`, `local.json` | the networks that it is on, and what they may do |
 | `aorta`, `arteries.d/ID.artery`, `ID.older` beside it, `grafts.json`, `hearts` | the [hearts](/docs/hearts/) that it uses |
-| `authtoken.secret`, `controllertoken.secret`, `usertoken.secret` | tokens for the [local API](/docs/api/#reaching-it) |
+| `authtoken.secret`, `controllertoken.secret`, `usertoken.secret` | tokens for the [local API](/docs/reference/api/#reaching-it) |
 | `copies.json`, `copies/` | who can read the encrypted copies of a controller, and the last seven of them |
 | `before-restore/` | what was here before a copy was put back |
 | `changes.json` | who changed what in the networks that it controls |
 | `handed/` | networks that it controlled until they were handed over |
-| `machines.json` | machines to [wake](/docs/wake/) |
+| `machines.json` | machines to [wake](/docs/reach/wake/) |
 | `invites.json` | invites that were used. Of a secret one only a hash |
 | `blocked.json` | addresses that a heart takes nothing from |
 | `places.json` | where members were last reached |

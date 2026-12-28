@@ -1,4 +1,4 @@
-// The icon of Vein in the tray. https://vein.nstlopez.com/docs/app/ says what it does, and that is the same on every system.
+// The icon of Vein in the tray. https://vein.nstlopez.com/docs/machine/app/ says what it does, and that is the same on every system.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;

@@ -1,4 +1,4 @@
-/// What a heart learns, tells and keeps. https://vein.nstlopez.com/docs/what-a-heart-learns/ says it to people, and these tests hold the program to it: whoever makes a node tell its heart
+/// What a heart learns, tells and keeps. https://vein.nstlopez.com/docs/hearts/what-a-heart-learns/ says it to people, and these tests hold the program to it: whoever makes a node tell its heart
 /// more has to change both.
 namespace vein
 
@@ -140,7 +140,7 @@ test "a heart learns keys, addresses, whom somebody looks for and how much passe
         for k in [77u64, 78] { assert !has_bytes(o.plain, stranger(k).public.addr().b) }
     }
     assert count > 100
-    // HELLO, PROBE, WHOIS, RELAY, VESSELS, KEY, and OFFER in pieces, which is random numbers. https://vein.nstlopez.com/docs/what-a-heart-learns/ says what is in each.
+    // HELLO, PROBE, WHOIS, RELAY, VESSELS, KEY, and OFFER in pieces, which is random numbers. https://vein.nstlopez.com/docs/hearts/what-a-heart-learns/ says what is in each.
     let list = kinds.items_view().to_vec()
     list.sort()
     assert list == [0x01, 0x02, 0x04, 0x06, 0x0a, 0x0f, 0x12]

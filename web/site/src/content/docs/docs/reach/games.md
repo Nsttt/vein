@@ -4,7 +4,7 @@ description: For games that look for others in the LAN.
 ---
 
 Members of a network find each other as they would on one LAN. So a game that lists the others in the LAN can list those on your network, too.
-The same goes for machines behind a [bridge](/docs/bridge/).
+The same goes for machines behind a [bridge](/docs/reach/bridge/).
 
 Printers and media servers announce themselves by mDNS (Bonjour) and SSDP. That works without any setting.
 
@@ -28,8 +28,8 @@ While it is on, such programs do not find what is in your own LAN. Turn it off w
 ## On a Mac
 
 `preferForGames` does not work there. A game that asks at every network finds the others anyway, once you have allowed it the local network
-when macOS asks. That fails on a Mac that [forwards packets](/docs/routes/#2-let-the-gateway-forward-packets) for others.
+when macOS asks. That fails on a Mac that [forwards packets](/docs/reach/routes/#2-let-the-gateway-forward-packets) for others.
 
 ## On a phone
 
-The app for Android cannot pass on such calls. [What does not work](/docs/android/#what-does-not) has more.
+The app for Android cannot pass on such calls. [What does not work](/docs/machine/android/#what-does-not) has more.

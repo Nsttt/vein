@@ -44,11 +44,11 @@ const checks = {
     await p.waitForSelector(".pagefind-ui__result-link"); await p.click(".pagefind-ui__result-link"); await p.waitForURL(/\/docs\/[a-z-]+\//);
   },
   "the docs have their pages, the place in the page, and the way on": async p => {
-    await p.goto(base + "/docs/console/"); assert.equal(await p.locator(".sidebar-content .top-level a").count(), PAGES.length); assert.equal((await p.textContent('.sidebar-content a[aria-current="page"]')).trim(), "The container and its page");
+    await p.goto(base + "/docs/network/console/"); assert.equal(await p.locator(".sidebar-content .top-level a").count(), PAGES.length); assert.equal((await p.textContent('.sidebar-content a[aria-current="page"]')).trim(), "The container and its page");
     assert.ok(await p.locator("starlight-toc a").count() > 5); assert.equal(await p.locator(".pagination-links a").count(), 2);
   },
   "on a phone the menu of the docs opens": async p => {
-    await p.setViewportSize({ width: 390, height: 844 }); await p.goto(base + "/docs/install/"); await p.click("button.sl-menu-button"); assert.ok(await p.isVisible('.sidebar-content a[href="/docs/api/"]')); assert.ok(await p.isVisible('.sidebar-pane a[href="/security/"]'));
+    await p.setViewportSize({ width: 390, height: 844 }); await p.goto(base + "/docs/start/install/"); await p.click("button.sl-menu-button"); assert.ok(await p.isVisible('.sidebar-content a[href="/docs/reference/api/"]')); assert.ok(await p.isVisible('.sidebar-pane a[href="/security/"]'));
   },
   "a command is copied": async p => {
     await p.context().grantPermissions(["clipboard-read", "clipboard-write"]); await p.goto(base + "/get/"); await p.click('[data-system="windows"] .copy');
@@ -56,7 +56,7 @@ const checks = {
   },
   "a wrong address says so": async p => { const r = await p.goto(base + "/nowhere/"); assert.equal(r.status(), 404); assert.match(await p.textContent("h1"), /leads nowhere/); },
 };
-for (const path of ["/", "/get/", "/security/", "/docs/", "/docs/api/", "/docs/commands/", "/docs/settings/", "/docs/troubleshooting/", "/docs/from-zerotier/"]) checks[`${path} fits 320 pixels, and nobody has to guess a name`] = async p => {
+for (const path of ["/", "/get/", "/security/", "/docs/", "/docs/reference/api/", "/docs/reference/commands/", "/docs/reference/settings/", "/docs/start/troubleshooting/", "/docs/reference/from-zerotier/"]) checks[`${path} fits 320 pixels, and nobody has to guess a name`] = async p => {
   await p.setViewportSize({ width: 320, height: 640 }); await p.goto(base + path); await p.waitForTimeout(300);
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
   assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll("a, button, input")].filter(e => !(e.textContent.trim() || e.getAttribute("aria-label") || e.querySelector("svg[aria-label], [aria-label]") || e.title || e.labels?.length)).map(e => e.outerHTML)), []);

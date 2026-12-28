@@ -163,7 +163,7 @@ Keep encrypted copies of a controller, and start another one from them
   vein net rival NETWORK [theirs|ours]
                                    when two controllers with one key ran: what the other one has, and with which to go on
 
-The page with a login runs in a container: see https://vein.nstlopez.com/docs/console/. In there these say who may use it
+The page with a login runs in a container: see https://vein.nstlopez.com/docs/network/console/. In there these say who may use it
   vein console user add NAME [viewer]
                                    asks for a password. An admin may do everything, a viewer may only look
   vein console user password NAME

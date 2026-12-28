@@ -4,7 +4,7 @@ Who might want to do harm, what they can do, what they cannot, and which test sh
 by the authors of the program: they show that we thought of something, and not that we thought of everything. What somebody *can* do is
 no promise. It has a test only where one is named, mostly for the limit that it has.
 
-[SPEC.md](SPEC.md) has the protocol, [Hearts and arteries](https://vein.nstlopez.com/docs/hearts/) hearts, and [The container and its page](https://vein.nstlopez.com/docs/console/) the page and its container.
+[SPEC.md](SPEC.md) has the protocol, [Hearts and arteries](https://vein.nstlopez.com/docs/hearts/) hearts, and [The container and its page](https://vein.nstlopez.com/docs/network/console/) the page and its container.
 
 ## A stranger on the internet
 
@@ -119,7 +119,7 @@ They **can** say that they pass on what a route leads through them, and not do i
 another version of Vein than they do, and so hide that theirs is old. One of them alone cannot make the others look old: `node/networks/behind_tests.blood`.
 
 They **can** see the name, keys and addresses of all other members, also the addresses that their machines have on the internet and on
-their LANs, over IPv4 and IPv6 and over each network card ([How it works](https://vein.nstlopez.com/docs/how-it-works/) has the list), and reach every port of theirs that neither a rule nor a firewall
+their LANs, over IPv4 and IPv6 and over each network card ([How it works](https://vein.nstlopez.com/docs/inside/how-it-works/) has the list), and reach every port of theirs that neither a rule nor a firewall
 closes. If the network hides its members, that is so only for those that a rule lets them talk to, or that may talk to them. There they can still read the rules, with the names of the groups and every IP address in
 them, see when something changes and how many certificates have ended lately, and guess from their own IP address about how many members there are, since the controller gives out the lowest that is free. Several who work together see what each of them sees. A machine that the operator lets take over the network one day has the
 whole list on its disk. They can also see which multicast groups each of the others listens to, which tells a little about its programs.
@@ -145,7 +145,7 @@ set that back can put it off. When the controller signed with a clock that was a
 
 They **can** see the address of every client, both the IPv4 and the IPv6 one if client and heart have both, and one for each network card that leads out (none but that of a VPN while one takes all traffic), which nodes talk to each other, when and how much, and write that down. They can drop or
 delay what they pass on. To the controller of an open network they can say wrong places for their clients, so that one stranger gets more
-than its share there. [What a heart learns](https://vein.nstlopez.com/docs/what-a-heart-learns/) has all that they learn, and what the program keeps of it.
+than its share there. [What a heart learns](https://vein.nstlopez.com/docs/hearts/what-a-heart-learns/) has all that they learn, and what the program keeps of it.
 
 ## Whoever runs a controller
 
@@ -252,7 +252,7 @@ The state directory can be read by the system and by administrators only (`node/
   into that log. It helps people who trust each other, and it proves nothing;
 - hashes of the invites that let in and are still good. Nobody gets in with those: `node/networks/tickets_tests.blood`, `lab/cases/tickets.sh`. The machine that joins with such an invite has it on its own disk until it is in;
 - on a controller that makes copies, those too, encrypted. The key that opens them is not there;
-- on a heart, [nothing about its clients](https://vein.nstlopez.com/docs/what-a-heart-learns/#what-it-keeps-and-for-how-long).
+- on a heart, [nothing about its clients](https://vein.nstlopez.com/docs/hearts/what-a-heart-learns/#what-it-keeps-and-for-how-long).
 
 `node/hearts/remembered_tests.blood` and `lab/cases/alone.sh` test the third, and `lab/cases/quiet.sh` the last. Nothing is encrypted there, so encrypt the disk of a laptop.
 
@@ -263,7 +263,7 @@ with the rest, so each phone has a key of its own. Android encrypts it until the
 and asks for no code.
 
 So whoever finds a locked phone needs a hole in Android to get at the key. Whoever can unlock it **can** use your networks, until you put it out: see
-[The app for Android](https://vein.nstlopez.com/docs/android/#a-phone-that-is-lost). Another app on the phone **can** send to your networks as any program on a computer can. It cannot
+[The app for Android](https://vein.nstlopez.com/docs/machine/android/#a-phone-that-is-lost). Another app on the phone **can** send to your networks as any program on a computer can. It cannot
 make the phone join a network: a link or a shared text only fills in the invite, and somebody has to tap *Join*. No test covers this chapter.
 
 The screens of the app are made with React Native, and while one is open its code runs in the same process as the node. So whoever could change one of its packages **could** read the keys.

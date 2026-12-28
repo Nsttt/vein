@@ -6,7 +6,7 @@ description: How your machines find each other, and which servers they use for t
 Two machines behind home routers cannot find each other alone. Both keep a connection to a server with a public address, the **heart**. It introduces them,
 and passes their packets on until a direct path opens. If none opens, it goes on passing them. It never has their keys, so it cannot read anything.
 
-This page explains which hearts your machines use, and why. To set one up, see [Run your own heart](/docs/run-a-heart/).
+This page explains which hearts your machines use, and why. To set one up, see [Run your own heart](/docs/hearts/run-a-heart/).
 
 | | what it is |
 |---|---|
@@ -23,7 +23,7 @@ heart.
 
 - **How to reach it:** on port 9797 over UDP and TCP, and on TCP port 443 where a network lets nothing else out. It has IPv4 and IPv6.
 - **How much it passes on:** up to 10 Mbit/s for each machine and 100 Mbit/s for all together, for pairs that find no direct path.
-- **What its operator learns:** [what any heart learns](/docs/what-a-heart-learns/). They cannot read or join anything.
+- **What its operator learns:** [what any heart learns](/docs/hearts/what-a-heart-learns/). They cannot read or join anything.
 - **What it does not promise:** that it is always there. While it is not, machines that know each other
   [find each other again](/docs/hearts/#when-no-heart-answers), and new ones wait.
 
@@ -34,7 +34,7 @@ list stays as it is, and at some point no heart on it answers any more.
 
 Nothing in Vein works only with the common heart, so a heart of your own takes its place completely. You need nobody's permission for that:
 
-1. [Set up a heart](/docs/run-a-heart/) on a small server. `vein artery sign` prints a line for other machines.
+1. [Set up a heart](/docs/hearts/run-a-heart/) on a small server. `vein artery sign` prints a line for other machines.
 2. Run that line on the machine that controls your networks. From then on every new invite has your heart in it.
 3. Run it on all your other machines. `vein arteries` shows whether a machine has it.
 
@@ -54,7 +54,7 @@ artery.
 
 ### Only your own hearts
 
-To use no heart of the aorta at all, put this into [`vein.conf`](/docs/settings/#veinconf) and restart the node:
+To use no heart of the aorta at all, put this into [`vein.conf`](/docs/reference/settings/#veinconf) and restart the node:
 
 ```json
 { "ownHeartsOnly": true }

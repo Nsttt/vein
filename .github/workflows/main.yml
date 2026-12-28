@@ -22,7 +22,7 @@ on:
       - '!docs/RELEASING.md'
       - '!docs/TESTING.md'
       - '!docs/THREATS.md'
-      - web/site/src/content/docs/docs/own-page.md
+      - web/site/src/content/docs/docs/network/own-page.md
 permissions:
   contents: read
 jobs:

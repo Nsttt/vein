@@ -6,7 +6,7 @@ description: Let printers, media servers and games at home find your machines, a
 One machine at home can put its whole LAN on a Vein network, as if a cable led there. Then a laptop somewhere else finds the printer, the
 media server and the games at home by itself, and they find the laptop. None of them needs Vein. That is a **bridge**.
 
-If you only want to reach machines at home by their IP address, take a [route](/docs/routes/). It is simpler, and works on every system.
+If you only want to reach machines at home by their IP address, take a [route](/docs/reach/routes/). It is simpler, and works on every system.
 
 ## Before you start
 
@@ -115,7 +115,7 @@ From the laptop, somewhere else:
 
 - `ping 192.168.77.1` reaches the router at home.
 - A Mac lists printers under *Printers & Scanners*. On Linux, `avahi-browse -art` lists all that announces itself.
-- For games, see [Games on a network](/docs/games/): some take one more setting on the laptop.
+- For games, see [Games on a network](/docs/reach/games/): some take one more setting on the laptop.
 
 ### If nothing at home answers
 
@@ -134,5 +134,5 @@ Between two LANs, TCP is about a quarter faster if their machines have an MTU of
 
 ## Related
 
-- [Wake a machine that sleeps](/docs/wake/). Behind a bridge this takes no permission from anybody.
-- [Limits in a LAN](/docs/limits/#in-a-lan).
+- [Wake a machine that sleeps](/docs/reach/wake/). Behind a bridge this takes no permission from anybody.
+- [Limits in a LAN](/docs/reference/limits/#in-a-lan).

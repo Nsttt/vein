@@ -6,7 +6,7 @@ description: Get to machines without Vein, through one member in their LAN.
 One member can lead the others to the LAN that it is in. Then your laptop reaches the printer or the camera there by its IP address, though
 neither has Vein. That is a **route**.
 
-A route works on every system, but nothing finds each other through it. For that, use a [bridge](/docs/bridge/):
+A route works on every system, but nothing finds each other through it. For that, use a [bridge](/docs/reach/bridge/):
 
 | | route | bridge |
 |---|---|---|
@@ -95,6 +95,6 @@ If nothing answers, look at these in turn:
 
 ## Related
 
-- [Send all traffic through a member](/docs/exit/): the same, for the whole internet.
-- [Bring a home LAN in](/docs/bridge/): when things have to find each other.
-- [Rules and groups](/docs/rules/): who may use the route.
+- [Send all traffic through a member](/docs/reach/exit/): the same, for the whole internet.
+- [Bring a home LAN in](/docs/reach/bridge/): when things have to find each other.
+- [Rules and groups](/docs/network/rules/): who may use the route.

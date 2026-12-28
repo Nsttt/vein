@@ -59,7 +59,7 @@ has changed.
 Each member checks the signatures itself, and decides alone whose frames to take. That is why a heart cannot let anybody in, and why a network goes on while its
 controller is off.
 
-A network can also [hide its members](/docs/rules/#hide-machines-from-each-other). Then each gets the certificates of those that the rules let it talk to, and learns
+A network can also [hide its members](/docs/network/rules/#hide-machines-from-each-other). Then each gets the certificates of those that the rules let it talk to, and learns
 nothing of the others. [Certificates](https://github.com/Nsttt/vein/blob/main/docs/CERTIFICATES.md) has the reasons for all this.
 
 ## The switch
@@ -98,6 +98,6 @@ Uninstalling takes back what Vein has set up on the machine, and changes nothing
 
 ## Read on
 
-- [Limits](/docs/limits/): how large a network can be, and what does not work.
-- [What a heart learns](/docs/what-a-heart-learns/), for whoever runs one or uses that of somebody else.
+- [Limits](/docs/reference/limits/): how large a network can be, and what does not work.
+- [What a heart learns](/docs/hearts/what-a-heart-learns/), for whoever runs one or uses that of somebody else.
 - [The protocol](https://github.com/Nsttt/vein/blob/main/docs/SPEC.md) has the whole protocol.

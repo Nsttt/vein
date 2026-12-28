@@ -1,11 +1,15 @@
-/** The menu of the docs: each page of src/content/docs/docs by its name, in the order in which it is shown. A test says when one is missing. */
+/**
+ * The menu of the docs, in the order in which it is shown. A part of it is a folder in src/content/docs/docs, which is also in the address of its pages, and "" is
+ * the index.md of a folder. A test says when a page is missing here.
+ */
 export const SIDEBAR = [
-  ["Start", ["install", "first-network", "laptop-to-server", "troubleshooting"]],
-  ["On your machine", ["app", "android", "permissions"]],
-  ["Reach more", ["routes", "exit", "bridge", "names", "games", "wake"]],
-  ["Run a network", ["console", "members", "rules", "lost-controller", "service", "own-page"]],
-  ["Hearts", ["hearts", "run-a-heart", "what-a-heart-learns"]],
-  ["Look it up", ["commands", "settings", "api", "limits", "from-zerotier"]],
-  ["Inside", ["how-it-works", "try"]],
+  ["Start", "start", ["install", "first-network", "laptop-to-server", "troubleshooting"]],
+  ["On your machine", "machine", ["app", "android", "permissions"]],
+  ["Reach more", "reach", ["routes", "exit", "bridge", "names", "games", "wake"]],
+  ["Run a network", "network", ["console", "members", "rules", "lost-controller", "service", "own-page"]],
+  ["Hearts", "hearts", ["", "run-a-heart", "what-a-heart-learns"]],
+  ["Look it up", "reference", ["commands", "settings", "api", "limits", "from-zerotier"]],
+  ["Inside", "inside", ["how-it-works", "try"]],
 ];
-export const PAGES = SIDEBAR.flatMap(([, pages]) => pages);
+/** Every page by its place under /docs/, such as start/install. */
+export const PAGES = SIDEBAR.flatMap(([, folder, pages]) => pages.map(p => p ? `${folder}/${p}` : folder));

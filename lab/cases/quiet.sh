@@ -1,6 +1,6 @@
 #!/bin/bash
 # What a heart writes down about the machines that use it: nothing. It serves a network that it does not know. Members come and go, over UDP and TCP, are
-# relayed, and one is blocked. Then the log and the disk of the heart are searched. https://vein.nstlopez.com/docs/what-a-heart-learns/ is what this holds the program to.
+# relayed, and one is blocked. Then the log and the disk of the heart are searched. https://vein.nstlopez.com/docs/hearts/what-a-heart-learns/ is what this holds the program to.
 LAB=${LAB:-quiet}; . "$(dirname "$0")/../lib.sh"; trap finish EXIT
 RANGE=10.231.77.0/24
 backbone

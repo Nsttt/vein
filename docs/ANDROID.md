@@ -1,6 +1,6 @@
 # The app for Android
 
-[The page on the site](https://vein.nstlopez.com/docs/android/) says how to install and use it. This one says how to build it.
+[The page on the site](https://vein.nstlopez.com/docs/machine/android/) says how to install and use it. This one says how to build it.
 
 ## Build it
 

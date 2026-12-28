@@ -8,7 +8,7 @@ about its clients. This page says what, how long it is kept, and what a heart ne
 program to it.
 
 It is about the program as it is. Somebody who runs a heart can change theirs, or write down what comes over its line. So read *learns* as what whoever runs a
-heart **can** know, and *keeps* as what Vein does by itself. If you do not want to trust anybody with this, [run your own](/docs/run-a-heart/).
+heart **can** know, and *keeps* as what Vein does by itself. If you do not want to trust anybody with this, [run your own](/docs/hearts/run-a-heart/).
 
 ## What it learns about each client
 

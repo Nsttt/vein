@@ -21,7 +21,7 @@ check "alice and bob are direct" wait_for 15 pings_to alice 10.77.0.2 direct bob
 stop alice
 check "she has written down where bob is" grep -q '198.51.100.12:' "$STATE/alice/places.json"
 
-# As https://vein.nstlopez.com/docs/run-a-heart/ says: first both, then only the new one. Each node asks for a newer list every ten minutes, or when its session opens anew.
+# As https://vein.nstlopez.com/docs/hearts/run-a-heart/ says: first both, then only the new one. Each node asks for a newer list every ten minutes, or when its session opens anew.
 key_entry() { jq --arg k "$(key_of new)" "$1" "$STATE/list/aorta.json" >"$STATE/list/next.json" && mv "$STATE/list/next.json" "$STATE/list/aorta.json"; sign; }
 key_entry '.hearts += [{"identity": $k, "stableEndpoints": ["198.51.100.3:9797"]}]'
 stop old; give old new; node old

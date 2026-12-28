@@ -12,7 +12,7 @@ description: Every command of vein, by what it is for.
 | `ADDRESS` | the 16 letters and digits of a machine, which `vein id` prints there |
 
 **Rights.** On Linux and macOS put `sudo` before a command, and on Windows use a prompt that you opened as administrator. A user who may use
-[the app](/docs/app/#who-can-use-it) can also run the commands of the app without that.
+[the app](/docs/machine/app/#who-can-use-it) can also run the commands of the app without that.
 
 **In the container,** put `docker compose exec node` before a command.
 
@@ -37,12 +37,12 @@ description: Every command of vein, by what it is for.
 | `vein join -` | reads the invite from standard input, so that a secret one does not stay in the history of the shell |
 | `vein leave NETWORK` | leaves it |
 | `vein set NETWORK on=0` | turns it off here without leaving it. `on=1` turns it on again |
-| `vein set NETWORK SETTING=1` | allows the network something on this machine. `=0` takes it back. [What a network may do](/docs/permissions/#what-you-can-allow) has the settings |
+| `vein set NETWORK SETTING=1` | allows the network something on this machine. `=0` takes it back. [What a network may do](/docs/machine/permissions/#what-you-can-allow) has the settings |
 | `vein get NETWORK SETTING` | how that setting is |
 
 ## Wake machines
 
-[Wake a machine that sleeps](/docs/wake/) shows how to use these.
+[Wake a machine that sleeps](/docs/reach/wake/) shows how to use these.
 
 | command | what it does |
 |---|---|
@@ -77,7 +77,7 @@ description: Every command of vein, by what it is for.
 
 ## Hearts
 
-[Run your own heart](/docs/run-a-heart/) shows how to use these.
+[Run your own heart](/docs/hearts/run-a-heart/) shows how to use these.
 
 | command | what it does |
 |---|---|
@@ -114,7 +114,7 @@ These run on the node that controls the network.
 
 ### Members
 
-[Manage members](/docs/members/) shows how to use these.
+[Manage members](/docs/network/members/) shows how to use these.
 
 | command | what it does |
 |---|---|
@@ -127,14 +127,14 @@ These run on the node that controls the network.
 | `vein net owner NETWORK MEMBER NAME` | notes who answers for it. Members do not see it |
 | `vein net until NETWORK MEMBER 7d` | puts it out by itself after that time. Also `12h` or `forever` |
 | `vein net replace NETWORK MEMBER NEW` | puts a member out, and gives its place to the machine with the address NEW |
-| `vein net bridge NETWORK MEMBER on` | lets it [bring in a LAN](/docs/bridge/). `off` takes that back |
+| `vein net bridge NETWORK MEMBER on` | lets it [bring in a LAN](/docs/reach/bridge/). `off` takes that back |
 | `vein net whole NETWORK MEMBER on` | gives it the whole list of members, so that it can take the network over. `off` takes that back |
 | `vein net strangers NETWORK 30d` | how long a machine that an open network let in by itself keeps its place while it is silent. Also `12h` or `forever` |
 | `vein net rush NETWORK on` | has an open network ask for approval when strangers take half of its free places within a day. `over` ends that, and `off` turns it off |
 
 ### Rules and groups
 
-[Rules and groups](/docs/rules/) shows how to use these.
+[Rules and groups](/docs/network/rules/) shows how to use these.
 
 | command | what it does |
 |---|---|
@@ -150,9 +150,9 @@ These run on the node that controls the network.
 
 | command | what it does |
 |---|---|
-| `vein net subnet NETWORK SUBNET` | shows what [another range](/docs/names/#move-a-network-to-another-range) would change, and prints the command that does it |
-| `vein net route NETWORK add TARGET via IP` | adds a [route](/docs/routes/). `del TARGET` removes it |
-| `vein net dns NETWORK DOMAIN [IP...]` | the domain for [names](/docs/names/), and name servers of your own. `off` turns names off |
+| `vein net subnet NETWORK SUBNET` | shows what [another range](/docs/reach/names/#move-a-network-to-another-range) would change, and prints the command that does it |
+| `vein net route NETWORK add TARGET via IP` | adds a [route](/docs/reach/routes/). `del TARGET` removes it |
+| `vein net dns NETWORK DOMAIN [IP...]` | the domain for [names](/docs/reach/names/), and name servers of your own. `off` turns names off |
 | `vein net broadcast NETWORK off` | stops broadcasts other than ARP. `on` lets them pass, as at first |
 
 ### How members are connected
@@ -165,7 +165,7 @@ These run on the node that controls the network.
 
 ## Copies and handover
 
-[If the controller is lost](/docs/lost-controller/) shows how to use these.
+[If the controller is lost](/docs/network/lost-controller/) shows how to use these.
 
 | command | where | what it does |
 |---|---|---|
@@ -198,7 +198,7 @@ These run in the container of the page: `docker compose exec console vein consol
 | option | what it does |
 |---|---|
 | `--json` | output for scripts. For `id`, `status`, `peers`, `path`, `networks`, `arteries`, `blocked`, `newer`, `copy`, `net list`, `net log`, `net members` and `net test` |
-| `--dir DIR` | another [state directory](/docs/settings/#the-state-directory). `VEIN_DIR` does the same |
+| `--dir DIR` | another [state directory](/docs/reference/settings/#the-state-directory). `VEIN_DIR` does the same |
 | `--console-dir DIR` | where the console keeps its settings and users. `VEIN_CONSOLE_DIR` does the same |
 | `--port N` | the UDP port, and the TCP port of the local API. 0 picks one |
 | `--advertise IP:PORT` | an address that reaches this node from outside |

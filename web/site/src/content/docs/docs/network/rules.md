@@ -106,5 +106,5 @@ What else is different on such a network:
 - **New machines need the controller.** While it is off, members still tell each other of new settings and rules, and of who was put out. Only
   the controller can introduce a new machine, or one that got other rights.
 - **Not every member can take the network over.** That takes the whole list of members. Give it to one before you need it, with
-  `vein net whole home MEMBER on`, or keep [copies](/docs/lost-controller/#keep-copies).
+  `vein net whole home MEMBER on`, or keep [copies](/docs/network/lost-controller/#keep-copies).
 - **It can be larger:** 16,384 members and not 1024, as long as each sees 1024 others on average.
