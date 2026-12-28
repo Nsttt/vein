@@ -1,6 +1,6 @@
 // What the site has for AI agents: each page as Markdown, the two lists of them, and what says that they are there. Needs `pnpm build`.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import GithubSlugger from "github-slugger";
 import { asMarkdown, markdown } from "../src/data/agents.mjs";
@@ -76,10 +76,11 @@ test("old addresses are redirects of the server, with and without a slash and as
     if (to.startsWith("/")) assert.ok(there(to) && there(md), to);
   }
 });
-test("_headers names files that are there, in less than 100 rules", { skip }, () => {
+test("_headers has the list of pages, and the charset of each file of text, in less than 100 rules", { skip }, () => {
   const text = read("/_headers"); assert.ok(text.split("\n").filter(l => /^\S/.test(l)).length < 100);
   assert.match(text, /^\/\*\n(?: {2}.+\n)*? {2}Link: <\/llms\.txt>; rel="describedby"/m);
-  assert.ok(readdirSync(dist).includes("llms.txt"));
+  // Cloudflare's local runtime adds the charset by itself, and the real one does not.
+  for (const path of ["/index.md", "/get/index.md", "/docs/*index.md", "/llms.txt", "/llms-full.txt"]) assert.match(text.split(`\n${path}\n`)[1]?.split(/\n(?=\S)/)[0] ?? "", /Content-Type: text\/(markdown|plain); charset=utf-8/, path);
 });
 test("the rule of Cloudflare covers what is there as Markdown", () => {
   const [{ expression, action_parameters }] = JSON.parse(readFileSync(new URL("../markdown-rule.json", import.meta.url), "utf8"));

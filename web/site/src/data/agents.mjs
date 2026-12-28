@@ -31,5 +31,5 @@ export function markdown(body, path, site) {
   }
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
-/** A file of Markdown, or of plain text. Cloudflare goes by the name of the file, and this is for `astro dev`. */
+/** A file of Markdown, or of plain text. Online its type comes from public/_headers, and this one is for `astro dev`. */
 export const answer = (text, type = "text/markdown") => new Response(text.trimEnd() + "\n", { headers: { "Content-Type": `${type}; charset=utf-8` } });
