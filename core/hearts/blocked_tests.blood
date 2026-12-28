@@ -124,15 +124,15 @@ test "one that has spoken since we looked is not pushed out" {
 test "a heart with more room keeps more clients, and each packet finds its session" {
     let r = rig(1)
     r.nodes[0].set_room(20_000)
-    // It has sessions already, so it stays as it was.
     pass(mut r, 2 * SECOND, [0, 1])
-    r.nodes[0].set_room(30_000)
-    assert r.nodes[0].room == 20_000 && r.nodes[0].slot_mask == 0x1ffff
     let small = node_of(9, true, r.now)
     small.set_room(1)
-    assert small.room == DEFAULT_ROOM && small.slot_mask == 0x3fff
+    assert small.places() == DEFAULT_ROOM
     small.set_room(std.u64.MAX)
-    assert small.room == MOST_ROOM && small.slot_mask == 0x3ffff
+    assert small.places() == MOST_ROOM
+    // However many members there are, each index finds its place.
+    small.kin = std.u32.MAX.to_u64()
+    assert small.places() * SLOTS_EACH == SLOT_MASK.to_u64() + 1
     // Places beyond the 14 bits that were enough before.
     let i = peer_for(mut r.nodes[0], stranger(1).public.x) ?? NONE
     let taken: Vec<u32> = []
@@ -155,4 +155,32 @@ test "a full heart takes more than 4096, and says how many had to go" {
     let info = r.nodes[0].relay_info(r.now)
     assert info.places == 5000 && info.room == 5000 && info.pushed_out == 100
     check_tables(r.nodes[0])
+}
+
+test "the members of our networks have places beside those that strangers can fill" {
+    let r = rig(0)
+    let n = r.nodes[0].clone()
+    let net = n.host("big", 0x0a00_0000, 8, false, r.now)?
+    for k in 0..300u64 {
+        let key = stranger(100_000 + k).public
+        n.hosted[0].applicants.push(Applicant { key, addr: key.addr(), name: "", v4: 0, bridge: false, authorized: k < 200, asked_at: 0 })
+    }
+    let out = Outbox.new()
+    n.tick(r.now, mut out)
+    assert n.places() == DEFAULT_ROOM + 200 && n.relay_info(r.now).room == DEFAULT_ROOM + 200
+    // One that has filled them all goes when a member comes, and a member never does.
+    for k in 0..DEFAULT_ROOM + 200 { let _ = peer_for(mut n, stranger(k + 1).public.x) }
+    assert n.pushed_out == 0
+    let i = peer_for(mut n, n.hosted[0].applicants[0].key.x) ?? NONE
+    assert i != NONE && n.pushed_out == 1
+    n.peers[i.to_u64()].net.set_member(true)
+    for k in 0..300u64 { let _ = peer_for(mut n, stranger(200_000 + k).public.x) }
+    assert n.peers[i.to_u64()].live && n.pushed_out == 301
+    // Nobody has a place for a network that is gone. Those who come push out two each, until there are no more than there should be.
+    n.unhost(0, r.now, mut out)
+    n.tick(r.now, mut out)
+    assert n.places() == DEFAULT_ROOM && hosted_at(n, net) is .None
+    for k in 0..250u64 { assert peer_for(mut n, stranger(300_000 + k).public.x) is .Some(_) }
+    assert n.peers.len() - n.free_peers.len() == DEFAULT_ROOM
+    check_tables(n)
 }
