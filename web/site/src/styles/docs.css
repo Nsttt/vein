@@ -14,7 +14,8 @@
 ::backdrop { --sl-color-backdrop-overlay: rgb(0 0 0 / .72) !important; }
 #starlight__search input:focus, #starlight__search :focus-visible { outline-color: var(--lit) !important; }
 ::selection { background: var(--blood); color: #fff; }
-html { scrollbar-color: var(--blood) transparent; }
+/* The room for the scrollbar stays on a short page too. */
+html { scrollbar-color: var(--blood) transparent; scrollbar-gutter: stable; }
 header.header { border-bottom: 0; }
 .sidebar-pane { border-inline-end: 0 !important; scrollbar-width: thin; } .right-sidebar { border-inline-start: 0 !important; }
 .content-panel + .content-panel { border-top: 0; padding-top: 0; }
@@ -39,10 +40,11 @@ header.header { border-bottom: 0; }
 .sidebar-content ul ul li a { position: relative; display: block; padding: .3125rem 0 .3125rem 2.25rem; font-size: 1.0625rem; font-weight: 500; color: var(--soft); background: none; } .sidebar-content ul ul li a:hover { color: var(--ink); }
 .sidebar-content ul ul li::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--pale); } .sidebar-content ul ul li:last-child::before { display: none; }
 .sidebar-content ul ul li a::before { content: ""; position: absolute; left: 0; top: 0; width: 1.5rem; height: 50%; border: solid var(--pale); border-width: 0 0 2px 2px; border-bottom-left-radius: 1rem; }
-.sidebar-content ul ul li a[aria-current="page"] { color: var(--lit); font-weight: 800; background: none; } .sidebar-content ul ul li a[aria-current="page"]::before { border-color: var(--stamp); border-width: 0 0 5px 5px; left: -1.5px; z-index: 1; }
+/* Bolder by its outline and not by its weight, which would make it wider: then a name breaks into other lines, and all below it jump. */
+.sidebar-content ul ul li a[aria-current="page"] { color: var(--lit); font-weight: 500; -webkit-text-stroke: .045em; background: none; } .sidebar-content ul ul li a[aria-current="page"]::before { border-color: var(--stamp); border-width: 0 0 5px 5px; left: -1.5px; z-index: 1; }
 .sidebar-content ul ul li:has(~ li a[aria-current="page"])::before { background: var(--stamp); width: 5px; left: -1.5px; z-index: 1; }
 
-.right-sidebar h2 { font-size: 1.0625rem; font-weight: 800; letter-spacing: -.01em; } starlight-toc a { color: var(--soft) !important; font-size: 1rem !important; line-height: 1.35; } starlight-toc a[aria-current="true"] { color: var(--ink) !important; font-weight: 700; }
+.right-sidebar h2 { font-size: 1.0625rem; font-weight: 800; letter-spacing: -.01em; } starlight-toc a { color: var(--soft) !important; font-size: 1rem !important; line-height: 1.35; } starlight-toc a[aria-current="true"] { color: var(--ink) !important; font-weight: 400; -webkit-text-stroke: .035em; }
 .pagination-links a { border: 0; border-top: 2px solid var(--ink); border-radius: 0; box-shadow: none; padding-inline: 0; } .pagination-links .link-title { font-weight: 800; font-size: 1.3125rem; letter-spacing: -.015em; }
 site-search > button { border-radius: 99px !important; } #starlight__search { --pagefind-ui-primary: var(--lit); --sl-search-result-spacing: 1rem; }
 @media (max-width: 50rem) { :root, :root[data-theme="dark"] { --sl-nav-height: 4.5rem; } .sl-markdown-content table:not(:has(th:nth-child(4))) :is(td, th) { min-width: 0; padding-inline-end: .75rem; } .sl-markdown-content td code { overflow-wrap: anywhere; } }

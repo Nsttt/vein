@@ -47,6 +47,10 @@ const checks = {
     await p.goto(base + "/docs/network/console/"); assert.equal(await p.locator(".sidebar-content .top-level a").count(), PAGES.length); assert.equal((await p.textContent('.sidebar-content a[aria-current="page"]')).trim(), "The container and its page");
     assert.ok(await p.locator("starlight-toc a").count() > 5); assert.equal(await p.locator(".pagination-links a").count(), 2);
   },
+  "the menu stays where it is, whatever page is open": async p => {
+    const at = async id => { await p.goto(`${base}/docs/${id}/`); await p.evaluate(() => document.fonts.ready); return p.evaluate(() => { const top = document.querySelector(".sidebar-pane").scrollTop; return [...document.querySelectorAll(".sidebar-content .top-level a")].map(a => Math.round(a.getBoundingClientRect().top + top)); }); };
+    const first = await at("start/install"); for (const id of ["machine/permissions", "network/console", "reach/exit"]) assert.deepEqual(await at(id), first, id);
+  },
   "on a phone the menu of the docs opens": async p => {
     await p.setViewportSize({ width: 390, height: 844 }); await p.goto(base + "/docs/start/install/"); await p.click("button.sl-menu-button"); assert.ok(await p.isVisible('.sidebar-content a[href="/docs/reference/api/"]')); assert.ok(await p.isVisible('.sidebar-pane a[href="/security/"]'));
   },
