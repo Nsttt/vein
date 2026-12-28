@@ -314,6 +314,9 @@ pub fn Hosted.set_hides(mut h: Hosted, on: bool, by: Identity, wall: u64) fails 
 pub fn Hosted.set_whole(mut h: Hosted, who: Addr, on: bool, by: Identity, wall: u64) fails { HostError } {
     let .Some(i) = h.find(who) else { fail .NoMember }
     let old = h.applicants[i].whole
+    let old_part = h.applicants[i].part_at
+    // Up to now every change was news for it, whomever it sees. So that is what it may have missed, and not only the changes of its part.
+    if old { h.applicants[i].part_at = h.revision }
     h.applicants[i].whole = on
-    h.publish(by, wall) catch { e => { h.applicants[i].whole = old; fail e } }
+    h.publish(by, wall) catch { e => { h.applicants[i].whole = old; h.applicants[i].part_at = old_part; fail e } }
 }
