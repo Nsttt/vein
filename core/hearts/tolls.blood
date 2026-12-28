@@ -167,5 +167,5 @@ pub struct RelayInfo {
 pub fn Node.relay_info(n: Node, now: Now) -> RelayInfo {
     let clients: u64 = 0
     if n.is_heart { for p in n.peers { if p.live && !p.post.heart && usable(n, p.line.current, now.mono) { clients += 1 } } }
-    RelayInfo { carried: n.tolls.carried, refused: n.tolls.refused, clients, places: n.peers.len() - n.free_peers.len(), room: n.room, pushed_out: n.pushed_out, blocked: n.blocked_packets }
+    RelayInfo { carried: n.tolls.carried, refused: n.tolls.refused, clients, places: n.peers.len() - n.free_peers.len(), room: n.places(), pushed_out: n.pushed_out, blocked: n.blocked_packets }
 }

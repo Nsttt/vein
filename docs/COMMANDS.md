@@ -98,7 +98,7 @@ Settings of this machine, for a node that runs as a service. JSON, read at the s
 | `relayMbit` | 10 | what a heart passes on for each machine that is on none of its networks, in Mbit/s. 0 is no limit |
 | `relayTotalMbit` | 100 | the same for all of them together |
 | `relayStrangers` | `true` | whether it passes on anything between machines that are both on none of its networks |
-| `maxClients` | 4096 | how many machines a heart keeps at one time, from 4096 to 65536. They take memory only once they are there |
+| `maxClients` | 4096 | how many machines a heart keeps at one time, from 4096 to 65536, beside the members of the networks that it controls or is on. They take memory only once they are there |
 | `ownHeartsOnly` | `false` | use only the hearts of the arteries of this node and those set by hand. It does not read the file `aorta`, so nothing goes to those hearts |
 | `machineName` | | what the controllers of its networks hear, in place of the first part of the host name. Empty sends them neither a name nor the system and the version of Vein. Which newer settings of a network it can read they hear all the same |
 | `reports` | `true` | when a route of a network leads through this machine, tell the controller of that network whether the system forwards IPv4 and IPv6. `false` also refuses what the next one does |

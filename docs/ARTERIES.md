@@ -133,7 +133,7 @@ ports in its firewall.
 
 ## A heart for many
 
-A heart keeps 4096 machines at one time. For more, up to 65,536, put `{"maxClients": 10000}` into its `vein.conf` and restart it. A machine takes memory only once it
+A heart keeps 4096 machines at one time, beside the members of the networks that it controls or is on itself. For more, up to 65,536, put `{"maxClients": 10000}` into its `vein.conf` and restart it. A machine takes memory only once it
 is there. When all places are taken, a new one pushes out a stranger: first one that never finished its handshake, then the quietest from the address that has the most.
 
 **What idle machines cost.** `lab/speed/many.sh` plays them, each with its own keys, address and port, and measures the heart for 30 seconds. On one x86-64 virtual
