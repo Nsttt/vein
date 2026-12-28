@@ -43,6 +43,12 @@ const checks = {
     await p.goto(base + "/docs/"); await p.keyboard.press("ControlOrMeta+k"); await p.waitForSelector("#starlight__search input"); await p.keyboard.type("allowDefault");
     await p.waitForSelector(".pagefind-ui__result-link"); await p.click(".pagefind-ui__result-link"); await p.waitForURL(/\/docs\/[a-z-]+\//);
   },
+  "who opens the search before its box is there can type once it is": async p => {
+    // The box comes from a file of its own, which takes a while on a slow line.
+    let held = 0; await p.route(/\/_astro\/ui-core.*\.js/, async r => { held++; await new Promise(f => setTimeout(f, 1000)); await r.continue(); });
+    await p.goto(base + "/docs/", { waitUntil: "domcontentloaded" }); await p.waitForSelector("site-search button[data-open-modal]:not([disabled])"); assert.equal(await p.locator("#starlight__search input").count(), 0);
+    await p.keyboard.press("ControlOrMeta+k"); await p.waitForSelector("#starlight__search input:focus"); assert.equal(held, 1); await p.keyboard.type("allowDefault"); await p.waitForSelector(".pagefind-ui__result-link");
+  },
   "the docs have their pages, the place in the page, and the way on": async p => {
     await p.goto(base + "/docs/network/console/"); assert.equal(await p.locator(".sidebar-content .top-level a").count(), PAGES.length); assert.equal((await p.textContent('.sidebar-content a[aria-current="page"]')).trim(), "The container and its page");
     assert.ok(await p.locator("starlight-toc a").count() > 5); assert.equal(await p.locator(".pagination-links a").count(), 2);
