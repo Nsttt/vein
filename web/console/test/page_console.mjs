@@ -1761,6 +1761,11 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.click("Put out laptop of Ada");
     await v.click("Put it out");
     await v.sees("laptop of Ada is out, but one machine may still talk to it: print server (");
+    // Whoever missed that has not missed later ones, since it may not have known those. So the first is said for as long as it is true.
+    for (const name of ["first", "second", "third"]) n.putOut.push({ address: `${name}0000000000`.slice(0, 16), name, revision: n.revision, time: Date.now(), knew: [yard.address] });
+    n.revision++;
+    await v.sees("third is out, but one machine may still talk to it: camera yard (");
+    await v.sees("laptop of Ada is out, but one machine may still talk to it: print server (");
     // When the rules hide nobody it says that too.
     n.rules = []; n.revision++;
     await v.settings("Who sees whom");

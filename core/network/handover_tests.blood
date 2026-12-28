@@ -482,3 +482,55 @@ test "what was saved of who runs a network has to fit together" {
     bent.steps[0][150] ^= 1
     assert !bent.is_sound(l.net)
 }
+
+// ---- Afterwards ----
+
+/// A lab whose network asks how members reach each other. The controller is a member as well, and all tell.
+priv fn asking_lab(seed: u64) -> vein.sim.Lab {
+    let l = lab_with_key(seed, 3)
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+        let id = n.hosted[0].id
+        let _ = n.join(id)
+        let _ = try n.hosted[0].set_ask_links(true, n.identity, now.wall)
+        n.announce(0, now, mut out)
+    }
+    for h in [LAB_CONTROLLER, LAB_A, LAB_B, LAB_C] { l.w.hosts[h.to_u64()].node.set_tells_links(true) }
+    l.w.run(5 * SECOND)
+    l
+}
+
+test "after a handover members tell the new controller how they reach each other, and the old one rests" {
+    let l = asking_lab(651)
+    takes_over(mut l, LAB_A, 1)
+    l.w.run(5 * SECOND)
+    for m in [LAB_A, LAB_B, LAB_C] { assert boss_of(l, m) == address_of(l.w, LAB_A) && config_at(l.w, m).ask_links }
+    vein.sim.chatter(mut l, 1, 2, 750, 1)
+    let now = l.w.clock()
+    let told = l.w.hosts[LAB_A.to_u64()].node.hosted[0].links(now.mono)
+    for m in [LAB_A, LAB_B, LAB_C] { assert told.telling.contains(address_of(l.w, m)) }
+    assert told.pairs.len() == 1
+    // It is still a member. What it has to do has to move along, or it would never sleep.
+    assert l.w.hosts[LAB_CONTROLLER.to_u64()].node.networks[0].links_due > now.mono
+}
+
+test "a member that missed the handover is called, also when it was put out meanwhile and is let in again late" {
+    for put_out in [false, true] {
+        let l = lab_with_key(673, 3)
+        let c = address_of(l.w, LAB_C)
+        l.w.hosts[LAB_C.to_u64()].online = false
+        l.w.run(SECOND)
+        takes_over(mut l, LAB_A, 1)
+        l.w.run(10 * SECOND)
+        assert l.w.hosts[LAB_A.to_u64()].node.hosted[0].behind() == 1
+        if put_out { l.w.with_node(LAB_A) { mut n, now, mut out => let _ = try n.hosted[0].deauthorize(c, n.identity, now.wall); n.announce(0, now, mut out) } }
+        // The old controller cannot lead it on.
+        l.w.hosts[LAB_CONTROLLER.to_u64()].online = false
+        l.w.run(200 * SECOND)
+        if put_out { l.w.with_node(LAB_A) { mut n, now, mut out => let _ = try n.hosted[0].authorize(c, 0, n.identity, now.wall); n.announce(0, now, mut out) } }
+        assert boss_of(l, LAB_C) == address_of(l.w, LAB_CONTROLLER)
+        l.w.hosts[LAB_C.to_u64()].online = true
+        l.w.reboot(LAB_C)
+        l.w.run(300 * SECOND)
+        assert boss_of(l, LAB_C) == address_of(l.w, LAB_A)
+    }
+}

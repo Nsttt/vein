@@ -62,7 +62,7 @@ test "a node takes a network over, and is its controller after a restart" {
         for (bad, status_wanted) in [("{}", 400u16), ("{\"handover\":\"x\"}", 400), ("{\"handover\":\"${line.replace("handover1/0", "handover1/1")}\"}", 400)] { assert status(mut b, "POST /controller/handover", bad) == status_wanted }
         assert b.n.hosted.is_empty()
         let v = view<HostedView>(mut b, "POST /controller/handover", "{\"handover\":\"$line\"}")?
-        assert v.id == net.text() && v.handovers == 1 && v.not_followed == 1 && v.private && v.name == "lab" && v.authorized_members == 2
+        assert v.newest_version == VERSION && v.id == net.text() && v.handovers == 1 && v.not_followed == 1 && v.private && v.name == "lab" && v.authorized_members == 2
         assert not_in_text(v).is_empty() && not_in_text(HostedView { total_members: 3, ..v.clone() }).starts_with("One machine on its list is not in: ")
         assert not_in_text(HostedView { total_members: 4, ..v.clone() }).starts_with("2 machines on its list are not in: ") && not_in_text(HostedView { total_members: 4, ..v.clone() }).ends_with("vein net allow ${v.nwid} MEMBER\n")
         assert b.d.log.rows.len() == 1 && b.d.log.rows[0].network == v.id && change_text(b.d.log.rows[0]) == "Took the network over from ${identity(1).public.addr()}"

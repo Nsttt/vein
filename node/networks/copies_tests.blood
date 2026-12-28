@@ -414,3 +414,59 @@ test "after going on above a revision that is far ahead, a restart does not make
         assert n.hosted[0].revision == (1 << 60) + 1 && !n.hosted[0].has_rival()
     }
 }
+
+/// Gives node `b` what `other`, a controller with the same key, has signed.
+priv fn hear_rival(mut b: Bench, other: vein.Hosted) needs { std.test.Asserts } fails { vein.BadInput } {
+    let r = vein.Rival.read(other.signed[..vein.HEAD_LEN + vein.LASTING_LEN], other.id, b.n.identity.public)
+    let .Some(rival) = move r else { std.test.fail_msg("it is no rival"); return }
+    rival.config = [vein.open_config(other.signed, b.n.identity.public)?]
+    b.n.hosted[0].rival = [move rival]
+}
+
+test "whoever goes on with another controller hears of all that differs, also when the range does and somebody expected has to go" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let t2 = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t2)
+        let b = controller_in(t.path())?
+        let far = bench(t2.path())
+        far.n.hosted = [b.n.hosted[0].clone()]
+        let path = "/controller/network/${b.n.hosted[0].id}"
+        let plan = view<SubnetView>(mut far, "POST $path/subnet", "{\"subnet\":\"10.99.0.0/24\"}")?.plan
+        assert say(mut far, "POST $path", "{\"subnet\":\"10.99.0.0/24\",\"plan\":\"$plan\"}").status == 200
+        assert say(mut far, "POST $path", "{\"mtu\":1300,\"rules\":[\"drop\"]}").status == 200
+        // Here the machine is only expected. There it is in already.
+        let who = identity(6).public
+        let _ = try b.n.hosted[0].expect(vein.Expected { addr: who.addr(), name: "printer", v4: 0, bridge: false, description: "" })
+        let _ = far.n.hosted[0].admit(who, b.n.identity, NOW.wall)
+        let _ = try far.n.hosted[0].authorize(who.addr(), 0, b.n.identity, NOW.wall + 9 * vein.SECOND)
+        hear_rival(mut b, far.n.hosted[0])?
+        let v = view<HostedView>(mut b, "GET $path", "")?
+        let seen = if v.rival is .Some(x) { std.text.join(x.changes, " | ") } else { "" }
+        for word in ["10.99.0.0/24", "MTU", "Rules", "printer"] { if !seen.contains(word) { std.test.fail_msg("nothing of $word: $seen") } }
+        let from = b.d.log.rows.len()
+        let _ = view<HostedView>(mut b, "POST $path/rival", "{\"with\":\"theirs\"}")?
+        let logged: Vec<str> = [r.what.clone() for r in b.d.log.rows[from..].to_vec()]
+        for what in ["subnet", "mtu", "rules"] { assert logged.contains(what) }
+        assert b.n.hosted[0].mtu == 1300 && b.n.hosted[0].rules.len() == 1
+    }
+}
+
+test "after a clock that was ahead, a new copy stays, and it is the one to load" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = controller_in(t.path())?
+        let _ = view<CopiesView>(mut b, "POST /controller/copy", "{\"key\":\"${copy_key()}\"}")?
+        let day = 24 * 3600 * vein.SECOND
+        for k in 0..7u64 { tick_copies(mut b.d, b.n, vein.Now { mono: NOW.mono + k * day, wall: NOW.wall + (365 + k) * day }) }
+        assert copies_in(b.d.copies.folder, b.n.address())?.len() == 7
+        // The clock is right again.
+        tick_copies(mut b.d, b.n, vein.Now { mono: NOW.mono + 7 * day, wall: NOW.wall })
+        let name = copy_name(b.n.address(), NOW.wall / vein.MILLI)
+        let list = copies_in(b.d.copies.folder, b.n.address())?
+        assert list.len() == 7 && list.any({ p => file_name(p) == name })
+        assert view<PieceView>(mut b, "GET /controller/copy/piece/0", "")?.name == name
+    }
+}

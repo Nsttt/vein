@@ -397,3 +397,20 @@ test "a network that closes stays whole through any frames, rules and members, o
 
 /// Whether `s` has a size that a shelf can have.
 priv fn is_shelf(s: Shelf) -> bool { s.notes.is_empty() || (s.notes.len() >= WAYS && s.notes.len() <= MAX_NOTES && s.notes.len().popcount() == 1) }
+
+test "a piece cannot write over the flags of a first piece, whatever the length of that one" {
+    for size in [14u64, 15, 16] {
+        let w = closed(ONE_PORT)?
+        assert passes(mut w, 1, 2, v4(1, 2, 6, tcp(5000, 443, SYN)))
+        // In one packet, a new connection from there is stopped.
+        assert stopped(mut w, 2, 1, v4(2, 1, 6, tcp(443, 5000, SYN)))
+        let (answer, opening) = (tcp(443, 5000, ACK), tcp(443, 5000, SYN))
+        assert both(mut w, 2, 1, piece4(2, 1, 6, 9, 0x2000, answer.view_of()[0..size])).1
+        // Pieces are counted in steps of 8 bytes, so this one begins inside the first.
+        assert !both(mut w, 2, 1, piece4(2, 1, 6, 9, 1, opening.view_of()[8..])).1
+        let six = closed("accept tcp dport 443\ndrop")?
+        assert passes(mut six, 1, 2, v6(1, 2, 6, tcp(5000, 443, SYN)))
+        assert both(mut six, 2, 1, piece6(2, 1, 6, "0001", answer.view_of()[0..size])).1
+        assert !both(mut six, 2, 1, piece6(2, 1, 6, "0009", opening.view_of()[8..])).1
+    }
+}

@@ -1,0 +1,119 @@
+/// A controller has to read again whatever it has saved, also with somebody expected who would be refused today.
+namespace veind
+
+/// A controller with one member, identity 2 at 10.77.0.2, saved in `dir`. All that follows goes over the local API.
+priv fn small_lab(dir: str) -> Bench needs { std.sys.Fs, std.os.Libc } fails { StateError } {
+    let b = bench(dir)
+    write_file(std.path.join(dir, "identity"), std.enc.hex_str(secret_of(1)))?
+    let _ = b.n.host("lab", 0x0a4d_0000, 24, false, NOW) ?? vein.NetId { controller: b.n.address(), number: 0 }
+    let _ = b.n.hosted[0].admit(identity(2).public, b.n.identity, NOW.wall)
+    let _ = try b.n.hosted[0].authorize(identity(2).public.addr(), 0x0a4d_0002, b.n.identity, NOW.wall)
+    save_hosted(dir, b.n.hosted[0])?
+    b
+}
+
+/// What the next start says: empty if it goes well, with `expected` still there.
+priv fn next_start(dir: str, expected: u64) -> str needs { std.sys.Fs, std.sys.Stdio } {
+    let n = node(1)
+    let out = vein.Outbox.new()
+    let r = try load_networks(dir, mut n, NOW, mut out)
+    match r {
+        .Ok(_) => if n.hosted.len() == 1 && n.hosted[0].expected.len() == expected { "" } else { "it starts, and not all are there" },
+        .Err(e) => { let at = e.message.find(".json") ?? 0; "refused${e.message[at..]}" },
+    }
+}
+
+priv fn seat_path(b: Bench, k: u8) -> str { "/controller/network/${b.n.hosted[0].id}/member/${identity(k).public.addr()}" }
+
+/// `newer` is what the other controller has by now. This one goes on with that.
+priv fn goes_on_with(mut b: Bench, newer: Bench) -> u16 needs { std.sys.Fs, std.os.Libc } {
+    let signed = newer.n.hosted[0].signed.clone()
+    let .Some(rival) = vein.Rival.read(signed[..vein.HEAD_LEN + vein.LASTING_LEN], newer.n.hosted[0].id, b.n.identity.public) else { return 1 }
+    let c = try vein.open_config(signed, b.n.identity.public)
+    let .Ok(config) = move c else { return 2 }
+    rival.config = [move config]
+    b.n.hosted[0].rival = [move rival]
+    status(mut b, "POST /controller/network/${b.n.hosted[0].id}/rival", "{\"with\":\"theirs\"}")
+}
+
+test "a controller starts again with one name twice, as long as nodes do not answer for names" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = small_lab(t.path())?
+        assert status(mut b, "POST ${seat_path(b, 2)}", "{\"name\":\"nas\"}") == 200 && status(mut b, "POST ${seat_path(b, 5)}", "{\"authorized\":true,\"name\":\"nas\"}") == 200
+        assert next_start(t.path(), 1) == ""
+    }
+}
+
+test "it starts again when nodes began to answer for names, and a member and somebody expected share one" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = small_lab(t.path())?
+        assert status(mut b, "POST ${seat_path(b, 2)}", "{\"name\":\"nas\"}") == 200 && status(mut b, "POST ${seat_path(b, 5)}", "{\"authorized\":true,\"name\":\"nas\"}") == 200
+        assert status(mut b, "POST /controller/network/${b.n.hosted[0].id}", "{\"dns\":{\"domain\":\"lab.internal\"}}") == 200
+        assert next_start(t.path(), 1) == ""
+    }
+}
+
+test "it starts again when two who are expected share a name" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = small_lab(t.path())?
+        for k in [5u8, 6] { assert status(mut b, "POST ${seat_path(b, k)}", "{\"authorized\":true,\"name\":\"nas\"}") == 200 }
+        assert status(mut b, "POST /controller/network/${b.n.hosted[0].id}", "{\"dns\":{\"domain\":\"lab.internal\"}}") == 200
+        assert next_start(t.path(), 2) == ""
+    }
+}
+
+test "a copy of a controller with one name twice can be put back" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = small_lab(t.path())?
+        assert status(mut b, "POST ${seat_path(b, 2)}", "{\"name\":\"nas\"}") == 200 && status(mut b, "POST ${seat_path(b, 5)}", "{\"authorized\":true,\"name\":\"nas\"}") == 200
+        assert status(mut b, "POST /controller/network/${b.n.hosted[0].id}", "{\"dns\":{\"domain\":\"lab.internal\"}}") == 200
+        let sealed = sealed_copy(t.path(), std.crypto.x25519_public(COPY_SECRET), b.n.address(), 5_000)?
+        let there = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move there)
+        let said = try { let _ = stage_restore(there.path(), sealed, age_secret_text(COPY_SECRET), true)?; "" } catch { StateError { message } => { let at = message.find(".json") ?? 0; "refused${message[at..]}" }, _ => "refused otherwise" }
+        assert said == ""
+    }
+}
+
+/// Both controllers expect identity 5 at 10.77.0.50. Then the newer one does `more`, and the older one goes on with that.
+priv fn after_rival(here: str, there: str, kind: str) -> str needs { std.sys.Fs, std.os.Libc, std.sys.Stdio } fails { StateError, std.json.Bad } {
+    let b = small_lab(here)?
+    let c = small_lab(there)?
+    // The same network on both.
+    if kind == "name" { let _ = status(mut b, "POST /controller/network/${b.n.hosted[0].id}", "{\"dns\":{\"domain\":\"lab.internal\"}}") }
+    if status(mut b, "POST ${seat_path(b, 5)}", "{\"authorized\":true,\"name\":\"nas\",\"ipAssignments\":[\"10.77.0.50\"]}") != 200 { return "nobody is expected" }
+    c.n.hosted[0] = b.n.hosted[0].clone()
+    let net = "/controller/network/${c.n.hosted[0].id}"
+    let done = match kind {
+        "subnet" => { let plan = view<SubnetView>(mut c, "POST $net/subnet", "{\"subnet\":\"10.78.0.0/24\"}")?.plan; status(mut c, "POST $net", "{\"subnet\":\"10.78.0.0/24\",\"plan\":\"$plan\"}") },
+        "route" => { let _ = status(mut c, "DELETE ${seat_path(c, 5)}", ""); status(mut c, "POST $net", "{\"routes\":[{\"target\":\"10.77.0.48/28\",\"via\":\"10.77.0.2\"}]}") },
+        "name" => { let _ = status(mut c, "DELETE ${seat_path(c, 5)}", ""); status(mut c, "POST ${seat_path(c, 2)}", "{\"name\":\"nas\"}") },
+        _ => status(mut c, "POST $net", "{\"mtu\":1300}"),
+    }
+    if done != 200 { return "the other controller says $done" }
+    let went = goes_on_with(mut b, c)
+    if went != 200 { return "going on says $went" }
+    if b.n.hosted[0].expected.len() != 1 { return "nobody is expected any more" }
+    next_start(here, 1)
+}
+
+test "a controller that went on after another one with its key starts again, whatever that one had changed" {
+    provide { std.sys.Host, std.os.Libc } {
+        for kind in ["mtu", "subnet", "route", "name"] {
+            let t = std.test.TempDir.with_prefix("vein")?
+            defer std.test.TempDir.close_quiet(move t)
+            let there = std.test.TempDir.with_prefix("vein")?
+            defer std.test.TempDir.close_quiet(move there)
+            let said = after_rival(t.path(), there.path(), kind)?
+            if !said.is_empty() { std.test.fail_msg("$kind: $said") }
+        }
+    }
+}

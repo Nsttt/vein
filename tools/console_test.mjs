@@ -3,7 +3,7 @@
 // Everything listens on free ports of 127.0.0.1 and keeps its files in a directory that is gone afterwards. The node
 // runs without rights, so it has no interface. It takes about half a minute.
 import { spawn, execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, symlinkSync, statSync, existsSync } from "node:fs";
+import { copyFileSync, mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, symlinkSync, statSync, existsSync, readdirSync } from "node:fs";
 import { createServer, connect } from "node:net";
 import { connect as tlsConnect } from "node:tls";
 import { X509Certificate, createHmac, randomBytes } from "node:crypto";
@@ -677,6 +677,38 @@ async function main() {
     assert(console1.log.includes("admin logged in from 127.0.0.1") && console1.log.includes("using the token in "));
     await stop(console1);
     assert.equal(console1.exitCode, 0);
+  });
+
+  await check("a node goes on with a copy that was put back, also with a second one, and stops when it is told to", async () => {
+    const old = join(work, "old"), fresh = join(work, "fresh"), vein = (dir, ...args) => execFileSync(VEIN, ["--dir", dir, ...args], { cwd: work, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 20000 });
+    const run = async dir => {
+      mkdirSync(dir, { mode: 0o700 });
+      writeFileSync(join(dir, "vein.conf"), '{"ownHeartsOnly":true,"portMapping":false}');
+      const n = start("--dir", dir, "up", "--port", "0");
+      await until("the node runs", () => existsSync(join(dir, "port")) && n.log.includes(", port "));
+      return n;
+    };
+    const first = await run(old);
+    const key = /vein copy key (\S+)/.exec(vein(old, "copy", "init"))[1], added = vein(old, "net", "new", "home", "10.99.0.0/24");
+    const { id } = JSON.parse(vein(old, "net", "list", "--json"))[0];
+    assert(added.includes(id));
+    vein(old, "copy", "key", key);
+    const copy = await until("the copy is there", () => { const f = readdirSync(join(old, "copies")).find(f => f.endsWith(".age")); return f && join(old, "copies", f); });
+    await stop(first);
+    const n = await run(fresh), starts = () => n.log.split(", port ").length - 1, back = () => vein(fresh, "copy", "restore", copy, "copy.key");
+    back();
+    await until("it runs again with the copy", () => starts() === 2);
+    // Without a network it takes another one.
+    const token = readFileSync(join(fresh, "authtoken.secret"), "utf8").trim(), at = readFileSync(join(fresh, "port"), "utf8").trim();
+    assert.equal((await fetch(`http://127.0.0.1:${at}/controller/network/${id}`, { method: "DELETE", headers: { "X-Vein-Auth": token } })).status, 200);
+    back();
+    await until("and once more", () => starts() === 3);
+    assert.equal((await fetch(`http://127.0.0.1:${readFileSync(join(fresh, "port"), "utf8").trim()}/controller/network/${id}`, { method: "DELETE", headers: { "X-Vein-Auth": token } })).status, 200);
+    back();
+    n.kill("SIGTERM");
+    await until("it stops, though a copy waits", () => n.exitCode !== null);
+    assert.equal(n.exitCode, 0);
+    assert.equal(starts(), 3);
   });
 }
 

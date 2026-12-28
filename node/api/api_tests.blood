@@ -1042,3 +1042,40 @@ test "a member's key is replaced in one request, which says nothing else" {
         assert n.hosted[0].is_member(identity(3).public) && n.hosted[0].standing(identity(2).public) == .Denied
     }
 }
+
+test "replacedBy goes with nothing else, whatever that is" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")?.id
+        let (old, new) = (identity(2).public.addr(), identity(3).public.addr())
+        for k in [2u8, 3] { let _ = b.n.hosted[0].admit(identity(k).public, b.n.identity, NOW.wall) }
+        let path = "/controller/network/$net/member/$old"
+        let _ = view<MemberView>(mut b, "POST $path", "{\"authorized\":true,\"name\":\"nas\"}")?
+        for more in ["\"name\":\"x\"", "\"until\":${NOW.wall / vein.MILLI + 86_400_000}", "\"groups\":[]", "\"owner\":\"ann\"", "\"whole\":false"] {
+            if status(mut b, "POST $path", "{\"replacedBy\":\"$new\",$more}") != 400 { std.test.fail_msg("it takes $more") }
+        }
+        assert status(mut b, "POST $path", "{\"replacedBy\":\"$new\"}") == 200
+    }
+}
+
+test "each answer that is a network counts who has an older Vein" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let _ = b.n.host("lab", 0x0a4d_0000, 24, false, NOW)?
+        arrive(mut b, 21, "0.0.9")?
+        let path = "/controller/network/${b.n.hosted[0].id}"
+        let named = view<HostedView>(mut b, "POST $path/handover", "{\"key\":\"${key_line([5u8; 32])}\"}")?
+        assert (named.newest_version, named.behind_members) == (VERSION, 1)
+        let other = b.n.hosted[0].clone()
+        let _ = try other.set_name("elsewhere", b.n.identity, NOW.wall + 9 * vein.SECOND)
+        let .Some(rival) = vein.Rival.read(other.signed[..vein.HEAD_LEN + vein.LASTING_LEN], other.id, b.n.identity.public) else { std.test.fail_msg("it is no rival"); return }
+        rival.config = [vein.open_config(other.signed, b.n.identity.public)?]
+        b.n.hosted[0].rival = [move rival]
+        let ended = view<HostedView>(mut b, "POST $path/rival", "{\"with\":\"ours\"}")?
+        assert (ended.newest_version, ended.behind_members) == (VERSION, 1)
+    }
+}

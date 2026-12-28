@@ -37,7 +37,11 @@ test('why it ended is said, with its networks', () => {
 });
 
 test('an invite is found in a text around it', () => {
-  assert.equal(inviteIn(' Join us:\n vein1/abc/def  see you '), 'vein1/abc/def');
+  assert.equal(inviteIn(' Join us:\n vein1/abc/aorta/id/  see you/later '), 'vein1/abc/aorta/id/');
+  assert.equal(inviteIn('Join us: vein2/abc/aorta/id/key/ see you'), 'vein2/abc/aorta/id/key/');
+  assert.equal(inviteIn('Join us: vein2-secret/abc/t/aorta/id/key/ see you'), 'vein2-secret/abc/t/aorta/id/key/');
+  // A mail program breaks long lines.
+  assert.equal(inviteIn('Join: vein1/abc/def/KEY\n  REST@1.2.3.4:9797/ see you'), 'vein1/abc/def/KEYREST@1.2.3.4:9797/');
   assert.equal(inviteIn('vein1-secret/x'), 'vein1-secret/x');
   assert.equal(inviteIn('  0123456789  '), '0123456789');
   assert.equal(inviteIn('   '), '');
