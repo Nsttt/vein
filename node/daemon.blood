@@ -122,7 +122,7 @@ pub struct Desk {
     priv local: Vec<vein.Endpoint>
     /// The machine's lasting IPv6 addresses, when last looked at.
     priv six: Vec<NicAddress>
-    /// Hosted networks whose last change is not on the disk yet.
+    /// Networks that this node controls, or has handed over, whose last change is not on the disk yet.
     priv unsaved: Vec<vein.NetId>
     /// Who was let in before they asked, has come, and could not get in all the same.
     priv unwelcome: Vec<(vein.NetId, vein.Addr)>
@@ -677,7 +677,7 @@ priv fn act(
         if e is .HostedChanged(id) { store_hosted(mut d, n, id) }
         if e is .Retired(id) {
             log("network $id: it was handed over to another controller, so this node does not control it any more")
-            if (try save_handed(d.dir, n, id)) is .Err(x) { log("cannot save: ${x.message}") }
+            store_hosted(mut d, n, id)
         }
     }
     for p in out.datagrams {
@@ -838,18 +838,17 @@ priv fn store_joined(d: Desk, n: vein.Node, id: vein.NetId) needs { std.sys.Fs, 
     if (try save_joined(d.dir, n, id, d.links[l].name)) is .Err(e) { log("cannot save: ${e.message}") }
 }
 
-/// Saves hosted network `id`, or remembers to try again.
+/// Saves network `id`, which this node controls or has handed over, or remembers to try again. As long as the disk does not say that it was handed over, a
+/// restart would have this node control it once more, and the new controller calls it no more once it has heard.
 priv fn store_hosted(mut d: Desk, n: vein.Node, id: vein.NetId) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.os.Libc } {
-    for h in n.hosted {
-        if h.id != id { continue }
-        let waiting = d.unsaved.find_index({ u => u == id })
-        let saved = try save_hosted(d.dir, h)
-        if saved is .Ok(_) {
-            if waiting is .Some(w) { let _ = try d.unsaved.swap_remove(w); log("network $id is saved again") }
-        } else if waiting is .None && saved is .Err(e) {
-            d.unsaved.push(id)
-            log("cannot save: ${e.message}: still trying")
-        }
+    let waiting = d.unsaved.find_index({ u => u == id })
+    let at = n.hosted.find_index({ h => h.id == id })
+    let saved = if at is .Some(h) { try save_hosted(d.dir, n.hosted[h]) } else { try save_handed(d.dir, n, id) }
+    if saved is .Ok(_) {
+        if waiting is .Some(w) { let _ = try d.unsaved.swap_remove(w); log("network $id is saved again") }
+    } else if waiting is .None && saved is .Err(e) {
+        d.unsaved.push(id)
+        log("cannot save: ${e.message}: still trying")
     }
 }
 
