@@ -10,6 +10,9 @@ We wanted to wait until somebody needs this. Two things speak against that. A gu
 have each of them tell its address on the internet, whatever the rules say. That is as bad with five machines as with five thousand. And there is a limit of 1024 members only
 because each change goes to everybody. When it goes to those who see the member that changed, what counts is how many one machine sees, and not how large the network is.
 
+So a network that hides its members can have 16,384 of them, as long as each sees 1024 others on average. That is the old limit in other words: where 1024 members all see all, each sees that many. A change that would show more machines to each
+other is refused then. Nothing else is, and above all not that somebody is put out.
+
 Who sees whom follows from the rules, and is no list of its own. Two lists that say almost the same would soon contradict each other.
 
 It has a price. While the controller is out of reach, members can pass on less to each other, since each knows less. And a controller that is lost, without a

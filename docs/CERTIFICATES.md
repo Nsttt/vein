@@ -365,7 +365,7 @@ may talk to servers only:
 | what it sends when a server changes | 175 MB | 179 MB |
 | what it sends to the others within the next hour, if a laptop was put out | nothing more | nothing, if all servers have heard of it. If one is away, 171 MB for one signed head each, however much changes in that hour, and 0.16 MB for each number on the list |
 
-The limit of 1024 members is the same for all networks so far.
+So such a network can have more than 1024 members: 16,384, as long as each of them sees 1024 others on average. [SPEED.md](SPEED.md#thousands-of-members) has what 10,000 cost with the real program.
 
 **What gets worse:**
 
@@ -376,7 +376,8 @@ The limit of 1024 members is the same for all networks so far.
 - What the one that takes over missed it can only guess at. Whoever's certificate counts no more by the last charter that it knows was put out or has got other rights. Those are on its list and not in, and the operator lets
   them in again.
 - Everybody can still read the rules and the names of the groups.
-- A part always comes whole. On a network where all see all, that is more than the one certificate that has changed. There it is better not to hide anybody.
+- New rules and routes can show others to a member although nobody has changed. Then everybody gets all of its part again, and not only what is new in it. After the controller has started again the next change does the same, since it
+  does not remember any more what was in the parts before.
 
 **When a network begins to hide its members,** each one has to hear from the controller once. Until then it goes on with the list that it has.
 

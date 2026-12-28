@@ -1,6 +1,6 @@
 # Every member has the full list of members, up to 1024
 
-**Replaced by [0007](0007-each-member-gets-its-part-of-the-list.md)** for networks that hide their members. All others are as it says here, and the limit is the same for both so far.
+**Replaced by [0007](0007-each-member-gets-its-part-of-the-list.md)** for networks that hide their members. All others are as it says here.
 
 Each member of a network holds the certificates of all others, so everybody sees everybody, and a network has at most 1024 members. In return a member knows without asking
 who belongs, who has which IP address and who was put out, also while the controller is off. That fits small teams, and Vein 1.0 stays with it.

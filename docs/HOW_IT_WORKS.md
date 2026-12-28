@@ -58,20 +58,20 @@ Uninstalling takes back what Vein has set up on the machine, and changes nothing
 
 ### Networks and their controller
 
-- 1024 members and 256 rules in a network.
+- 1024 members in a network where all see all. 16,384 in one that hides its members, as long as each of them sees 1024 others on average. 256 rules.
 - One controller per network. While it is off the network keeps working, but nobody can be added or removed. If it breaks, another
   machine goes on from a [copy](CONSOLE.md#start).
 - Whoever steals the key of a controller controls its networks. With a handover key, which you make before that and keep elsewhere, another machine takes a
   network over and the members follow: [CONSOLE.md](CONSOLE.md#start). Without one, every machine has to join a new network.
 - When a network uses something that the Vein on a machine is too old for, that machine turns the network off and says so, or leaves
   alone the one member it cannot understand. It does not go on with half of the rules.
-- The controller tells everyone about a change at once, and repeats it to those who do not react. Members also ask
+- The controller tells everyone about a change at once, and repeats it to those who have not said that they have it. Members also ask
   every 60 seconds. A member that cannot reach the controller hears
   of changes from other members. On a network that hides its members it hears of settings, rules and who was put out, and of new members only from the controller. One that reaches none of them either keeps the list it has, for as long as that takes,
   or until the limit that the network sets with `vein net limit`.
 - If you join a network, its controller picks the addresses on your interface. A bad one can pick a range you use for
   something else. Join only networks whose controller you trust.
-- A stranger who knows a network's id can ask to join. The controller keeps 2048 requests, and then a new one
+- A stranger who knows a network's id can ask to join. The controller keeps 1024 requests beside as many members as there can be, and then a new one
   replaces the oldest.
 - A network that is open to everyone lets strangers in by itself, in one change every three seconds. Those from one IPv4 address or
   IPv6 /56 hold at most a quarter of the places, so whoever has more than four can still fill it. The page and `vein net members` say

@@ -97,6 +97,9 @@ When the engine got parts, 138 mutants got a new text, and 31 of them another fi
 it changes, and what slipped through there against all of them. Those that were caught before still are, and those that survive are the ones that did before. D28, D29 and
 PQ56 are new: what must stay when we share no network with a peer any more, and what must go with a peer whose answer nobody has used yet. All three are caught.
 
+The 67 HD mutants are for networks that hide their members, and LM01 to LM42 for those with thousands of them. LM08, LM09, LM13, LM14, LM32 and LM40 survived at first and have tests now. C06, DU08, E40,
+E67, HD06, HD30, HM03, HM04, HO16, J04, J12, J22 and OF07 were run again, since their text had moved. All are caught.
+
 A full run took seven minutes on ten cores once. With Blood 0.0.24 a single mutant takes two to four minutes, four of them at a time, since each has nearly everything compiled anew. So
 name the ones that you want with `--only`. The slow tests run only for mutants the others miss.
 
