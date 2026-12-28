@@ -457,7 +457,8 @@ priv fn note_piece(mut p: Packet, number: u32, offset: u16, more: bool, size: u6
     p.number = number
     p.offset = offset
     p.more = more
-    p.ends = (size / 8).to_u16()
+    // Rounded up, so that no other piece may begin in the last bytes of this one. Only the last piece has a length that is no multiple of 8.
+    p.ends = ((size + 7) / 8).to_u16()
 }
 
 /// Looks for the fragment header of an IPv6 packet whose headers [[v6_transport]] has walked, so they are whole.
