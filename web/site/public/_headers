@@ -23,6 +23,8 @@
 /docs/*index.md
   Content-Type: text/markdown; charset=utf-8
   Link: <https://vein.nstlopez.com/docs/:splat>; rel="canonical"
+/.well-known/agent-skills/vein/SKILL.md
+  Content-Type: text/markdown; charset=utf-8
 /llms.txt
   Content-Type: text/plain; charset=utf-8
 /llms-full.txt

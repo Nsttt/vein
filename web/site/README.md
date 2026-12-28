@@ -33,7 +33,8 @@ Put the site online only once anybody can fetch that image: `docs/RELEASING.md` 
 **For AI agents** each page of the docs, the home page and the downloads are there as Markdown too, at their address with `index.md` behind it. `/llms.txt` lists them, and `/llms-full.txt` has all docs
 in one file. The build makes all of that from the pages, so there is nothing to write twice: `src/data/agents.mjs` turns a page into Markdown that anybody can read, and `src/data/llms.ts` makes the
 lists. Each HTML page says where its Markdown is, in its head and in a line that only agents get to see. `public/robots.txt` lets everybody in, and says that search, answers and training are all fine.
-`test/agents.test.mjs` keeps this together.
+`src/skill/SKILL.md` is a skill for agents that work on somebody's machine. It is written by hand, and
+each command in it has to be in the docs. `test/agents.test.mjs` keeps this together.
 
 Some agents ask for a page with `Accept: text/markdown` instead. Files alone cannot answer that, so a URL rewrite rule of Cloudflare gives them the `index.md` of the page. It belongs to the domain and
 not to the site, so no deploy makes it, and the addresses on `workers.dev` do not have it. Make it once, after the first deploy that has these files:

@@ -1,5 +1,6 @@
 // What the site has for AI agents: each page as Markdown, the two lists of them, and what says that they are there. Needs `pnpm build`.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import GithubSlugger from "github-slugger";
@@ -9,7 +10,7 @@ import { PAGES } from "../src/data/sidebar.mjs";
 
 const dist = new URL("../dist/", import.meta.url), SITE = "https://vein.nstlopez.com", skip = !existsSync(dist) && "there is no dist yet";
 const read = path => readFileSync(new URL("." + path, dist), "utf8"), there = path => existsSync(new URL("." + path, dist));
-const docs = ["/docs/index.md", ...PAGES.map(p => `/docs/${p}/index.md`)], made = ["/index.md", "/get/index.md", "/llms.txt", "/llms-full.txt", ...docs];
+const docs = ["/docs/index.md", ...PAGES.map(p => `/docs/${p}/index.md`)], made = ["/index.md", "/get/index.md", "/llms.txt", "/llms-full.txt", "/.well-known/agent-skills/vein/SKILL.md", ...docs];
 /** The text without its blocks of code, and whether the last one was closed. */
 const prose = text => { let code = false; const lines = text.split("\n").filter(l => { if (/^[\s>]*```/.test(l)) { code = !code; return false; } return !code; }); return { lines, closed: !code }; };
 const headings = text => { const s = new GithubSlugger(); return new Set(prose(text).lines.flatMap(l => { const m = /^#{1,6} (.+)$/.exec(l); return m ? [s.slug(m[1].replace(/[`*]/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1"))] : []; })); };
@@ -80,11 +81,20 @@ test("_headers has the list of pages, and the charset of each file of text, in l
   const text = read("/_headers"); assert.ok(text.split("\n").filter(l => /^\S/.test(l)).length < 100);
   assert.match(text, /^\/\*\n(?: {2}.+\n)*? {2}Link: <\/llms\.txt>; rel="describedby"/m);
   // Cloudflare's local runtime adds the charset by itself, and the real one does not.
-  for (const path of ["/index.md", "/get/index.md", "/docs/*index.md", "/llms.txt", "/llms-full.txt"]) assert.match(text.split(`\n${path}\n`)[1]?.split(/\n(?=\S)/)[0] ?? "", /Content-Type: text\/(markdown|plain); charset=utf-8/, path);
+  for (const path of ["/index.md", "/get/index.md", "/docs/*index.md", "/.well-known/agent-skills/vein/SKILL.md", "/llms.txt", "/llms-full.txt"]) assert.match(text.split(`\n${path}\n`)[1]?.split(/\n(?=\S)/)[0] ?? "", /Content-Type: text\/(markdown|plain); charset=utf-8/, path);
 });
 test("the rule of Cloudflare covers what is there as Markdown", () => {
   const [{ expression, action_parameters }] = JSON.parse(readFileSync(new URL("../markdown-rule.json", import.meta.url), "utf8"));
   for (const path of ["/", "/get/", "/docs/"]) assert.ok(asMarkdown(path) && expression.includes(`"${path}"`), path);
   assert.equal(asMarkdown("/security/"), undefined); assert.ok(!expression.includes("/security/"));
   assert.equal(action_parameters.uri.path.expression, 'concat(http.request.uri.path, "index.md")');
+});
+test("the skill is listed as it is, and has only commands and pages that are there", { skip }, () => {
+  const path = "/.well-known/agent-skills/vein/SKILL.md", text = read(path), { $schema, skills: [skill] } = JSON.parse(read("/.well-known/agent-skills/index.json"));
+  assert.equal($schema, "https://schemas.agentskills.io/discovery/0.2.0/schema.json");
+  assert.deepEqual([skill.name, skill.type, skill.url, skill.digest], ["vein", "skill-md", path, `sha256:${createHash("sha256").update(text).digest("hex")}`]);
+  assert.ok(skill.description.length > 50 && skill.description.length <= 1024);
+  const commands = read("/docs/reference/commands/index.md"), said = [...text.matchAll(/`(vein [^`]+)`/g)].map(m => m[1]);
+  assert.ok(said.length > 10); assert.deepEqual(said.filter(c => !commands.includes(`\`${c}`)), []);
+  assert.deepEqual([...text.matchAll(/https:\/\/vein\.nstlopez\.com(\/[^\s)]+)/g)].map(m => m[1]).filter(p => !there(p)), []);
 });

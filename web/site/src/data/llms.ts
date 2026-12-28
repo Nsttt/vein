@@ -24,6 +24,7 @@ Each link below leads to Markdown. Without \`index.md\` at its end, the same add
 
 ${part("Docs").join("\n")}
 - [Get Vein](${site}/get/index.md): The packages of the newest release for each system, and the command that installs each.
+- [Skill for AI agents](${site}/.well-known/agent-skills/vein/SKILL.md): How to set up and look after Vein on somebody's machine, and when to ask them first.
 
 ${SIDEBAR.map(([name]) => `## ${name}\n\n${part(name as string).join("\n")}`).join("\n\n")}
 
