@@ -541,9 +541,11 @@ pub struct RivalBody { pub with: str }
 
 /// How `a` differs from `b`, in the words of the log.
 priv fn all_changes(a: vein.Hosted, b: vein.Hosted) -> Vec<ChangeRow> {
-    let rows = setting_changes(a, b)
+    let rows = setting_changes(a, b, true)
     let seen: Vec<vein.Addr> = [x.addr for x in a.applicants]
     for x in b.applicants { if !a.applicants.any({ y => y.addr == x.addr }) { seen.push(x.addr) } }
+    // Whoever is expected here may have to go.
+    for e in a.expected { if !seen.contains(e.addr) { seen.push(e.addr) } }
     for who in seen { rows.append_move(member_changes(a, b, who)) }
     rows
 }
