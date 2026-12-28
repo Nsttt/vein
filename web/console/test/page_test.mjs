@@ -5,30 +5,18 @@
 // and at two widths. LIMIT is how many seconds all may take, 240 by default. The nodes run without rights, so they have no interface. Everything else is real.
 import { spawn, execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, readFileSync, existsSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
-import { createServer } from "node:net";
 import { createServer as createHttp } from "node:http";
 import { tmpdir, homedir } from "node:os";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
+import { ended, freePort, sleep, until } from "../../../tools/waiting.mjs";
 import { consoleTests, crowdTest } from "./page_console.mjs";
 
 const VEIN = resolve(process.argv[2] || join(import.meta.dirname, "../../../out/vein"));
 const SHOTS = process.env.SHOTS;
 const work = mkdtempSync(join(tmpdir(), "vein-page-"));
 const children = [];
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const vein = (dir, ...args) => execFileSync(VEIN, ["--dir", join(work, dir), ...args], { encoding: "utf8", timeout: 20000, stdio: ["ignore", "pipe", "pipe"] });
-
-async function until(what, f, ms = 15000) {
-  const end = Date.now() + ms;
-  for (;;) {
-    let got;
-    try { got = await f(); } catch (e) { if (Date.now() > end) throw e; }
-    if (got) return got;
-    if (Date.now() > end) throw new Error(`timed out: ${what}`);
-    await sleep(50);
-  }
-}
 
 function start(dir, ...args) {
   const child = spawn(VEIN, ["--dir", join(work, dir), "up", ...args], { stdio: ["ignore", "ignore", "pipe"] });
@@ -37,7 +25,6 @@ function start(dir, ...args) {
   children.push(child);
   return child;
 }
-const ended = child => child.exitCode !== null || child.signalCode !== null ? null : new Promise(r => child.once("exit", r));
 const port = dir => Number(readFileSync(join(work, dir, "port"), "utf8"));
 const running = dir => until(`${dir} runs`, () => { vein(dir, "status"); return true; });
 
@@ -240,9 +227,6 @@ async function main() {
 }
 
 const PASSWORD = "a password of admin";
-
-/** A free port, for a console: it wants to know its own. */
-const freePort = () => new Promise((yes, no) => { const s = createServer().once("error", no).listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => yes(port)); }); });
 
 /** The page as people use it: a console with a login, the node it controls, and another machine that joins. */
 async function realTests(b) {

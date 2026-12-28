@@ -10,7 +10,6 @@ import { Line, Row, ToSetting } from "./row";
 
 /** Who may give the network another controller. Without a key for that, a stolen or lost controller is the end of it. */
 export function LostRow({ n, list }: { n: Network; list: Member[] }) {
-  if (!("handoverKey" in n)) return null;
   const sudo = state.system === "windows" ? "" : "sudo ",
     // Whoever takes over needs the whole list, and where members are hidden each has only a part.
     nobody = n.hides && !list.some(m => m.canTakeOver),
@@ -164,7 +163,7 @@ const SOON = 15000;
 export function PutOutPart({ n, list }: { n: Network; list: Member[] | null }) {
   const late = (o: { revision: number; time: number; missedBy?: string[] }) =>
     (list || []).filter(m => (o.missedBy ? o.missedBy.includes(m.address) : m.mayMiss && m.mayMiss <= o.revision) && (!m.online || status().clock - o.time > SOON));
-  const rows = (n.putOut || []).map(o => ({ o, by: late(o) })).filter(r => r.by.length).slice(n.hides ? 0 : -3).reverse();
+  const rows = n.putOut.map(o => ({ o, by: late(o) })).filter(r => r.by.length).slice(n.hides ? 0 : -3).reverse();
   if (!rows.length) return null;
   // One whose key was replaced has the name of the machine that has its place now.
   const called = (o: { address: string; name: string }) => (!seen(o.name) ? o.address : `${clean(o.name)}${list!.some(m => m.authorized && m.name === o.name) ? ` (${o.address})` : ""}`);
@@ -185,7 +184,7 @@ export function PutOutPart({ n, list }: { n: Network; list: Member[] | null }) {
       ))}
       <p>
         {"It hears of it once it reaches this controller, or another member that knows. "}
-        {!n.limitHours && n.limitHours !== undefined && mayChange() && (
+        {!n.limitHours && mayChange() && (
           <>
             {"A machine that hears nothing for long can leave the network by itself: that is in the "}
             <ToSetting n={n} what="limit">settings</ToSetting>.

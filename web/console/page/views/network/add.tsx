@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { Member, Network, SecretInvite, Ticket } from "../../api";
 import { ask, memberPath, run, wrong } from "../../ask";
 import { Button, Cell, Code, Command, ErrorLine, Field, Fold, Form, Input, Named, Pick, Submit, Table } from "../../parts";
-import { busy, drafts, draw, greeted, liking, mayChange, modern, open, secrets, state, status, type System, typed } from "../../state";
+import { busy, drafts, draw, greeted, liking, mayChange, open, secrets, state, status, type System, typed } from "../../state";
 import { ADDRESS, clean, plural, seen, tidy } from "../../text";
 import { asksFirst } from "./settings";
 import { isCrowded } from "./waiting";
@@ -28,8 +28,6 @@ const SYSTEMS = {
 };
 
 /** People paste this into a shell as root, so it has to look exactly like what it should be. */
-const isSeed = (t: any) => /^[0-9A-Za-z+/=_-]{16,200}@[0-9A-Za-z.:[\]-]{1,253}:\d{1,5}$/.test(t);
-
 const isInvite = (t: string) =>
   /^(?:vein1|vein2(?=.*\/[0-9a-z]{154}\/$))\/[0-9a-z]{20}\/(aorta\/[0-9a-z]{16}|[0-9a-z]{16}\/[0-9a-z]{16,200}@[0-9A-Za-z.:[\]-]{1,253}:\d{1,5})\/([0-9a-z]{154}\/)?$/.test(
     t,
@@ -60,23 +58,6 @@ const NoInvite = () => (
     <ArterySteps />
   </div>
 );
-
-/** For a node from before invites. */
-function GraftStep({ sudo }: { sudo: string }) {
-  if (state.ways === null)
-    return <p>{modern() ? "Asking the node how…" : "The node is too old to say how. Graft the new machine to the same artery as this controller."}</p>;
-  const good = state.ways
-    .filter(w => ADDRESS.test(w.id))
-    .map(w => ({ id: w.id, seed: w.seeds.find(isSeed) }))
-    .filter(w => w.seed);
-  if (!good.length) return <NoInvite />;
-  return good.map((w, i) => (
-    <div key={w.id} className="stack">
-      {i > 0 && <p className="soft">Or this one. One of them is enough.</p>}
-      <Command id={`copy-graft-${w.id}`} text={`${sudo}vein graft ${w.id} ${w.seed}`} />
-    </div>
-  ));
-}
 
 /** How to get an artery. Its key belongs into a safe place and not into a browser, so this page cannot make one. */
 export function ArterySteps() {
@@ -136,7 +117,7 @@ export function ArterySteps() {
 
 /** Invites that let a machine in without anybody's click. What makes one good is said only once. */
 function SecretPart({ n, sudo }: { n: Network; sudo: string }) {
-  if (!mayChange() || !n.tickets) return null;
+  if (!mayChange()) return null;
   const id = `ticket-${n.id}`,
     path = `/controller/network/${n.id}/ticket`,
     name = `ticket-name-${n.id}`,
@@ -279,36 +260,23 @@ export function AddPart({ n, list }: { n: Network; list: Member[] | null }) {
           <Command id="copy-install" text={s.install} />
           <p className="hint">{s.hint}</p>
         </li>
-        {n.invite !== undefined ? (
-          <li>
-            {isInvite(n.invite) ? (
-              <>
-                <p>
-                  {"Give it this invite. On that machine, click the Vein icon, then "}
-                  <strong>Join a network</strong>, and paste it.
-                </p>
-                <Command id="copy-invite" text={n.invite} what="invite" />
-                <p className="hint">It is the same for every machine, and no secret.</p>
-                <Fold name="terminal" className="how" title="Without the icon, on a server">
-                  <Command id="copy-join" text={`${s.sudo}vein join ${n.invite}`} />
-                </Fold>
-              </>
-            ) : (
-              <NoInvite />
-            )}
-          </li>
-        ) : (
-          <>
-            <li key="graft">
-              <p>Tell it how to find this controller. Each machine needs this once.</p>
-              <GraftStep sudo={s.sudo} />
-            </li>
-            <li key="join">
-              <p>Join the network.</p>
-              <Command id="copy-join" text={`${s.sudo}vein join ${n.id}`} />
-            </li>
-          </>
-        )}
+        <li>
+          {isInvite(n.invite) ? (
+            <>
+              <p>
+                {"Give it this invite. On that machine, click the Vein icon, then "}
+                <strong>Join a network</strong>, and paste it.
+              </p>
+              <Command id="copy-invite" text={n.invite} what="invite" />
+              <p className="hint">It is the same for every machine, and no secret.</p>
+              <Fold name="terminal" className="how" title="Without the icon, on a server">
+                <Command id="copy-join" text={`${s.sudo}vein join ${n.invite}`} />
+              </Fold>
+            </>
+          ) : (
+            <NoInvite />
+          )}
+        </li>
         <li>
           <p>
             {!asksFirst(n)
@@ -320,7 +288,7 @@ export function AddPart({ n, list }: { n: Network; list: Member[] | null }) {
         </li>
       </ol>
       <SecretPart n={n} sudo={s.sudo} />
-      {mayChange() && modern() && (asksFirst(n) || isCrowded(n)) && (
+      {mayChange() && (asksFirst(n) || isCrowded(n)) && (
         <Form
           id={early}
           onSend={() =>

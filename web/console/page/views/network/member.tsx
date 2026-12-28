@@ -1,6 +1,6 @@
 import { memo, type ReactNode } from "react";
 import type { Member, Network } from "../../api";
-import { ask, learnMember, memberPath, refresh, run, sendOver, wrong } from "../../ask";
+import { ask, learnMember, memberPath, refresh, run, saveOver, wrong } from "../../ask";
 import { Button, careful, Code, Copied, Fact, Field, Form, InPlace, type Kind, Meanwhile, Named, State, Submit, Tick, When } from "../../parts";
 import { busy, cells, drafts, draw, errors, mayChange, members, open, sights, state, status, typed, type Watched } from "../../state";
 import { ADDRESS, clean, dayOf, delay, endOf, HERE, plural, seen, since, tidy, untilWords, whoIs } from "../../text";
@@ -44,14 +44,14 @@ export const isOver = (m: Member) => !!m.until && m.until <= status().clock;
 
 /** What the network uses that the Vein of a machine is too old for, or nothing. */
 export const oldFor = (m: Member) =>
-  !!m.tooOldFor?.length &&
+  m.tooOldFor.length > 0 &&
   `Its Vein is too old for ${m.tooOldFor.map(x => clean(x)).join(" and ")}. ${m.cutOff ? "The network is off there until somebody updates it" : "It cannot reach the members who have that until somebody updates it"}.`;
 
 /** For one that says it has an older version than others. The words are also what finds it. */
 export const agedText = (m: Member) => `Vein ${m.claimedVersion}, older than others`;
 
 /** Two machines take turns with one key, as when a disk was copied. */
-const isTwice = (m: Member) => Array.isArray(m.usedTwice) && m.usedTwice.length === 2;
+const isTwice = (m: Member) => m.usedTwice.length === 2;
 
 const twicePlace = (at: string | undefined) => (at ? <Code>{at}</Code> : "behind a heart");
 
@@ -61,8 +61,8 @@ interface How { kind: Kind; word: string; /** When, if that says more. */ more: 
 export function howIs(m: Member): How {
   const p = state.peerAt.get(m.address),
     up = p && p.online,
-    last = Math.max(m.lastSeen || 0, (p && p.lastReceive) || 0);
-  const at = (up && p.paths.length && p.paths[0]!.address) || m.physicalAddress || "";
+    last = Math.max(m.lastSeen, (p && p.lastReceive) || 0);
+  const at = (up && p.paths.length && p.paths[0]!.address) || m.physicalAddress;
   if (state.problem)
     return {
       kind: "off",
@@ -79,7 +79,7 @@ export function howIs(m: Member): How {
   if (up && p.relayed) return { kind: "wait", word: "Through a heart", more: "", at, rank: 2e15 };
   if (m.online || up) return { kind: "good", word: "Online", more: "", at, rank: 2e15 };
   if (m.expected) return { kind: "off", word: "Not here yet", more: "", at, rank: 0 };
-  return { kind: "out", word: "Offline", more: last > 0 ? since(last) : "lastSeen" in m ? "never seen" : "", at, rank: last };
+  return { kind: "out", word: "Offline", more: last > 0 ? since(last) : "never seen", at, rank: last };
 }
 
 /** Another key for a member: a stolen or lost one, or a new computer. The new machine gets all that the old one has here. */
@@ -235,62 +235,46 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
     forget = `forget-${n.id}-${m.address}`,
     who = whoIs(m),
     path = memberPath(n.id, m.address);
-  // Older nodes do not know it. They have no reason to know who has not asked, so that tells them apart.
-  const [swapButton, swapForm] = "expected" in m && m.address !== status().address ? replacePart(n, m) : [];
+  const [swapButton, swapForm] = m.address !== status().address ? replacePart(n, m) : [];
   const p = state.peerAt.get(m.address),
-    fields: Watched<Member>[] = [{ id: note, label: "Private note", of: x => x.description ?? "" }];
+    fields: Watched<Member>[] = [{ id: note, label: "Private note", of: x => x.description }];
   const owner = `owner-${n.id}-${m.address}`,
     ownerForm = `owners-${n.id}-${m.address}`,
-    owners: Watched<Member>[] = [{ id: owner, label: "Owner", of: x => x.owner || "" }];
+    owners: Watched<Member>[] = [{ id: owner, label: "Owner", of: x => x.owner }];
   const saveOwner = () =>
-    run(
+    saveOver(
       ownerForm,
-      () =>
-        sendOver(
-          ownerForm,
-          () => ask<Member>("GET", path),
-          learnMember(n.id),
-          owners,
-          () => ask<Member>("POST", path, { owner: typed(owner, m.owner).trim() }),
-        ),
+      path,
+      learnMember(n.id),
+      owners,
+      () => ask<Member>("POST", path, { owner: typed(owner, m.owner).trim() }),
       x => (seen(x.owner) ? `${clean(x.owner)} answers for ${who} now.` : `Nobody answers for ${who} now.`),
-      [owner],
     );
   const known = [...new Set((members.get(n.id)?.list || []).map(x => x.owner).filter(seen))].slice(0, 100);
   const last = `until-${n.id}-${m.address}`,
     lastForm = `untils-${n.id}-${m.address}`,
     days: Watched<Member>[] = [{ id: last, label: "Last day", of: x => dayOf(x.until) }];
   const saveLast = () =>
-    run(
+    saveOver(
       lastForm,
-      () =>
-        sendOver(
-          lastForm,
-          () => ask<Member>("GET", path),
-          learnMember(n.id),
-          days,
-          async () => {
-            const day = typed(last, dayOf(m.until));
-            if (day && !/^\d{4}-\d\d-\d\d$/.test(day)) throw wrong("This is not a date.", last);
-            return ask<Member>("POST", path, { until: day ? endOf(day) : 0 });
-          },
-        ),
+      path,
+      learnMember(n.id),
+      days,
+      async () => {
+        const day = typed(last, dayOf(m.until));
+        if (day && !/^\d{4}-\d\d-\d\d$/.test(day)) throw wrong("This is not a date.", last);
+        return ask<Member>("POST", path, { until: day ? endOf(day) : 0 });
+      },
       x => (x.until ? `${who} is a member until ${untilWords(x.until)}.` : `${who} has no end date.`),
-      [last],
     );
   const saveNote = () =>
-    run(
+    saveOver(
       noteForm,
-      () =>
-        sendOver(
-          noteForm,
-          () => ask<Member>("GET", path),
-          learnMember(n.id),
-          fields,
-          () => ask<Member>("POST", path, { description: typed(note, m.description).trim() }),
-        ),
+      path,
+      learnMember(n.id),
+      fields,
+      () => ask<Member>("POST", path, { description: typed(note, m.description).trim() }),
       "The note is saved.",
-      [note],
     );
   const [outButton, outAsks] = m.expected
     ? []
@@ -408,7 +392,7 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
               <Code>{m.identity}</Code>
             </Fact>
           )}
-          {!mayChange() && !!m.groups?.length && <Fact name="Groups">{m.groups.map(g => `@${g}`).join(" ")}</Fact>}
+          {!mayChange() && m.groups.length > 0 && <Fact name="Groups">{m.groups.map(g => `@${g}`).join(" ")}</Fact>}
           {!mayChange() && seen(m.owner) && (
             <Fact name="Owner">
               <Named>{m.owner}</Named>
@@ -425,58 +409,52 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
         </dl>
         {mayChange() && (
           <>
-            {"owner" in m && (
-              <Form id={ownerForm} onSend={saveOwner}>
-                <div className="fields">
-                  <Field
-                    form={ownerForm}
-                    id={owner}
-                    label="Owner"
-                    saved={m.owner}
-                    list={`${owner}-known`}
-                    hint="Who answers for this machine. Only people who control the network see it."
-                  />
-                </div>
-                <datalist id={`${owner}-known`}>
-                  {known.map(x => (
-                    <option key={x} value={x} />
-                  ))}
-                </datalist>
-                <Meanwhile form={ownerForm} now={m} fields={owners} send={saveOwner} />
-                <Submit form={ownerForm} busy="Saving…" ready={drafts.has(owner)}>
-                  Save owner
-                </Submit>
-              </Form>
-            )}
-            {"until" in m && (
-              <Form id={lastForm} onSend={saveLast}>
-                <div className="fields">
-                  <Field
-                    form={lastForm}
-                    id={last}
-                    label="Last day"
-                    day
-                    saved={dayOf(m.until)}
-                    hint="It loses the network at the end of this day by itself. Leave it empty for no end."
-                  />
-                </div>
-                <Meanwhile form={lastForm} now={m} fields={days} send={saveLast} />
-                <Submit form={lastForm} busy="Saving…" ready={drafts.has(last)}>
-                  Save last day
-                </Submit>
-              </Form>
-            )}
-            {"description" in m && (
-              <Form id={noteForm} onSend={saveNote}>
-                <div className="fields">
-                  <Field form={noteForm} id={note} label="Private note" saved={m.description} lines wide hint="Only people who control the network see it." />
-                </div>
-                <Meanwhile form={noteForm} now={m} fields={fields} send={saveNote} />
-                <Submit form={noteForm} busy="Saving…" ready={drafts.has(note)}>
-                  Save note
-                </Submit>
-              </Form>
-            )}
+            <Form id={ownerForm} onSend={saveOwner}>
+              <div className="fields">
+                <Field
+                  form={ownerForm}
+                  id={owner}
+                  label="Owner"
+                  saved={m.owner}
+                  list={`${owner}-known`}
+                  hint="Who answers for this machine. Only people who control the network see it."
+                />
+              </div>
+              <datalist id={`${owner}-known`}>
+                {known.map(x => (
+                  <option key={x} value={x} />
+                ))}
+              </datalist>
+              <Meanwhile form={ownerForm} now={m} fields={owners} send={saveOwner} />
+              <Submit form={ownerForm} busy="Saving…" ready={drafts.has(owner)}>
+                Save owner
+              </Submit>
+            </Form>
+            <Form id={lastForm} onSend={saveLast}>
+              <div className="fields">
+                <Field
+                  form={lastForm}
+                  id={last}
+                  label="Last day"
+                  day
+                  saved={dayOf(m.until)}
+                  hint="It loses the network at the end of this day by itself. Leave it empty for no end."
+                />
+              </div>
+              <Meanwhile form={lastForm} now={m} fields={days} send={saveLast} />
+              <Submit form={lastForm} busy="Saving…" ready={drafts.has(last)}>
+                Save last day
+              </Submit>
+            </Form>
+            <Form id={noteForm} onSend={saveNote}>
+              <div className="fields">
+                <Field form={noteForm} id={note} label="Private note" saved={m.description} lines wide hint="Only people who control the network see it." />
+              </div>
+              <Meanwhile form={noteForm} now={m} fields={fields} send={saveNote} />
+              <Submit form={noteForm} busy="Saving…" ready={drafts.has(note)}>
+                Save note
+              </Submit>
+            </Form>
             <Tick
               id={`bridge-${n.id}-${m.address}`}
               label="Bridge"
@@ -485,12 +463,12 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
               save={on => ask<Member>("POST", path, { activeBridge: on })}
               done={on => (on ? `${who} is a bridge now.` : `${who} is no bridge any more.`)}
             />
-            {n.hides && "whole" in m && m.address !== status().address && (
+            {n.hides && m.address !== status().address && (
               <Tick
                 id={`whole-${n.id}-${m.address}`}
                 label="Can take over the network"
                 hint="It gets the whole list of members, also of those that it has nothing to do with. Whoever is to be the controller one day needs that before the day comes."
-                on={!!m.whole}
+                on={m.whole}
                 save={on => ask<Member>("POST", path, { whole: on })}
                 done={on => (on ? `${who} gets the whole list of members now.` : `${who} gets only its own part of the list now.`)}
               />
@@ -514,7 +492,7 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
 /** The groups of one member, each a box. */
 function GroupTicks({ n, m }: { n: Network; m: Member }) {
   const { groups } = m;
-  if (!groups || !n.groups?.length) return null;
+  if (!n.groups.length) return null;
   const path = memberPath(n.id, m.address),
     who = whoIs(m);
   return (
@@ -529,7 +507,7 @@ function GroupTicks({ n, m }: { n: Network; m: Member }) {
           line={`groups-${path}`}
           save={async on => {
             const now = await ask<Member>("GET", path);
-            return ask<Member>("POST", path, { groups: on ? [...(now.groups ?? []), g.name] : (now.groups ?? []).filter(x => x !== g.name) });
+            return ask<Member>("POST", path, { groups: on ? [...now.groups, g.name] : now.groups.filter(x => x !== g.name) });
           }}
           done={on => (on ? `${who} is in @${g.name} now.` : `${who} is not in @${g.name} any more.`)}
         />
@@ -572,7 +550,7 @@ const MemberRow = memo(function MemberRow({ m, net, subnet, edits, shown, kind, 
       ) : (
         <span className="soft">No name</span>
       )}
-      {!!m.groups?.length && <p className="note soft">{m.groups.map(g => `@${g}`).join(" ")}</p>}
+      {m.groups.length > 0 && <p className="note soft">{m.groups.map(g => `@${g}`).join(" ")}</p>}
       {seen(m.owner) && (
         <p className="note soft">
           {"Owner: "}

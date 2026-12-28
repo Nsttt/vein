@@ -81,7 +81,7 @@ export function MembersPart({ n, list }: { n: Network; list: Member[] }) {
     whole = `all-${n.id}`;
   const found = word
     ? all.filter(m =>
-        `${m.name} ${m.claimedName || ""} ${m.address} ${m.ipAssignments} ${(m.groups || []).map(g => `@${g}`).join(" ")} ${m.description || ""} ${m.owner || ""} ${howIs(m).at} ${m.behind ? agedText(m) : ""}`
+        `${m.name} ${m.claimedName} ${m.address} ${m.ipAssignments} ${m.groups.map(g => `@${g}`).join(" ")} ${m.description} ${m.owner} ${howIs(m).at} ${m.behind ? agedText(m) : ""}`
           .toLowerCase()
           .includes(word),
       )
@@ -211,12 +211,12 @@ export function MembersPart({ n, list }: { n: Network; list: Member[] }) {
 const LONG_AWAY = 90 * 86400000;
 
 /** When we last heard of a member, or when it came if that is not known. */
-const lastOf = (m: Member) => Math.max(m.lastSeen || 0, state.peerAt.get(m.address)?.lastReceive || 0) || m.creationTime;
+const lastOf = (m: Member) => Math.max(m.lastSeen, state.peerAt.get(m.address)?.lastReceive || 0) || m.creationTime;
 
 /** Members that nobody has heard of for so long, the longest first. Each could be a machine that was sold or lost. */
 export function SilentPart({ n, list }: { n: Network; list: Member[] }) {
   const away = list
-      .filter(m => "lastSeen" in m && m.authorized && !m.expected && m.address !== status().address && lastOf(m) > 0 && status().clock - lastOf(m) > LONG_AWAY)
+      .filter(m => m.authorized && !m.expected && m.address !== status().address && lastOf(m) > 0 && status().clock - lastOf(m) > LONG_AWAY)
       .sort((a, b) => lastOf(a) - lastOf(b)),
     id = `silent-${n.id}`;
   if (!away.length) return null;
@@ -321,7 +321,7 @@ export function AwayPart({ n, list }: { n: Network; list: Member[] }) {
             <State kind="bad">Put out</State>
           )}
         </Cell>
-        <Cell label="Last seen">{m.lastSeen !== undefined ? <When at={m.lastSeen} /> : "–"}</Cell>
+        <Cell label="Last seen"><When at={m.lastSeen} /></Cell>
         {mayChange() && (
           <td className="act" role="cell">
             <div className="row">

@@ -1,6 +1,6 @@
 import { Fragment, useLayoutEffect } from "react";
 import type { Member, Network, Verdict } from "../../api";
-import { ask, learnNetwork, run, sendOver, wrong } from "../../ask";
+import { ask, learnNetwork, run, saveOver, wrong } from "../../ask";
 import { belowRow, Button, careful, Cell, Code, Fact, Field, Fold, Form, InPlace, Meanwhile, Named, Pick, Submit, Table } from "../../parts";
 import { drafts, draw, errors, keep, labels, mayChange, state, tried, typed, type Watched } from "../../state";
 import { clean, plural, seen } from "../../text";
@@ -56,16 +56,15 @@ export const StartPart = ({ name, legend, closed, hides, pick }: { name: string;
 );
 
 export function GroupsRow({ n, list }: { n: Network; list: Member[] }) {
-  if (!n.groups) return null;
   const path = `/controller/network/${n.id}`,
     id = `group-${n.id}`,
     name = `new-group-${n.id}`;
   // The list as it is at this moment, because somebody else may have added a group too.
-  const change = (f: (now: string[]) => string[]) => ask<Network>("GET", path).then(now => ask("POST", path, { groups: f((now.groups ?? []).map(g => g.name)) }));
+  const change = (f: (now: string[]) => string[]) => ask<Network>("GET", path).then(now => ask("POST", path, { groups: f(now.groups.map(g => g.name)) }));
   const row = (g: { name: string; members: number }) => {
     const cellId = `group-name-${n.id}-${g.name}`,
       gone = `group-gone-${n.id}-${g.name}`,
-      inside = list.filter(m => m.groups?.includes(g.name));
+      inside = list.filter(m => m.groups.includes(g.name));
     const [press, asks] = careful({
         id: gone,
         label: "Remove",
@@ -87,7 +86,7 @@ export function GroupsRow({ n, list }: { n: Network; list: Member[] }) {
               saved={g.name}
               shown={`@${g.name}`}
               mono
-              now={async () => ((await ask<Network>("GET", path)).groups?.some(x => x.name === g.name) ? g.name : "")}
+              now={async () => ((await ask<Network>("GET", path)).groups.some(x => x.name === g.name) ? g.name : "")}
               save={to => ask("POST", path, { renameGroup: { name: g.name, to } })}
             />
           ) : (
@@ -158,7 +157,7 @@ export function GroupsRow({ n, list }: { n: Network; list: Member[] }) {
             async () => {
               const x = typed(name).trim().replace(/^@/, "").toLowerCase();
               if (!x) throw wrong("Type a name, such as laptops.", name);
-              if (n.groups?.some(g => g.name === x)) throw wrong("There is a group with this name already.", name);
+              if (n.groups.some(g => g.name === x)) throw wrong("There is a group with this name already.", name);
               await change(all => [...all, x]);
             },
             "The group is ready. Put machines into it under “More” in the list of members.",
@@ -179,7 +178,6 @@ export function GroupsRow({ n, list }: { n: Network; list: Member[] }) {
 
 /** May one machine open something to another? It goes by the rules in the box, saved or not. */
 function TryPart({ n, list, text, draft }: { n: Network; list: Member[]; text: string; draft: boolean }) {
-  if (!n.groups) return null;
   const id = `try-${n.id}`,
     at = (x: string) => `find-try-${x}-${n.id}`,
     kind = typed(at("kind"), "tcp"),
@@ -311,7 +309,7 @@ export function RulesRow({ n, list }: { n: Network; list: Member[] }) {
     </>
   );
   return (
-    <Row n={n} what="rules" name="Rules" now={now} change={mayChange() && (n.groups ? "Change or try out" : "Change")} about="rules" fields={[`text-${n.id}`]} forms={[`rules-${n.id}`, `try-${n.id}`]}>
+    <Row n={n} what="rules" name="Rules" now={now} change={mayChange() && "Change or try out"} about="rules" fields={[`text-${n.id}`]} forms={[`rules-${n.id}`, `try-${n.id}`]}>
       <RulesPart n={n} list={list} />
     </Row>
   );
@@ -330,23 +328,18 @@ function RulesPart({ n, list }: { n: Network; list: Member[] }) {
   const fields: Watched<Network>[] = [{ id: box, label: "Rules", of: x => x.rules.join("\n") }];
   useLayoutEffect(() => { labels.set(box, "Rules"); });
   const save = () =>
-    run(
+    saveOver(
       id,
-      () =>
-        sendOver(
-          id,
-          () => ask<Network>("GET", path),
-          learnNetwork,
-          fields,
-          now => ask<Network>("POST", path, { rules: typed(box, now.rules.join("\n")).split("\n") }),
-        ),
+      path,
+      learnNetwork,
+      fields,
+      now => ask<Network>("POST", path, { rules: typed(box, now.rules.join("\n")).split("\n") }),
       r =>
         !r.rules.length
           ? "No rules: everything passes."
           : r.closed && r.rules.length === 1
             ? "Nobody reaches anybody now."
             : `${plural(r.rules.length, "rule is", "rules are")} in force.`,
-      [box],
     ).then(() => {
       const e = errors.get(id),
         area = document.getElementById(box);
@@ -370,17 +363,15 @@ function RulesPart({ n, list }: { n: Network; list: Member[] }) {
           "What matches no rule passes."
         )}
       </p>
-      {n.groups && (
-        <StartPart
-          name={`start-${n.id}`}
-          legend="Without a rule"
-          closed={closed}
-          pick={on => {
-            errors.delete(id);
-            keep(box, saved, started(text, on), id);
-          }}
-        />
-      )}
+      <StartPart
+        name={`start-${n.id}`}
+        legend="Without a rule"
+        closed={closed}
+        pick={on => {
+          errors.delete(id);
+          keep(box, saved, started(text, on), id);
+        }}
+      />
       <Form id={id} onSend={save}>
         <label htmlFor={box} className="unseen">
           Rules, one on each line

@@ -1,9 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import type { Network } from "../api";
 import { adopt, ask, run, wrong } from "../ask";
-import { Cell, Code, Copied, Field, Form, LabelOf, Listed, Pick, Submit, Table } from "../parts";
+import { Cell, Clash, Code, Copied, Field, Form, LabelOf, Pick, Submit, Table } from "../parts";
 import { go } from "../place";
-import { drafts, draw, full, isAdmin, mayChange, modern, ofSome, state, typed } from "../state";
+import { drafts, draw, full, isAdmin, mayChange, ofSome, state, typed } from "../state";
 import { cidr, clean, names, overlap, sharing, tidy } from "../text";
 import { CopiesPart } from "./copies";
 import { LogPart } from "./log";
@@ -25,8 +25,7 @@ function freeRange() {
 function CreateForm() {
   const with_ = drafts.has("new-self") ? drafts.get("new-self") as boolean : true,
     closed = drafts.get("new-start") === "closed",
-    range = freeRange(),
-    clash = sharing(typed("new-range", range));
+    range = freeRange();
   return (
     <Form
       id="new"
@@ -62,30 +61,23 @@ function CreateForm() {
           saved={range}
           hint="Members get their addresses from it. Pick one that no network around you uses."
         />
-        {modern() && <Field form="new" id="new-about" label="Description" lines hint="Only you see it. You can leave it empty." />}
+        <Field form="new" id="new-about" label="Description" lines hint="Only you see it. You can leave it empty." />
       </div>
-      {clash.length > 0 && (
-        <p className="notice" role="status">
-          {"This range overlaps with that of "}
-          <Listed nets={clash} />. A machine that is on both can reach only one of them there.
-        </p>
-      )}
+      <Clash nets={sharing(typed("new-range", range))} />
       {full() && (
         <Pick id="new-self" label="Also put the controller on this network" on={with_} onPick={on => { drafts.set("new-self", on); draw(); }} />
       )}
-      {modern() && (
-        <StartPart
-          name="new-start"
-          legend="Who reaches whom"
-          closed={closed}
-          hides={state.hosted.every(n => "hides" in n)}
-          pick={on => {
-            if (on) drafts.set("new-start", "closed");
-            else drafts.delete("new-start");
-            draw();
-          }}
-        />
-      )}
+      <StartPart
+        name="new-start"
+        legend="Who reaches whom"
+        closed={closed}
+        hides
+        pick={on => {
+          if (on) drafts.set("new-start", "closed");
+          else drafts.delete("new-start");
+          draw();
+        }}
+      />
       <Submit form="new" busy="Making it…">
         Make the network
       </Submit>
@@ -97,7 +89,7 @@ export function HostedView() {
   const word = tidy(typed("find-net")),
     collate = names.compare;
   const list = state.hosted
-    .filter(n => !word || `${n.name} ${n.id} ${n.subnet} ${n.description || ""}`.toLowerCase().includes(word))
+    .filter(n => !word || `${n.name} ${n.id} ${n.subnet} ${n.description}`.toLowerCase().includes(word))
     .sort((a, b) => collate(a.name, b.name));
   return (
     <>

@@ -18,6 +18,8 @@ export const Fact = ({ name, children }: { name: string; children: ReactNode }) 
 export const LabelOf = ({ n }: { n: { id: string; name: string } }) => seen(n.name) ? <Named>{n.name}</Named> : n.name ? n.id : "Network without a name yet";
 /** The first few of `nets`, in a sentence. */
 export const Listed = ({ nets }: { nets: (Network | Joined)[] }) => nets.slice(0, 3).map((n, i) => <Fragment key={n.id}>{i > 0 && ", "}“<LabelOf n={n} />”</Fragment>);
+/** Says that a range is also that of `nets`, if there are any. */
+export const Clash = ({ nets }: { nets: (Network | Joined)[] }) => nets.length > 0 && <p className="notice" role="status">This range overlaps with that of <Listed nets={nets} />. A machine that is on both can reach only one of them there.</p>;
 
 /** How long ago that was, with the whole date for who points at it. */
 export function When({ at }: { at: number }) {

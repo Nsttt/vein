@@ -1,9 +1,8 @@
 // Plays the console and the node behind it, with made-up data, to work on the page or on a UI of your own:
-//   node web/console/test/mock_console.mjs [--port 9898] [--members 1000] [--ui DIR] [--old] [--full]
+//   node web/console/test/mock_console.mjs [--port 9898] [--members 1000] [--ui DIR] [--full]
 // Then open what it prints. The users are admin and viewer, and both have the password "open sesame".
-// --old plays a node from before the API had descriptions, last seen and the rest. --full gives the console the token
-// that may do everything. It takes the same fields as the real one and refuses all others. It is no console: it keeps
-// passwords as they are, and forgets everything when it stops.
+// --full gives the console the token that may do everything. It takes the same fields as the real one and refuses all
+// others. It is no console: it keeps passwords as they are, and forgets everything when it stops.
 import { createServer } from "node:http";
 import { readFileSync, existsSync, statSync } from "node:fs";
 import { basename, join, resolve, extname } from "node:path";
@@ -41,10 +40,10 @@ function cidr(text) {
   return at < 0 || !/^\d{1,2}$/.test(bits || "") || n > 32 || more !== undefined || at % 2 ** (32 - n) ? null : { at, size: 2 ** (32 - n) };
 }
 
-function makeState({ members = 12, access = "controller", old = false } = {}) {
+function makeState({ members = 12, access = "controller" } = {}) {
   const roll = dice(7), word = n => Array.from({ length: n }, () => LETTERS[Math.floor(roll() * 32)]).join("");
   const state = {
-    old, access, down: false, asked: [], tries: new Map(), sessions: new Map(),
+    access, down: false, asked: [], tries: new Map(), sessions: new Map(),
     users: new Map([["admin", { password: "open sesame", role: "admin" }], ["viewer", { password: "open sesame", role: "viewer" }]]),
     changes: [], userChanges: [], address: word(16), key: word(52), arteries: [], aorta: "", networks: [], joined: [], peers: new Map(), word, made: 0,
   };
@@ -68,7 +67,7 @@ function makeState({ members = 12, access = "controller", old = false } = {}) {
   addMember(state, office, { creationTime: now - 8 * minute, on: true, claimedName: `<img src=x onerror=alert(2)>${"x".repeat(35)}`, claimedSystem: "<b>y</b>", claimedVersion: "0.1.0" });
   const away = addMember(state, office, { name: "stolen laptop", creationTime: now - 40 * day, lastSeen: now - 9 * day });
   away.ip = office.range.at + 900;
-  if (!old) addMember(state, office, { ignored: true, creationTime: now - 3 * day, lastSeen: now - 2 * day });
+  addMember(state, office, { ignored: true, creationTime: now - 3 * day, lastSeen: now - 2 * day });
   addNetwork(state, "cameras", "10.90.4.0/24", { description: "", private: false, creationTime: now - 20 * day });
   const nas = office.members[0], long = Array.from({ length: 12 }, (_, i) => `drop tcp dport ${2300 + i}`).join("\n");
   for (const [ago, from, by, m, text] of [[30, "user", "admin", null, "Made the network, with the range 10.77.0.0/22"], [29, "user", "admin", nas, `Let ${nas.name} in, as 10.77.0.1`], [9, "command", "", away, "Put stolen laptop out"], [2, "program", "", null, `Rules added:\n${long}\nand 9 more`]])
@@ -92,7 +91,7 @@ const sharesName = (n, m, name) => { const label = dnsLabel(name); return label 
 
 function addNetwork(state, name, subnet, more = {}) {
   const made = state.made++, id = `${state.address}00${LETTERS[made >> 5]}${LETTERS[made & 31]}`;
-  const n = { id, name, description: "", subnet, range: cidr(subnet), private: true, mtu: 1320, enableBroadcast: true, askLinks: false, limitHours: 0, hides: false, strangerHours: 720, routes: [], dns: state.old ? { domain: "", servers: [] } : { domain: `${dnsLabel(name)}.internal`, servers: [OWN_DNS] }, rules: [], creationTime: Date.now(), revision: 1, members: [], putOut: [], ...more };
+  const n = { id, name, description: "", subnet, range: cidr(subnet), private: true, mtu: 1320, enableBroadcast: true, askLinks: false, limitHours: 0, hides: false, strangerHours: 720, routes: [], dns: { domain: `${dnsLabel(name)}.internal`, servers: [OWN_DNS] }, rules: [], creationTime: Date.now(), revision: 1, members: [], putOut: [], ...more };
   state.networks.push(n);
   return n;
 }
@@ -146,7 +145,7 @@ function linksView(n) {
 function networkView(state, n) {
   const count = f => n.members.filter(f).length;
   const v = {
-    id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, gateways: gateways(n), dns: { ...n.dns, builtIn: n.dns.servers.includes(OWN_DNS) }, enableBroadcast: n.enableBroadcast, askLinks: n.askLinks, ...!state.old && { }, limitHours: n.limitHours, strangerHours: n.strangerHours, tickets: (n.tickets || []).filter(t => t.until > Date.now()), turnedAway: n.turnedAway || 0, lastTurnedAway: n.lastTurnedAway || 0, fullShares: n.private ? 0 : n.fullShares || 0, approvalInRush: n.approvalInRush || false, approvalSince: n.approvalSince || 0, creationTime: n.creationTime,
+    id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, gateways: gateways(n), dns: { ...n.dns, builtIn: n.dns.servers.includes(OWN_DNS) }, enableBroadcast: n.enableBroadcast, askLinks: n.askLinks, limitHours: n.limitHours, strangerHours: n.strangerHours, tickets: (n.tickets || []).filter(t => t.until > Date.now()), turnedAway: n.turnedAway || 0, lastTurnedAway: n.lastTurnedAway || 0, fullShares: n.private ? 0 : n.fullShares || 0, approvalInRush: n.approvalInRush || false, approvalSince: n.approvalSince || 0, creationTime: n.creationTime,
     authorizedMembers: count(m => m.authorized), waitingMembers: count(m => !m.authorized && !m.ip && !m.ignored), totalMembers: n.members.length, newestVersion: n.newestVersion || "0.1.0", behindMembers: count(m => m.authorized && m.behind),
     handoverKey: n.handoverKey || "", handovers: n.handovers || 0, notFollowed: count(m => m.authorized && m.notFollowed), rival: n.rival || null, copiedAt: n.copiedAt || 0,
     hides: n.hides,
@@ -160,7 +159,6 @@ function networkView(state, n) {
   if (v.handovers && v.invite) v.invite = v.invite.replace(/^vein1/, "vein2") + `${"c".repeat(154)}/`;
   v.groups = (n.groups || []).map(name => ({ name, members: count(m => m.authorized && m.groups?.includes(name)) }));
   v.closed = n.rules.includes("drop");
-  if (state.old) { delete v.putOut; delete v.hides; delete v.groups; delete v.closed; delete v.dns.builtIn; delete v.invite; delete v.gateways; delete v.askLinks; delete v.limitHours; delete v.newestVersion; delete v.behindMembers; delete v.turnedAway; delete v.lastTurnedAway; delete v.fullShares; delete v.tickets; delete v.approvalInRush; delete v.approvalSince; delete v.strangerHours; delete v.handoverKey; delete v.handovers; delete v.notFollowed; delete v.rival; delete v.copiedAt; delete v.description; delete v.creationTime; }
   return v;
 }
 
@@ -179,17 +177,14 @@ function memberView(state, n, m, labels = labelsOf(n)) {
     v.dnsNameShared = labels.get(dnsLabel(m.name)) > 1;
     if (!v.dnsNameShared) v.dnsName = `${dnsLabel(m.name)}.${n.dns.domain}`;
   }
-  if (state.old) for (const f of ["description", "ignored", "stranger", "expected", "ipv6", "lastSeen", "online", "physicalAddress", "claimedName", "claimedSystem", "claimedVersion", "behind", "invitedBy", "owner", "until", "dnsName", "dnsNameShared", "usedTwice", "notFollowed", "mayMiss", "tooOldFor", "cutOff", "groups", "whole", "sees"]) delete v[f];
   return v;
 }
 
 function statusView(state) {
-  const v = {
+  return {
     address: state.address, publicIdentity: state.key, version: "0.1.0", apiVersion: 1, access: state.access, online: true, isHeart: false, hearts: 1, heartsOnline: 1, direct: 7, relayed: 2, networks: state.joined.length, refused: 0, port: 9797, clock: Date.now(),
     tcpFallbackActive: false, portMapping: "off", mappedEndpoint: "", problems: state.problems || [], newer: state.newer || { on: false, state: "unknown", line: "Nobody has asked yet whether there is a newer Vein", newest: "", released: "", signed: 0, asked: 0, from: "" },
   };
-  if (state.old) { delete v.apiVersion; delete v.access; delete v.rival; }
-  return v;
 }
 
 function peerViews(state) {
@@ -226,7 +221,7 @@ function remark(text) { if (bytes(text) > 500 || !plain(text.replace(/\n/g, ""))
 
 function changeNetwork(state, n, body, made) {
   if (TYPES.object(body) && "subnet" in body && !made) return moveNetwork(state, n, fields(body, { subnet: "text", plan: "text" }));
-  const shape = { name: "text", private: "flag", subnet: "text", rules: "list", routes: "list", dns: "object", enableBroadcast: "flag", ...!state.old && { description: "text", mtu: "number", strangerHours: "count", limitHours: "count", hides: "flag", leaveBehind: "flag", askLinks: "flag", approvalInRush: "flag", approvalSince: "count", groups: "list", renameGroup: "object" } };
+  const shape = { name: "text", private: "flag", subnet: "text", rules: "list", routes: "list", dns: "object", enableBroadcast: "flag", description: "text", mtu: "number", strangerHours: "count", limitHours: "count", hides: "flag", leaveBehind: "flag", askLinks: "flag", approvalInRush: "flag", approvalSince: "count", groups: "list", renameGroup: "object" };
   const b = fields(body, shape), next = { ...n };
   if ("name" in b) { label(b.name); next.name = b.name; }
   if ("description" in b) { remark(b.description); next.description = b.description; }
@@ -284,7 +279,7 @@ function changeNetwork(state, n, body, made) {
     next.dns = { domain: b.dns.domain, servers: b.dns.domain && !b.dns.servers.length ? [OWN_DNS] : b.dns.servers };
   }
   // A new one that only lets pass what a rule allows does so unless somebody says otherwise.
-  if (made && !state.old && !("hides" in b)) next.hides = next.rules.includes("drop");
+  if (made && !("hides" in b)) next.hides = next.rules.includes("drop");
   const behind = n.members.filter(m => m.old && m.authorized && next.rules.length && !n.rules.length);
   if (behind.length && !b.leaveBehind) refuseBehind(`${behind.map(m => m.name || m.address).join(" and ")} ${behind.length === 1 ? "is" : "are"} too old for rules and would lose the network. Update Vein there first`, behind.map(m => m.address));
   Object.assign(n, next); n.revision++;
@@ -360,12 +355,12 @@ function replaceMember(state, n, address, b) {
 }
 
 function changeMember(state, n, address, body) {
-  const b = fields(body, { name: "text", authorized: "flag", activeBridge: "flag", ipAssignments: "list", ...!state.old && { description: "text", ignored: "flag", owner: "text", until: "count", groups: "list", whole: "flag", leaveBehind: "flag", replacedBy: "text" } });
+  const b = fields(body, { name: "text", authorized: "flag", activeBridge: "flag", ipAssignments: "list", description: "text", ignored: "flag", owner: "text", until: "count", groups: "list", whole: "flag", leaveBehind: "flag", replacedBy: "text" });
   if ("replacedBy" in b) return replaceMember(state, n, address, b);
   let m = n.members.find(m => m.address === address);
-  if (!m && (state.old || b.authorized !== true)) refuse(404, "no such member: it has to ask to join first");
+  if (!m && b.authorized !== true) refuse(404, "no such member: it has to ask to join first");
   const next = m ? { ...m } : { ip: 0 };
-  if ("name" in b) { label(b.name, !state.old); next.name = b.name; }
+  if ("name" in b) { label(b.name, true); next.name = b.name; }
   if ("description" in b) { remark(b.description); next.description = b.description; }
   if ("owner" in b) { label(b.owner, true); next.owner = b.owner; }
   if ("until" in b) {
@@ -422,15 +417,15 @@ function node(state, method, path, body) {
     return { id: parts[1], timestamp: 0, waiting: true, seed, hearts: [] };
   }
   if (path === "/artery") { only(get); return state.arteries.map(a => ({ id: a.id, timestamp: 1, waiting: false, seed: null, hearts: a.seeds.map(s => ({ address: a.id, identity: s.split("@")[0], stableEndpoints: [s.split("@")[1]] })) })); }
-  if (path === "/controller" && !state.old) { only(get); return { controller: true, apiVersion: 1, address: state.address, clock: Date.now(), arteries: state.arteries, handedOver: state.handed || [] }; }
-  if (path === "/controller/change" && !state.old) { only(get); return state.changes; }
-  if (parts[0] === "controller" && parts[3] === "change" && parts.length === 4 && !state.old) { only(get); return state.changes.filter(c => c.network === parts[2]); }
-  if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "handover" && parts.length === 4 && !state.old) {
+  if (path === "/controller") { only(get); return { controller: true, apiVersion: 1, address: state.address, clock: Date.now(), arteries: state.arteries, handedOver: state.handed || [] }; }
+  if (path === "/controller/change") { only(get); return state.changes; }
+  if (parts[0] === "controller" && parts[3] === "change" && parts.length === 4) { only(get); return state.changes.filter(c => c.network === parts[2]); }
+  if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "handover" && parts.length === 4) {
     only(post);
     if (!state.networks.some(n => n.id === parts[2])) refuse(404, `this node does not host ${parts[2]}`);
     refuse(403, `whoever has the handover key can take the network for good, so only an administrator of this machine can name it. Run this where the controller runs: vein net handover ${parts[2]} KEY`);
   }
-  if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "ticket" && !state.old) {
+  if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "ticket") {
     const n = state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`);
     n.tickets ||= [];
     if (parts.length === 5 && method === "DELETE") { if (!n.tickets.some(t => t.id === parts[4])) refuse(404, "there is no such invite: it was used, is over or was taken back"); n.tickets = n.tickets.filter(t => t.id !== parts[4]); return done; }
@@ -443,16 +438,16 @@ function node(state, method, path, body) {
     n.tickets.push(t);
     return { id: t.id, once, until: t.until, invite: networkView(state, n).invite.replace(/^(vein[12])\/(\w+)\//, `$1-secret/$2/${state.word(26)}/`) };
   }
-  if (path === "/controller/copy" && !state.old) {
+  if (path === "/controller/copy") {
     const c = state.copies ||= { key: "", hours: 24, folder: "/var/lib/vein/copies", last: 0, problem: "" };
     if (method === "POST") { const b = fields(body, { key: "text", hours: "number" }); if ("key" in b) refuse(403, "whoever names the key can read the copies, so only an administrator of this machine can. Run this where the controller runs: vein copy key KEY"); Object.assign(c, b); } else only(get);
     return { ...c, mayRestore: !state.networks.length };
   }
-  if (path === "/controller/copy/now" && !state.old) { only(post); state.copies.last = Date.now(); state.copy = "a copy ".repeat(30000); return state.copies; }
-  if (path.startsWith("/controller/copy/piece/") && !state.old) { only(get); const at = Number(parts[3]); return { name: "vein-test.age", size: state.copy.length, at, data: Buffer.from(state.copy.slice(at, at + 131072)).toString("base64") }; }
-  if (path === "/controller/restore/piece" && !state.old) { only(post); const b = fields(body, { at: "count", data: "text" }); if (!b.at) state.sent = ""; if (b.at !== state.sent.length) refuse(409, "a piece of the copy is missing: send it again from the start"); state.sent += Buffer.from(b.data, "base64"); return done; }
-  if (path === "/controller/restore" && !state.old) { only(post); if (fields(body, { key: "text" }).key !== state.secret) refuse(400, "this copy was made for another key"); return { address: "0123456789abcdef", made: Date.now() - 86400000, networks: 2, notJoined: ["0123456789abcdefghjk"] }; }
-  if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "rival" && parts.length === 4 && !state.old) {
+  if (path === "/controller/copy/now") { only(post); state.copies.last = Date.now(); state.copy = "a copy ".repeat(30000); return state.copies; }
+  if (path.startsWith("/controller/copy/piece/")) { only(get); const at = Number(parts[3]); return { name: "vein-test.age", size: state.copy.length, at, data: Buffer.from(state.copy.slice(at, at + 131072)).toString("base64") }; }
+  if (path === "/controller/restore/piece") { only(post); const b = fields(body, { at: "count", data: "text" }); if (!b.at) state.sent = ""; if (b.at !== state.sent.length) refuse(409, "a piece of the copy is missing: send it again from the start"); state.sent += Buffer.from(b.data, "base64"); return done; }
+  if (path === "/controller/restore") { only(post); if (fields(body, { key: "text" }).key !== state.secret) refuse(400, "this copy was made for another key"); return { address: "0123456789abcdef", made: Date.now() - 86400000, networks: 2, notJoined: ["0123456789abcdefghjk"] }; }
+  if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "rival" && parts.length === 4) {
     only(post);
     const n = state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`);
     n.wentOn = fields(body, { with: "text" }).with; n.rival = null; n.revision++;
@@ -462,11 +457,11 @@ function node(state, method, path, body) {
     only(post);
     return moveView(state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`), fields(body, { subnet: "text" }).subnet).v;
   }
-  if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "test" && parts.length === 4 && !state.old) {
+  if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "test" && parts.length === 4) {
     only(post);
     return tryRules(state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`), body);
   }
-  if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "member" && parts[5] === "sees" && parts.length === 6 && !state.old) {
+  if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "member" && parts[5] === "sees" && parts.length === 6) {
     only(get);
     const n = state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`);
     if (!n.hides) refuse(409, "this network hides nobody, so everybody on it sees everybody");
@@ -488,7 +483,7 @@ function node(state, method, path, body) {
   if (parts.length === 3) {
     if (method === "DELETE") { state.networks = state.networks.filter(x => x !== n); return done; }
     if (post) changeNetwork(state, n, body); else only(get);
-    return n.askLinks && !state.old ? { ...networkView(state, n), links: linksView(n) } : networkView(state, n);
+    return n.askLinks ? { ...networkView(state, n), links: linksView(n) } : networkView(state, n);
   }
   if (parts.length === 4) { only(get); const labels = labelsOf(n); return n.members.map(m => memberView(state, n, m, labels)); }
   if (!/^[0-9a-hjkmnp-tv-z]{16}$/.test(parts[4])) refuse(400, `"${parts[4]}" is not a node address (16 characters)`);
@@ -644,7 +639,7 @@ export async function startMock({ port = 0, ui = "", quick = false, ...how } = {
 }
 
 if (import.meta.main ?? process.argv[1] === import.meta.filename) {
-  const { values: v } = parseArgs({ options: { port: { type: "string", default: "9898" }, members: { type: "string", default: "12" }, ui: { type: "string", default: "" }, old: { type: "boolean" }, full: { type: "boolean" } } });
-  const mock = await startMock({ port: Number(v.port), members: Number(v.members), ui: v.ui, old: Boolean(v.old), access: v.full || v.old ? "full" : "controller" });
+  const { values: v } = parseArgs({ options: { port: { type: "string", default: "9898" }, members: { type: "string", default: "12" }, ui: { type: "string", default: "" }, full: { type: "boolean" } } });
+  const mock = await startMock({ port: Number(v.port), members: Number(v.members), ui: v.ui, access: v.full ? "full" : "controller" });
   console.log(`${mock.url}/${v.ui ? "" : "console/"}  as admin or viewer, with the password "open sesame"`);
 }
