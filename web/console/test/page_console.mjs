@@ -1706,6 +1706,9 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await v.click("Hide machines from each other unless one may reach the other");
     await notes(v, "Every machine sees all others now.");
     assert.equal(n.hides, false);
+    // Whoever missed something while they were hidden has still missed it.
+    await v.people();
+    await v.sees("laptop of Ada is out, but one machine may still talk to it: print server (");
     // A new network that is closed begins with it.
     await v.eval(`location.assign("/console/hosted")`);
     await v.sees("The networks of this controller");
