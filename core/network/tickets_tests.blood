@@ -253,3 +253,19 @@ test "the bytes of a ticket and of the answer are what another program writes" {
     assert read_ticket(ticket_text(secret))? == secret && ticket_text(secret).len() == TICKET_DIGITS
     for bad in ["", "0", ticket_text(secret)[1..].clone(), "${ticket_text(secret)}0", "u".repeat(26), "z".repeat(26)] { assert (try read_ticket(bad)) is .Err(_) }
 }
+
+test "a controller that has stopped for another one with its key leaves tickets to that one" {
+    let r = rig(2)
+    let net = host_on(mut r, 1, false)
+    let me = r.nodes[1].identity.clone()
+    let other = r.nodes[1].hosted[0].clone()
+    other.set_name("newer", me, r.now.wall + 60 * SECOND)?
+    let .Some(v) = Rival.read(other.signed[..HEAD_LEN + LASTING_LEN], net, me.public) else { std.test.fail_msg("it is no rival"); return }
+    r.nodes[1].hosted[0].rival = [move v]
+    assert r.nodes[1].hosted[0].has_rival()
+    // The other one made it, so this one does not know it.
+    let ticket: [u8; 16] = [0x5a; 16]
+    comes(mut r, 2, net, ticket)
+    pass(mut r, 5 * SECOND, [0, 1, 2])
+    assert r.nodes[2].pass_says(net) is .None && r.nodes[2].ticket_of(net) == ticket_text(ticket)
+}

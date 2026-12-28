@@ -34,7 +34,7 @@ case "\$1 \$2" in
   "--job --log") [ "\$4" != "\${NOLOG:-}" ] || exit 1; awk -F '\t' -v job="\$(sed -n "\$4p" $D/jobs)" '\$1 == job' $D/log ;;
   *) echo "too many API requests needed to fetch logs" >&2; exit 1 ;; esac ;;
 "release download") shopt -s dotglob; if [ "\${6:-}" = -p ]; then to=\$5; shift 5; while [ "\${1:-}" = -p ]; do for f in $D/draft/\$2; do [ ! -e "\$f" ] || cp -- "\$f" "\$to/"; done; shift 2; done; else cp -- $D/draft/* "\$5/"; fi ;;
-"release upload") case "\${!#}" in *\${FAILON:-none}) exit 1 ;; esac; cp "\${!#}" $D/draft/ ;;
+"release upload") shift 4; for f; do case "\$f" in *\${FAILON:-none}) exit 1 ;; esac; cp "\$f" $D/draft/; done ;;
 esac
 E2
 printf '#!/bin/bash\nexit 0\n' >$D/bin/blood
@@ -87,6 +87,9 @@ sed -i.x 's/^version .*/version 0.3.0/' $D/draft/$L; people no vein_0.1.0_amd64.
 export DRAFT=false; WORDS="renew v0.1.0"
 AT=2026-05-03T04:05:06Z r 0 renewed; diff <(grep -v ^signed $D/good/$L) <(grep -v ^signed $D/draft/$L) >$D/out && grep -qx "signed 2026-05-03T04:05:06Z" $D/draft/$L || { fail "more than the date is new"; cat $D/out; }
 people yes vein-0.1.0.pkg "a renewed list is as good"
+FAILON=$L.sig AT=2026-05-04T04:05:06Z r 1 a renewal breaks off between the list and its signature; cp $D/out $D/said; people no vein-0.1.0.pkg "nobody takes a list without its signature"
+bash -c "$(sed -n 's/^if this breaks off: //p' $D/said)"; people yes vein-0.1.0.pkg "the command that it named puts both there"
+AT=2026-05-05T04:05:06Z r 0 and it can be renewed again
 AT=2026-04-03T04:05:06Z r 1 a clock that is behind; says "later than now"
 DRAFT=true r 1 a draft is not renewed
 WORDS="renew v0.0.10" r 1 nor an older release; says "newest tag here is v0.1.0"

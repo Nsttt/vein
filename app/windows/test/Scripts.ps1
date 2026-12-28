@@ -151,4 +151,22 @@ Check 'uninstall takes it back, and keeps who may use it unless told otherwise' 
     Invoke-It "$root/pf/Vein/uninstall.ps1" -Purge
     Hasnt 'THROWS' $said; if ((Test-Path "$root/pd/Vein") -or (Test-Path "$root/pd/Vein App")) { throw 'it is still there' }
 }
+Check 'purge works also when the program is gone already' {
+    Invoke-It "$root/pack/install.ps1"
+    New-Item -ItemType Directory "$root/pd/Vein", "$root/pd/Vein App" -Force | Out-Null
+    Invoke-It "$root/pf/Vein/uninstall.ps1"
+    Hasnt 'THROWS' $said
+    # The installed copy went with the program, so this is the one of the package.
+    Invoke-It "$root/pack/uninstall.ps1" -Purge
+    Hasnt 'THROWS' $said; if ((Test-Path "$root/pd/Vein") -or (Test-Path "$root/pd/Vein App")) { throw 'it is still there' }
+}
+Check 'whom an administrator has put out stays out when the program comes back' {
+    Invoke-It "$root/pack/install.ps1"
+    Has 'vein app allow PC' $native
+    # As vein app forbid leaves it: the directory is there, and nobody is in it.
+    New-Item -ItemType Directory "$root/pd/Vein", "$root/pd/Vein App" -Force | Out-Null
+    Invoke-It "$root/pf/Vein/uninstall.ps1"
+    Invoke-It "$root/pack/install.ps1"
+    Hasnt 'THROWS' $said; Hasnt 'app allow' $native
+}
 Write-Host "scripts: $passed passed"

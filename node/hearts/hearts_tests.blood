@@ -77,3 +77,52 @@ test "Finder looks up a seed that is a name, until nobody asks for its artery" {
         assert f.seats.is_empty()
     }
 }
+
+/// The time `s` seconds after NOW.
+priv fn seconds_on(s: u64) -> vein.Now { vein.Now { mono: NOW.mono + s * vein.SECOND, wall: NOW.wall + s * vein.SECOND } }
+
+test "an artery that is severed while its seed is looked up takes the lookup along" {
+    provide { Native } {
+        // The app answers late, or never.
+        for answers in [true, false] {
+            let (line, app) = raw_pair()?
+            let n = node(1)
+            let f = Finder.new([], mut n)
+            defer Finder.close(move f)
+            f.ask_app(line)
+            f.follow([Graft { id: identity(5).public.addr().text(), seed: "${identity(5).public.text()}@artery.example:7" }])
+            f.tick(mut n, NOW)
+            assert f.until != 0
+            for s in 1..62 {
+                f.follow([])
+                if answers && s == 2 { f.hear("artery.example", ["192.0.2.8"]) }
+                f.tick(mut n, seconds_on(s))
+            }
+            assert f.until == 0 && f.seats.is_empty()
+            close_raw(app)
+            close_raw(line)
+        }
+    }
+}
+
+test "names that are slow to fail do not keep a later heart from being looked up" {
+    provide { Native } {
+        let (line, app) = raw_pair()?
+        let n = node(1)
+        let f = Finder.new([heart(2, "a.example"), heart(3, "b.example"), heart(4, "c.example")], mut n)
+        defer Finder.close(move f)
+        f.ask_app(line)
+        let asked: Vec<str> = []
+        let since: u64 = 0
+        for s in 0..120 {
+            // Each fails after 20 s, and three of them take as long as one may rest.
+            if f.until != 0 && s - since >= 20 { let host = f.seats[f.seat].line.host.clone(); f.hear(host, []) }
+            let was = f.until
+            f.tick(mut n, seconds_on(s))
+            if was == 0 && f.until != 0 { since = s; asked.push(f.seats[f.seat].line.host.clone()) }
+        }
+        for host in ["a.example", "b.example", "c.example"] { assert asked.contains(host) }
+        close_raw(app)
+        close_raw(line)
+    }
+}

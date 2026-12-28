@@ -304,3 +304,20 @@ test "a head that somebody forged with the Ed25519 key of the controller does no
     let me = boss_node(l).identity.public
     assert Rival.read(next[..HEAD_LEN + LASTING_LEN], l.net, me) is .Some(_) && Rival.read(forged[..HEAD_LEN + LASTING_LEN], l.net, me) is .None && Rival.read(next[..HEAD_LEN], l.net, me) is .None
 }
+
+test "a controller does not stop for another one that it has overtaken while the pieces came" {
+    let l = settled_lab(971, 2)
+    change(mut l) { mut h, by, wall => let _ = try h.set_name("first", by, wall) }
+    l.w.run(3 * SECOND)
+    let theirs = boss_node(l).hosted[0].revision + 1
+    let next = next_config(l, LAB_A, theirs, "next")
+    let _ = hear(mut l.w, LAB_CONTROLLER, LAB_A, news_message(0, next))
+    assert boss_node(l).hosted[0].claims.len() == 1 && !boss_node(l).hosted[0].has_rival()
+    // A follows us and would send pieces of what we sign. The ones that count come from the other controller, and later.
+    l.w.hosts[LAB_A.to_u64()].online = false
+    for name in ["second", "third"] { change(mut l) { mut h, by, wall => let _ = try h.set_name(name, by, wall) }; l.w.run(500 * MILLI) }
+    let ours = boss_node(l).hosted[0].revision
+    assert ours > theirs
+    let _ = hear(mut l.w, LAB_CONTROLLER, LAB_A, part_message(l.net, theirs, next))
+    assert !boss_node(l).hosted[0].has_rival() && boss_node(l).hosted[0].revision == ours
+}
