@@ -1,0 +1,38 @@
+/// What it costs to say who the ten thousand members of a network are, as the page asks it.
+namespace veind
+
+priv const LARGE_NOW: vein.Now = vein.Now { mono: vein.SECOND, wall: 1_790_000_000 * vein.SECOND }
+
+priv fn large_key(n: u64) -> vein.Public {
+    let key = vein.Public { x: [0; 32], ed: [0; 32], lasting: [0; 32] }
+    std.bytes.store_u64_le_slice(mut key.x, 0, n)
+    std.bytes.store_u64_le_slice(mut key.ed, 0, n)
+    key
+}
+
+/// The controller of that network. One in a hundred members is a server, and laptops may talk to servers only.
+priv fn large_controller() -> vein.Node fails { vein.HostError } {
+    let secret: [u8; 96] = [7; 96]
+    let seed: [u8; 32] = [9; 32]
+    let n = vein.Node.new(vein.Identity.from_secret(mut secret), vein.Drbg.new(mut seed), false, LARGE_NOW)
+    let _ = n.host("large", 0x0a4d_0000, 16, false, LARGE_NOW)?
+    let h = n.hosted[0].clone()
+    h.hides = true
+    h.groups = [vein.NamedGroup { number: 1, name: "laptops" }, vein.NamedGroup { number: 2, name: "servers" }]
+    h.rules = vein.l2.parse_rules("accept tcp from @laptops to @servers dport 443\naccept icmp from @laptops to @servers\ndrop", h.groups) ?? []
+    for i in 0..10_000u64 {
+        let key = large_key(i + 1)
+        h.applicants.push(vein.Applicant { key, addr: key.addr(), name: "machine-$i", v4: 0x0a4d_0001 + i.to_u32(), bridge: false, authorized: true, asked_at: 0, groups: [if i % 100 == 0 { 2 } else { 1 }], known: vein.own_known() })
+    }
+    h.publish(n.identity, LARGE_NOW.wall)?
+    n.hosted[0] = move h
+    n
+}
+
+pub fn bench_list(mut b: std.perf.Bencher) -> u64 {
+    let .Ok(n) = try large_controller() else { return 0 }
+    let d = Desk.new("", 9797, [])
+    let size: u64 = 0
+    while b.step() { size = std.json.encode(member_views(n.hosted[0], d, n, LARGE_NOW)).len() }
+    size
+}

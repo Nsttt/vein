@@ -2061,7 +2061,7 @@ priv fn on_net_head(mut n: Node, i: u32, signed: [u8], now: Now, mut out: Outbox
     }
     // Not settled, so we ask again in a moment and then get the newest one.
     if !spend(mut n.networks[k].changes, CHANGE_COST, CHANGE_BURST, now.mono) { n.networks[k].settled = false; return }
-    let from = builds_on(n.networks[k])
+    let from = builds_on(n.networks[k], NONE)
     // Our first one. A controller that had to ask a heart where we are has let us in without what we said meanwhile. It hears that before we have the
     // network, since we ask for the pieces after this.
     if n.networks[k].revision == 0 && n.networks[k].fetch.is_empty() { ask_controller(mut n, k, i, now, mut out) }
@@ -2124,7 +2124,9 @@ priv fn finish_fetch(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     n.networks[k].asked = 0
     let .Some(key) = checking_key(n, k) else { return }
     let nothing: [u8; 0] = []
-    let made = patch_config(if done.from == 0 { nothing[..] } else { n.networks[k].signed.view_of() }, done.signed_head, done.bytes)
+    // Where members are hidden this is our own part, also if we have heard of a later charter since.
+    let base = if n.networks[k].part.is_empty() { n.networks[k].signed.clone() } else { n.networks[k].part[0].signed.clone() }
+    let made = patch_config(if done.from == 0 { nothing[..] } else { base.view_of() }, done.signed_head, done.bytes)
     if made is .Some(signed) {
         let read = try open_config_of(signed, .Some(n.networks[k].id), key)
         if (read is .Ok(_)) || read is .Err(.Unknown) {
@@ -2285,7 +2287,7 @@ priv fn ask_in(mut n: Node, h: u64, who: Public, from: Option<Origin>, now: Now,
     let was_open = !n.hosted[h].is_holding()
     let state = n.hosted[h].ask(who, from, n.identity, now.wall)
     // Saved with the revision that has it. Until then it knows of nothing that could get lost.
-    if n.hosted[h].applicants.any({ a => a.unsigned && a.key == who }) { n.hosted[h].touch(now.wall); return state }
+    if seat_of(n.hosted[h], who) is .Some(i) && n.hosted[h].applicants[i].unsigned { n.hosted[h].touch(now.wall); return state }
     let holds = n.hosted[h].is_holding()
     // In a rush very many can come at once. One that waits then asks again after a restart, so it is not worth a write.
     if n.hosted[h].applicants.len() != before && holds && !was_open && state is .Pending { n.hosted[h].touch(now.wall) }
@@ -2333,6 +2335,7 @@ priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, f
         answer_unhosted(mut n, i, route, net, now, mut out)
         return
     }
+    if !n.hosted[h].is_noted(who) && !n.peers[i.to_u64()].dues.may_knock(now.mono) { return }
     // First, so that it does not wait like a stranger.
     if field_of(fields, FIELD_TICKET) is .Some(secret) { hear_ticket(mut n, i, route, h, who, secret, now, mut out) }
     n.hosted[h].note_list(who, have, fields)
@@ -2359,7 +2362,8 @@ priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, f
     n.hosted[h].note_seen(who, place_of(route), now.wall)
     // Whoever looks at the list gets it anew. It is saved with the next thing that is worth it.
     if n.hosted[h].note_claim(who, fields) { n.hosted[h].touch(now.wall) }
-    if turn_joins(mut n, h, now) && state is .Pending { state = n.hosted[h].standing(who) }
+    // Whoever is in already need not wait for that, and it looks at everybody on the list.
+    if state is .Pending && turn_joins(mut n, h, now) { state = n.hosted[h].standing(who) }
     n.peers[i.to_u64()].net.set_member(state is .Ok)
     let same = state is .Ok && !n.hosted[h].has_news_for(who, have, n.identity, now.mono)
     if !(state is .Ok) || have >= n.hosted[h].revision || same { noticed(mut n, net, who) }
@@ -2370,8 +2374,10 @@ priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, f
 
 priv fn on_net_fetch(mut n: Node, i: u32, route: Route, net: NetId, from: u64, to: u64, chunk: u16, now: Now, mut out: Outbox) {
     let .Some(who) = n.peers[i.to_u64()].public else { return }
-    if !n.peers[i.to_u64()].dues.may_answer(now.mono) { return }
-    let .Some(h) = hosted_at(n, net) else {
+    let hosted = hosted_at(n, net)
+    let all = if hosted is .Some(h) && n.hosted[h].is_noted(who) { n.hosted[h].length_for(who, n.identity) / CHUNK } else { 0 }
+    if !n.peers[i.to_u64()].dues.may_fetch(all, CHUNK / chunk_span(chunk).0, now.mono) { return }
+    let .Some(h) = hosted else {
         if !give_part(mut n, i, route, net, from, to, chunk, now, mut out) { answer_unhosted(mut n, i, route, net, now, mut out) }
         return
     }
@@ -2386,7 +2392,8 @@ priv fn on_net_fetch(mut n: Node, i: u32, route: Route, net: NetId, from: u64, t
     if n.hosted[h].revision == to && chunk_span(chunk).1 == 0 { begins_fetch(mut n, net, who, now.mono) }
     n.message.clear()
     let a = who.addr()
-    let has = if n.hosted[h].gets_part(a) { n.hosted[h].put_share(a, to, chunk, n.identity, now.mono, mut n.message) } else { n.hosted[h].put_part(a, from, to, chunk, now.mono, mut n.message) }
+    let has = if n.hosted[h].gets_part(a) { n.hosted[h].put_share(Wish { who: a, from, to, chunk }, n.identity, now.mono, mut n.message) }
+        else { n.hosted[h].put_part(a, if n.hosted[h].has_only_part(a) { 0 } else { from }, to, chunk, now.mono, mut n.message) }
     if has { n.hosted[h].note_given(who, to) } else { put_standing(mut n, h, .Ok) }
     send_message(mut n, i, .Some(route), now, mut out)
 }
@@ -3051,6 +3058,7 @@ pub fn Node.tick(mut n: Node, now: Now, mut out: Outbox) {
     tick_handover(mut n, now)
     tick_rivals(mut n, now, mut out)
     tick_dates(mut n, now)
+    tick_earlier(mut n, now.mono)
     if !n.notices.is_empty() { tick_notices(mut n, now, mut out) }
     tick_joins(mut n, now, mut out)
     if !n.asks.is_empty() { tick_wakes(mut n, now, mut out) }

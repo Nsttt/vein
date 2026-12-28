@@ -24,7 +24,7 @@ pub fn Node.next_due(n: Node, now: Now) -> u64 {
         due = std.num.min(due, std.num.min(peer_due(n, i.to_u32(), t), origin_due(n.peers[i])))
         if due <= t { return t }
     }
-    for h in n.hosted { due = std.num.min(due, std.num.min(joins_due(n, h), std.num.min(std.num.min(handover_due(h), dates_due(h, now)), rival_due(h, t)))) }
+    for h in n.hosted { due = std.num.min(due, std.num.min(joins_due(n, h), std.num.min(std.num.min(handover_due(h), dates_due(h, now)), std.num.min(rival_due(h, t), earlier_due(h))))) }
     for k in 0..n.networks.len() {
         if n.networks[k].tag != 0 { due = std.num.min(due, std.num.min(network_due(n, k, t), std.num.min(over_due(n, k, now), std.num.min(report_due(n, k, t), groups_due(n, k, t))))) }
         if n.networks[k].tag != 0 { due = std.num.min(due, std.num.min(links_due(n, k, t), std.num.min(limit_due(n, k, now), passing_due(n, k, t)))) }

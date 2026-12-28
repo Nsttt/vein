@@ -78,7 +78,7 @@ priv fn place_tags(by: Identity, asker: Addr, e: Endpoint) -> [u8; 16] {
 
 /// One in `part` of the places in network `h`. A small subnet runs out of addresses before the list is full.
 priv fn share_of(h: Hosted, part: u64) -> u64 {
-    std.num.max(std.num.min(MAX_MEMBERS, host_bits(h.v4_prefix).to_u64() - 1) / part, LEAST_PART)
+    std.num.max(std.num.min(h.most_members(), host_bits(h.v4_prefix).to_u64() - 1) / part, LEAST_PART)
 }
 
 /// The same for all from the IPv4 address or IPv6 /56 of `from`, or behind its heart if that says nothing.
@@ -132,11 +132,13 @@ priv fn lets_in(h: Hosted, who: Public) -> bool {
 /// Gives applicant `i` a place and an address. The next revision has it. All that could keep that from being signed is looked at
 /// here, or one stranger could spoil it for the others and for the operator.
 priv fn let_in(mut h: Hosted, i: u64, by: Identity) fails { HostError } {
-    if seats_taken(h) >= MAX_MEMBERS { fail .Full }
+    if seats_taken(h) >= h.most_members() { fail .Full }
+    if h.crowded_at != 0 && h.crowded_at == h.revision { fail .Crowded }
     let who = h.applicants[i].addr
-    let mac = h.id.mac(who)
-    if !x_canonical(h.applicants[i].key.x) || h.expected.any({ e => h.id.mac(e.addr) == mac })
-        || h.applicants.any({ a => a.authorized && h.id.mac(a.addr) == mac }) { fail .Clash }
+    let id = h.id
+    for a in mut h.applicants { if a.mac is .None { a.mac = .Some(id.mac(a.addr)) } }
+    let mac = id.mac(who)
+    if !x_canonical(h.applicants[i].key.x) || h.expected.any({ e => id.mac(e.addr) == mac }) || h.applicants.any({ a => a.authorized && a.mac == .Some(mac) }) { fail .Clash }
     if v6_routed_away(h.id, h.routes, who) { fail .BadRoute }
     h.applicants[i].v4 = next_v4(h)?
     h.applicants[i].authorized = true
@@ -182,16 +184,41 @@ fn Hosted.turn(mut h: Hosted, by: Identity, wall: u64) -> Option<Vec<Public>> {
     if gone.is_empty() && !h.applicants.any({ a => a.unsigned }) { return .None }
     let before = if gone.is_empty() { [] } else { h.applicants.clone() }
     if !gone.is_empty() { h.applicants.retain({ a => !gone.contains(a.key) }) }
-    if (try h.publish(by, wall)) is .Ok { return .Some(move gone) }
+    let came = h.applicants.filter({ a => a.unsigned }).len()
+    // Those who go can go without the ones who come. The other way round there is nothing left to sign.
+    let made = if gone.is_empty() { try h.sign_next(by, wall) } else { try h.publish(by, wall) }
+    if made is .Ok { return .Some(move gone) }
+    // Of several who come at once one may fit in, and each of them asks again at a time of its own. Every one of them would get the same address and is in no group, so what
+    // goes for one goes for all.
+    if made is .Err(.Crowded) && came == 1 { h.crowded_at = h.revision }
     if !before.is_empty() { h.applicants = move before }
+    let _ = h.send_back(false)
+    .None
+}
+
+/// Has all who have a place that is not signed yet wait like anybody else, or only the strangers, with whom the operator has done nothing so far. Says which applicants
+/// these are, and which address each of them had.
+fn Hosted.send_back(mut h: Hosted, only_strangers: bool) -> Vec<(u64, u32)> {
+    let list: Vec<(u64, u32)> = []
     for i in 0..h.applicants.len() {
-        if !h.applicants[i].unsigned { continue }
+        if !h.applicants[i].unsigned || (only_strangers && !h.applicants[i].stranger) { continue }
+        list.push((i, h.applicants[i].v4))
         h.applicants[i].unsigned = false
         h.applicants[i].authorized = false
         h.applicants[i].stranger = false
         h.applicants[i].v4 = 0
     }
-    .None
+    list
+}
+
+/// Undoes that for strangers, when nothing could be signed without them either.
+fn Hosted.take_back(mut h: Hosted, list: Vec<(u64, u32)>) {
+    for x in list {
+        h.applicants[x.0].unsigned = true
+        h.applicants[x.0].authorized = true
+        h.applicants[x.0].stranger = true
+        h.applicants[x.0].v4 = x.1
+    }
 }
 
 // ---- All of them ----

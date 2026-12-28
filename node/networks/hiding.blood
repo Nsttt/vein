@@ -7,10 +7,10 @@ namespace veind
 priv fn seen_views(h: vein.Hosted, who: vein.Addr) -> Vec<SeenView> fails { Refusal } {
     if !h.hides { fail Refusal { status: 409, message: "this network hides nobody, so everybody on it sees everybody" } }
     if !h.applicants.any({ a => a.addr == who && a.authorized }) { fail host_refusal(.NoMember) }
-    [SeenView {
-        address: s.addr.text(), name: if h.applicants.find_index({ a => a.addr == s.addr }) is .Some(i) { h.applicants[i].name.clone() } else { "" },
-        rule: if s.why.rule is .Some(at) { vein.l2.rule_text(h.rules[at], h.groups) } else { "" }, sends: s.why.first,
-    } for s in h.seen_by(who)]
+    let names: Map<vein.Addr, str> = Map.new()
+    for a in h.applicants { if !a.name.is_empty() { names.insert(a.addr, a.name.clone()) } }
+    let rules = [vein.l2.rule_text(r, h.groups) for r in h.rules]
+    [SeenView { address: s.addr.text(), name: names.lookup(s.addr) ?? "", rule: if s.why.rule is .Some(at) { rules[at].clone() } else { "" }, sends: s.why.first } for s in h.seen_by(who)]
 }
 
 /// Refuses to give somebody the whole list where everybody has that.

@@ -166,7 +166,8 @@ pub fn Hosted.set_groups_of(mut h: Hosted, who: Addr, names: Vec<str>, by: Ident
     if h.expected.find_index({ e => e.addr == who }) is .Some(e) { h.expected[e].groups = move list; return }
     let .Some(i) = h.find(who) else { fail .NoMember }
     let was = std.mem.replace(mut h.applicants[i].groups, move list)
+    let was_stranger = h.applicants[i].stranger
     h.applicants[i].stranger = false
     if !h.applicants[i].authorized { return }
-    h.publish(by, wall) catch { e => { h.applicants[i].groups = move was; fail e } }
+    h.publish(by, wall) catch { e => { h.applicants[i].groups = move was; h.applicants[i].stranger = was_stranger; fail e } }
 }

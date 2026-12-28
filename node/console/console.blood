@@ -28,8 +28,8 @@ priv const READ_TIME: u64 = 20 * vein.SECOND
 priv const NODE_TIME: u64 = 35 * vein.SECOND
 priv const PROBE_TIME: u64 = 3 * vein.SECOND
 priv const PROVE_TIME: u64 = 5 * vein.SECOND
-/// The longest answer of the node, and of what may not be the node.
-priv const NODE_ANSWER_MOST: u64 = 16_777_216
+/// The longest answer of the node, which is the list of 16,384 members with all that can be said of them, and of what may not be the node.
+priv const NODE_ANSWER_MOST: u64 = 64 << 20
 priv const PROOF_ANSWER_MOST: u64 = 65_536
 /// Places to try for one question.
 priv const PLACE_TRIES: u64 = 2 * PLACES_MOST

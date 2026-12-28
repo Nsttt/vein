@@ -88,7 +88,7 @@ priv fn pump_rival(mut n: Node, h: u64, now: Now, mut out: Outbox) {
 priv fn on_rival_part(mut n: Node, i: u32, h: u64, from: u64, to: u64, size: u64, chunk: u16, bytes: [u8], now: Now, mut out: Outbox) {
     if n.hosted[h].claims.is_empty() { return }
     let f = n.hosted[h].claims[0].fetch.head
-    let most = if f.hides() { MAX_MEMBERS } else { f.members.to_u64() }
+    let most = if f.hides() { MAX_HIDDEN } else { f.members.to_u64() }
     if n.hosted[h].claims[0].fetch.giver != i || f.revision != to || from != 0 || size > LASTING_LEN + 6 + MAX_CHARTER_LEN + most * (2 + MAX_CERTIFICATE_LEN) + MAX_PROOF_LEN { return }
     if !take_chunk(mut n.hosted[h].claims[0].fetch, from, size, chunk, bytes, now.mono) { return }
     if !n.hosted[h].claims[0].proven && has_lasting(n.hosted[h].claims[0].fetch) {
@@ -150,7 +150,9 @@ pub fn Node.go_on(mut n: Node, h: u64, theirs: bool, now: Now, mut out: Outbox) 
     }
     // Which of the two each of them has a part of we do not know, so whatever we sign next is news for all.
     n.hosted[h].shares.clear()
+    n.hosted[h].earlier.clear()
     n.hosted[h].essence = [0; 32]
+    n.hosted[h].view = [0; 32]
     // Nobody could put them out while there were two of us.
     for a in mut n.hosted[h].applicants { if has_ended(a.until, now.wall) { a.authorized = false } }
     n.hosted[h].past = Ledger {}

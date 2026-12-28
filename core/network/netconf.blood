@@ -8,8 +8,11 @@
 /// docs/SPEC.md has the bytes.
 namespace vein
 
-/// Most members in a network.
+/// Most members in a network where all see all, so that each change goes to everybody.
 pub const MAX_MEMBERS: u64 = 1024
+/// Most members in one that hides them from each other. Beyond [[MAX_MEMBERS]] each of them may see that many others on average, or a change would cost as much
+/// as if nobody was hidden.
+pub const MAX_HIDDEN: u64 = 16_384
 /// Most rules in a network.
 pub const MAX_RULES: u64 = 256
 /// Longest network or member name, in bytes of UTF-8.
@@ -33,9 +36,9 @@ pub const MAX_CHARTER_LEN: u64 = 65_535
 pub const MAX_CERTIFICATE_LEN: u64 = 1024
 /// The most members that some pieces can name. Twice what a network can have: that many can come while as many go. And a network of a newer
 /// Vein may have more, which we have to read far enough to see that it is one.
-priv const MAX_ENTRIES: u64 = 2 * MAX_MEMBERS
-/// The most that a fetch can bring.
-pub const MAX_PIECES_LEN: u64 = LASTING_LEN + 6 + MAX_CHARTER_LEN + MAX_ENTRIES * (2 + MAX_CERTIFICATE_LEN) + MAX_PROOF_LEN
+priv const MAX_ENTRIES: u64 = 2 * MAX_HIDDEN
+/// The most that a fetch can bring: 8 MB, which is as many quarters as a number of one can count. The longest certificates of today take 5 MB for [[MAX_HIDDEN]] members.
+pub const MAX_PIECES_LEN: u64 = 8 << 20
 /// Size of the largest signed config.
 pub const MAX_CONFIG_LEN: u64 = HEAD_LEN + MAX_PIECES_LEN
 
@@ -199,11 +202,19 @@ pub fn NetConfig.sign(c: NetConfig, by: Identity) -> Vec<u8> { c.sign_after([], 
 
 /// The same, and takes over each piece of the signed config `before` that still says the same. So those keep their bytes, and
 /// members have nothing to fetch.
-pub fn NetConfig.sign_after(c: NetConfig, before: [u8], by: Identity) -> Vec<u8> {
+pub fn NetConfig.sign_after(c: NetConfig, before: [u8], by: Identity) -> Vec<u8> { c.sign_with_parts(before, by).0 }
+
+/// The same, with what the parts of its members are if it hides them.
+fn NetConfig.sign_with_parts(c: NetConfig, before: [u8], by: Identity) -> (Vec<u8>, Vec<Shares>) {
     // What we cannot read we cannot sign.
-    if !c.barred.is_empty() || (try c.check()) is .Err(_) { return [] }
-    sign_unchecked(c, before, by)
+    if !c.barred.is_empty() || (try c.check()) is .Err(_) { return ([], []) }
+    let (signed, parts) = sign_and_cut(c, before, by)
+    if signed.len() > MAX_CONFIG_LEN { return ([], []) }
+    (move signed, move parts)
 }
+
+/// How many members it can have.
+pub fn NetConfig.most_members(c: NetConfig) -> u64 { if c.hides { MAX_HIDDEN } else { MAX_MEMBERS } }
 
 /// Reads a signed config. Fails unless `controller` runs this network, signed these exact bytes, and
 /// kept to every limit. With `.Unknown` all of that is so, but the charter has something that this Vein would have to know. A
@@ -293,6 +304,8 @@ priv struct Pieces {
     entries: Vec<Entry>
     proof: Cut
 }
+
+priv fn no_pieces() -> Pieces { Pieces { charter: Cut { from: 0, to: 0 }, entries: [], proof: Cut { from: 0, to: 0 } } }
 
 /// Where the charter is in `b`, without a look at what stands behind it.
 priv fn charter_in(b: [u8]) -> Option<Cut> {
@@ -432,7 +445,7 @@ priv fn pieces_of(signed: [u8], charter: bool, move touched: Vec<Addr>) -> Vec<u
 
 /// Whether a config keeps to every limit. A controller calls it before it signs.
 pub fn NetConfig.check(c: NetConfig) fails { BadInput } {
-    if c.members.len() + c.barred.len() > MAX_MEMBERS || c.rules.len() > MAX_RULES || c.name.len() > MAX_NAME { fail .Length }
+    if c.members.len() + c.barred.len() > c.most_members() || c.rules.len() > MAX_RULES || c.name.len() > MAX_NAME { fail .Length }
     if c.routes.len() > MAX_ROUTES { fail .Length }
     if c.mtu < MIN_MTU || c.mtu > MAX_MTU || c.v4_prefix > 32 { fail .Value }
     let hosts = host_bits(c.v4_prefix)
@@ -594,9 +607,11 @@ pub fn Cidr.canonical(c: Cidr) -> bool {
 }
 
 /// `NetConfig.sign_after` without the check. Tests use it to forge what an honest controller never signs.
-priv fn sign_unchecked(c: NetConfig, before: [u8], by: Identity) -> Vec<u8> {
+priv fn sign_unchecked(c: NetConfig, before: [u8], by: Identity) -> Vec<u8> { sign_and_cut(c, before, by).0 }
+
+priv fn sign_and_cut(c: NetConfig, before: [u8], by: Identity) -> (Vec<u8>, Vec<Shares>) {
     let held: [u8] = if before.len() > HEAD_LEN && before[0] == CONFIG_VERSION { before[HEAD_LEN..] } else { before[..0] }
-    let old = read_pieces(held) ?? Pieces { charter: Cut { from: 0, to: 0 }, entries: [], proof: Cut { from: 0, to: 0 } }
+    let old = read_pieces(held) ?? no_pieces()
     let pieces = std.bytes.Bytes.with_capacity(1024 + c.members.len() * 200)
     let one = std.bytes.Bytes.with_capacity(1024)
     write_charter(mut one, c)
@@ -621,12 +636,14 @@ priv fn sign_unchecked(c: NetConfig, before: [u8], by: Identity) -> Vec<u8> {
     }
     let list = std.crypto.blake2s_256(hashes)
     let count = c.members.len().to_u32()
+    let parts: Vec<Shares> = []
     if c.hides {
         // How many there are is nobody's business either.
         count = 0
         let s = Shares.new(c, [i.1 for i in order], each, list, by)
         list = s.root()
         pieces.push_bytes(s.proof_of_all())
+        parts.push(move s)
     }
     let out = std.bytes.Bytes.with_capacity(HEAD_LEN + LASTING_LEN + pieces.len())
     push_start(mut out, c.id)
@@ -640,7 +657,8 @@ priv fn sign_unchecked(c: NetConfig, before: [u8], by: Identity) -> Vec<u8> {
     let lasting = by.sign_lasting(HEAD_CONTEXT, out)
     out.push_bytes(lasting)
     out.push_bytes(pieces)
-    out.into_vec()
+    if !parts.is_empty() { parts[0].places = read_pieces(out.view_of()[HEAD_LEN..]) ?? no_pieces() }
+    (out.into_vec(), move parts)
 }
 
 /// If `old` says the same as `piece` and only its date differs, `piece` becomes `old`, and nobody has to fetch it again. The date is the

@@ -88,7 +88,7 @@ pub fn knows(known: [u8], k: Kind) -> bool {
 priv struct Needs {
     /// In the charter and its rules. Whoever does not know one of these turns the network off.
     all: Vec<Kind>
-    /// In the certificate of each member, by address. The same for that member, and all others leave it alone.
+    /// In the certificate of each member, by address and then by number. The same for that member, and all others leave it alone.
     each: Vec<(Addr, u16)>
     /// The kinds in `each`, with one member that has it, and whether others do too.
     some: Vec<(u16, Addr, bool)>
@@ -139,13 +139,42 @@ pub struct Lacks {
     pub members: Vec<Kind>
 }
 
+/// The first place in `n.each` that is not before this one.
+priv fn Needs.place(n: Needs, who: Addr, kind: u16) -> u64 {
+    let from: u64 = 0
+    let to = n.each.len()
+    while from < to {
+        let mid = (from + to) / 2
+        if n.each[mid] < (who, kind) { from = mid + 1 } else { to = mid }
+    }
+    from
+}
+
+/// Whether `who` is a member there, and whether its certificate has this kind.
+priv fn Needs.names(n: Needs, who: Addr) -> bool { let at = n.place(who, 0); at < n.each.len() && n.each[at].0 == who }
+priv fn Needs.has(n: Needs, who: Addr, kind: u16) -> bool { let at = n.place(who, kind); at < n.each.len() && n.each[at] == (who, kind) }
+
+/// The places of those on the list of `h` who said something else than that they know all of `n`. Most machines say the same, so this looks at each such answer once, and
+/// not at all members for each member.
+priv fn doubtful(h: Hosted, n: Needs) -> Vec<u64> {
+    let good: Vec<Vec<u8>> = []
+    let list: Vec<u64> = []
+    for i in 0..h.applicants.len() {
+        let known = h.applicants[i].known
+        if good.contains(known) { continue }
+        let all = n.all.all({ k => knows(known, k) }) && n.some.all({ s => knows(known, Kind { part: .Certificate, number: s.0 }) })
+        if !all { list.push(i) } else if good.len() < 16 { good.push(known.clone()) }
+    }
+    list
+}
+
 priv fn lacks(n: Needs, who: Addr, known: [u8]) -> Lacks {
     let l = Lacks { who, network: [], members: [] }
     for k in n.all { if !knows(known, k) { l.network.push(k) } }
     for s in n.some {
         let k = Kind { part: .Certificate, number: s.0 }
         if knows(known, k) { continue }
-        if n.each.any({ e => e.0 == who && e.1 == s.0 }) { l.network.push(k) }
+        if n.has(who, s.0) { l.network.push(k) }
         if s.2 || s.1 != who { l.members.push(k) }
     }
     l
@@ -155,7 +184,8 @@ priv fn lacks(n: Needs, who: Addr, known: [u8]) -> Lacks {
 pub fn Hosted.too_old(h: Hosted) -> Vec<Lacks> {
     let list: Vec<Lacks> = []
     let .Some(n) = needs_of(h.signed) else { return [] }
-    for a in h.applicants {
+    for i in doubtful(h, n) {
+        let a = h.applicants[i]
         let l = lacks(n, a.addr, a.known)
         if !l.network.is_empty() || !l.members.is_empty() { list.push(move l) }
     }
@@ -166,10 +196,13 @@ pub fn Hosted.too_old(h: Hosted) -> Vec<Lacks> {
 /// something new there. It leaves out what was so already.
 pub fn Hosted.left_behind(h: Hosted, before: [u8]) -> Vec<Lacks> {
     let list: Vec<Lacks> = []
-    let .Some(old) = needs_of(before) else { return [] }
     let .Some(new) = needs_of(h.signed) else { return [] }
-    for a in h.applicants {
-        if !a.authorized || !old.each.any({ e => e.0 == a.addr }) { continue }
+    let doubts = doubtful(h, new)
+    if doubts.is_empty() { return [] }
+    let .Some(old) = needs_of(before) else { return [] }
+    for i in doubts {
+        let a = h.applicants[i]
+        if !a.authorized || !old.names(a.addr) { continue }
         let had = lacks(old, a.addr, a.known)
         // Nobody loses a network that is off for them.
         if !had.network.is_empty() { continue }
