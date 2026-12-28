@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 196" font-family="Schibsted Grotesk Variable, system-ui, sans-serif">
+  <rect width="360" height="196" fill="#0b0a0a"/>
+  <rect x="20" y="6" width="320" height="74" rx="10" fill="#c41b34" stroke="#c41b34" stroke-width="2"/>
+  <g transform="translate(38 28)" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round"><path d="M0 9h18v14H0z"/><path d="M4 9V5a5 5 0 0 1 10 0v4"/></g>
+  <text x="72" y="39" fill="#ffffff" font-size="17" font-weight="800" text-anchor="start">for your home PC</text>
+  <text x="72" y="62" fill="#ffe1e4" font-size="16.2" font-weight="500" text-anchor="start">what you sent, sealed</text>
+  <path d="M180 88V104" fill="none" stroke="#e5304a" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="180,117 174.2,101.1 185.8,101.1" fill="#e5304a" stroke="#e5304a" stroke-width="2" stroke-linejoin="round"/>
+  <rect x="20" y="124" width="320" height="66" rx="10" fill="#181415" stroke="#f4495f" stroke-width="2"/>
+  <text x="40" y="152" fill="#f4f0f0" font-size="16.2" font-weight="500" text-anchor="start">opened there, and nowhere else</text>
+  <text x="40" y="175" fill="#b8acae" font-size="16.2" font-weight="500" text-anchor="start">with the key of your home PC</text>
+</svg>

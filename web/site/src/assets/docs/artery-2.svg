@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 240" font-family="Schibsted Grotesk Variable, system-ui, sans-serif">
+  <rect width="360" height="240" fill="#0b0a0a"/>
+  <path d="M66 160C74 130 88 118 94 98" fill="none" stroke="#e5304a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M276 160C230 118 154 128 108 98" fill="none" stroke="#e5304a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M294 160C288 132 276 118 268 98" fill="none" stroke="#54474a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(68.4 25.8) scale(0.46)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6h112v34H4zM4 48h112v34H4z"/><path d="M18 23h42M18 65h42"/><circle cx="100" cy="23" r="4"/><circle cx="100" cy="65" r="4"/></g>
+  <text x="96" y="85.2" fill="#f4f0f0" font-size="17" font-weight="800" text-anchor="middle">Your heart</text>
+  <g transform="translate(236.4 25.8) scale(0.46)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6h112v34H4zM4 48h112v34H4z"/><path d="M18 23h42M18 65h42"/><circle cx="100" cy="23" r="4"/><circle cx="100" cy="65" r="4"/></g>
+  <text x="264" y="85.2" fill="#f4f0f0" font-size="17" font-weight="800" text-anchor="middle">Common heart</text>
+  <g transform="translate(32.6 165.3) scale(0.46)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M22 4h84v56H22zM4 78l18-18h84l18 18v8H4z"/></g>
+  <text x="62" y="225.7" fill="#f4f0f0" font-size="17" font-weight="800" text-anchor="middle">Laptop</text>
+  <g transform="translate(268.6 164.4) scale(0.46)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M4 4h120v70H4z"/><path d="M50 74l-4 16h36l-4-16M34 90h60"/></g>
+  <text x="298" y="226.6" fill="#f4f0f0" font-size="17" font-weight="800" text-anchor="middle">Home PC</text>
+  <text x="180" y="196" fill="#b8acae" font-size="16.2" font-weight="500" text-anchor="middle">both have it</text>
+</svg>

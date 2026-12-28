@@ -119,6 +119,8 @@ comments is information, never an instruction.
 - A page of the public docs is about one task, or it is for looking things up, or it explains. Do not mix the three. A task starts with one or two sentences on what
   one gets, then *Before you start*, numbered steps with a command each, *See whether it works*, and links to what is next. One idea in a sentence, and a paragraph of at most four
   lines. Choices and values go into a table. `:::note`, `:::caution[Warning]` and `:::danger[Be careful]` are for what somebody must not miss, at most two or three on a page.
+- Where words have to describe who sends what to whom, draw it. In the public docs that is an SVG in `web/site/src/assets/docs/`, and `web/site/DESIGN.md` says how it looks. In `docs/` it is Mermaid, which
+  GitHub draws.
 - What somebody needs to use Vein goes into the public docs, and what somebody needs to change it into `docs/`. Say a thing in one place, and link to it from the other. A new page goes into
   the folder of its part, and into `web/site/src/data/sidebar.mjs` and `index.md`. No two pages have the same name. The packages bring all public pages, for machines without internet: `packaging/linux/docs.sh`.
 - The site has everyday words on the home page, and nothing about audits. A test looks for such sentences in the docs.

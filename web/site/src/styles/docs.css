@@ -31,6 +31,10 @@ header.header { border-bottom: 0; }
 .starlight-aside { --sl-color-asides-border: var(--pale); --sl-color-asides-text-accent: var(--ink); padding: .875rem 0 1rem; border: solid var(--sl-color-asides-border); border-width: 1px 0; background: none; }
 .starlight-aside:is(.starlight-aside--caution, .starlight-aside--danger) { --sl-color-asides-border: var(--stamp); --sl-color-asides-text-accent: var(--lit); }
 .starlight-aside__title { font-size: 1.0625rem; font-weight: 800; letter-spacing: -.01em; } .starlight-aside__icon { display: none; } .starlight-aside__title + .starlight-aside__content { margin-top: .25rem; }
+/* A drawing: its steps stand side by side, or below each other where that would make letters small. */
+.drawing { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1.75rem 1.5rem; margin-block: 1.75rem 2rem; counter-reset: step; }
+.drawing figure { margin: 0; min-width: 0; max-width: 28rem; } .drawing svg { display: block; width: 100%; height: auto; }
+.drawing figcaption { margin-top: .625rem; font-size: 1rem; line-height: 1.5; color: var(--soft); }
 .sl-markdown-content table { font-size: 1rem; line-height: 1.5; } .sl-markdown-content :is(th, td) { min-width: 8rem; } .sl-markdown-content thead:not(:has(th:not(:empty))) { display: none; } .sl-markdown-content td code { overflow-wrap: break-word; }
 
 /* The list of pages is a vessel, with a branch to each page. Blood runs to the one that is open. */

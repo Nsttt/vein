@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 232" font-family="Schibsted Grotesk Variable, system-ui, sans-serif">
+  <rect width="360" height="232" fill="#0b0a0a"/>
+  <path d="M78 180H150" fill="none" stroke="#e5304a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M210 180H282" fill="none" stroke="#e5304a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(16.6 157.3) scale(0.46)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M22 4h84v56H22zM4 78l18-18h84l18 18v8H4z"/></g>
+  <text x="46" y="217.7" fill="#f4f0f0" font-size="17" font-weight="800" text-anchor="middle">Laptop</text>
+  <g transform="translate(152.4 157.8) scale(0.46)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6h112v34H4zM4 48h112v34H4z"/><path d="M18 23h42M18 65h42"/><circle cx="100" cy="23" r="4"/><circle cx="100" cy="65" r="4"/></g>
+  <text x="180" y="217.2" fill="#f4f0f0" font-size="17" font-weight="800" text-anchor="middle">NAS</text>
+  <g transform="translate(284.6 156.4) scale(0.46)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M4 4h120v70H4z"/><path d="M50 74l-4 16h36l-4-16M34 90h60"/></g>
+  <text x="314" y="218.6" fill="#f4f0f0" font-size="17" font-weight="800" text-anchor="middle">Home PC</text>
+  <g transform="translate(72 133)" fill="#181415" stroke="#f4f0f0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M0 0h15l6 6v21H0z"/><path d="M5 11h11M5 16h11M5 21h6"/></g>
+  <g transform="translate(212 133)" fill="#181415" stroke="#f4f0f0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M0 0h15l6 6v21H0z"/><path d="M5 11h11M5 16h11M5 21h6"/></g>
+  <g transform="translate(262 133)" fill="#181415" stroke="#f4f0f0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M0 0h15l6 6v21H0z"/><path d="M5 11h11M5 16h11M5 21h6"/></g>
+  <g transform="translate(152.4 19.8) scale(0.46)" fill="#181415" stroke="#54474a" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6h112v34H4zM4 48h112v34H4z"/><path d="M18 23h42M18 65h42"/><circle cx="100" cy="23" r="4"/><circle cx="100" cy="65" r="4"/></g>
+  <text x="180" y="79.2" fill="#b8acae" font-size="17" font-weight="800" text-anchor="middle">Controller</text>
+  <text x="180" y="104" fill="#b8acae" font-size="16.2" font-weight="500" text-anchor="middle">off</text>
+</svg>

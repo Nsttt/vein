@@ -352,6 +352,16 @@ by its weight: a wider name could break into other lines and move all below it.
   goes below the command. In the docs it is a round button with an icon.
 - **Long lines:** a command wraps, so that none of it hides. Drawings and tables made of letters scroll.
 
+### Drawings in the docs
+
+A drawing shows how something works, next to the words that explain it. It has steps or two cases that one can compare, each with a sentence below. They stand
+side by side, and below each other on a phone.
+
+- **Machines** are the outlines in Ink of the home page, with their names at 800.
+- **Vessels** are what goes through Vein, in Stamp Red. An empty one is Pale Vessel. What is outside of Vein is a thin line in Ink.
+- **Letters** are never below 15 pixels, so a drawing is 360 wide, and what does not fit goes into the sentence below.
+- Each is a file in `src/assets/docs/`, and a picture with a title in Markdown. `scripts/drawings.mjs` puts it into the page.
+
 ### Notes and warnings
 
 In the docs, a note stands between two hairlines, with a title at 800 and no icon, frame or ground of its own. The lines are Pale Vessel and the title Ink.

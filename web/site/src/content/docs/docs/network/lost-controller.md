@@ -17,6 +17,9 @@ Each helps in another case, so make both. It takes a few minutes, and you cannot
 | the disk or the machine broke, or you move to another one | [put a copy back](/docs/network/lost-controller/#put-a-copy-back). It is the same controller again, with everything that it knew | a copy, and `copy.key` |
 | somebody stole its key, or there is no copy | [another member takes over](/docs/network/lost-controller/#let-another-member-take-over), with a key of its own | `handover.json` |
 
+![A copy of the controller that broke is put on another machine. That has the same key, and the members follow it.](../../../../assets/docs/lost-1.svg "A copy: another machine is the same controller again, with the same key.")
+![The controller is gone. The NAS, which was a member, is the controller now and has a key of its own. The other members follow it.](../../../../assets/docs/lost-2.svg "A handover: a member becomes the controller, with a key of its own. So this also helps when the old key was stolen.")
+
 :::note[Important]
 Make both keys on another machine, not on the controller. Keep them where you still find them in some years, such as with your passwords.
 :::

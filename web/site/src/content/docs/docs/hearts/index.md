@@ -48,6 +48,9 @@ aorta help out when none does, and for whoever is not at yours.
 **Both machines need the artery** for their traffic to go through your heart. A heart can only pass something on to a machine that is connected to it. If only
 one has the artery, the two meet at the aorta. As soon as the other gets it, they move to your heart, within seconds if they are talking.
 
+![Only the laptop is connected to your heart, so its traffic with the home PC goes through the common heart.](../../../../assets/docs/artery-1.svg "Only the laptop has your artery. The two meet where both are: at the common heart.")
+![Laptop and home PC are both connected to your heart, and their traffic goes through it.](../../../../assets/docs/artery-2.svg "Both have it, so your heart introduces them, and passes on what finds no direct path.")
+
 **Nobody else picks a heart for you.** A member could tell your machine about its own heart, but Vein does not do that, on purpose. A heart sees the IP address
 of everybody who connects to it, and whom they talk to. Whoever could name one would learn that about you. To meet at your heart, give the other one your
 artery.

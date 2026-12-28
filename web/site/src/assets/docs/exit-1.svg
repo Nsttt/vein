@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 172" font-family="Schibsted Grotesk Variable, system-ui, sans-serif">
+  <rect width="360" height="172" fill="#0b0a0a"/>
+  <path d="M78 100H146" fill="none" stroke="#e5304a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M78 122H146" fill="none" stroke="#e5304a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M214 100H278" fill="none" stroke="#e5304a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M214 122H278" fill="none" stroke="#e5304a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="289,100 274.9,105.1 274.9,94.9" fill="#e5304a" stroke="#e5304a" stroke-width="2" stroke-linejoin="round"/>
+  <polygon points="289,122 274.9,127.1 274.9,116.9" fill="#e5304a" stroke="#e5304a" stroke-width="2" stroke-linejoin="round"/>
+  <text x="112" y="86" fill="#b8acae" font-size="16.2" font-weight="500" text-anchor="middle">IPv4</text>
+  <text x="112" y="148" fill="#b8acae" font-size="16.2" font-weight="500" text-anchor="middle">IPv6</text>
+  <g transform="translate(16.6 91.3) scale(0.46)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M22 4h84v56H22zM4 78l18-18h84l18 18v8H4z"/></g>
+  <text x="46" y="151.7" fill="#f4f0f0" font-size="17" font-weight="800" text-anchor="middle">Laptop</text>
+  <g transform="translate(152.4 91.8) scale(0.46)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6h112v34H4zM4 48h112v34H4z"/><path d="M18 23h42M18 65h42"/><circle cx="100" cy="23" r="4"/><circle cx="100" cy="65" r="4"/></g>
+  <text x="180" y="151.2" fill="#f4f0f0" font-size="17" font-weight="800" text-anchor="middle">Gateway</text>
+  <rect x="286" y="60" width="70" height="100" rx="16" fill="#181415" stroke="#f4f0f0" stroke-width="2"/>
+  <text x="321" y="106" fill="#f4f0f0" font-size="16.2" font-weight="500" text-anchor="middle">inter-</text>
+  <text x="321" y="126" fill="#f4f0f0" font-size="16.2" font-weight="500" text-anchor="middle">net</text>
+</svg>

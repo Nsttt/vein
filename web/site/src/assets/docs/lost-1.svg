@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 244" font-family="Schibsted Grotesk Variable, system-ui, sans-serif">
+  <rect width="360" height="244" fill="#0b0a0a"/>
+  <g transform="translate(52.4 23.8) scale(0.46)" fill="#181415" stroke="#54474a" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6h112v34H4zM4 48h112v34H4z"/><path d="M18 23h42M18 65h42"/><circle cx="100" cy="23" r="4"/><circle cx="100" cy="65" r="4"/></g>
+  <text x="80" y="83.2" fill="#b8acae" font-size="17" font-weight="800" text-anchor="middle">Controller</text>
+  <path d="M64 28l32 32M96 28l-32 32" fill="none" stroke="#f4495f" stroke-width="5" stroke-linecap="round"/>
+  <g transform="translate(168 30)" fill="#181415" stroke="#f4f0f0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M0 0h15l6 6v21H0z"/><path d="M5 11h11M5 16h11M5 21h6"/></g>
+  <path d="M116 44H156" fill="none" stroke="#f4f0f0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M200 44H236" fill="none" stroke="#f4f0f0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="248,44 235.6,48.5 235.6,39.5" fill="#f4f0f0" stroke="#f4f0f0" stroke-width="2" stroke-linejoin="round"/>
+  <text x="180" y="82" fill="#b8acae" font-size="16.2" font-weight="500" text-anchor="middle">copy</text>
+  <g transform="translate(252.4 23.8) scale(0.46)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6h112v34H4zM4 48h112v34H4z"/><path d="M18 23h42M18 65h42"/><circle cx="100" cy="23" r="4"/><circle cx="100" cy="65" r="4"/></g>
+  <text x="280" y="83.2" fill="#f4f0f0" font-size="17" font-weight="800" text-anchor="middle">Controller</text>
+  <g transform="translate(314 12)" fill="none" stroke="#f4f0f0" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"><circle cx="6" cy="6" r="6"/><path d="M12 6h18v7M24 6v5"/></g>
+  <path d="M262 98C200 120 70 112 50 156" fill="none" stroke="#f4f0f0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="46.2,167.8 45,154.7 53.7,157" fill="#f4f0f0" stroke="#f4f0f0" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M272 98C262 124 196 122 184 152" fill="none" stroke="#f4f0f0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="179.8,163.7 179.4,150.5 187.9,153.3" fill="#f4f0f0" stroke="#f4f0f0" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M286 98C296 120 308 136 312 156" fill="none" stroke="#f4f0f0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="314.2,167.9 307.6,156.5 316.5,154.9" fill="#f4f0f0" stroke="#f4f0f0" stroke-width="2" stroke-linejoin="round"/>
+  <g transform="translate(16.6 169.3) scale(0.46)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M22 4h84v56H22zM4 78l18-18h84l18 18v8H4z"/></g>
+  <text x="46" y="229.7" fill="#f4f0f0" font-size="17" font-weight="800" text-anchor="middle">Laptop</text>
+  <g transform="translate(152.4 169.8) scale(0.46)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6h112v34H4zM4 48h112v34H4z"/><path d="M18 23h42M18 65h42"/><circle cx="100" cy="23" r="4"/><circle cx="100" cy="65" r="4"/></g>
+  <text x="180" y="229.2" fill="#f4f0f0" font-size="17" font-weight="800" text-anchor="middle">NAS</text>
+  <g transform="translate(284.6 168.4) scale(0.46)" fill="#181415" stroke="#f4f0f0" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="M4 4h120v70H4z"/><path d="M50 74l-4 16h36l-4-16M34 90h60"/></g>
+  <text x="314" y="230.6" fill="#f4f0f0" font-size="17" font-weight="800" text-anchor="middle">Home PC</text>
+</svg>
