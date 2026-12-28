@@ -26,6 +26,8 @@ vein net invite home hour          # a secret one, for an hour
 Hand over a secret invite like a password. Whoever has it gets in. It starts with `vein1-secret/`, and nobody can see it again after you made it.
 :::
 
+If the network [got another controller](/docs/network/lost-controller/#let-another-member-take-over), its invites start with `vein2/` and `vein2-secret/`.
+
 `vein net invite home list` shows the secret invites that still work, and `vein net invite home take-back ID` ends one.
 
 ### Let a machine in
