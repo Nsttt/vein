@@ -88,6 +88,8 @@ test "a server that cannot reach the controller hears from a laptop that another
     assert works_in(l, 3) == [1, 2] && !reaches(mut l, 0, 3, 1) && reaches(mut l, 1, 3, 2)
     let n = l.w.hosts[l.members[3].to_u64()].node.networks[0].clone()
     assert n.part.len() == 1 && n.revision > n.part[0].revision
+    // Since when it has its part, and so when something has last changed for it, it tells nobody but the controller.
+    assert builds_on(n, NONE) == n.part[0].revision && builds_on(n, slot_for(l.w, l.members[3], l.members[1])) == 0
     // What it has of the later revision names nobody.
     let c = open_config_of(n.signed, .Some(l.net), key_of(l, LAB_CONTROLLER))?
     assert c.is_news() && c.void.len() == 1
@@ -98,6 +100,11 @@ test "a server that cannot reach the controller hears from a laptop that another
     strand(mut l, l.members[3], false)
     l.w.run(75 * SECOND)
     assert works_in(l, 3) == [1, 2] && l.w.hosts[l.members[3].to_u64()].node.networks[0].part.is_empty() && !has_trace(l, 3, 0)
+    // It got no more than what is new in its part, and that was enough, though it had heard of something else since.
+    let host = l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].clone()
+    let server = address_of(l.w, l.members[3])
+    let cut = [t.from for t in host.past.parts if t.owner == server && t.to == host.revision]
+    assert cut == [n.part[0].revision]
 }
 
 test "new members and new rights come from the controller alone, and new rules count at once wherever they are heard" {
@@ -300,6 +307,48 @@ test "an old copy of the controller cannot know what members got since, so with 
         // The laptop is in again, as the copy has it.
         l.w.run(75 * SECOND)
         for (m, others) in [(0u64, [2u64, 3]), (1, [2, 3]), (2, [0, 1]), (3, [0, 1])] { assert works_in(l, m) == others.to_vec() }
+    }
+}
+
+test "a server that sees thousands of laptops has all of its part in a moment, and a laptop gets no more at once than before" {
+    let l = hiding_lab(1022, 1, 1)
+    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+        for k in 0..5000u64 {
+            let key = numbered_key(10_000 + k)
+            n.hosted[0].applicants.push(Applicant { key, addr: key.addr(), name: "laptop $k", v4: 0, bridge: false, authorized: true, asked_at: 0, groups: [1] })
+        }
+        let _ = try n.hosted[0].set_name("large", n.identity, now.wall)
+        n.announce(0, now, mut out)
+    }
+    let took: u64 = 0
+    while took < 40 && (l.w.hosts[l.members[1].to_u64()].node.config(0) ?? bare_config()).name != "large" { l.w.run(SECOND); took += 1 }
+    if took > 8 { std.test.fail_msg("it took $took seconds") }
+    let c = l.w.hosts[l.members[1].to_u64()].node.config(0) ?? bare_config()
+    assert c.name == "large" && c.members.len() == 5002 && works_in(l, 0) == [1]
+    // What each of them can have the controller send goes by the length of its own part.
+    let h = l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].clone()
+    let by = l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity
+    let (laptop, server) = (key_of(l, l.members[0]), key_of(l, l.members[1]))
+    let long = h.length_for(server, by)
+    assert h.length_for(laptop, by) < 30 * CHUNK && long > 400 * CHUNK && long < h.signed.len() + LASTING_LEN + MAX_CHARTER_LEN
+    // One with the whole list has as much, and whoever is out or was never in has nothing.
+    h.set_whole(laptop.addr(), true, by, l.w.clock().wall)?
+    assert h.length_for(laptop, by) == h.signed.len()
+    h.deauthorize(laptop.addr(), by, l.w.clock().wall)?
+    assert h.length_for(laptop, by) == 0 && h.length_for(numbered_key(4), by) == 0
+}
+
+test "a member gets its part also from a controller that comes from a copy and does not know what the last revisions were" {
+    let l = hiding_lab(1021, 2, 1)
+    let server = address_of(l.w, l.members[2])
+    let copy = l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].clone()
+    runs_it(mut l, { mut h, by, wall => (try h.set_member(server, false, "files", by, wall)) is .Ok })
+    // It goes back to the copy, and signs something else before it hears from anybody that there was more.
+    l.w.with_node(LAB_CONTROLLER) { mut n, _now, mut _out => n.hosted[0] = copy.clone(); n.hosted[0].past = Ledger {} }
+    runs_it(mut l, { mut h, by, wall => (try h.set_name("other", by, wall)) is .Ok })
+    for m in 0..3u64 {
+        let c = l.w.hosts[l.members[m].to_u64()].node.config(0) ?? bare_config()
+        assert c.name == "other" && c.members.all({ x => x.name != "files" }) && c.members.len() == 3 - (if m == 2 { 0u64 } else { 1 })
     }
 }
 

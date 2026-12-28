@@ -5,6 +5,9 @@ namespace vein
 priv struct Hearer {
     key: Public
     part: Option<NetConfig> = .None
+    /// The same as it is signed, and how often it got only what was new.
+    signed: Vec<u8> = []
+    news_only: u64 = 0
     news: Option<NetConfig> = .None
     /// The last revision of which it knows all that is for it.
     current: u64 = 0
@@ -31,10 +34,20 @@ priv fn opened_by(signed: [u8], pieces: [u8], by: Identity) -> Option<NetConfig>
     (try open_config_of(glued(signed[..HEAD_LEN], pieces), .Some(vector_net()), by.public)).ok()
 }
 
-/// What the controller sends to `who` now: its part, or the whole list.
-priv fn sent_to(mut h: Hosted, who: Public, by: Identity) -> Vec<u8> {
-    if !h.gets_part(who.addr()) || !h.work_out(by) { return h.signed[HEAD_LEN..].to_vec() }
-    h.shares[0].part(h.signed, who.addr()) ?? []
+/// All that the controller sends to a member that asks for the present revision and has `from`, chunk by chunk, and what that builds on.
+priv fn sent_to(mut h: Hosted, who: Public, from: u64, by: Identity, now: u64) -> Option<(u64, Vec<u8>)> {
+    let (all, chunk): (Vec<u8>, u16) = ([], 0)
+    loop () {
+        let m = std.bytes.Bytes.new()
+        let w = Wish { who: who.addr(), from, to: h.revision, chunk }
+        let good = if h.gets_part(w.who) { h.put_share(w, by, now, mut m) } else { h.put_part(w.who, if h.has_only_part(w.who) { 0 } else { from }, w.to, chunk, now, mut m) }
+        if !good { return .None }
+        let .Some(.NetPart { from: base, size, bytes, .. }) = read_message(m) else { return .None }
+        for b in bytes { all.push(b) }
+        if all.len() >= size.to_u64() { return .Some((base, all.clone())) }
+        chunk += 1
+        continue()
+    }
 }
 
 priv fn same_rights(a: Member, b: Member) -> bool { a.key == b.key && a.v4 == b.v4 && a.bridge == b.bridge && a.until == b.until && a.groups == b.groups }
@@ -50,14 +63,29 @@ priv fn in_force(x: Hearer) -> NetConfig {
 /// `x` asks the controller where it stands and takes what that has. False if it was told something that is not so.
 priv fn asks_controller(mut h: Hosted, mut x: Hearer, by: Identity, wall: u64) -> bool {
     let have = if x.part is .Some(p) { p.revision } else { 0 }
+    // With each question it says whether that is only its part: see [[list_fields]].
+    let fields: [u8; 4] = [0, 18, 0, 0]
+    h.note_list(x.key, have, if x.part is .Some(p) && p.part_of is .Some(_) { fields[..] } else { fields[..0] })
     h.note_has(x.key, have, wall)
     if !h.is_member(x.key) { x.part = .None; x.news = .None; x.current = 0; return true }
     if h.has_news_for(x.key, have, by, wall) {
-        let .Some(c) = opened_by(h.signed, sent_to(mut h, x.key, by), by) else { return false }
+        let .Some((from, pieces)) = sent_to(mut h, x.key, have, by, wall) else { return false }
+        if from != 0 && from != have { return false }
+        let nothing: [u8; 0] = []
+        let .Some(signed) = patch_config(if from == 0 { nothing[..] } else { x.signed.view_of() }, h.signed[..HEAD_LEN], pieces) else { return false }
+        // It fits the head only if it is exactly what it should be.
+        let .Ok(c) = try open_config_of(signed, .Some(vector_net()), by.public) else { return false }
         if c.members.find_index({ m => m.key == x.key }) is .None { return false }
+        // Nor does a part name anybody whom this one did not see, not even to say that they are gone.
+        if c.part_of is .Some(_) && from != 0 && read_pieces(pieces) is .Some(p) {
+            for e in p.entries { if !(if e.gone { x.part is .Some(had) && had.members.any({ m => m.key.addr() == e.addr }) } else { c.members.any({ m => m.key.addr() == e.addr }) }) { return false } }
+            x.news_only += 1
+        }
         h.note_given(x.key, h.revision)
         x.part = .Some(c.clone())
+        x.signed = move signed
         x.news = .None
+        h.note_list(x.key, h.revision, if c.part_of is .Some(_) { fields[..] } else { fields[..0] })
     }
     x.current = h.revision
     true
@@ -68,7 +96,7 @@ priv fn hears_others(h: Hosted, mut x: Hearer, by: Identity) -> bool {
     let .Some(p) = x.part else { return true }
     if !h.hides {
         let .Some(c) = opened_by(h.signed, h.signed[HEAD_LEN..], by) else { return false }
-        if c.members.any({ m => m.key == x.key }) { x.part = .Some(c.clone()); x.news = .None; x.current = h.revision }
+        if c.members.any({ m => m.key == x.key }) { x.part = .Some(c.clone()); x.signed = h.signed.clone(); x.news = .None; x.current = h.revision }
         return true
     }
     // One that has never had a part goes on with what it has.
@@ -105,12 +133,23 @@ priv fn trouble(h: Hosted, x: Hearer, by: Identity) -> str {
     ""
 }
 
+/// The controller starts again and has no more than what it saves.
+priv fn starts_again(mut h: Hosted, by: Identity) fails { BadInput } {
+    let c = open_config_of(h.signed, .Some(h.id), by.public)?
+    h.past = Ledger {}
+    h.earlier.clear()
+    h.shares.clear()
+    h.wants = Wants {}
+    for a in mut h.applicants { a.anew_at = 0 }
+    h.recall_numbers(c)
+}
+
 test "whoever has heard of the last revision, from anybody, works with nobody who is out or has other rights" {
     let texts = [
         "accept from @laptops to @servers\ndrop", "accept from @servers to @servers\naccept tcp from @laptops to @servers dport 443\ndrop", "drop", "",
         "accept from @guests to 10.77.0.3\naccept from @laptops to @laptops\ndrop", "drop from @guests to @laptops\naccept from @guests\naccept from @servers\ndrop",
     ]
-    let (told, stayed, heard, dropped, moved) = (0u64, 0u64, 0u64, 0u64, 0u64)
+    let (told, stayed, heard, dropped, moved, partly, restarts) = (0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
     for seed in 1..4u64 {
         let start: [u8; 32] = [(40 + seed).to_u8(); 32]
         let dice = Drbg.new(mut start)
@@ -124,7 +163,7 @@ test "whoever has heard of the last revision, from anybody, works with nobody wh
             let who = key.addr()
             let before = h.revision
             // Whatever cannot be done leaves the network as it is.
-            match dice.u64() % 18 {
+            match dice.u64() % 19 {
                 0 | 1 | 13 => {
                     // Whoever is not on the list has to ask first. The answer may never come, so it goes on with what it had.
                     let _ = h.admit(key, by, wall)
@@ -146,6 +185,7 @@ test "whoever has heard of the last revision, from anybody, works with nobody wh
                 14 => { let _ = try h.set_limit((dice.u64() % 3).to_u32() * 24, by, wall) }
                 15 => { let p = h.plan_move(0x0a4d_0000 + ((dice.u64() % 3) << 16).to_u32(), 24); if h.hides && p.snags.is_empty() { moved += 1 }; let _ = try h.set_subnet(move p, by, wall) }
                 16 => { let _ = try h.replace(who, numbered_key(1 + dice.u64() % 10).addr(), by, wall) }
+                17 => { starts_again(mut h, by)?; restarts += 1 }
                 // Off and on again at once, now and then, so that nobody has the list from in between.
                 _ => for _ in 0..1 + dice.u64() % 2 { let _ = try h.set_hides(!h.hides, by, wall) }
             }
@@ -166,9 +206,10 @@ test "whoever has heard of the last revision, from anybody, works with nobody wh
                 if bad != "" { std.test.fail_msg("seed $seed, step $step, member $k: $bad") }
             }
         }
+        for x in all { partly += x.news_only }
     }
     // It was about something.
-    if told < 200 || stayed < 100 || heard < 100 || dropped < 20 || moved < 10 { std.test.fail_msg("told $told, stayed $stayed, heard $heard, dropped $dropped, moved $moved") }
+    if told < 200 || stayed < 100 || heard < 100 || dropped < 20 || moved < 10 || partly < 100 || restarts < 20 { std.test.fail_msg("told $told, stayed $stayed, heard $heard, dropped $dropped, moved $moved, partly $partly, restarts $restarts") }
 }
 
 const OFFICE_DAY: u64 = 1_790_000_000 * SECOND
@@ -338,3 +379,271 @@ test "a list of numbers that gets too long makes way, and then no part from befo
     all_ask(mut h, mut all, [1, 2], by, OFFICE_DAY)
     assert mates_of(all, 2) == [1] && mates_of(all, 1) == [2]
 }
+
+/// A network with `count` members, of which every hundredth is a server and the others are laptops.
+priv fn large_office(count: u64, rules: str, by: Identity) -> Hosted fails { HostError } {
+    let h = Hosted.new(vector_net(), "large", 0x0a4d_0000, 16, false)?
+    h.hides = true
+    h.set_groups(["laptops", "servers"], by, OFFICE_DAY)?
+    h.rules = rules_for(h, rules)
+    for i in 0..count {
+        let key = numbered_key(i + 1)
+        h.applicants.push(Applicant { key, addr: key.addr(), name: "machine-$i", v4: 0x0a4d_0001 + i.to_u32(), bridge: false, authorized: true, asked_at: 0, groups: [if i % 100 == 0 { 2 } else { 1 }] })
+    }
+    h.set_name("office", by, OFFICE_DAY)?
+    h
+}
+
+test "everybody is found at their place, whoever has gone, and also if somebody forgot to mend the index" {
+    let by = vector_identity()
+    let h = large_office(50, "", by)?
+    let gone = h.take_off(5)
+    assert gone is .Some(a) && a.key == numbered_key(6) && h.find(numbered_key(6).addr()) is .None
+    for i in 0..49u64 { assert h.applicants[i].key == numbered_key(if i < 5 { i + 1 } else { i + 2 }) && h.find(h.applicants[i].addr) == .Some(i) && h.is_noted(h.applicants[i].key) }
+    let _ = h.applicants.try_remove(10)
+    for i in 0..48u64 { assert h.find(h.applicants[i].addr) == .Some(i) }
+    h.sort_seats()
+    for i in 0..48u64 { assert h.is_noted(h.applicants[i].key) }
+}
+
+test "a network that hides its members can have many of them, as long as they do not all see each other" {
+    let by = vector_identity()
+    let closed = "accept tcp from @laptops to @servers dport 443\ndrop"
+    let h = large_office(1500, closed, by)?
+    assert h.shares[0].seen_in_all() == 2 * 15 * 1485 && h.shares[0].seen_by(numbered_key(2).addr()).len() == 15 && h.shares[0].seen_by(numbered_key(1).addr()).len() == 1485
+    // A rule that names nobody would show everybody to everybody. Nothing of that stays.
+    let before = h.revision
+    assert (try h.set_rules(rules_for(h, "accept icmp\n$closed"), by, OFFICE_DAY)) is .Err(.Crowded) && h.revision == before && h.rules.len() == 2
+    // Who worked with somebody that is put out is written down, but not for one whom nearly everybody knew.
+    let again = h.clone()
+    again.deauthorize(numbered_key(2).addr(), by, OFFICE_DAY)?
+    again.deauthorize(numbered_key(1).addr(), by, OFFICE_DAY)?
+    assert again.put_out.len() == 2 && again.put_out[0].seers is .Some(few) && few.len() == 15 && again.put_out[1].seers is .None
+    // To end the hiding would come to the same.
+    assert (try h.set_hides(false, by, OFFICE_DAY)) is .Err(.Full) && h.hides && h.revision == before
+    // A server that is added is news for all laptops, and each of them can be told that alone.
+    let n = h.applicants.len()
+    let who = numbered_key(1501)
+    assert h.admit(who, by, OFFICE_DAY) == .Pending
+    h.authorize(who.addr(), 0, by, OFFICE_DAY)?
+    h.set_groups_of(who.addr(), ["servers"], by, OFFICE_DAY)?
+    assert h.applicants.len() == n + 1 && h.shares[0].seen_by(numbered_key(2).addr()).len() == 16
+    // With 1024 members it is as on any network.
+    let small = large_office(MAX_MEMBERS, "", by)?
+    assert small.shares[0].seen_in_all() == MAX_MEMBERS * (MAX_MEMBERS - 1)
+    let one = numbered_key(5000)
+    let _ = small.admit(one, by, OFFICE_DAY)
+    small.authorize(one.addr(), 0, by, OFFICE_DAY)?
+    // That is the most: with one more, each would see more than so many others.
+    let two = numbered_key(5001)
+    let _ = small.admit(two, by, OFFICE_DAY)
+    assert (try small.authorize(two.addr(), 0, by, OFFICE_DAY)) is .Err(.Crowded) && small.applicants.filter({ a => a.authorized }).len() == MAX_MEMBERS + 1
+    // In one that is beyond that, however it came there, everything goes that shows nobody to more others. Above all somebody can be put out.
+    let count = small.applicants.len()
+    for k in 0..200u64 { let key = numbered_key(6000 + k); small.applicants.push(Applicant { key, addr: key.addr(), name: "", v4: 0x0a4d_8000 + k.to_u32(), bridge: false, authorized: true, asked_at: 0 }) }
+    small.signed.clear()
+    small.shares.clear()
+    small.set_name("full", by, OFFICE_DAY)?
+    assert small.applicants.len() == count + 200 && small.shares[0].seen_in_all() > small.applicants.len() * MAX_MEMBERS
+    small.deauthorize(one.addr(), by, OFFICE_DAY)?
+    small.set_member(numbered_key(6000).addr(), false, "other", by, OFFICE_DAY)?
+    assert (try small.authorize(one.addr(), 0, by, OFFICE_DAY)) is .Err(.Crowded) && (try small.set_routes([IpRoute { target: v4_range(192, 168, 16), via: .None }], by, OFFICE_DAY)) is .Ok
+    small.set_rules(rules_for(small, closed), by, OFFICE_DAY)?
+    small.authorize(one.addr(), 0, by, OFFICE_DAY)?
+}
+
+test "a stranger who cannot get into a crowded network makes its controller try once, until something has changed" {
+    let now = Now { mono: 50 * SECOND, wall: OFFICE_DAY }
+    let out = Outbox.new()
+    let n = Node.new(vector_identity(), Drbg.new(mut [7; 32]), false, now)
+    n.hosted.push(large_office(MAX_MEMBERS + 1, "", vector_identity())?)
+    n.hosted[0].open = true
+    let one = numbered_key(5000)
+    let from = origin_at(Endpoint.v4(100, 64, 0, 1, 1))
+    let tried = 0u64
+    for k in 0..140u64 {
+        if k == 70 { assert tried == 1 && n.hosted[0].standing(one) == .Pending; n.hosted[0].set_name("another", vector_identity(), OFFICE_DAY)? }
+        // It has a place until somebody tries to sign that.
+        let _ = ask_in(mut n, 0, one, .Some(from), now, mut out)
+        let has = n.hosted[0].applicants.any({ a => a.key == one && a.unsigned })
+        assert !turn_joins(mut n, 0, now)
+        if has && !n.hosted[0].applicants.any({ a => a.key == one && a.unsigned }) { tried += 1 }
+        now.mono += 100 * MILLI
+    }
+    assert tried == 2
+    // As soon as there is a place it gets in.
+    n.hosted[0].deauthorize(numbered_key(7).addr(), vector_identity(), OFFICE_DAY)?
+    let _ = ask_in(mut n, 0, one, .Some(from), now, mut out)
+    assert turn_joins(mut n, 0, now) && n.hosted[0].is_member(one)
+}
+
+test "of two strangers who come at once one gets in, if there is room for one" {
+    let now = Now { mono: 50 * SECOND, wall: OFFICE_DAY }
+    let out = Outbox.new()
+    let n = Node.new(vector_identity(), Drbg.new(mut [7; 32]), false, now)
+    n.hosted.push(large_office(MAX_MEMBERS, "", vector_identity())?)
+    n.hosted[0].open = true
+    let two = [numbered_key(5000), numbered_key(5001)]
+    for k in 0..2u64 { let _ = ask_in(mut n, 0, two[k], .Some(origin_at(Endpoint.v4(100, 64, k.to_u8(), 1, 1))), now, mut out) }
+    assert !turn_joins(mut n, 0, now) && !n.hosted[0].is_member(two[0]) && !n.hosted[0].is_member(two[1])
+    // Each asks again when it likes.
+    now.mono += 100 * MILLI
+    let _ = ask_in(mut n, 0, two[1], .Some(origin_at(Endpoint.v4(100, 64, 1, 1, 1))), now, mut out)
+    assert turn_joins(mut n, 0, now) && n.hosted[0].is_member(two[1])
+    now.mono += 5 * SECOND
+    let _ = ask_in(mut n, 0, two[0], .Some(origin_at(Endpoint.v4(100, 64, 0, 1, 1))), now, mut out)
+    assert !turn_joins(mut n, 0, now) && n.hosted[0].standing(two[0]) == .Pending
+}
+
+test "strangers who come to a crowded network keep the operator from nothing" {
+    let by = vector_identity()
+    // An open network where all see all, with one more than would be let into one that hides nobody.
+    let h = large_office(MAX_MEMBERS + 1, "", by)?
+    h.open = true
+    let one = numbered_key(5000)
+    let from = origin_at(Endpoint.v4(100, 64, 0, 1, 1))
+    assert h.ask(one, .Some(from), by, OFFICE_DAY) == .Pending && h.turn(by, OFFICE_DAY) is .None && h.standing(one) == .Pending && !h.is_member(one)
+    // It asks again and again, and whatever the operator does goes through all the same, without it.
+    let calls = h.revision
+    let _ = h.ask(one, .Some(from), by, OFFICE_DAY)
+    h.set_name("still mine", by, OFFICE_DAY)?
+    assert h.revision == calls + 1 && h.standing(one) == .Pending && !h.is_member(one)
+    // As soon as somebody is put out there is a place.
+    let _ = h.ask(one, .Some(from), by, OFFICE_DAY)
+    h.deauthorize(numbered_key(7).addr(), by, OFFICE_DAY)?
+    assert h.revision == calls + 2 && h.is_member(one)
+    // The next one waits. The operator cannot let it in either, and that leaves everything as it was.
+    let two = numbered_key(5001)
+    let _ = h.ask(two, .Some(from), by, OFFICE_DAY)
+    assert (try h.authorize(two.addr(), 0, by, OFFICE_DAY)) is .Err(.Crowded) && (try h.set_groups_of(two.addr(), ["servers"], by, OFFICE_DAY)) is .Err(.Crowded)
+    assert (try h.set_member(two.addr(), false, "two", by, OFFICE_DAY)) is .Err(.Crowded) && h.applicants.any({ a => a.key == two && a.stranger && a.unsigned && a.groups.is_empty() && a.name.is_empty() })
+    // Nor does it cost another one its place who has just come.
+    let three = numbered_key(5010)
+    let _ = h.ask(three, .Some(origin_at(Endpoint.v4(100, 64, 7, 1, 1))), by, OFFICE_DAY)
+    assert (try h.authorize(two.addr(), 0, by, OFFICE_DAY)) is .Err(.Crowded) && h.applicants.any({ a => a.key == three && a.stranger && a.unsigned && a.v4 != 0 })
+    h.set_name("mine", by, OFFICE_DAY)?
+    assert h.standing(two) == .Pending && !h.applicants.any({ a => a.unsigned })
+    // Strangers that are gone make room, whoever knocks meanwhile.
+    h.stranger_hours = 1
+    h.awake += 3601
+    for a in mut h.applicants { if a.key != one { a.heard = h.awake } }
+    for k in 0..3u64 { let _ = h.ask(numbered_key(5002 + k), .Some(origin_at(Endpoint.v4(100, 65, k.to_u8(), 1, 1))), by, OFFICE_DAY) }
+    assert h.applicants.filter({ a => a.unsigned }).len() == 3 && h.turn(by, OFFICE_DAY) is .Some(left) && left == [one] && h.applicants.filter({ a => a.authorized }).len() == MAX_MEMBERS
+    // Nor do they keep a network with as many as there can be from showing everybody to everybody.
+    let _ = h.ask(two, .Some(from), by, OFFICE_DAY)
+    assert h.applicants.any({ a => a.key == two && a.unsigned })
+    h.set_hides(false, by, OFFICE_DAY)?
+    assert !h.hides && !h.is_member(two) && h.applicants.filter({ a => a.authorized }).len() == MAX_MEMBERS
+}
+
+test "whoever is halfway through its part gets the rest of it, though the network has changed since and many others ask" {
+    let by = vector_identity()
+    let h = large_office(300, "accept tcp from @laptops to @servers dport 443\ndrop", by)?
+    let n = node_of(7, false, Now { mono: SECOND, wall: OFFICE_DAY })
+    let who = numbered_key(5)
+    let first = h.revision
+    let all = sent_to(mut h, who, 0, by, SECOND)
+    assert all is .Some((0, pieces)) && pieces.len() > LASTING_LEN
+    // Three revisions later, and so many others have asked that what was cut for it is long gone.
+    for i in 0..3u64 {
+        h.set_name("office $i", by, OFFICE_DAY)?
+        for k in 10..90u64 { assert sent_to(mut h, numbered_key(k), 0, by, SECOND) is .Some(_) }
+    }
+    let ask = Wish { who: who.addr(), from: 0, to: first, chunk: 3 }
+    let m = std.bytes.Bytes.new()
+    assert !h.past.has_part(ask, false) && h.put_share(ask, by, SECOND, mut m)
+    assert read_message(m) is .Some(.NetPart { to, size, bytes, .. }) && to == first && all is .Some((_, before)) && size.to_u64() == before.len() && std.bytes.eq(bytes, before.view_of()[3 * CHUNK..4 * CHUNK])
+    // The same goes for what is new in a part, also if new rules would have all of it come next.
+    let had = h.revision
+    h.set_member(numbered_key(1).addr(), false, "first", by, OFFICE_DAY)?
+    let news = Wish { who: who.addr(), from: had, to: h.revision, chunk: 0 }
+    m.clear()
+    assert h.put_share(news, by, SECOND, mut m) && read_message(m) is .Some(.NetPart { from: base, .. }) && base == had
+    h.set_rules(rules_for(h, "accept tcp from @laptops to @servers\ndrop"), by, OFFICE_DAY)?
+    m.clear()
+    assert h.put_share(Wish { chunk: 1, ..news }, by, SECOND, mut m) && read_message(m) is .Some(.NetPart { from: still, chunk, .. }) && still == had && chunk == 1
+    // One that had not begun yet gets all of it.
+    m.clear()
+    assert h.put_share(Wish { who: numbered_key(6).addr(), ..news }, by, SECOND, mut m) && read_message(m) is .Some(.NetPart { from: nothing, .. }) && nothing == 0
+    // Whoever was not on the network then gets nothing of that, and one more revision ends it.
+    let late = numbered_key(900)
+    let _ = h.admit(late, by, OFFICE_DAY)
+    h.authorize(late.addr(), 0, by, OFFICE_DAY)?
+    m.clear()
+    assert !h.put_share(Wish { who: late.addr(), from: 0, to: h.earlier[2].revision, chunk: 0 }, by, SECOND, mut m) && h.earlier.len() == 3 && h.earlier[0].revision > first
+    // So does time: who sees whom may be another matter by now.
+    let next = h.earlier[0].revision
+    h.past = Ledger {}
+    n.hosted.push(h.clone())
+    let out = Outbox.new()
+    n.tick(Now { mono: 2 * SECOND, wall: OFFICE_DAY }, mut out)
+    assert n.hosted[0].put_share(Wish { who: who.addr(), from: 0, to: next, chunk: 0 }, by, 2 * SECOND, mut m)
+    n.hosted[0].past = Ledger {}
+    n.tick(Now { mono: 2 * SECOND + EARLIER_FOR, wall: OFFICE_DAY }, mut out)
+    assert !n.hosted[0].put_share(Wish { who: who.addr(), from: 0, to: next, chunk: 0 }, by, 2 * SECOND, mut m) && n.hosted[0].earlier.is_empty()
+}
+
+test "whatever revision a member says that it has, its whole part is cut and kept once" {
+    let by = vector_identity()
+    let h = large_office(200, "accept tcp from @laptops to @servers dport 443\ndrop", by)?
+    let server = numbered_key(1)
+    for from in 0..40u64 { assert sent_to(mut h, server, from, by, SECOND) is .Some((0, all)) && all.len() > 197 * 120 }
+    assert h.past.parts.len() == 1
+    // Nor does one that asks for all that there could be push out what others are halfway through.
+    assert sent_to(mut h, numbered_key(2), 0, by, SECOND) is .Some(_)
+    let first = h.revision
+    for i in 0..6u64 { h.set_name("office $i", by, OFFICE_DAY)? }
+    for from in first..h.revision { assert sent_to(mut h, server, from, by, 2 * SECOND) is .Some((base, _)) && base == from }
+    let cut = h.past.parts.filter({ t => t.owner == server.addr() }).len()
+    assert cut == MAX_PARTS_EACH && h.past.parts.any({ t => t.owner == numbered_key(2).addr() })
+    // Not even when they are too long together. Whoever has none in there yet pushes out the one that nobody has asked for the longest.
+    let g = Ledger {}
+    let who = [numbered_key(n).addr() for n in 1..4u64]
+    let long = MAX_PARTS_LEN / 5 * 2
+    g.keep_part(Wish { who: who[1], from: 0, to: 1, chunk: 0 }, false, Vec.filled(long, 0u8), SECOND)
+    for to in 1..4u64 { g.keep_part(Wish { who: who[0], from: 0, to, chunk: 0 }, false, Vec.filled(long, 0u8), (1 + to) * SECOND) }
+    assert [(t.owner, t.to) for t in g.parts] == [(who[1], 1), (who[0], 3)]
+    g.keep_part(Wish { who: who[2], from: 0, to: 3, chunk: 0 }, false, Vec.filled(long, 0u8), 5 * SECOND)
+    assert g.parts.len() == 2 && !g.parts.any({ t => t.owner == who[1] })
+}
+
+test "whoever has missed several changes hears how they ended, and gets everything from a controller that has forgotten them" {
+    let by = vector_identity()
+    let h = large_office(200, "accept tcp from @laptops to @servers dport 443\ndrop", by)?
+    let (server, laptop) = (numbered_key(1), numbered_key(2).addr())
+    let first = h.revision
+    // The server saw it at first, and neither before the last change nor after that.
+    let none: Vec<str> = []
+    h.set_groups_of(laptop, none, by, OFFICE_DAY)?
+    h.set_member(laptop, false, "other", by, OFFICE_DAY)?
+    let (from, news) = sent_to(mut h, server, first, by, OFFICE_DAY) ?? (0, [])
+    assert from == first && read_pieces(news) is .Some(p) && p.entries.len() == 1 && p.entries[0].gone && p.entries[0].addr == laptop
+    // Whoever has what the controller had when it started again can still be told only what is new. The others cannot.
+    let second = h.revision
+    starts_again(mut h, by)?
+    h.set_name("third", by, OFFICE_DAY)?
+    assert sent_to(mut h, server, second, by, OFFICE_DAY) is .Some((base, few)) && base == second && read_pieces(few) is .Some(q) && q.entries.is_empty()
+    assert sent_to(mut h, server, first, by, OFFICE_DAY) is .Some((0, all)) && all.len() > 197 * 120
+}
+
+test "what is new in a part of thousands is as short as in one of three" {
+    let by = vector_identity()
+    let h = large_office(3000, "accept tcp from @laptops to @servers dport 443\ndrop", by)?
+    let (server, laptop) = (numbered_key(1), numbered_key(2))
+    let first = h.revision
+    let (base, whole) = sent_to(mut h, server, 0, by, OFFICE_DAY) ?? (1, [])
+    assert base == 0 && whole.len() > 2970 * 120
+    // One laptop is called something else, and another one is out.
+    h.set_member(laptop.addr(), false, "other", by, OFFICE_DAY)?
+    h.deauthorize(numbered_key(3).addr(), by, OFFICE_DAY)?
+    let (from, news) = sent_to(mut h, server, first, by, OFFICE_DAY) ?? (0, [])
+    let .Some(p) = read_pieces(news) else { std.test.fail_msg("it cannot be read"); return }
+    assert from == first && news.len() < LASTING_LEN + 1500 && p.entries.len() == 2 && p.entries.filter({ e => e.gone }).len() == 1
+    // Whoever does not see them hears nothing of that but the number that counts no more.
+    let (_, other) = sent_to(mut h, numbered_key(4), first, by, OFFICE_DAY) ?? (0, [])
+    assert read_pieces(other) is .Some(q) && q.entries.is_empty() && q.charter.to > q.charter.from
+    // New rules may show others to somebody who has not changed, so they come with all of the part.
+    h.set_rules(rules_for(h, "accept tcp from @laptops to @servers\ndrop"), by, OFFICE_DAY)?
+    assert sent_to(mut h, server, first, by, OFFICE_DAY) is .Some((0, all)) && all.len() > 2970 * 120
+}
+

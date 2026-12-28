@@ -29,6 +29,37 @@ priv fn with_strangers(count: u64, by: Identity) -> Hosted fails { HostError } {
 
 // ---- One revision for many ----
 
+/// How many answers node `who` gets that asks a hundred times a second for two seconds.
+priv fn answers_to(mut r: Rig, net: NetId, who: u64) -> u64 {
+    let i = peer_no(r, 0, who)
+    advance(mut r, 30 * SECOND)
+    let count: u64 = 0
+    for _ in 0..200u64 {
+        advance(mut r, 10 * MILLI)
+        let out = Outbox.new()
+        on_net_hello(mut r.nodes[0], i, .Direct(rig_endpoint(who)), net, 0, [], r.now, mut out)
+        count += out.datagrams.len()
+    }
+    count
+}
+
+test "a stranger who asks all the time is heard now and then, and a member as often as it likes" {
+    let r = rig(2)
+    let net = host_on(mut r, 0, false)
+    pass(mut r, 2 * SECOND, [0, 1, 2])
+    let by = vector_identity()
+    let (waits, member) = (r.nodes[1].identity.public, r.nodes[2].identity.public)
+    for key in [waits, member] { let _ = r.nodes[0].hosted[0].admit(key, by, r.now.wall) }
+    r.nodes[0].hosted[0].authorize(member.addr(), 0, by, r.now.wall)?
+    assert answers_to(mut r, net, 1) == 23 && answers_to(mut r, net, 2) == 200
+    // Somebody who waited is forgotten, and the others move up. That makes a stranger of nobody.
+    r.nodes[0].hosted[0].remove_applicant(waits.addr(), by, r.now.wall)?
+    assert answers_to(mut r, net, 2) == 200
+    // Nor is one that was put out a member any more.
+    r.nodes[0].hosted[0].deauthorize(member.addr(), by, r.now.wall)?
+    assert answers_to(mut r, net, 2) == 23
+}
+
 test "a hundred joins in ten seconds are a handful of revisions, and everybody gets in" {
     let now = Now { mono: 50 * SECOND, wall: DAWN }
     let out = Outbox.new()
@@ -395,8 +426,8 @@ test "who is turned away is counted once, however often it asks, and nothing is 
     let before = r.nodes[0].hosted[0].clone()
     let out = Outbox.new()
     let route = Route.Direct(bystander(1))
-    // It goes from one network to the next and back.
-    for _ in 0..100u64 { for net in nets { advance(mut r, 10 * MILLI); on_net_hello(mut r.nodes[0], i, route, net, 0, [], r.now, mut out) } }
+    // It goes from one network to the next and back, as often as it is listened to.
+    for _ in 0..30u64 { for net in nets { advance(mut r, 500 * MILLI); on_net_hello(mut r.nodes[0], i, route, net, 0, [], r.now, mut out) } }
     let counts = [h.turned_away for h in r.nodes[0].hosted]
     // For the last two it has no room to be remembered, and then it is not counted either.
     assert counts == [1, 1, 1, 1, 1, 1, 1, 1, 0, 0] && r.nodes[0].hosted[9].turned_away_at == r.now.wall / MILLI
