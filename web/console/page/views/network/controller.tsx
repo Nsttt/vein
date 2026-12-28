@@ -163,7 +163,8 @@ const SOON = 15000;
 export function PutOutPart({ n, list }: { n: Network; list: Member[] | null }) {
   const late = (o: { revision: number; time: number; missedBy?: string[] }) =>
     (list || []).filter(m => (o.missedBy ? o.missedBy.includes(m.address) : m.mayMiss && m.mayMiss <= o.revision) && (!m.online || status().clock - o.time > SOON));
-  const rows = n.putOut.map(o => ({ o, by: late(o) })).filter(r => r.by.length).filter((r, i, all) => r.o.missedBy || i >= all.length - 3).reverse();
+  const all = n.putOut.map(o => ({ o, by: late(o) })).filter(r => r.by.length), last = all.filter(r => !r.o.missedBy).slice(-3);
+  const rows = all.filter(r => r.o.missedBy || last.includes(r)).reverse();
   if (!rows.length) return null;
   // One whose key was replaced has the name of the machine that has its place now.
   const called = (o: { address: string; name: string }) => (!seen(o.name) ? o.address : `${clean(o.name)}${list!.some(m => m.authorized && m.name === o.name) ? ` (${o.address})` : ""}`);
