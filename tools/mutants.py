@@ -960,8 +960,8 @@ mutant('A27', 'node/api', 'leave ourselves out when we were forgotten',
 mutant('A28', 'node/api', 'count only changes that are signed',
        '        n.hosted[h].touch(now.wall)\n',
        '')
-mutant('A29', 'node/state', 'refuse to start over a route that an older version took',
-       'if taken is .Err(.BadRoute) { h.expected.push(move x) } else if',
+mutant('A29', 'node/state', 'refuse to start over what was fine when it was saved',
+       'if taken is .Err(.BadRoute | .NameTaken) { h.expected.push(move x) } else if',
        'if')
 mutant('A30', 'node/text', 'take a name that nobody can see',
        '    for c in name.chars() { if !is_blank(c) { return } }\n',
@@ -2226,7 +2226,7 @@ mutant('PS25', 'engine', 'turn away whom only the other controller let in',
 mutant('PS26', 'spare', 'ask for proof again and again',
        ' && n.peers[at].net.ask_proof() {', ' {')
 mutant('PS27', 'spare', 'go on below the revision of the other controller',
-       '    n.hosted[h].revision = gone[0].head.revision\n', '')
+       '    n.hosted[h].revision = std.num.max(n.hosted[h].revision, gone[0].head.revision)\n', '')
 mutant('PS29', 'spare', 'keep whom the other controller put out',
        '        h.applicants[i].authorized = false\n', '')
 mutant('PS30', 'spare', 'take the pieces from anybody',
