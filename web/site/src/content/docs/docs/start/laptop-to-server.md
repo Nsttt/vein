@@ -42,7 +42,7 @@ Give it the name `work`, and click *Make the network*. The range of addresses ca
 
 ## 3. Take the server in
 
-Install Vein on the server. [Install Vein](/docs/install/) has all systems, and on Debian and Ubuntu it is this:
+Install Vein on the server. [Install Vein](/docs/start/install/) has all systems, and on Debian and Ubuntu it is this:
 
 ```sh
 sudo apt install ./vein_VERSION_amd64.deb
@@ -51,7 +51,7 @@ sudo apt install ./vein_VERSION_amd64.deb
 Nobody sits at a server, so it gets an invite that lets it in by itself. On the page, below *Or give it an invite that lets it in by itself*, type `web` as the name for the
 machine, and click *Make a secret invite*:
 
-![The page shows the secret invite once, and below it the command for a server.](../../../assets/docs/secret-invite.png)
+![The page shows the secret invite once, and below it the command for a server.](../../../../assets/docs/secret-invite.png)
 
 Copy the command and run it on the server. It answers with the address that the server has on the network:
 
@@ -63,11 +63,11 @@ Whoever has such an invite gets in, so treat it like a password. This one works 
 
 ## 4. Take your laptop in
 
-[Install Vein](/docs/install/) on the laptop, too. Copy the invite from the page, the one that begins with `vein1/`. Click the icon of Vein in the menu bar or the tray, then *Join a network…*, and paste it.
+[Install Vein](/docs/start/install/) on the laptop, too. Copy the invite from the page, the one that begins with `vein1/`. Click the icon of Vein in the menu bar or the tray, then *Join a network…*, and paste it.
 
 This invite is no secret. It only lets a machine ask, and you decide on the page. Compare the address with the one that the app shows, and click *Allow*:
 
-![The page says that one machine waits for approval, with its address and the button Allow.](../../../assets/docs/laptop-waits.png)
+![The page says that one machine waits for approval, with its address and the button Allow.](../../../../assets/docs/laptop-waits.png)
 
 A network may not change how your laptop looks up names until you allow it. In the menu of Vein, open `work` and turn on *Use the network's DNS names*. Without the app, two commands do the same:
 
@@ -86,7 +86,7 @@ ssh you@web.work.internal
 
 `sudo vein path web` says which way your packets take.
 
-If the name is not found, try the IPv4 address from the page. When that works, only the names are missing, and [A name is not found](/docs/troubleshooting/#a-name-is-not-found) says what
+If the name is not found, try the IPv4 address from the page. When that works, only the names are missing, and [A name is not found](/docs/start/troubleshooting/#a-name-is-not-found) says what
 to look at.
 
 Other programs on the server work in the same way, such as a database or a page that you are working on. Let them listen on the address that the server has on the network, which `vein join` printed, and not on all
@@ -124,13 +124,13 @@ accept icmp6 from @laptops
 drop
 ```
 
-The first rule that fits decides, and the last one stops the rest. [Rules and groups](/docs/rules/) has more. Now no server can open anything to your laptop, and the next one only needs its group and no new rule. *Try it out* below the rules says what may pass
+The first rule that fits decides, and the last one stops the rest. [Rules and groups](/docs/network/rules/) has more. Now no server can open anything to your laptop, and the next one only needs its group and no new rule. *Try it out* below the rules says what may pass
 before you save them. The page itself decides about the rules, so it should not stay on a server that they are meant to hold back: see below.
 
 ## What you can replace
 
 - **The page.** While its container is off, your machines go on reaching each other. Only changes wait. Whoever breaks into the server where it runs can change the network, so for more than a try
-  give it a machine that does nothing else. [The container](/docs/console/) has the rest about it, and it is optional: there are [commands for all of it](/docs/first-network/#without-the-container).
-- **The heart.** Your machines found each other through the common heart, a server that cannot read what they send. It sees their addresses, and which of them talk to each other. [What a heart learns](/docs/what-a-heart-learns/) has all of that, and with
-  [a heart of your own](/docs/run-a-heart/) you keep it to yourself.
-- **The machine.** A single service can be on the network instead of a whole server: [a container with one setting](/docs/service/).
+  give it a machine that does nothing else. [The container](/docs/network/console/) has the rest about it, and it is optional: there are [commands for all of it](/docs/start/first-network/#without-the-container).
+- **The heart.** Your machines found each other through the common heart, a server that cannot read what they send. It sees their addresses, and which of them talk to each other. [What a heart learns](/docs/hearts/what-a-heart-learns/) has all of that, and with
+  [a heart of your own](/docs/hearts/run-a-heart/) you keep it to yourself.
+- **The machine.** A single service can be on the network instead of a whole server: [a container with one setting](/docs/network/service/).

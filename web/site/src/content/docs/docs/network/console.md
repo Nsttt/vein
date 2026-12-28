@@ -4,9 +4,9 @@ description: Set it up, reach it from other machines, and give others a login.
 ---
 
 One container has everything to manage networks from a browser: a node that controls them, and a page with a login. It runs wherever Docker does,
-also on a Mac or on Windows. [Your first network](/docs/first-network/) sets it up step by step. This page is for everything after that.
+also on a Mac or on Windows. [Your first network](/docs/start/first-network/) sets it up step by step. This page is for everything after that.
 
-The container is optional. The [commands](/docs/commands/#networks) do the same.
+The container is optional. The [commands](/docs/reference/commands/#networks) do the same.
 
 ## Start it
 
@@ -29,8 +29,8 @@ docker compose exec node vein status
 
 A network has two pages:
 
-- **Members:** who is on it, who waits, and *Add a machine* with the invite. [Manage members](/docs/members/) explains it.
-- **Settings:** one row each for the name, who gets in, [groups and rules](/docs/rules/), [routes](/docs/routes/), [names](/docs/names/) and the rest.
+- **Members:** who is on it, who waits, and *Add a machine* with the invite. [Manage members](/docs/network/members/) explains it.
+- **Settings:** one row each for the name, who gets in, [groups and rules](/docs/network/rules/), [routes](/docs/reach/routes/), [names](/docs/reach/names/) and the rest.
   *Change* opens the form in that row.
 
 The page manages the networks of one controller. It cannot make another machine join or leave. The app and the commands there do that.
@@ -44,9 +44,9 @@ Put these into a file `.env` beside `compose.yaml`, and run `docker compose up -
 | `VEIN_PORT` | the port of the host for Vein, if 9797 is taken. That is so if Vein is installed there too: take 9799 |
 | `VEIN_CONSOLE_PORT` | the port of the host for the page, if not 9798 |
 | `VEIN_JOIN` | invites to networks that the node is to be on itself, with spaces or commas between them |
-| `VEIN_HEART` | the public address of the host, with the port from `VEIN_PORT` if you set that. It makes the [container a heart](/docs/console/#make-the-container-a-heart) |
-| `VEIN_CONSOLE_HOSTS` | other names that people type to get to the page, such as `vein.example.com,nas`. Only for the first start. Later `hosts` in [`console.conf`](/docs/console/#consoleconf) counts |
-| `VEIN_UI` | a directory with [a page of your own](/docs/own-page/) |
+| `VEIN_HEART` | the public address of the host, with the port from `VEIN_PORT` if you set that. It makes the [container a heart](/docs/network/console/#make-the-container-a-heart) |
+| `VEIN_CONSOLE_HOSTS` | other names that people type to get to the page, such as `vein.example.com,nas`. Only for the first start. Later `hosts` in [`console.conf`](/docs/network/console/#consoleconf) counts |
+| `VEIN_UI` | a directory with [a page of your own](/docs/network/own-page/) |
 | `VEIN_IMAGE` | another image. `ghcr.io/nsttt/vein` is the one of the newest release |
 
 ## Update
@@ -74,12 +74,12 @@ change that:
 
 | way | good for |
 |---|---|
-| [Through SSH](/docs/console/#through-ssh) | a look now and then, with nothing to set up |
-| [Over your Vein network](/docs/console/#over-your-vein-network) | every day, for people who are on the network |
-| [Behind a web server](/docs/console/#behind-a-web-server) | an address on the internet |
-| [With HTTPS of its own](/docs/console/#with-https-of-its-own) | a LAN |
+| [Through SSH](/docs/network/console/#through-ssh) | a look now and then, with nothing to set up |
+| [Over your Vein network](/docs/network/console/#over-your-vein-network) | every day, for people who are on the network |
+| [Behind a web server](/docs/network/console/#behind-a-web-server) | an address on the internet |
+| [With HTTPS of its own](/docs/network/console/#with-https-of-its-own) | a LAN |
 
-All but the first need a change in [`console.conf`](/docs/console/#consoleconf).
+All but the first need a change in [`console.conf`](/docs/network/console/#consoleconf).
 
 ### Through SSH
 
@@ -185,7 +185,7 @@ The node keeps the last 500 changes of each network, and 2000 in all.
 
 ## Make the container a heart
 
-You need no heart of your own, since there is [a common one](/docs/hearts/#the-common-heart). If you want one, a [server of its own](/docs/run-a-heart/) is
+You need no heart of your own, since there is [a common one](/docs/hearts/#the-common-heart). If you want one, a [server of its own](/docs/hearts/run-a-heart/) is
 the safer choice. The container can be one too, which is less work.
 
 :::caution[Warning]
@@ -268,7 +268,7 @@ Docker can read, and name that in `-v`. Leave out `--network host`, and add this
 ```
 
 **A node in another container** has to listen for the page there, with `apiListen` and `allowManagementFrom` in its `vein.conf`:
-[From another machine or a container](/docs/api/#from-another-machine-or-a-container). `VEIN_NODE` is then the name of that container with the port of
+[From another machine or a container](/docs/reference/api/#from-another-machine-or-a-container). `VEIN_NODE` is then the name of that container with the port of
 `apiListen`.
 
 ## How the page is kept apart from the node

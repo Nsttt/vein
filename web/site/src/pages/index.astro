@@ -17,7 +17,7 @@ const gains = [
   ["It is all yours", "There is no account, and nobody in the middle can read what you send. You decide which machines get in."],
 ];
 const steps = [
-  ["Start Vein", "Pick one machine that is always on and has Docker. It gives you a page for your networks. You can also do <a href='/docs/first-network/#without-the-container'>without it</a>.", "docker compose up -d"],
+  ["Start Vein", "Pick one machine that is always on and has Docker. It gives you a page for your networks. You can also do <a href='/docs/start/first-network/#without-the-container'>without it</a>.", "docker compose up -d"],
   ["Name your network", "Open the page that comes with it and make a network. You get an invite to share with your machines.", null],
   ["Add your machines", "Install Vein on each of them, click its icon, and paste the invite.", null],
   ["Let them in", "Each new machine shows up on your page. Click <b>Allow</b>, and it is connected.", null],
@@ -31,7 +31,7 @@ const steps = [
         <h1 data-keep>Your machines, one bloodstream.</h1>
         <div class="say" data-keep>
           <p class="lead">Vein connects your computers and servers into one <mark class="stamp">private network</mark>, wherever they are. You run it yourself.</p>
-          <p class="act"><a class="pill" href="/get/">Get Vein</a> <a href="/docs/first-network/">Set up a network</a></p>
+          <p class="act"><a class="pill" href="/get/">Get Vein</a> <a href="/docs/start/first-network/">Set up a network</a></p>
         </div>
       </div>
       {seats.map(([name, where, d, view], i) => (
@@ -53,7 +53,7 @@ const steps = [
     </section>
 
     <section class="yours pad part">
-      <div class="rail"><h2>Set up in four steps.</h2><p><a href="/docs/first-network/">Read the full guide</a></p></div>
+      <div class="rail"><h2>Set up in four steps.</h2><p><a href="/docs/start/first-network/">Read the full guide</a></p></div>
       <div class="show">
         <ol>{steps.map(([name, words, command]) => <li><div><h3>{name}</h3><p set:html={words} /></div>{command && <div class="command"><pre tabindex="0">{command}</pre></div>}</li>)}</ol>
         <figure><Image src={page} alt="The page where you manage a network. One called office, with two machines that wait to be let in and a list of its members." widths={[640, 1100, 1600]} sizes="(max-width: 62rem) 92vw, 62vw" /><figcaption>The page where you manage your network, here with made-up machines.</figcaption></figure>

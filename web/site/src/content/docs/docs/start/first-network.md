@@ -10,8 +10,8 @@ joins them, with the app in the tray or with a command.
 
 ## Before you start
 
-- A machine that is always on and has Docker, for the container. If you have none, use [commands instead](/docs/first-network/#without-the-container).
-- Two machines to connect, with [Vein installed](/docs/install/).
+- A machine that is always on and has Docker, for the container. If you have none, use [commands instead](/docs/start/first-network/#without-the-container).
+- Two machines to connect, with [Vein installed](/docs/start/install/).
 
 ## 1. Start the container
 
@@ -35,7 +35,7 @@ Open `http://localhost:9798` on that machine and log in as `admin`. Give the net
 
 *Add a machine* now shows the **invite**: one line that starts with `vein1/`.
 
-If the container runs on a server, bring its page to your computer first. [From your laptop to your server](/docs/laptop-to-server/) shows how.
+If the container runs on a server, bring its page to your computer first. [From your laptop to your server](/docs/start/laptop-to-server/) shows how.
 
 ## 3. Join from each machine
 
@@ -65,7 +65,7 @@ The page shows the IP address of each member. From one machine, ping the other:
 ping 10.77.0.2
 ```
 
-If nothing answers, `sudo vein path NAME` says why in one sentence. [When something does not work](/docs/troubleshooting/) has the rest.
+If nothing answers, `sudo vein path NAME` says why in one sentence. [When something does not work](/docs/start/troubleshooting/) has the rest.
 
 ## What you have now
 
@@ -73,7 +73,7 @@ If nothing answers, `sudo vein path NAME` says why in one sentence. [When someth
   until it is back, such as letting somebody in.
 - **They found each other through a heart.** That is a server that introduces machines, and passes on what it cannot read when they find no
   direct path. Vein comes with a common one. Whoever runs it sees the addresses of your machines and which of them talk to each other:
-  [What a heart learns](/docs/what-a-heart-learns/) has all of it. You can also [run your own](/docs/run-a-heart/).
+  [What a heart learns](/docs/hearts/what-a-heart-learns/) has all of it. You can also [run your own](/docs/hearts/run-a-heart/).
 
 ## Without the container
 
@@ -95,8 +95,8 @@ sudo vein net allow home ADDRESS
 
 ## Next steps
 
-- [Use names](/docs/names/) such as `nas.home.internal` and not IP addresses.
-- [Decide who may reach what](/docs/rules/). At first, everybody on a network reaches everybody.
-- [Reach a whole LAN](/docs/routes/) through one machine.
-- [Prepare for the loss of the controller](/docs/lost-controller/). Do this before you depend on the network.
-- [Manage members](/docs/members/): invites that let a machine in by themselves, guests, and new keys.
+- [Use names](/docs/reach/names/) such as `nas.home.internal` and not IP addresses.
+- [Decide who may reach what](/docs/network/rules/). At first, everybody on a network reaches everybody.
+- [Reach a whole LAN](/docs/reach/routes/) through one machine.
+- [Prepare for the loss of the controller](/docs/network/lost-controller/). Do this before you depend on the network.
+- [Manage members](/docs/network/members/): invites that let a machine in by themselves, guests, and new keys.

@@ -16,8 +16,21 @@ const code = {
 export default defineConfig({
   site: "https://vein.nstlopez.com",
   trailingSlash: "always",
-  // One that was cut into smaller ones, and those that are for people who work on Vein.
+  // Where the pages of the first site were. The last three are for people who work on Vein, and are read in the repository.
   redirects: {
+    "/docs/install/": "/docs/start/install/",
+    "/docs/first-network/": "/docs/start/first-network/",
+    "/docs/laptop-to-server/": "/docs/start/laptop-to-server/",
+    "/docs/app/": "/docs/machine/app/",
+    "/docs/android/": "/docs/machine/android/",
+    "/docs/console/": "/docs/network/console/",
+    "/docs/bridge/": "/docs/reach/bridge/",
+    "/docs/what-a-heart-learns/": "/docs/hearts/what-a-heart-learns/",
+    "/docs/from-zerotier/": "/docs/reference/from-zerotier/",
+    "/docs/commands/": "/docs/reference/commands/",
+    "/docs/api/": "/docs/reference/api/",
+    "/docs/how-it-works/": "/docs/inside/how-it-works/",
+    "/docs/try/": "/docs/inside/try/",
     "/docs/more/": "/docs/",
     "/docs/protocol/": "https://github.com/Nsttt/vein/blob/main/docs/SPEC.md",
     "/docs/certificates/": "https://github.com/Nsttt/vein/blob/main/docs/CERTIFICATES.md",
@@ -28,13 +41,15 @@ export default defineConfig({
     favicon: "/icon.svg",
     disable404Route: true,
     credits: false,
+    lastUpdated: true,
+    editLink: { baseUrl: "https://github.com/Nsttt/vein/edit/main/web/site/" },
     customCss: ["./src/styles/docs.css"],
     components: { Header: own("Header"), PageTitle: own("PageTitle"), ThemeProvider: own("ThemeProvider"), ThemeSelect: own("Nothing"), MobileMenuFooter: own("MobileMenuFooter") },
     head: [
       { tag: "meta", attrs: { property: "og:image", content: "https://vein.nstlopez.com/og.png" } },
       { tag: "meta", attrs: { name: "theme-color", content: "#0b0a0a" } },
     ],
-    sidebar: SIDEBAR.map(([label, pages]) => ({ label, items: pages.map(p => ({ slug: `docs/${p}` })) })),
+    sidebar: SIDEBAR.map(([label, folder, pages]) => ({ label, items: pages.map(p => ({ slug: p ? `docs/${folder}/${p}` : `docs/${folder}` })) })),
     expressiveCode: {
       themes: [code], useStarlightDarkModeSwitch: false, useStarlightUiThemeColors: false,
       defaultProps: { frame: "none", overridesByLang: { sh: { wrap: true } } },

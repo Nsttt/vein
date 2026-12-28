@@ -13,9 +13,10 @@ BASE=http://localhost:4321 pnpm drive     # uses the built site as a visitor doe
 pnpm run deploy                           # builds, and puts it online
 ```
 
-**The docs** are in `src/content/docs/docs/`, a file for each page, and this is the only place where they are written. `src/data/sidebar.mjs` is the menu. They are for people who use Vein.
+**The docs** are in `src/content/docs/docs/`, a file for each page, and this is the only place where they are written. A folder is a part of the menu and of the address, and
+`src/data/sidebar.mjs` has the order. They are for people who use Vein.
 What is for people who work on it stays in `docs/` of the repository, and the site links there. The packages bring these pages too, so `packaging/linux/docs.sh` has to understand what they use:
-Markdown, notes such as `:::note`, and links such as `/docs/install/`.
+Markdown, notes such as `:::note`, and links such as `/docs/start/install/`.
 
 **A release.** Put its version into `src/data/release.json`. The addresses of the files follow from it. While `out` is `false` there, the pages
 say that the version is on its way. Cloudflare takes files of up to 25 MiB here.

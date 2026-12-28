@@ -1,5 +1,5 @@
 // A small UI for the networks of a Vein controller: it lists them, and lets machines in or puts them out. It is here to be
-// copied and changed. https://vein.nstlopez.com/docs/api/ has every field and path, https://vein.nstlopez.com/docs/own-page/ says how the console serves this.
+// copied and changed. https://vein.nstlopez.com/docs/reference/api/ has every field and path, https://vein.nstlopez.com/docs/network/own-page/ says how the console serves this.
 "use strict";
 
 const app = document.getElementById("app"), message = document.getElementById("message");

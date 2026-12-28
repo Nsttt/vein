@@ -4,7 +4,7 @@ description: Serve a page that you made, behind the login of the container.
 ---
 
 The container can serve a page that you made, behind its own login. Your page needs no server and no token: it calls the
-[API](/docs/api/) on its own origin, and the console does the rest.
+[API](/docs/reference/api/) on its own origin, and the console does the rest.
 
 ## Your own page
 
@@ -49,7 +49,7 @@ Names come from other machines. Put them into a page as text, as `textContent` d
 
 ## Call the API
 
-`/api/PATH` is what [the API](/docs/api/) has at `/PATH`. The console sends the token, and the page never sees it.
+`/api/PATH` is what [the API](/docs/reference/api/) has at `/PATH`. The console sends the token, and the page never sees it.
 
 | answer | what it means |
 |---|---|
@@ -87,7 +87,7 @@ Only an admin can call these:
 | GET `/console/user` | all users |
 | POST `/console/user/NAME` | adds or changes one. It takes `password`, `role` (`admin`, `networks` or `viewer`), `networks` (up to 64 IDs) and `until`, a time in Unix milliseconds or 0 for no end |
 | DELETE `/console/user/NAME` | removes one |
-| GET `/console/change` | who changed which user, in the form of [the log of the node](/docs/api/#the-log-of-changes) with the name in `user` |
+| GET `/console/change` | who changed which user, in the form of [the log of the node](/docs/reference/api/#the-log-of-changes) with the name in `user` |
 
 ## Rules for the files
 

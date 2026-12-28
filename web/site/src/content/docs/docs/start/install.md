@@ -7,11 +7,11 @@ Install Vein on each machine that is to be on your network. The package starts a
 
 | system | what it needs |
 |---|---|
-| [Debian and Ubuntu](/docs/install/#debian-and-ubuntu) | Debian 12, Ubuntu 24.04 or later, on x86-64 or arm64 |
-| [Other Linux](/docs/install/#other-linux) | systemd, on x86-64 or arm64 |
-| [macOS](/docs/install/#macos) | macOS 15 or later, on Apple silicon |
-| [Windows](/docs/install/#windows) | Windows 10 or 11, on x86-64 with AVX2, which most processors have had since 2013 |
-| [Android](/docs/android/) | Android 9 or later. It has a page of its own |
+| [Debian and Ubuntu](/docs/start/install/#debian-and-ubuntu) | Debian 12, Ubuntu 24.04 or later, on x86-64 or arm64 |
+| [Other Linux](/docs/start/install/#other-linux) | systemd, on x86-64 or arm64 |
+| [macOS](/docs/start/install/#macos) | macOS 15 or later, on Apple silicon |
+| [Windows](/docs/start/install/#windows) | Windows 10 or 11, on x86-64 with AVX2, which most processors have had since 2013 |
+| [Android](/docs/machine/android/) | Android 9 or later. It has a page of its own |
 
 Download the package for your system from [Get Vein](/get/). In the commands below, put its
 version in the place of `VERSION`.
@@ -24,13 +24,13 @@ On a server:
 sudo apt install ./vein_VERSION_amd64.deb
 ```
 
-On a desktop, install [the app in the tray](/docs/app/) with it:
+On a desktop, install [the app in the tray](/docs/machine/app/) with it:
 
 ```sh
 sudo apt install ./vein_VERSION_amd64.deb ./vein-app_VERSION_all.deb
 ```
 
-Not every Linux desktop shows icons in a tray. [The app](/docs/app/#linux-desktops-with-and-without-a-tray) says which ones do, and what to
+Not every Linux desktop shows icons in a tray. [The app](/docs/machine/app/#linux-desktops-with-and-without-a-tray) says which ones do, and what to
 do on the others.
 
 ## Other Linux
@@ -68,7 +68,7 @@ sudo vein status
 
 On Windows, leave out `sudo` here and in all other commands, and use the PowerShell that you opened as administrator.
 
-The machine is on no network yet. Go on with [your first network](/docs/first-network/), or [join one](/docs/app/#join-a-network) if somebody
+The machine is on no network yet. Go on with [your first network](/docs/start/first-network/), or [join one](/docs/machine/app/#join-a-network) if somebody
 gave you an invite.
 
 ## Update

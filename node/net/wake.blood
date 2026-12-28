@@ -242,7 +242,7 @@ priv fn run_wake(dir: str, words: Vec<str>, json: bool) -> str needs { Native } 
     // One way that worked is enough. The apps show all of it on one line, so what worked gets a full stop. What did not may end with a command.
     let said = std.text.join(["${wake_text(w)}${if way_worked(w) { "." } else { "" }}" for w in v.ways], "\n")
     if !v.ways.any({ w => way_worked(w) }) { fail CommandError { message: move said } }
-    "$said\nThe machine takes a moment to start. It wakes only if that is turned on in it: see https://vein.nstlopez.com/docs/wake/\n"
+    "$said\nThe machine takes a moment to start. It wakes only if that is turned on in it: see https://vein.nstlopez.com/docs/reach/wake/\n"
 }
 
 priv fn way_worked(w: WayView) -> bool { w.state == "SENT" || w.state == "BRIDGED" }

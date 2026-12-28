@@ -14,19 +14,21 @@ const SITE = "https://vein.nstlopez.com", HUB = /^https:\/\/github\.com\/Nsttt\/
 const prose = text => { let code = false; return text.split("\n").filter(l => { if (/^\s*```/.test(l)) { code = !code; return false; } return !code; }); };
 const links = text => prose(text).flatMap(l => [...l.replace(/`[^`]*`/g, "").matchAll(/\]\(([^)\s]+)\)/g)].map(m => m[1]));
 const headings = text => { const s = new GithubSlugger(); return new Set(prose(text).flatMap(l => { const m = /^#{1,6} (.+)$/.exec(l); return m ? [s.slug(m[1].replace(/[`*]/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1"))] : [...l.matchAll(/<a id="([^"]+)">/g)].map(a => a[1]); })); };
+/** Every page as a file under `pages`. */
+const all = readdirSync(pages, { recursive: true }).filter(f => f.endsWith(".md"));
 const read = file => readFileSync(file, "utf8");
 /** Why `/docs/PAGE/#PLACE` leads nowhere, or nothing. */
 const page = path => {
-  const [, name, place] = /^\/docs\/(?:([a-z-]+)\/)?(?:#(.+))?$/.exec(path) ?? [], file = join(pages, `${name ?? "index"}.md`);
-  return !existsSync(file) ? "no such page" : place && !headings(read(file)).has(place) ? "no such heading" : "";
+  const [, name, place] = /^\/docs\/((?:[a-z-]+\/)*)(?:#(.+))?$/.exec(path) ?? [], file = [join(pages, name ?? "none", "index.md"), join(pages, `${name?.slice(0, -1)}.md`)].find(f => existsSync(f));
+  return !file ? "no such page" : place && !headings(read(file)).has(place) ? "no such heading" : "";
 };
 
 test("the menu has every page, once", () => {
-  assert.deepEqual([...PAGES, "index"].sort(), readdirSync(pages).map(f => f.replace(/\.md$/, "")).sort());
+  assert.deepEqual([...PAGES, "index"].sort(), all.map(f => f.replace(/(\/index)?\.md$/, "")).sort());
 });
 test("what the site says about the repository is there", () => {
   const bad = [];
-  for (const f of readdirSync(pages)) for (const link of links(read(join(pages, f)))) {
+  for (const f of all) for (const link of links(read(join(pages, f)))) {
     const [, path, place] = HUB.exec(link) ?? [];
     if (path && (!existsSync(join(repo, path)) || (place && !headings(read(join(repo, path))).has(place)))) bad.push(`${f} -> ${link}`);
     if (link.startsWith("/docs/") && page(link)) bad.push(`${f} -> ${link}: ${page(link)}`);
@@ -36,7 +38,7 @@ test("what the site says about the repository is there", () => {
 test("what the repository says about the site is there", () => {
   const files = execFileSync("git", ["grep", "-lF", `${SITE}/docs/`, "--", ".", ":!CHANGELOG.md", ":!web/site"], { cwd: repo, encoding: "utf8" }).trim().split("\n"), bad = [];
   assert.ok(files.length > 5);
-  for (const f of files) for (const [, path] of read(join(repo, f)).matchAll(/https:\/\/vein\.nstlopez\.com(\/docs\/(?:[a-z-]+\/)?(?:#[a-z0-9-]+)?)/g)) if (page(path)) bad.push(`${f} -> ${path}: ${page(path)}`);
+  for (const f of files) for (const [, path] of read(join(repo, f)).matchAll(/https:\/\/vein\.nstlopez\.com(\/docs\/(?:[a-z-]+\/)*(?:#[a-z0-9-]+)?)/g)) if (page(path)) bad.push(`${f} -> ${path}: ${page(path)}`);
   assert.deepEqual(bad, []);
 });
 test("the packages get pages whose links lead somewhere, and nothing that only the site understands", () => {
@@ -44,7 +46,8 @@ test("the packages get pages whose links lead somewhere, and nothing that only t
   try {
     execFileSync(join(repo, "packaging/linux/docs.sh"), [dir]);
     const files = readdirSync(dir), bad = [];
-    for (const p of [...PAGES, "index"]) assert.match(read(join(dir, `${p}.md`)), /^# \S/);
+    assert.equal(files.length, all.length + 2, "two pages have one name");
+    for (const p of [...PAGES, "index"]) assert.match(read(join(dir, `${p.split("/").at(-1)}.md`)), /^# \S/);
     for (const f of files) {
       const text = read(join(dir, f));
       if (/^:::|^---$/m.test(prose(text).join("\n"))) bad.push(`${f} has something for the site in it`);

@@ -23,7 +23,7 @@ test("the site speaks of a product", { skip: !existsSync(dist) && "there is no d
 });
 
 test("a warning in the docs looks like one", { skip: !existsSync(dist) && "there is no dist yet" }, () => {
-  assert.match(readFileSync(new URL("docs/routes/index.html", dist), "utf8"), /<aside[^>]*starlight-aside--caution/);
+  assert.match(readFileSync(new URL("docs/reach/routes/index.html", dist), "utf8"), /<aside[^>]*starlight-aside--caution/);
 });
 
 test("the home page needs no glossary", { skip: !existsSync(dist) && "there is no dist yet" }, () => {

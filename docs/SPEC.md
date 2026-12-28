@@ -1627,7 +1627,7 @@ not due does something.
   finds the machine's own subnets, gateways and name servers, which no network gets.
 - `guard.blood` and `guard_windows.blood` tell who else could change a file or a directory.
 - `daemon.blood` is the event loop: one thread, and nothing in it waits for a client, a DNS server or a program it
-  started. (It does wait for the disk when a network changes.) The local API is on [the site](https://vein.nstlopez.com/docs/api/). It
+  started. (It does wait for the disk when a network changes.) The local API is on [the site](https://vein.nstlopez.com/docs/reference/api/). It
   has room for 32 clients. A client has 5 s to send its request, however fast it sends, and 30 s to read the answer.
 - `places.blood` decides who gets those places. When all are taken, the client that has kept the node waiting longest without
   showing a token makes room. Clients with the token of the controller or of users, and all that come through the gate, get 24 places while

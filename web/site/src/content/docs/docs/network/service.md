@@ -8,7 +8,7 @@ one more container and one setting.
 
 ## Before you start
 
-- A [network](/docs/first-network/) that you control.
+- A [network](/docs/start/first-network/) that you control.
 - Docker, with `docker compose`.
 
 ## 1. Make a secret invite
@@ -68,7 +68,7 @@ The log has to say that the network is up:
 network home (ID) is up on vein0 as 10.77.0.2/24
 ```
 
-From another member, open `http://10.77.0.2`, or `http://web.home.internal` if it [uses names](/docs/names/).
+From another member, open `http://10.77.0.2`, or `http://web.home.internal` if it [uses names](/docs/reach/names/).
 
 :::danger[Be careful]
 **Keep the volume, and give each container its own.** It holds the key of the machine, and the key is who it is. Without it, the container is a new
@@ -123,5 +123,5 @@ what is missing otherwise.
 
 ## If its key was stolen or lost
 
-Start the container with an empty volume, so that it makes a new key. Then [replace the key](/docs/members/#replace-the-key-of-a-machine) of the old member
+Start the container with an empty volume, so that it makes a new key. Then [replace the key](/docs/network/members/#replace-the-key-of-a-machine) of the old member
 on the page. The new one gets its name and its IPv4 address.

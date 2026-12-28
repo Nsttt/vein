@@ -4,7 +4,7 @@ import { Button, CopyRow, Flag, Head, Line, Page, Part, TurnRow, Words } from '.
 import { isDeaf, type Net, type Permission } from './status';
 import { ask, change, isOn, moving, say, stopIfIdle, tell, useKnown, Vein } from './vein';
 
-/** What a network may do, with the words of https://vein.nstlopez.com/docs/permissions/. Some are asked before the setting is turned on. */
+/** What a network may do, with the words of https://vein.nstlopez.com/docs/machine/permissions/. Some are asked before the setting is turned on. */
 const SETTINGS: { id: Permission; label: string; question?: (name: string) => string; why?: string }[] = [
   { id: 'allowManaged', label: 'Assign an address and private routes' },
   { id: 'allowGlobal', label: 'Use public IP ranges', question: n => `Let “${n}” use public IP ranges?`,

@@ -14,8 +14,8 @@ Each helps in another case, so make both. It takes a few minutes, and you cannot
 
 | what happened | what helps | what you need for it |
 |---|---|---|
-| the disk or the machine broke, or you move to another one | [put a copy back](/docs/lost-controller/#put-a-copy-back). It is the same controller again, with everything that it knew | a copy, and `copy.key` |
-| somebody stole its key, or there is no copy | [another member takes over](/docs/lost-controller/#let-another-member-take-over), with a key of its own | `handover.json` |
+| the disk or the machine broke, or you move to another one | [put a copy back](/docs/network/lost-controller/#put-a-copy-back). It is the same controller again, with everything that it knew | a copy, and `copy.key` |
+| somebody stole its key, or there is no copy | [another member takes over](/docs/network/lost-controller/#let-another-member-take-over), with a key of its own | `handover.json` |
 
 :::note[Important]
 Make both keys on another machine, not on the controller. Keep them where you still find them in some years, such as with your passwords.
@@ -47,7 +47,7 @@ controller write them to another place, which the container has to see:
 { "copyDirectory": "/mnt/nas/vein" }
 ```
 
-This goes into [`vein.conf`](/docs/settings/#veinconf).
+This goes into [`vein.conf`](/docs/reference/settings/#veinconf).
 
 **See whether it works:** `vein copy` says when the last one was made. If one fails, the page and `vein status` say so. `vein copy now` makes one at
 once, and `vein copy every 6` one every 6 hours.
@@ -70,7 +70,7 @@ docker compose exec node vein net handover NETWORK vein-key1/...
 
 **See whether it works:** the settings of the network say so under *If the controller is lost*.
 
-If the network [hides its members](/docs/rules/#hide-machines-from-each-other), also choose a member that could take over, with *Can take over the network*
+If the network [hides its members](/docs/network/rules/#hide-machines-from-each-other), also choose a member that could take over, with *Can take over the network*
 under *More*. It needs the whole list of members, and only the controller can give it that. The settings say so if there is none.
 
 ## Put a copy back

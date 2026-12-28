@@ -43,12 +43,12 @@ be_heart() {
     [ "$used" != "$at" ] || return 0
     if [ -z "$used" ]; then echo "vein: this node is on an artery that VEIN_HEART did not make, so VEIN_HEART changes nothing" >&2; return 0; fi
     if [ ! -e $state/artery.json ]; then
-      echo "vein: VEIN_HEART says $at, but the artery says $used, and only its key can change that. Put artery.json back and start again: https://vein.nstlopez.com/docs/console/ says how" >&2
+      echo "vein: VEIN_HEART says $at, but the artery says $used, and only its key can change that. Put artery.json back and start again: https://vein.nstlopez.com/docs/network/console/ says how" >&2
       return 0
     fi
     # The key in artery.json has signed what is in use, and the other one has to sign what comes after it.
     if grep -q '"signed": *true' $state/artery.json && [ ! -e $state/artery-next.json ] && [ ! -e $state/artery-next.json.new ]; then
-      echo "vein: VEIN_HEART says $at, but the artery says $used, and only the key in artery-next.json can change that. Put that file back too and start again: https://vein.nstlopez.com/docs/console/ says how" >&2
+      echo "vein: VEIN_HEART says $at, but the artery says $used, and only the key in artery-next.json can change that. Put that file back too and start again: https://vein.nstlopez.com/docs/network/console/ says how" >&2
       return 0
     fi
   fi
@@ -65,7 +65,7 @@ be_heart() {
     { rm -rf "$work"; echo "vein: that did not work. VEIN_HEART takes the public address of this machine and its port, such as 203.0.113.7:9797" >&2; exit 1; }
   rm -rf "$work"
   echo "vein: this node is a heart now, at $at. A machine that knows another address of it may need a new invite" >&2
-  echo "vein: only artery.json and artery-next.json in the volume of the node can change the artery. Copy each to a safe place, not the same one, and remove both here, as https://vein.nstlopez.com/docs/console/ says" >&2
+  echo "vein: only artery.json and artery-next.json in the volume of the node can change the artery. Copy each to a safe place, not the same one, and remove both here, as https://vein.nstlopez.com/docs/network/console/ says" >&2
 }
 
 case "${1:-node}" in

@@ -9,7 +9,7 @@ computer that is always on.
 ## Before you start
 
 - **The desktop has a network cable.** Most machines do not wake over Wi-Fi.
-- **Waking is turned on in the desktop itself.** [Below](/docs/wake/#prepare-the-machine-that-sleeps) is how.
+- **Waking is turned on in the desktop itself.** [Below](/docs/reach/wake/#prepare-the-machine-that-sleeps) is how.
 - **You know its MAC address.** That is the one of its real network card, not the one that Vein shows. Look it up while the machine is on:
 
   | system | where |
@@ -41,9 +41,9 @@ sudo vein wake save desktop 02:11:22:33:44:55 via MEMBER
 vein wake desktop
 ```
 
-What is saved is also in the menu of [the app](/docs/app/), under *Wake a machine*.
+What is saved is also in the menu of [the app](/docs/machine/app/), under *Wake a machine*.
 
-If the member in that LAN is a [bridge](/docs/bridge/), leave out step 1 and `via MEMBER`.
+If the member in that LAN is a [bridge](/docs/reach/bridge/), leave out step 1 and `via MEMBER`.
 
 ## See whether it worked
 

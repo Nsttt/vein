@@ -4,14 +4,14 @@ description: Join and leave networks from the menu bar or the tray.
 ---
 
 On a desktop you use Vein from an icon in the menu bar or the tray. It shows whether this machine is connected, and it joins and
-leaves networks. It does not manage networks: that is what [the container](/docs/console/) is for. On a server without a desktop, the
-`vein` commands do the same. For a phone there is [an app of its own](/docs/android/).
+leaves networks. It does not manage networks: that is what [the container](/docs/network/console/) is for. On a server without a desktop, the
+`vein` commands do the same. For a phone there is [an app of its own](/docs/machine/android/).
 
 | | how to get it | where it is |
 |---|---|---|
 | macOS | it comes with the package | in the menu bar, and in *Applications* |
 | Windows | it comes with `install.ps1` | in the tray. Windows hides new icons: click the arrow in the taskbar and drag it out. Also in the Start menu |
-| Debian, Ubuntu | `sudo apt install ./vein_*.deb ./vein-app_*.deb` | in the tray, on [most desktops](/docs/app/#linux-desktops-with-and-without-a-tray). Always in the menu of applications |
+| Debian, Ubuntu | `sudo apt install ./vein_*.deb ./vein-app_*.deb` | in the tray, on [most desktops](/docs/machine/app/#linux-desktops-with-and-without-a-tray). Always in the menu of applications |
 | Other Linux | `sudo ./install.sh`, then `sudo ./install.sh app` | the same |
 
 It starts when you log in. If you have quit it, or cannot see the icon, open *Vein* like any other program: a window comes up.
@@ -29,9 +29,9 @@ It starts when you log in. If you have quit it, or cannot see the icon, open *Ve
 | | |
 |---|---|
 | **How it is** | connected or not, and what to do if not |
-| **Each network** | its state, and your address in it. Its own menu is [below](/docs/app/#the-menu-of-a-network) |
+| **Each network** | its state, and your address in it. Its own menu is [below](/docs/machine/app/#the-menu-of-a-network) |
 | **Members that are reached through a heart** | shown while this machine talks to them, since that way is slower. The entry opens to the reason, and what would help |
-| **Wake a machine** | once an administrator has [saved some](/docs/wake/). The app says whether the call was sent, and nobody hears whether the machine woke |
+| **Wake a machine** | once an administrator has [saved some](/docs/reach/wake/). The app says whether the call was sent, and nobody hears whether the machine woke |
 | **Join a network…** | takes an invite |
 | **Copy this machine's address** | for whoever has to let it in |
 | **Open the console** | the page where you manage networks. The first time, the app asks for its address, such as `http://localhost:9798`. After that, one more entry changes it |
@@ -43,7 +43,7 @@ It starts when you log in. If you have quit it, or cannot see the icon, open *Ve
 - **On** has a check mark while the network is on. Without it, nothing is sent, and nobody on it sees this machine. It keeps its settings, so you can turn it on
   again at any time. An invite to it turns it on, too. On Linux, *On* is also in the window, at the top of each network.
 - **Permissions** say what the network may do, such as answer for names or take all your traffic.
-  [What a network may do to your machine](/docs/permissions/#what-you-can-allow) explains each one.
+  [What a network may do to your machine](/docs/machine/permissions/#what-you-can-allow) explains each one.
 - You can also copy the addresses, and leave the network.
 
 All of this applies to the whole machine, and so to everybody who uses it.
@@ -77,4 +77,4 @@ On Windows, leave out `sudo` and use a prompt that you opened with "Run as admin
 
 Think about this on a machine that several people share. A network can change where the traffic of the machine goes, so whoever may
 join one can do that to all the others. The same is true for every program that runs as that person. What the app can not do is
-touch the networks that this machine controls, or read its keys. [The local API](/docs/api/#the-token-of-users) says how that works.
+touch the networks that this machine controls, or read its keys. [The local API](/docs/reference/api/#the-token-of-users) says how that works.

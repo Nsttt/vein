@@ -12,7 +12,7 @@ You need no heart of your own, since [a common one](/docs/hearts/#the-common-hea
 ## Before you start
 
 - A small server with a public address, and best with nothing else on it.
-- [Vein installed](/docs/install/) there.
+- [Vein installed](/docs/start/install/) there.
 - Port 9797 open for UDP and TCP in its firewall, and at its provider.
 
 ## 1. Make a list of your hearts
@@ -75,7 +75,7 @@ A machine that was off all that time knows only the old heart. Give it the signe
 
 ## Serve machines where UDP is blocked
 
-Many networks that block UDP allow little but the web, so nodes also try TCP port 443. Put this into [`vein.conf`](/docs/settings/#veinconf) on the heart, and
+Many networks that block UDP allow little but the web, so nodes also try TCP port 443. Put this into [`vein.conf`](/docs/reference/settings/#veinconf) on the heart, and
 open that port too:
 
 ```json
