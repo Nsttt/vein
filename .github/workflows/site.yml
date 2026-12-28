@@ -1,4 +1,4 @@
-# Builds the site, whose docs are cut out of README.md and docs/. A sentence that the site changes, or a heading that it links to, can go
+# Builds the site, whose docs are made from docs/. A sentence that the site changes, or a heading that it links to, can go
 # away with any change to a document, and nothing else here notices. ci.yml leaves out the site and most documents.
 name: site
 on:
@@ -8,7 +8,6 @@ on:
       - web/demo/index.html
       - web/console/page/icon.svg
       - packaging/container/compose.yaml
-      - README.md
       - docs/**
       - .github/workflows/site.yml
   push:

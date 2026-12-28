@@ -5,7 +5,7 @@ two ways:
 
 - **A program that talks to the node.** It has a token and calls the API. This file is for you.
 - **A web page that the console serves.** The console does the login and passes calls on, so the page needs no server and
-  no token. See [CONSOLE.md](CONSOLE.md), then come back here for the calls.
+  no token. See [A page of your own](OWN_PAGE.md), then come back here for the calls.
 
 If you have a UI for ZeroTier already, [FROM_ZEROTIER.md](FROM_ZEROTIER.md#the-local-api) says what to change.
 
@@ -173,7 +173,7 @@ DELETE answers `{"result": true}`.
 | `mtu` | number | yes | of every member's interface, 1280 to 1900. 1320 unless you say otherwise. One that bridges has at least 1500, and packets of that size pass on every network |
 | `enableBroadcast` | bool | yes | Ethernet broadcasts other than ARP pass |
 | `limitHours` | number | yes | after how many hours without news from the network a member stops, up to 8760, or 0 for never |
-| `hides` | bool | yes | each member [sees only those](GUIDE.md#hide-machines-from-each-other) that the rules let it talk to, or that may talk to it. A new network that is `closed` has it on unless you say otherwise, and any other has it off |
+| `hides` | bool | yes | each member [sees only those](RULES.md#hide-machines-from-each-other) that the rules let it talk to, or that may talk to it. A new network that is `closed` has it on unless you say otherwise, and any other has it off |
 | `askLinks` | bool | yes | members are asked whom they talk to and how they reach them. `false` unless you say otherwise, since it shows who talks to whom. Every member sees it, and each machine can refuse |
 | `links` | object | | what they say: see [How members reach each other](#how-members-reach-each-other). Only in the answer about one network, and only while `askLinks` is `true` |
 | `strangerHours` | number | yes | while the network is open: how many hours a member with `stranger` keeps its place when it is not heard of, up to 87600. 0 is for ever. 720 in a new network. Members do not see it |
@@ -367,8 +367,8 @@ header from a browser. The console does both.
 
 | | |
 |---|---|
-| GET `/status` | this node: `address`, `publicIdentity`, `version`, `apiVersion`, `access`, `online`, `isHeart`, `hearts`, `heartsOnline`, `ownHeartsOnly` (it uses no heart of the aorta: a setting in `vein.conf`), `aorta` (the ID of the one it uses, or empty), `port`, `clock`, `problems` (what its owner should look at, one line each), `keptOpenings` (what it opened in routers that keep an opening until somebody removes it, in use or left over, one sentence each), `cards` (each network card that leads out of this machine, if there is more than one: `name`, `main` for the one that the system uses, and `emergency`), `slow` (up to 8 members that this node is talking to through a heart because it found no direct path, each with `address`, `name`, `reason` and `help`), `newer` (what [`/newer`](#with-the-token-of-a-user-or-the-full-one) says), and more. `online` means that a heart answers, or that this node is one. It takes up to half a minute to notice that none does any more |
-| GET `/peer`, `/peer/ADDRESS` | nodes it talks to: `address`, `role` (`AORTA`, `ARTERY`, `HEART` or `NODE`), `name`, `ipAssignments`, `online`, `latency` in ms or -1, `relayed`, `paths` (the one in use, and then a second one that has answered, with `preferred` false. `card` names the network card if it is not the one that the system uses), `lastReceive`, `rxBytes`, `txBytes`, `relayedBytes` (what this node passed on for it as a heart), `outdated` (`peer` or `self` when one of the two has a Vein too old for the other, so that nothing passes, and otherwise empty), `reason` and `help` (why it is not reached directly in one sentence, and what would help), `tried` (the addresses where this node looked for it) and `leftOut` (`address` and `reason` of each that it named and this node does not use) |
+| GET `/status` | this node: `address`, `publicIdentity`, `version`, `apiVersion`, `access`, `online`, `isHeart`, `hearts`, `heartsOnline`, `ownHeartsOnly` (it uses no heart of the aorta: a setting in `vein.conf`), `aorta` (the ID of the one it uses, or empty), `port`, `clock`, `problems` (what its owner should look at, one line each), `keptOpenings` (what it opened in routers that keep an opening until somebody removes it, in use or left over, one sentence each), `cards` (each network card that leads out of this machine, if there is more than one: `name`, `main` for the one that the system uses, and `emergency`), `slow` (up to 8 members that this node is talking to through a heart because it found no direct path, each with `address`, `name`, `reason` and `help`), `newer` (what [`/newer`](#with-the-token-of-a-user-or-the-full-one) says), `tcpFallbackActive`, `portMapping` (what the router does, in words), `mappedEndpoint`, and more. `online` means that a heart answers, or that this node is one. It takes up to half a minute to notice that none does any more |
+| GET `/peer`, `/peer/ADDRESS` | nodes it talks to: `address`, `role` (`AORTA`, `ARTERY`, `HEART` or `NODE`), `name`, `ipAssignments`, `online`, `latency` in ms or -1, `relayed`, `paths` (the one in use, and then a second one that has answered, with `preferred` false. `card` names the network card if it is not the one that the system uses, and `tcp` says whether it is over TCP), `lastReceive`, `rxBytes`, `txBytes`, `relayedBytes` (what this node passed on for it as a heart), `outdated` (`peer` or `self` when one of the two has a Vein too old for the other, so that nothing passes, and otherwise empty), `reason` and `help` (why it is not reached directly in one sentence, and what would help), `tried` (the addresses where this node looked for it) and `leftOut` (`address` and `reason` of each that it named and this node does not use) |
 
 `reason` says only what the node knows. Whether a router gives every connection another port shows when two hearts see the same machine, so
 with one heart it says that this is not known. The words are for people and may change: do not look for one of them in a program. The
@@ -426,4 +426,4 @@ The token of a user reads the names, and wakes a machine that is among them, wit
 | GET `/blocked` | the addresses and ranges that this node takes nothing from, as a list of texts such as `"203.0.113.0/24"` |
 | POST, DELETE `/blocked/RANGE` | blocks one or takes it back, at once and for good: `/blocked/203.0.113.7`, `/blocked/2001:db8::/32`. Both answer the new list. 400 for everybody at once, 404 for one that is not blocked, 409 for a range that has a heart of this node in it, or when 1024 are blocked |
 
-[COMMANDS.md](COMMANDS.md#veinconf) has the settings behind these.
+[SETTINGS.md](SETTINGS.md#veinconf) has the settings behind these.

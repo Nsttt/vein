@@ -40,7 +40,7 @@ side by side.
 | Names without a name server, and network cards of machines that are off | `names.sh`, `wake.sh` |
 | Two ways to the internet, one of which dies | `uplinks.sh` |
 | A heart of one's own, only the common ones, none left, and one that moves | `own.sh`, `fresh.sh`, `alone.sh`, `moved.sh` |
-| 10,000 idle machines, and [what they cost their heart](ARTERIES.md#a-heart-for-many) | `many.sh`, in `lab/speed/` |
+| 10,000 idle machines, and [what they cost their heart](RUN_A_HEART.md#what-idle-machines-cost) | `many.sh`, in `lab/speed/` |
 | A network of 10,000 machines that are hidden from each other, and [what a change costs there](SPEED.md#thousands-of-members) | `large.sh`, in `lab/speed/` |
 
 To run them, build with `lab/build.sh`, then run a script as root. They need iptables, iperf3, arping and python3 as well. On a Mac,

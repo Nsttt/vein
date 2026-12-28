@@ -3,7 +3,12 @@
 At the end of this page, `ssh web.work.internal` on your laptop leads to your server, wherever the two are. Port 22 no longer has to be open to the
 internet for that.
 
-You need a server with Linux, SSH and Docker, and a laptop with macOS, Windows or Linux. `web` is the name of the server here, and `work` that of the network. Take others if you like.
+## Before you start
+
+- A server with Linux, SSH and Docker.
+- A laptop with macOS, Windows or Linux.
+
+Here the server is called `web`, and the network `work`. Take other names if you like.
 
 ## 1. Start the page on the server
 
@@ -34,7 +39,7 @@ Give it the name `work`, and click *Make the network*. The range of addresses ca
 
 ## 3. Take the server in
 
-Install Vein on the server. The [table of packages](../README.md#install) has all systems, and on Debian and Ubuntu it is this:
+Install Vein on the server. [Install Vein](INSTALL.md) has all systems, and on Debian and Ubuntu it is this:
 
 ```sh
 sudo apt install ./vein_VERSION_amd64.deb
@@ -55,7 +60,7 @@ Whoever has such an invite gets in, so treat it like a password. This one works 
 
 ## 4. Take your laptop in
 
-Install Vein on the laptop, too. Copy the invite from the page, the one that begins with `vein1/`. Click the icon of Vein in the menu bar or the tray, then *Join a network…*, and paste it.
+[Install Vein](INSTALL.md) on the laptop, too. Copy the invite from the page, the one that begins with `vein1/`. Click the icon of Vein in the menu bar or the tray, then *Join a network…*, and paste it.
 
 This invite is no secret. It only lets a machine ask, and you decide on the page. Compare the address with the one that the app shows, and click *Allow*:
 
@@ -70,13 +75,16 @@ sudo vein set NETWORK allowDNS=1
 
 NETWORK is the ID of the network, which the page shows at its top.
 
-## 5. Go there
+## 5. Log in by name
 
 ```sh
 ssh you@web.work.internal
 ```
 
-`sudo vein path web` says which way your packets take. If the name is not found, try the IPv4 address from the page. When that works, only the names are missing: [Names](GUIDE.md#names) says what they need.
+`sudo vein path web` says which way your packets take.
+
+If the name is not found, try the IPv4 address from the page. When that works, only the names are missing, and [A name is not found](TROUBLESHOOTING.md#a-name-is-not-found) says what
+to look at.
 
 Other programs on the server work in the same way, such as a database or a page that you are working on. Let them listen on the address that the server has on the network, which `vein join` printed, and not on all
 addresses. Otherwise the whole internet can reach them too, unless a firewall stops it.
@@ -113,13 +121,13 @@ accept icmp6 from @laptops
 drop
 ```
 
-The first rule that fits decides, and the last one stops the rest. Now no server can open anything to your laptop, and the next one only needs its group and no new rule. *Try it out* below the rules says what may pass
+The first rule that fits decides, and the last one stops the rest. [Rules and groups](RULES.md) has more. Now no server can open anything to your laptop, and the next one only needs its group and no new rule. *Try it out* below the rules says what may pass
 before you save them. The page itself decides about the rules, so it should not stay on a server that they are meant to hold back: see below.
 
 ## What you can replace
 
 - **The page.** While its container is off, your machines go on reaching each other. Only changes wait. Whoever breaks into the server where it runs can change the network, so for more than a try
-  give it a machine that does nothing else. [The container](CONSOLE.md) has the rest about it, and it is optional: there are [commands for all of it](../README.md#without-the-container).
+  give it a machine that does nothing else. [The container](CONSOLE.md) has the rest about it, and it is optional: there are [commands for all of it](FIRST_NETWORK.md#without-the-container).
 - **The heart.** Your machines found each other through the common heart, a server that cannot read what they send. It sees their addresses, and which of them talk to each other. [What a heart learns](HEARTS.md) has all of that, and with
-  [a heart of your own](../README.md#a-heart-on-a-server-of-its-own) you keep it to yourself.
-- **The machine.** A single service can be on the network instead of a whole server: [a container with one setting](CONSOLE.md#a-service-on-a-network).
+  [a heart of your own](RUN_A_HEART.md) you keep it to yourself.
+- **The machine.** A single service can be on the network instead of a whole server: [a container with one setting](SERVICE.md).

@@ -16,11 +16,15 @@ const code = {
 export default defineConfig({
   site: "https://vein.nstlopez.com",
   trailingSlash: "always",
+  // Pages that were cut into smaller ones.
+  redirects: { "/docs/more/": "/docs/" },
   integrations: [starlight({
     title: "Vein",
     favicon: "/icon.svg",
     disable404Route: true,
     credits: false,
+    // Or a note in there is not one: Starlight looks only into src/content/docs by itself.
+    markdown: { processedDirs: ["./.docs/"] },
     customCss: ["./src/styles/docs.css"],
     components: { Header: own("Header"), PageTitle: own("PageTitle"), ThemeProvider: own("ThemeProvider"), ThemeSelect: own("Nothing"), MobileMenuFooter: own("MobileMenuFooter") },
     head: [

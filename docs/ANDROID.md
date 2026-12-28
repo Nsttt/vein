@@ -29,10 +29,10 @@ always, choose Vein in the settings of Android, under *VPN*, as *Always-on VPN*.
 
 ## What works
 
-- Members, and [whole LANs](GUIDE.md#reach-a-whole-lan) behind one of them, over Wi-Fi and mobile data. Members reach the phone, too.
+- Members, and [whole LANs](ROUTES.md) behind one of them, over Wi-Fi and mobile data. Members reach the phone, too.
 - Several networks at the same time.
 - Names of members, once you allow the network to look up names: tap the network, then *Use the network's DNS names*.
-- [All traffic through a member](GUIDE.md#send-all-traffic-through-a-member), with the same warning about IPv6.
+- [All traffic through a member](EXIT.md), with the same warning about IPv6.
 - Everything that is not for one of your networks goes on as if there were no VPN.
 
 ## What does not

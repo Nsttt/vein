@@ -1,0 +1,59 @@
+# What a network may do to your machine
+
+When you join a network, whoever runs it picks the addresses on your interface there. Everything beyond that is up to you, and this page has all
+of it. It also says what your machine tells others about itself.
+
+A network never gets your own LAN or your router, and your name servers only if you allow it to answer for names.
+
+## What you can allow
+
+Open the network in the menu of the app, or use a command. These settings count for this machine only, and for everybody who uses it:
+
+```sh
+sudo vein set NETWORK allowDNS=1       # allow it. 0 takes it back
+sudo vein get NETWORK allowDNS         # see how it is
+```
+
+| setting | in the app | at first | what it does |
+|---|---|---|---|
+| `allowManaged` | Assign an address and private routes | on | the network sets addresses and routes in private ranges. Without it, this machine has no IPv4 address there |
+| `allowDNS` | Use the network's DNS names | off | names in the domain of the network lead to its members, or to what its name server says if it has one |
+| `allowDefault` | Send all internet traffic through the network | off | the network may [take all your traffic](EXIT.md). The member at the other end sees where it goes |
+| `allowGlobal` | Use public IP ranges | off | also addresses and routes outside private ranges. Whoever runs the network could draw in traffic for public addresses that they pick |
+| `allowWake` | | off | members may have this machine [wake others](WAKE.md) in its LANs |
+| `preferForGames` | Prefer this network for games, on Windows | off | [games](GAMES.md) that call out to everybody do so on this network. One network at a time, and not on a Mac |
+| `on` | On | on | whether the network is up here. Off, nothing is sent for it, and nobody on it sees this machine. It keeps its settings |
+
+[SPEC.md](SPEC.md#what-a-controller-can-do-to-a-members-routing) has the details.
+
+> [!IMPORTANT]
+> Join only networks whose operator you trust. A bad one can pick a range that you use for something else.
+
+## What your machine tells others
+
+**Whoever runs the network** hears these when you ask to join:
+
+- the first part of the machine's host name
+- its system, and its version of Vein
+- which newer settings of a network it can read
+
+To send another name, set `machineName` in [`vein.conf`](SETTINGS.md#veinconf). An empty one sends no name, no system and no version:
+
+```json
+{ "machineName": "" }
+```
+
+**The other members** hear where your machine can be reached, so that they can find a direct path. That includes its addresses in your LAN, so
+they learn the range of that. They also hear which multicast groups it listens to. [How it works](HOW_IT_WORKS.md#what-members-see-of-your-machine)
+has the full list.
+
+**A heart** hears much less. [What a heart learns](HEARTS.md) has all of it.
+
+## Reports that you can turn off
+
+| in `vein.conf` | what stops |
+|---|---|
+| `"reports": false` | if a route of the network leads through this machine, it no longer tells the controller whether its system forwards packets. This turns off the next one too |
+| `"reportLinks": false` | if the network asks for it, this machine no longer tells which members it talks to, and how it reaches them |
+
+The second kind is off unless whoever runs the network asks for it. `sudo vein networks` tells you when one does.

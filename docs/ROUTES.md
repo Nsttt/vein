@@ -1,0 +1,96 @@
+# Reach a whole LAN
+
+One member can lead the others to the LAN that it is in. Then your laptop reaches the printer or the camera there by its IP address, though
+neither has Vein. That is a **route**.
+
+A route works on every system, but nothing finds each other through it. For that, use a [bridge](BRIDGE.md):
+
+| | route | bridge |
+|---|---|---|
+| Reach a machine by its IP address | yes | yes |
+| Printers, media servers and games show up by themselves | no | yes |
+| Machines on the LAN can open connections to yours | only if their router has a route back | yes |
+| Runs on | Linux, macOS, Windows | Linux, with a network cable |
+
+## Before you start
+
+- A member in that LAN that is always on. This page calls it the **gateway**.
+- The range of the LAN, such as `192.168.7.0/24`. It has to be another one than that of your network.
+- Administrator rights on the gateway, and on the machine that controls the network.
+
+## 1. Add the route
+
+On the controller. `10.77.0.5` is the address of the gateway on your network:
+
+```sh
+vein net route home add 192.168.7.0/24 via 10.77.0.5
+```
+
+You can also do this on the page of the network, under *Settings*, *Routes*. All members get the route within seconds.
+
+## 2. Let the gateway forward packets
+
+A system does not pass on packets for others until you tell it to. IPv4 and IPv6 have a setting each.
+
+**Linux.** To keep it after a restart, put `net.ipv4.ip_forward=1`, and the same for IPv6, into `/etc/sysctl.d/99-forward.conf`:
+
+```sh
+sudo sysctl -w net.ipv4.ip_forward=1
+sudo sysctl -w net.ipv6.conf.all.forwarding=1
+```
+
+**macOS.** To keep it after a restart, put `net.inet.ip.forwarding=1`, and the same for IPv6, into `/etc/sysctl.conf`:
+
+```sh
+sudo sysctl -w net.inet.ip.forwarding=1
+sudo sysctl -w net.inet6.ip6.forwarding=1
+```
+
+**Windows,** in PowerShell as administrator. It should keep this by itself:
+
+```powershell
+Set-NetIPInterface -AddressFamily IPv4 -Forwarding Enabled
+Set-NetIPInterface -AddressFamily IPv6 -Forwarding Enabled
+```
+
+> [!WARNING]
+> A Linux machine that forwards IPv6 stops listening to its own router. If it gets its IPv6 address from there, also set
+> `net.ipv6.conf.eth0.accept_ra=2`, with the name of the interface that leads to the router.
+
+## 3. Give the answers a way back
+
+The printer gets a packet from `10.77.0.2`, and does not know where that is. Do one of these two:
+
+- **On the gateway,** have it put its own address on the packets. On Linux, with `eth0` as the interface that leads to the LAN:
+
+  ```sh
+  sudo iptables -t nat -A POSTROUTING -s 10.77.0.0/24 -o eth0 -j MASQUERADE
+  ```
+
+- **On the router of the LAN,** add a route to `10.77.0.0/24` through the address that the gateway has in the LAN. Then machines there
+  can also open connections to yours.
+
+## 4. Let it through the firewall
+
+The firewall of the gateway has to let these packets pass. On Linux, ufw and Docker may both stop them.
+
+## See whether it works
+
+From another member, somewhere else:
+
+```sh
+ping 192.168.7.1
+```
+
+If nothing answers, look at these in turn:
+
+1. `sudo vein networks` on your own machine lists the routes that it does not use, and why.
+2. `sudo vein status` on the gateway says so if its system does not forward. Whoever runs the network sees that beside the route on their
+   page, too.
+3. Vein cannot see steps 3 and 4. If the first two are right, it is one of those.
+
+## Related
+
+- [Send all traffic through a member](EXIT.md): the same, for the whole internet.
+- [Bring a home LAN in](BRIDGE.md): when things have to find each other.
+- [Rules and groups](RULES.md): who may use the route.

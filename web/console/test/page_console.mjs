@@ -2250,8 +2250,8 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await m.close();
   });
 
-  side("the page of one's own in CONSOLE.md works when it is copied as it is", async () => {
-    const text = readFileSync(join(import.meta.dirname, "../../../docs/CONSOLE.md"), "utf8"), part = text.slice(text.indexOf("## Your own page"));
+  side("the page of one's own in OWN_PAGE.md works when it is copied as it is", async () => {
+    const text = readFileSync(join(import.meta.dirname, "../../../docs/OWN_PAGE.md"), "utf8"), part = text.slice(text.indexOf("## Your own page"));
     const block = kind => new RegExp("```" + kind + "\n([^]*?)```").exec(part)[1], dir = mkdtempSync(join(tmpdir(), "vein-own-"));
     try {
       writeFileSync(join(dir, "index.html"), block("html"));

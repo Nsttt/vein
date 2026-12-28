@@ -1,7 +1,7 @@
 # The architecture of Vein
 
 This is the map of Vein: which parts there are, what each of them may do, how they talk to each other, and where they are in this repository. It is for whoever works
-on Vein, or wants to know how it is built before they trust it. [HOW_IT_WORKS.md](HOW_IT_WORKS.md) says what Vein does and where its limits are, [SPEC.md](SPEC.md) has
+on Vein, or wants to know how it is built before they trust it. [HOW_IT_WORKS.md](HOW_IT_WORKS.md) says what Vein does, [LIMITS.md](LIMITS.md) what it cannot do, [SPEC.md](SPEC.md) has
 every byte, [adr/](adr) the decisions that are hard to undo, and [GLOSSARY.md](../GLOSSARY.md) the words. The map is short on purpose: where it leaves out an exception, the
 document that it names has it.
 
@@ -198,7 +198,7 @@ as an end date that has come, goes out all the same. The node then tries to save
 | programs that ask the local API and then read slowly | each has a deadline, and there are 32 places |
 
 **On the disk** is what has to survive a restart: the keys, the networks that the node is on or controls, its hearts, and what the machine lets each network do.
-[COMMANDS.md](COMMANDS.md#files) has the list. Each file is written beside its name, flushed and renamed, so a crash leaves the old one or the new one. Sessions, paths and what
+[COMMANDS.md](SETTINGS.md#files) has the list. Each file is written beside its name, flushed and renamed, so a crash leaves the old one or the new one. Sessions, paths and what
 members report are in memory alone. Of what happens between nodes little is kept: where members were last reached, to find them when no heart answers, and on a controller when and where each of
 them was last heard from, and a log of who changed what.
 
@@ -268,7 +268,7 @@ Some things belong together and are far apart. The compiler or a test finds a fe
 | a format, so that older nodes cannot follow | both versions in `core/types.blood`, and the common hearts before the next release: [RELEASING.md](RELEASING.md#before-the-first-one) |
 | what an operator can set for a member | `Given` in `core/network/replace.blood`, or it is lost when the member gets another key |
 | what reads bytes from others | a row in [THREATS.md](THREATS.md#everything-that-reads-bytes-from-others), and a test with the tag `random` |
-| what is in the state directory | the lists in `node/state.blood` and [COMMANDS.md](COMMANDS.md#files), and `COPIED` in `node/networks/copies.blood` if a controller cannot go on without it |
+| what is in the state directory | the lists in `node/state.blood` and [COMMANDS.md](SETTINGS.md#files), and `COPIED` in `node/networks/copies.blood` if a controller cannot go on without it |
 | the local API | [API.md](API.md), and [who may ask for a new path](#rules-that-hold-everywhere) |
 | the page | `tools/page.sh`, and `is_view` in `node/console/page.blood` if a view has a new address |
 | the way of a packet | `tools/compare.sh` before and after, which says whether it got slower |
