@@ -52,9 +52,11 @@ priv const CHUNK_RETRY: u64 = 400 * MILLI
 priv const CHUNK_WINDOW: u64 = 16
 /// A fetch with no chunk for this long waits until the controller is heard from again.
 priv const FETCH_SILENCE: u64 = 10 * SECOND
-/// How often an announcement is repeated to a member that has not reacted: after 1, 2 and 4 s, then every 4 s
+/// How often an announcement is repeated to a member that has not said that it knows: after 1, 2 and 4 s, then every 4 s
 /// until the member's own poll is due.
 priv const NOTICE_REPEATS: u64 = 16
+/// How long that waits for one that has begun to fetch. It says so when it has everything, and what it says can get lost.
+priv const NOTICE_FETCH: u64 = 6 * SECOND
 /// The same for a member we have no session with, which is probably switched off.
 priv const NOTICE_REPEATS_AWAY: u64 = 3
 /// How many nodes a node keeps, unless its owner wants more, and the most that anybody can want.
@@ -386,6 +388,7 @@ priv fn take_chunk(mut f: Fetch, from: u64, size: u64, chunk: u16, bytes: [u8], 
 priv struct Notice {
     net: NetId
     key: Public
+    /// When it hears of it again, or the largest number for never.
     next: u64
     sent: u64
     /// Open a session for it if there is none.
@@ -525,7 +528,9 @@ pub struct Node {
     pub hosted: Vec<Hosted>
     /// Those that we hosted until they were handed over.
     pub handed: Vec<Handed> = []
+    /// By key, once somebody looks for one: see [[notices_for]].
     priv notices: Vec<Notice>
+    priv notices_sorted: bool = true
     priv probes: Vec<Probe>
     /// Controllers and seeds we know by address only, and when we last asked for their key.
     priv wanted: Vec<(Addr, u64)>
@@ -2186,8 +2191,43 @@ priv fn put_gone(mut n: Node, net: NetId) {
     put_net_status(mut n.message, net, .Unknown)
 }
 
-/// Drops the notice for `key`, which has shown that it knows.
-priv fn noticed(mut n: Node, net: NetId, key: Public) { n.notices.retain({ w => w.net != net || w.key != key }) }
+priv fn add_notice(mut n: Node, move w: Notice) {
+    n.notices.push(move w)
+    n.notices_sorted = false
+}
+
+/// Where those for `key` begin in `n.notices`, if there are any. When everybody gets something new there are as many as members, and each of them comes here.
+priv fn notices_for(mut n: Node, key: Public) -> u64 {
+    if !n.notices_sorted {
+        n.notices.sort_by { a, b => std.bytes.cmp(a.key.x, b.key.x) }
+        n.notices_sorted = true
+    }
+    let from: u64 = 0
+    let to = n.notices.len()
+    while from < to {
+        let mid = (from + to) / 2
+        if std.bytes.cmp(n.notices[mid].key.x, key.x) is .Less { from = mid + 1 } else { to = mid }
+    }
+    from
+}
+
+/// Drops the notice for `key`, which has said that it knows.
+priv fn noticed(mut n: Node, net: NetId, key: Public) {
+    let at = notices_for(mut n, key)
+    while at < n.notices.len() && n.notices[at].key.x == key.x { if n.notices[at].net == net && n.notices[at].key == key { let _ = n.notices.try_remove(at) } else { at += 1 } }
+}
+
+/// `key` has begun to fetch the present revision, because of a notice or because it has asked.
+priv fn begins_fetch(mut n: Node, net: NetId, key: Public, now: u64) {
+    let at = notices_for(mut n, key)
+    let has = false
+    while at < n.notices.len() && n.notices[at].key.x == key.x {
+        if n.notices[at].net == net && n.notices[at].key == key { n.notices[at].next = now + NOTICE_FETCH; has = true }
+        at += 1
+    }
+    // This is its place among the others.
+    if !has { n.notices.insert(at, Notice { net, key, next: now + NOTICE_FETCH, sent: 1, wake: false }) ?? {} }
+}
 
 /// After an absence: asks about every network we joined, and tells the members of every network we host.
 priv fn catch_up(mut n: Node, now: u64) {
@@ -2200,15 +2240,14 @@ priv fn catch_up(mut n: Node, now: u64) {
             if !n.hosted[h].applicants[a].authorized || key == n.identity.public { continue }
             // Spread out, so a large network does not answer all at once.
             let next = now + n.drbg.u64() % SECOND
-            n.notices.push(Notice { net: n.hosted[h].id, key, next, sent: 0, wake: true })
+            add_notice(mut n, Notice { net: n.hosted[h].id, key, next, sent: 0, wake: true })
         }
     }
 }
 
 priv fn tick_notices(mut n: Node, now: Now, mut out: Outbox) {
-    let at: u64 = 0
-    while at < n.notices.len() {
-        if n.notices[at].next > now.mono { at += 1; continue }
+    for at in 0..n.notices.len() {
+        if n.notices[at].next > now.mono { continue }
         let net = n.notices[at].net
         let key = n.notices[at].key
         let wake = n.notices[at].wake
@@ -2216,11 +2255,8 @@ priv fn tick_notices(mut n: Node, now: Now, mut out: Outbox) {
         let calls = hosted_at(n, net) is .Some(h) && n.hosted[h].awaits(key)
         let up = n.by_x.get_cloned(PeerKey { x: key.x }) is .Some(j) && carries(n, j, now.mono)
         // One that is called because of a handover is called again in a minute, and until then we can sleep.
-        if sent >= NOTICE_REPEATS || (calls && !up && sent >= NOTICE_REPEATS_AWAY) { let _ = try n.notices.swap_remove(at) } else {
-            n.notices[at].next = now.mono + (SECOND << std.num.min(sent, 2))
-            n.notices[at].sent += 1
-            at += 1
-        }
+        n.notices[at].next = if sent >= NOTICE_REPEATS || (calls && !up && sent >= NOTICE_REPEATS_AWAY) { std.u64.MAX } else { now.mono + (SECOND << std.num.min(sent, 2)) }
+        n.notices[at].sent += 1
         let known = if wake { peer_for(mut n, key.x) } else { n.by_x.get_cloned(PeerKey { x: key.x }) }
         let .Some(i) = known else { continue }
         name_peer(mut n, i, key, true)
@@ -2230,6 +2266,7 @@ priv fn tick_notices(mut n: Node, now: Now, mut out: Outbox) {
         if hosted_at(n, net) is .Some(h) { put_standing(mut n, h, n.hosted[h].standing(key)) } else { put_gone(mut n, net) }
         send_message(mut n, i, .None, now, mut out)
     }
+    n.notices.retain({ w => w.next != std.u64.MAX })
 }
 
 /// Counts a change to hosted network `h`, and has it saved.
@@ -2346,7 +2383,7 @@ priv fn on_net_fetch(mut n: Node, i: u32, route: Route, net: NetId, from: u64, t
         return
     }
     n.hosted[h].note_seen(who, place_of(route), now.wall)
-    if n.hosted[h].revision == to { noticed(mut n, net, who) }
+    if n.hosted[h].revision == to && chunk_span(chunk).1 == 0 { begins_fetch(mut n, net, who, now.mono) }
     n.message.clear()
     let a = who.addr()
     let has = if n.hosted[h].gets_part(a) { n.hosted[h].put_share(a, to, chunk, n.identity, now.mono, mut n.message) } else { n.hosted[h].put_part(a, from, to, chunk, now.mono, mut n.message) }
@@ -2368,7 +2405,7 @@ pub fn Node.announce(mut n: Node, h: u64, now: Now, mut out: Outbox) {
         if n.by_x.get_cloned(PeerKey { x: key.x }) is .Some(i) && carries(n, i, now.mono) && n.peers[i.to_u64()].public == .Some(key) {
             put_standing(mut n, h, state)
             send_message(mut n, i, .None, now, mut out)
-            n.notices.push(Notice { net, key, next: now.mono + SECOND, sent: 1, wake: false })
+            add_notice(mut n, Notice { net, key, next: now.mono + SECOND, sent: 1, wake: false })
         }
     }
     install_own(mut n, h, now, mut out)
@@ -2388,7 +2425,7 @@ pub fn Node.unhost(mut n: Node, h: u64, now: Now, mut out: Outbox) {
         if !carries(n, i, now.mono) || n.peers[i.to_u64()].public != .Some(a.key) { continue }
         put_gone(mut n, gone.id)
         send_message(mut n, i, .None, now, mut out)
-        n.notices.push(Notice { net: gone.id, key: a.key, next: now.mono + SECOND, sent: 1, wake: false })
+        add_notice(mut n, Notice { net: gone.id, key: a.key, next: now.mono + SECOND, sent: 1, wake: false })
     }
     if network_at(n, gone.id) is .Some(k) { take_down(mut n, k, .Unknown, now, mut out) }
 }
