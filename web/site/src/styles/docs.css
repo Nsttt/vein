@@ -26,8 +26,8 @@ header.header { border-bottom: 0; }
 .sl-markdown-content li::marker { color: var(--lit); font-weight: 800; }
 .expressive-code .copy button { opacity: 1 !important; background: var(--shade); border-radius: 99px; }
 .sl-markdown-content code:not(pre code) { border-radius: .3rem; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-/* Notes and warnings: a line at the side and a title, on the ground of the page. Red is for what can go wrong. */
-.starlight-aside { --sl-color-asides-border: var(--pale); --sl-color-asides-text-accent: var(--ink); padding: .125rem 0 .125rem 1.25rem; border-inline-start-width: 3px; background: none; }
+/* Notes and warnings: a hairline above and below and a title, on the ground of the page. Red is for what can go wrong. */
+.starlight-aside { --sl-color-asides-border: var(--pale); --sl-color-asides-text-accent: var(--ink); padding: .875rem 0 1rem; border: solid var(--sl-color-asides-border); border-width: 1px 0; background: none; }
 .starlight-aside:is(.starlight-aside--caution, .starlight-aside--danger) { --sl-color-asides-border: var(--stamp); --sl-color-asides-text-accent: var(--lit); }
 .starlight-aside__title { font-size: 1.0625rem; font-weight: 800; letter-spacing: -.01em; } .starlight-aside__icon { display: none; } .starlight-aside__title + .starlight-aside__content { margin-top: .25rem; }
 .sl-markdown-content table { font-size: 1rem; line-height: 1.5; } .sl-markdown-content :is(th, td) { min-width: 8rem; } .sl-markdown-content thead:not(:has(th:not(:empty))) { display: none; } .sl-markdown-content td code { overflow-wrap: break-word; }

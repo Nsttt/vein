@@ -353,8 +353,8 @@ group to the open page, in Stamp Red and 5px thick. The name of that page is Lit
 
 ### Notes and warnings
 
-In the docs, a note stands beside a line of 3px at its left, with a title at 800 and no icon, frame or ground of its own. The line is Pale Vessel and the
-title Ink. For a warning the line is Stamp Red and the title Lit Red. A page has few of them, or nobody reads them.
+In the docs, a note stands between two hairlines, with a title at 800 and no icon, frame or ground of its own. The lines are Pale Vessel and the title Ink.
+For a warning the lines are Stamp Red and the title Lit Red. A page has few of them, or nobody reads them.
 
 ### Tables and lists
 
