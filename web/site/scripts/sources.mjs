@@ -1,6 +1,7 @@
 // Takes the engine out of web/demo/index.html, where web/demo/build.sh put it, so that the site runs the very same module.
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
+import { redirects } from "../src/data/moved.mjs";
 
 const page = readFileSync(new URL("../../demo/index.html", import.meta.url), "utf8");
 const packed = /id="engine">([^<]+)</.exec(page);
@@ -18,3 +19,6 @@ const compose = readFileSync(new URL("../../../packaging/container/compose.yaml"
 const about = /^#   VEIN_IMAGE .*$/m;
 if (compose.split(built).length !== 4 || !about.test(compose)) throw new Error("packaging/container/compose.yaml names its image in another way now");
 writeFileSync(new URL("../public/compose.yaml", import.meta.url), compose.replaceAll(built, `\${VEIN_IMAGE:-ghcr.io/nsttt/vein:${version}}`).replace(about, "#   VEIN_IMAGE                         another image than the one of this release"));
+
+// Where the pages of the first site are now.
+writeFileSync(new URL("../public/_redirects", import.meta.url), redirects());

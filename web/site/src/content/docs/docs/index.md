@@ -73,6 +73,7 @@ description: Install Vein, make a network, and look up what a command or a setti
 | [The local API](/docs/reference/api/) | Write a program or a page of your own. |
 | [Limits](/docs/reference/limits/) | How large a network can be, and what Vein cannot do. |
 | [Moving from ZeroTier](/docs/reference/from-zerotier/) | The words, commands, files and settings side by side. |
+| [Docs for AI assistants](/docs/reference/ai-assistants/) | Have an assistant read these pages, as Markdown and without the menu around them. |
 
 ## Inside
 

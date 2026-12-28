@@ -4,7 +4,7 @@ A home page with the real engine in it, a page for downloads, one about security
 files of it, with [Starlight](https://starlight.astro.build) for the docs, and Cloudflare serves them.
 
 ```sh
-cd site
+cd web/site
 pnpm install
 pnpm dev                                  # while you work on it. The search needs a build
 pnpm build && pnpm preview                # what gets deployed, on a port that it prints
@@ -29,6 +29,26 @@ Put the site online only once anybody can fetch that image: `docs/RELEASING.md` 
 **`main`** has such a site too, always at the same address: https://main-vein-site.nstsh.workers.dev. Each merge that changes the site renews it. It can be ahead of the last release.
 
 **The site itself** goes with a release, so it tells of nothing that nobody can install yet. A merge does not change it: `pnpm run deploy` does that, as the last step in `docs/RELEASING.md`.
+
+**For AI agents** each page of the docs, the home page and the downloads are there as Markdown too, at their address with `index.md` behind it. `/llms.txt` lists them, and `/llms-full.txt` has all docs
+in one file. The build makes all of that from the pages, so there is nothing to write twice: `src/data/agents.mjs` turns a page into Markdown that anybody can read, and `src/data/llms.ts` makes the
+lists. Each HTML page says where its Markdown is, in its head and in a line that only agents get to see. `public/robots.txt` lets everybody in, and says that search, answers and training are all fine.
+`test/agents.test.mjs` keeps this together.
+
+Some agents ask for a page with `Accept: text/markdown` instead. Files alone cannot answer that, so a URL rewrite rule of Cloudflare gives them the `index.md` of the page. It belongs to the domain and
+not to the site, so no deploy makes it, and the addresses on `workers.dev` do not have it. Make it once, after the first deploy that has these files:
+
+```sh
+cf --profile personal rulesets create --zone nstlopez.com --name default --kind zone --phase http_request_transform --rules "$(cat markdown-rule.json)"
+curl -sI -H "Accept: text/markdown" https://vein.nstlopez.com/docs/ | grep -i content-type      # text/markdown
+```
+
+With `--validate-only` Cloudflare looks at it and keeps nothing. If the domain has rewrite rules already, this command fails: add the rule to those with `cf rulesets rules create`. Cloudflare's own *Markdown
+for Agents* would do the same out of the HTML, but needs a paid plan. A Worker in front would count each page against a daily limit, and people would get an error once agents used it up.
+
+To see how agents fare with the site: `npx afdocs check https://vein.nstlopez.com/docs/`, or https://isitagentready.com.
+
+**Addresses that moved** are in `src/data/moved.mjs`. `scripts/sources.mjs` makes `public/_redirects` of it, so Cloudflare answers with a 301. `astro preview` does not know that file.
 
 **What pages may load** is in `public/_headers`: files of the site, and the Web Analytics that Cloudflare adds to all sites of the domain.
 

@@ -6,4 +6,5 @@ dist/
 /public/vein.wasm
 /public/icon.svg
 /public/compose.yaml
+/public/_redirects
 /.impeccable/hook.cache.json

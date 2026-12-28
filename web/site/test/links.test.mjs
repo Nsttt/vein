@@ -18,7 +18,7 @@ test("links, files and headings", { skip: !existsSync(dist) && "there is no dist
 });
 
 test("the site speaks of a product", { skip: !existsSync(dist) && "there is no dist yet" }, () => {
-  const text = readdirSync(dist, { recursive: true }).filter(f => f.endsWith(".html")).map(f => [f, readFileSync(new URL(f, dist), "utf8").replace(/<(script|style)[\s\S]*?<\/\1>/g, "").replace(/<[^>]+>/g, " ")]);
+  const text = readdirSync(dist, { recursive: true }).filter(f => /\.(html|md|txt)$/.test(f)).map(f => [f, readFileSync(new URL(f, dist), "utf8").replace(/<(script|style)[\s\S]*?<\/\1>/g, "").replace(/<[^>]+>/g, " ")]);
   assert.deepEqual(text.flatMap(([f, t]) => (t.match(/.{0,40}\b(experiment\w*|audit\w*|pre-alpha|pre-release|do not trust|young)\b.{0,40}/gi) ?? []).map(m => `${f}: ${m.trim()}`)), []);
 });
 

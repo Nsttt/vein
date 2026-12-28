@@ -1,0 +1,8 @@
+---
+import Default from "@astrojs/starlight/components/EditLink.astro";
+import { asMarkdown } from "../../data/agents.mjs";
+---
+<div><Default /><a class="print:hidden" href={asMarkdown(Astro.url.pathname)}>Read as Markdown</a></div>
+<style>
+  div { display: flex; flex-wrap: wrap; gap: .75rem 1.75rem; } a { color: var(--sl-color-gray-3); text-decoration: none; } a:hover { color: var(--sl-color-white); }
+</style>
