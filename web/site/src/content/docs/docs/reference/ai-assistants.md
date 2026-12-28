@@ -19,8 +19,23 @@ That is a short list of all pages, with a sentence on each. The assistant picks 
 | [`/llms-full.txt`](/llms-full.txt) | all pages of the docs in one file, about 200 KB |
 | a page with `index.md` behind it, such as `/docs/start/install/index.md` | that page as Markdown |
 | `/get/index.md` | the packages of the newest release |
+| [`/.well-known/agent-skills/vein/SKILL.md`](/.well-known/agent-skills/vein/SKILL.md) | a skill, for an assistant that works on your machine |
 
 *Read as Markdown* at the end of each page leads to its Markdown.
+
+## An assistant that runs commands
+
+The **skill** tells an assistant how to set up Vein and find faults, what it has to ask you first, and what it must keep secret. Assistants that know
+[Agent Skills](https://agentskills.io/) can load it. In Claude Code, for one:
+
+```sh
+mkdir -p ~/.claude/skills/vein
+curl -o ~/.claude/skills/vein/SKILL.md https://vein.nstlopez.com/.well-known/agent-skills/vein/SKILL.md
+```
+
+:::caution[Warning]
+An assistant with administrator rights can change your network and who is in it. Have it ask before each command that changes something.
+:::
 
 ## Programs that talk to Vein
 
