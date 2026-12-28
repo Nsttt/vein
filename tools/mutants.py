@@ -68,7 +68,7 @@ mutant('DU07', 'due', 'forget to ask a heart again where a stranger is',
        'std.num.min(peer_due(n, i.to_u32(), t), origin_due(n.peers[i]))',
        'peer_due(n, i.to_u32(), t)')
 mutant('DU08', 'due', 'forget the strangers of our networks',
-       'std.num.min(joins_due(n, h), std.num.min(std.num.min(handover_due(h), dates_due(h, now)), rival_due(h, t)))',
+       'std.num.min(joins_due(n, h), std.num.min(std.num.min(handover_due(h), dates_due(h, now)), std.num.min(rival_due(h, t), earlier_due(h))))',
        'handover_due(h)')
 mutant('DU09', 'due', 'forget reports',
        'std.num.min(report_due(n, k, t), groups_due(n, k, t))',
@@ -202,7 +202,7 @@ mutant('C05', 'controller', 'give the config to applicants who are not authorize
        'if seat is .Some(i) { h.applicants[i].authorized && !h.applicants[i].unsigned } else { false }',
        'seat is .Some(_)')
 mutant('C06', 'controller', 'keep any number of applicants',
-       '    if h.applicants.len() >= MAX_APPLICANTS && !forget_oldest(mut h) { return .Denied }\n',
+       '    if h.applicants.len() >= most_applicants(h) && !forget_oldest(mut h) { return .Denied }\n',
        '')
 mutant('C07', 'controller', 'publish a change under the same revision',
        'let next = std.num.max(h.revision + 1, wall / MILLI)',
@@ -353,7 +353,7 @@ mutant('E38', 'engine', 'believe a heart about paths that do not run through it'
 mutant('E39', 'engine', 'put no limit on probes to guessed endpoints',
        'n.probes.len() >= MAX_GUESSES || !n.peers[at].dues.may_guess(now.mono)', 'n.probes.len() >= MAX_GUESSES')
 mutant('E40', 'engine', 'answer config requests without limit',
-       '    if !n.peers[i.to_u64()].dues.may_answer(now.mono) { return }\n    let .Some(h) = hosted_at', '    let .Some(h) = hosted_at')
+       '    if !n.peers[i.to_u64()].dues.may_fetch(all, CHUNK / chunk_span(chunk).0, now.mono) { return }\n', '    let _ = all\n')
 mutant('E41', 'engine', 'take a new version of a vessel from a heart that is not in it',
        'if !(n.grafts[k].vessel[0].hearts.any({ w => w.key.x == x }) || may_share(n, i, n.grafts[k])) || !follows(',
        'if !follows(')
@@ -611,7 +611,7 @@ mutant('T06', 'routes', 'take loopback and link-local ranges',
        '    if is_special(t) { return false }\n    if is_private(t)',
        '    if is_private(t)')
 mutant('E67', 'engine', 'tell members of a network that is gone only once',
-       '        n.notices.push(Notice { net: gone.id, key: a.key, next: now.mono + SECOND, sent: 1, wake: false })\n',
+       '        add_notice(mut n, Notice { net: gone.id, key: a.key, next: now.mono + SECOND, sent: 1, wake: false })\n',
        '')
 mutant('E68', 'engine', 'forget a member before it hears that its network is gone',
        ' && !n.notices.any({ w => w.key.x == n.peers[i].x })',
@@ -1088,8 +1088,8 @@ mutant('J03', 'joins', 'do not count IPv6 by /64',
        ' || (from.near != from.wide && near >= share_of(h, PART_NEAR))',
        '')
 mutant('J04', 'joins', 'forget that a small subnet has fewer places',
-       'std.num.min(MAX_MEMBERS, host_bits(h.v4_prefix).to_u64() - 1)',
-       'MAX_MEMBERS')
+       'std.num.min(h.most_members(), host_bits(h.v4_prefix).to_u64() - 1)',
+       'h.most_members()')
 mutant('J05', 'joins', 'take the machine that runs the network for a stranger',
        'h.applicants[i].key != by.public',
        'true')
@@ -1110,8 +1110,8 @@ mutant('J10', 'joins', 'believe a place from any heart',
 mutant('J11', 'joins', 'take the place from what a packet says',
        'let came = n.peers[at].line.came ?? route', 'let came = route')
 mutant('J12', 'joins', 'leave out who could spoil the config for all',
-       '        || h.applicants.any({ a => a.authorized && h.id.mac(a.addr) == mac }) { fail .Clash }',
-       '        { fail .Clash }')
+       ' || h.applicants.any({ a => a.authorized && a.mac == .Some(mac) }) { fail .Clash }',
+       ' { fail .Clash }')
 mutant('J13', 'joins', 'keep relaying without limit for a stranger that is gone',
        'n.peers[i.to_u64()].net.set_member(false)', '{}')
 mutant('J14', 'controller', 'drop a stranger that the operator has named',
@@ -1234,8 +1234,7 @@ mutant('J21', 'joins', 'say that shares are full in a private network',
        '    if !h.open { return 0 }\n',
        '')
 mutant('J22', 'joins', 'let in a stranger under the MAC of someone who is expected',
-       ' || h.expected.any({ e => h.id.mac(e.addr) == mac })\n',
-       '\n')
+       ' || h.expected.any({ e => id.mac(e.addr) == mac })', '')
 
 # ---- an open network that fills up quickly ----
 
@@ -1258,8 +1257,8 @@ mutant('OF06', 'rush', 'take three for a rush',
        'priv const RUSH_LEAST: u64 = 8',
        'priv const RUSH_LEAST: u64 = 3')
 mutant('OF07', 'rush', 'forget that a small subnet has fewer places',
-       'std.num.min(MAX_MEMBERS.saturating_sub(seats_taken(h)), addresses)',
-       'MAX_MEMBERS.saturating_sub(seats_taken(h))')
+       'std.num.min(h.most_members().saturating_sub(seats_taken(h)), addresses)',
+       'h.most_members().saturating_sub(seats_taken(h))')
 mutant('OF08', 'rush', 'hold again at once after the operator has looked',
        '    for i in 0..h.applicants.len() { h.applicants[i].came = .None }\n',
        '')
@@ -1361,9 +1360,9 @@ mutant('HM01', 'engine', 'keep one that has spoken since on the list of those to
 mutant('HM02', 'engine', 'push out whoever is quiet, however many come from one address',
        'if a.0 != b.0 { b.0.cmp(a.0) } else if a.1 != b.1', 'if a.1 != b.1')
 mutant('HM03', 'engine', 'keep the room of 4096 whatever the owner says',
-       'n.peers.len() - n.free_peers.len() >= n.room &&', 'n.peers.len() - n.free_peers.len() >= DEFAULT_ROOM &&')
+       'n.peers.len() - n.free_peers.len() >= n.places() &&', 'n.peers.len() - n.free_peers.len() >= DEFAULT_ROOM &&')
 mutant('HM04', 'engine', 'find only the first 16384 sessions',
-       'let at = index & n.slot_mask', 'let at = index & 0x3fff')
+       'let at = index & SLOT_MASK', 'let at = index & 0x3fff')
 mutant('HM05', 'engine', 'take packets from a blocked address',
        '    if n.turns_away(from) { n.blocked_packets += 1; return }\n', '')
 mutant('HM06', 'blocked', 'pass on to a client that is blocked now',
@@ -1962,7 +1961,7 @@ mutant('HO14', 'handover', 'follow whoever a damaged file names',
 mutant('HO15', 'engine', 'take a head by whoever the ID names',
        'let .Some(head) = open_head_of(signed, .Some(net), key)', 'let .Some(head) = open_head(signed, key)')
 mutant('HO16', 'due', 'sleep through the calls of a new controller',
-       'std.num.min(std.num.min(handover_due(h), dates_due(h, now)), rival_due(h, t))', 'std.num.min(dates_due(h, now), rival_due(h, t))')
+       'std.num.min(std.num.min(handover_due(h), dates_due(h, now)), std.num.min(rival_due(h, t), earlier_due(h)))', 'std.num.min(dates_due(h, now), std.num.min(rival_due(h, t), earlier_due(h)))')
 mutant('HO19', 'spare', 'lose the groups of the members with a handover',
        ' groups: m.groups.clone(),', '')
 mutant('HO20', 'spare', 'lose the groups of the network with a handover',
@@ -2336,7 +2335,7 @@ mutant('HD04', 'hiding', 'keep the number of a certificate that has other groups
 mutant('HD05', 'hiding', 'keep the number of a certificate that lets its member bridge now',
        '    b.push_byte(if bridge { 1 } else { 0 })\n', '    b.push_byte(0)\n')
 mutant('HD06', 'hiding', 'say that nothing is new to somebody whose part has changed',
-       'if same && h.shares[0].is_same_for(before[0], h.applicants[i].addr) { continue }', 'if same { continue }')
+       'if same && h.shares[0].is_same_for(before[0], a) { continue }', 'if same { continue }')
 mutant('HD07', 'hiding', 'say that nothing is new when the rules have changed',
        'let same = h.essence == essence && !before.is_empty()', 'let same = !before.is_empty()')
 mutant('HD08', 'hiding', 'never give old numbers to those whom they do not concern',
@@ -2376,7 +2375,7 @@ mutant('HD24', 'news', 'take settings that our own address does not fit',
 mutant('HD25', 'news', 'work by a charter alone on a network that hid nobody before',
        '    if !part.hides { return false }\n', '')
 mutant('HD30', 'passing', 'give another member all that we have',
-       'if whose == who { signed[HEAD_LEN..].to_vec() } else { news_of(signed) ?? [] }', 'signed[HEAD_LEN..].to_vec()')
+       'if w.who == who { signed[HEAD_LEN..].to_vec() } else { news_of(signed) ?? [] }', 'signed[HEAD_LEN..].to_vec()')
 mutant('HD31', 'passing', 'leave one that is cut off without an answer when we have nothing newer',
        '    if number == ours && have == n.networks[k].revision { ask_for(mut n, k, now, mut out) }\n', '')
 mutant('HD32', 'passing', 'ask the controller for others as often as they ask',
@@ -2459,3 +2458,90 @@ mutant('HD77', 'node/state', 'forget over a restart who has only a part',
        'part_only: a.part_only, part_at: a.part_at,\n', 'part_at: a.part_at,\n')
 mutant('HD78', 'hiding', 'forget the machine that was forgotten last when the list of those is full',
        '        t.gone.sort_by { a, b => a.revision.cmp(b.revision) }\n', '')
+
+# ---- very many members ----
+
+mutant('LM01', 'hiding', 'have all of a large network see all others',
+       'count > MAX_MEMBERS && seen > count * MAX_MEMBERS && seen > before[0].seen_in_all()', 'false')
+mutant('LM02', 'hiding', 'refuse to put somebody out of a network where too many see each other',
+       ' && seen > before[0].seen_in_all()', '')
+mutant('LM03', 'hiding', 'have thousands see each other again when hiding ends',
+       '    if !on && seats_taken(h) > MAX_MEMBERS { h.take_back(back); fail .Full }\n', '')
+mutant('LM04', 'hiding', 'say one by one what is new to a member that sees others by new rules',
+       'if !same_view || before[0].kind_of(a) != h.shares[0].kind_of(a) {', 'if before[0].kind_of(a) != h.shares[0].kind_of(a) {')
+mutant('LM05', 'hiding', 'say one by one what is new to a member that has got another group',
+       'if !same_view || before[0].kind_of(a) != h.shares[0].kind_of(a) {', 'if !same_view {')
+mutant('LM06', 'hidden', 'tell a member that somebody is gone whom it never saw',
+       'else if x.was is .Some(k) && s.sieve.sees(mine, k) { push_entry', 'else if x.was is .Some(_) { push_entry')
+mutant('LM07', 'hidden', 'keep to ourselves that somebody is gone',
+       'else if x.was is .Some(k) && s.sieve.sees(mine, k) { push_entry', 'else if x.was is .Some(k) && s.sieve.sees(mine, k) && at is .Some(_) { push_entry')
+mutant('LM08', 'ledger', 'go by the last of several changes for how somebody was before',
+       '    list.sort()\n    let out: Vec<Touched> = []', '    list.sort_by { a, b => if a.0 != b.0 { a.0.cmp(b.0) } else { b.1.cmp(a.1) } }\n    let out: Vec<Touched> = []')
+mutant('LM09', 'hiding', 'give a member what is new since a revision that we do not remember',
+       'w.from <= w.to && h.past.knows(w.from, h.revision) &&', 'w.from <= w.to &&')
+mutant('LM10', 'hiding', 'forget each revision with the next one',
+       'priv const MAX_EARLIER: u64 = 3', 'priv const MAX_EARLIER: u64 = 1')
+mutant('LM11', 'hiding', 'give out who saw whom long after that was so',
+       'retain({ e => e.since + EARLIER_FOR > t })', 'retain({ _e => true })')
+mutant('LM12', 'engine', 'let strangers take the places of members',
+       'std.num.min(n.room + n.kin, (SLOT_MASK.to_u64() + 1) / SLOTS_EACH)', 'n.room')
+mutant('LM13', 'engine', 'build on what we have heard of and not on our part',
+       'let base = if n.networks[k].part.is_empty() { n.networks[k].signed.clone() } else { n.networks[k].part[0].signed.clone() }', 'let base = n.networks[k].signed.clone()')
+mutant('LM14', 'news', 'tell another member since when we have our part',
+       'if w.head is .None || (giver != NONE && hides(w)) { 0 }', 'if w.head is .None { 0 }')
+mutant('LM15', 'hiding', 'build the whole list on a part of it',
+       '    // Neither builds on the other.\n    h.applicants[i].anew_at = h.revision\n', '')
+mutant('LM16', 'controller', 'take somebody else for a member whose place has changed',
+       ' && h.applicants[h.seats[from].1].addr == who {', ' {')
+mutant('LM17', 'known', 'ask nobody again once one Vein knows all',
+       '        if good.contains(known) { continue }\n', '        if !good.is_empty() { continue }\n')
+mutant('LM18', 'hiding', 'write down thousands who knew somebody that was put out',
+       'if list.len() > MAX_SEERS { .None } else { .Some(move list) }', '.Some(move list)')
+mutant('LM19', 'engine', 'think that somebody knows because it has begun to fetch',
+       '{ begins_fetch(mut n, net, who, now.mono) }', '{ noticed(mut n, net, who) }')
+mutant('LM20', 'engine', 'look for an announcement in a list that is not sorted',
+       '    n.notices.push(move w)\n    n.notices_sorted = false\n', '    n.notices.push(move w)\n')
+mutant('LM21', 'controller', 'let strangers keep the operator from a change',
+       'if e != .Crowded { fail e }', 'fail e')
+mutant('LM22', 'joins', 'say that somebody is in whom the operator could not let in',
+       'if !h.applicants[i].unsigned || (only_strangers && !h.applicants[i].stranger) { continue }', 'if !h.applicants[i].unsigned { continue }')
+mutant('LM23', 'joins', 'keep strangers that are gone for as long as others knock',
+       'if gone.is_empty() { try h.sign_next(by, wall) } else { try h.publish(by, wall) }', 'try h.sign_next(by, wall)')
+mutant('LM24', 'joins', 'sign a new revision for strangers who cannot get in',
+       'if gone.is_empty() { try h.sign_next(by, wall) } else { try h.publish(by, wall) }', 'try h.publish(by, wall)')
+mutant('LM25', 'controller', 'take somebody for no stranger any more when the operator could not let it in',
+       '        h.applicants[i].ignored = was_ignored\n        h.applicants[i].stranger = was_stranger\n', '        h.applicants[i].ignored = was_ignored\n')
+mutant('LM26', 'member_groups', 'take somebody for no stranger any more when its groups could not be changed',
+       'h.applicants[i].groups = move was; h.applicants[i].stranger = was_stranger; fail e', 'h.applicants[i].groups = move was; fail e')
+mutant('LM27', 'joins', 'sign again and again for a stranger who cannot get in',
+       '    if made is .Err(.Crowded) && came == 1 { h.crowded_at = h.revision }\n', '')
+mutant('LM41', 'joins', 'keep out one who would fit because two came at once',
+       'if made is .Err(.Crowded) && came == 1 {', 'if made is .Err(.Crowded) {')
+mutant('LM42', 'controller', 'forget who is a member when somebody else goes',
+       '    for s in mut h.seats { if s.1 > i { s.1 -= 1 } }\n', '')
+mutant('LM28', 'hiding', 'cut a part again for each revision that a member says it has',
+       'if !h.past.has_part(w, tells) {', 'if !h.past.has_part(w, true) {')
+mutant('LM29', 'hiding', 'have somebody begin anew who is halfway through what is new',
+       'w.from != 0 && (h.past.has_part(w, true) || (w.from <= w.to', 'w.from != 0 && ((w.from <= w.to')
+mutant('LM30', 'hiding', 'go on hiding because of strangers who have just come',
+       'if !on && seats_taken(h) > MAX_MEMBERS { h.send_back(true) } else { [] }', '[]')
+mutant('LM31', 'hiding', 'forget what one has missed that loses the whole list',
+       '    if old { h.applicants[i].part_at = h.revision }\n', '')
+mutant('LM32', 'controller', 'forget the strangers of an open network when a change fails',
+       'h.sign_next(by, wall) catch { x => { h.take_back(back); fail x } }', 'h.sign_next(by, wall)?')
+mutant('LM33', 'ledger', 'let one member push out what others are halfway through',
+       '    let own = g.parts.filter({ t => t.owner == w.who }).len()\n', '    let own = 0u64\n')
+mutant('LM34', 'engine', 'have a server that sees thousands wait for its part',
+       'dues.may_fetch(all, CHUNK', 'dues.may_fetch(0, CHUNK')
+mutant('LM35', 'hiding', 'send a laptop as much at once as a server',
+       'if h.gets_part(who.addr()) && h.work_out(by) { h.shares[0].length_of(who.addr()) } else { h.signed.len() }', 'h.signed.len()')
+mutant('LM37', 'hiding', 'send somebody who is out as much at once as a member',
+       '    if !h.is_member(who) { return 0 }\n    if h.gets_part(', '    if h.gets_part(')
+mutant('LM38', 'engine', 'listen to a stranger as often as it likes',
+       '    if !n.hosted[h].is_noted(who) && !n.peers[i.to_u64()].dues.may_knock(now.mono) { return }\n', '')
+mutant('LM39', 'engine', 'keep as many strangers as a network had members that is gone',
+       'for look in 0..2u64 { if n.peers.len()', 'for look in 0..1u64 { if n.peers.len()')
+mutant('LM40', 'controller', 'take one that is out for a member that may ask as often as it likes',
+       'h.applicants[i].key == who && h.applicants[i].authorized && !h.applicants[i].unsigned }', 'h.applicants[i].key == who }')
+mutant('LM36', 'dues', 'have pieces use up what other answers need',
+       'vein.spend(mut d.pieces, ANSWER_COST / parts, std.num.max(', 'vein.spend(mut d.answers, ANSWER_COST / parts, std.num.max(')
