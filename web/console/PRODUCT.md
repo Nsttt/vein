@@ -26,7 +26,7 @@ program, runs in a container of their own, and loads nothing from anywhere else.
 
 - The console in the container serves the page behind a login, also to other machines, desktop and phone.
 - What people compare and copy: addresses of 16 characters, network IDs of 20, IPv4 addresses, commands for a terminal.
-- A network may have 1024 members. The page asks the node every two seconds and draws what changed.
+- A network may have 16,384 members. The page asks the node every two seconds, and draws what changed. A long list it asks for less often, and shows at most 2000 rows of it: whoever is not among those is found by searching.
 
 ## Capabilities and Constraints
 

@@ -210,8 +210,9 @@ export const Cell = ({ label, children }: { label?: string; children: ReactNode 
 /** The question or error of a row in a table, in a row of its own below it. */
 export const belowRow = (columns: number, ...parts: ReactNode[]) => parts.some(Boolean) && <tr className="below" role="row"><td colSpan={columns} role="cell">{parts}</td></tr>;
 
-/** What is shown of a long list, until somebody wants to see all of it. */
-export const ShowAll = ({ id, children }: { id: string; children: ReactNode }) => <div className="row"><p className="soft">{children}</p><Button onPress={() => { open.add(id); draw(); }} id={id}>Show all</Button></div>;
+/** What is shown of a long list, until somebody wants to see all of it. The button goes then, and `next` has the focus. */
+export const ShowAll = ({ id, label = "Show all", next = "", children }: { id: string; label?: string; next?: string; children: ReactNode }) =>
+  <div className="row"><p className="soft">{children}</p><Button onPress={() => { open.add(id); state.focusNext = next; draw(); }} id={id}>{label}</Button></div>;
 
 // ---- A value that becomes a field ----
 

@@ -1,9 +1,9 @@
 import type { Member, Move, Network, Route } from "../../api";
 import { ask, choose, learnNetwork, run, sendOver, wrong } from "../../ask";
-import { Button, Cell, Code, ErrorLine, Field, Form, LabelOf, Listed, Live, Meanwhile, Named, Question, ShowAll, Submit, Table, Tick } from "../../parts";
+import { Button, Cell, Code, ErrorLine, Field, Fold, Form, LabelOf, Listed, Live, Meanwhile, Named, Question, Submit, Table, Tick } from "../../parts";
 import { busy, cameIn, drafts, draw, errors, looks, mayChange, members, modern, open, opened, state, turned, typed, type Watched } from "../../state";
 import { cidr, clean, plural, seen, sentence, sharing } from "../../text";
-import { SOME } from "./members";
+import { cut, MOST, Rest, SOME } from "./members";
 import { Row } from "./row";
 
 /** This open network has filled up quickly, and asks for approval by itself until somebody has looked. */
@@ -405,7 +405,10 @@ export function RangeRow({ n }: { n: Network }) {
     const old = v.revision !== n.revision,
       again = old || errors.has(go),
       clash = sharing(v.to, n.id),
-      shown = open.has(whole) ? v.changes : v.changes.slice(0, SOME);
+      // Behind a long list of machines nobody would find the few routes and rules.
+      all = v.changes.length > SOME ? [...v.changes.filter(c => !c.address), ...v.changes.filter(c => c.address)] : v.changes,
+      shown = cut(whole, all),
+      text = `${whole}-text`;
     const since = old && (
         <p role="status">
           Something in the network has changed since. Look again before you go on.
@@ -464,8 +467,15 @@ export function RangeRow({ n }: { n: Network }) {
         ) : (
           <p>Nobody gets another address.</p>
         )}
-        {v.changes.length > shown.length && (
-          <ShowAll id={whole}>{`These are the first ${SOME} of ${v.changes.length}.`}</ShowAll>
+        <Rest id={whole} all={all.length} next={title} else="Below are all of them as text." />
+        {all.length > MOST && (
+          <Fold name={text} title={`All ${all.length} as text`}>
+            {open.has(text) && (
+              <pre tabIndex={0} aria-label="Everything that changes">
+                {all.map(c => `${c.address ? (seen(c.name) ? clean(c.name) : c.address) : KIND[c.kind]}: ${clean(c.from, 2000)} \u2192 ${clean(c.to, 2000)}`).join("\n")}
+              </pre>
+            )}
+          </Fold>
         )}
         {since}
         <div className="row">

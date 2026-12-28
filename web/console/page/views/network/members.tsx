@@ -54,7 +54,22 @@ function arranged(key: string, list: Member[], order = inOrder) {
 
 const lastFirst = (list: Member[]) => [...list].sort((a, b) => b.creationTime - a.creationTime || (a.address < b.address ? -1 : 1));
 
+/** How many rows a long list begins with, and how many it ever shows. Nobody reads through ten thousand, and a browser takes minutes to draw them. */
 export const SOME = 200;
+export const MOST = 2000;
+/** The rows of a list that are shown, where somebody can ask for more of them with the button `id`. One that `stays` is shown wherever it has got to. */
+export const cut = <T,>(id: string, rows: T[], stays?: (row: T) => boolean) => {
+  const some = rows.slice(0, open.has(id) ? MOST : SOME),
+    last = stays && rows.slice(some.length).find(stays);
+  return last ? [...some, last] : some;
+};
+/** Stands below such a list. `else` says what to do about those that it never shows, and `next` has the focus once there are more. */
+export const Rest = ({ id, all, else: other, next }: { id: string; all: number; else: string; next: string }) =>
+  all <= (open.has(id) ? MOST : SOME) ? null : open.has(id) ? (
+    <p className="soft">{`These are the first ${MOST} of ${all}. ${other}`}</p>
+  ) : (
+    <ShowAll id={id} next={next} label={all > MOST ? `Show ${MOST}` : undefined}>{`These are the first ${SOME} of ${all}.`}</ShowAll>
+  );
 
 export function MembersPart({ n, list }: { n: Network; list: Member[] }) {
   // Only those that an open network let in by itself, for who wants to see who came.
@@ -71,8 +86,10 @@ export function MembersPart({ n, list }: { n: Network; list: Member[] }) {
           .includes(word),
       )
     : all;
-  const rows = arranged(`${n.id} ${came ? "came" : sorting} ${word}`, found, came ? lastFirst : inOrder),
-    shown = open.has(whole) ? rows : rows.slice(0, SOME);
+  // Somebody who is about to press a button in a row does not lose it because that one has moved to where nobody sees it.
+  const at = document.activeElement?.id || "",
+    rows = arranged(`${n.id} ${came ? "came" : sorting} ${word}`, found, came ? lastFirst : inOrder),
+    shown = cut(whole, rows, m => at.endsWith(`-${n.id}-${m.address}`));
   const self = `self-${n.id}`,
     here = state.networks.some(x => x.id === n.id),
     by = came ? "" : sorting.replace("-", ""),
@@ -171,9 +188,7 @@ export function MembersPart({ n, list }: { n: Network; list: Member[] }) {
         </Table>
       )}
       {word && !found.length && <p className="soft">No member has that in its name, address, groups, owner or note.</p>}
-      {rows.length > shown.length && (
-        <ShowAll id={whole}>{`These are the first ${SOME} of ${rows.length}.`}</ShowAll>
-      )}
+      <Rest id={whole} all={rows.length} next={`more-${n.id}-${rows[SOME]?.address}`} else="For another one, type a part of its name or address above." />
       {!all.length && !came && (
         <div className="blank">
           <p>No members yet. “Add a machine” has the invite for them.</p>

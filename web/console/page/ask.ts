@@ -9,6 +9,8 @@ import { accepted, busy, drafts, draw, errors, isAdmin, labels, links, logs, mem
 import { ADDRESS, clean, nameOf, NETWORK_ID, sentence, tidy, whoIs } from "./text";
 
 const EVERY = 2000;
+/** With more members than this the list is asked for less often. */
+const VERY_MANY = 2000;
 
 class Lost extends Error {}
 class Stranger extends Error {}
@@ -139,9 +141,11 @@ export async function refresh() {
     if (net) {
       // Members report once a minute, and with a thousand of them this is long too.
       if (net.askLinks && older(links.get(id)?.at ?? -Infinity, 10000)) one = (await ask<{ links?: Links }>("GET", `/controller/network/${id}`)).links || null;
-      // A thousand members make a long answer, so ask only when something is new, or it has been a while.
-      const old = members.get(id), mark = `${net.revision} ${net.totalMembers} ${net.waitingMembers} ${net.changes}`;
-      if (!old || old.mark !== mark || older(old.at, old.list.length > 200 ? 10000 : 4000)) {
+      // A thousand members make a long answer, so ask only when something is new, or it has been a while. With very many something always is, so then this takes its time, unless
+      // somebody has changed something here.
+      const old = members.get(id), count = old?.list.length ?? 0, mark = `${net.revision} ${net.totalMembers} ${net.waitingMembers} ${net.changes}`;
+      const isNew = !old?.mark || (old.mark !== mark && (count <= VERY_MANY || older(old.at, 10000)));
+      if (!old || isNew || older(old.at, count > VERY_MANY ? 30000 : count > 200 ? 10000 : 4000)) {
         const now = await ask<Member[]>("GET", `/controller/network/${id}/member`);
         list = { mark, at: performance.now(), list: renew(old ? old.list : [], now, "address") };
       }
