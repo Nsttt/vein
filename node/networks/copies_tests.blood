@@ -324,6 +324,38 @@ test "of two controllers with one key the older one says what differs, and goes 
     }
 }
 
+test "going on after another controller changes nothing when it cannot be saved, and no member hears of it" {
+    provide { std.sys.Host, std.os.Libc } {
+        for with in ["theirs", "ours"] {
+            let t = std.test.TempDir.with_prefix("vein")?
+            defer std.test.TempDir.close_quiet(move t)
+            let b = controller_in(t.path())?
+            let other = b.n.hosted[0].clone()
+            let _ = try other.set_name("elsewhere", b.n.identity, NOW.wall + 9 * vein.SECOND)
+            let r = vein.Rival.read(other.signed[..vein.HEAD_LEN + vein.LASTING_LEN], other.id, b.n.identity.public)
+            let .Some(rival) = move r else { std.test.fail_msg("no rival"); return }
+            rival.config = [vein.open_config(other.signed, b.n.identity.public)?]
+            b.n.hosted[0].rival = [move rival]
+            let path = "/controller/network/${b.n.hosted[0].id}/rival"
+            let (revision, changes) = (b.n.hosted[0].revision, b.d.log.rows.len())
+            let dir = b.d.dir.clone()
+            // A file where a directory must be makes every save fail, for root too.
+            b.d.dir = t.join("blocked")?
+            std.sys.write_text(b.d.dir, "")?
+            b.out.clear()
+            assert status(mut b, "POST $path", "{\"with\":\"$with\"}") == 500
+            assert b.n.hosted[0].has_rival() && b.n.hosted[0].revision == revision && b.n.hosted[0].name == "home"
+            // They end when it goes on, since the other one may have let somebody in with one.
+            assert b.n.hosted[0].tickets.len() == 1
+            assert b.out.events.is_empty() && b.out.datagrams.is_empty() && b.d.log.rows.len() == changes
+            // With room again it works.
+            b.d.dir = move dir
+            assert view<HostedView>(mut b, "POST $path", "{\"with\":\"$with\"}")?.revision > other.revision
+            assert !b.n.hosted[0].has_rival() && b.n.hosted[0].tickets.is_empty() && b.out.events.contains(vein.Event.HostedChanged(other.id))
+        }
+    }
+}
+
 test "whatever another controller has signed as a date, this one shows it, goes on with it, and starts again" {
     provide { std.sys.Host, std.os.Libc } {
         for odd in [7_289_654_401u64, 9_223_372_036_854_776, 18_446_744_073_709_552, std.u64.MAX] {
