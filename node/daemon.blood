@@ -215,12 +215,12 @@ priv fn look_around(mut d: Desk, mut n: vein.Node, mut mapper: Mapper, cards: Ca
 /// Runs until a signal asks it to stop. Returns the exit status.
 pub fn run(o: Options) -> u8 needs { Native } {
     try {
-        // Once more when a copy was put back, with all that is in it.
-        if serve(o)? {
+        // Once more each time that a copy was put back, with all that is in it.
+        let again = serve(o)?
+        while again {
             let hearts = o.hearts.clone()
             for l in load_hearts(o.dir)? { if !hearts.any({ x => x.key == l.key && x.host == l.host && x.port == l.port }) { hearts.push(l.clone()) } }
-            // There is nothing to put back any more once it controls networks.
-            let _ = serve(Options { hearts, ..o.clone() })?
+            again = serve(Options { hearts, ..o.clone() })?
         }
         0
     } catch {
@@ -355,7 +355,7 @@ priv fn serve(o: Options) -> bool needs { Native }
     std.sync.Channel.close_drain(move jobs) { move j => drop_job(move j) }
     std.sync.Channel.close_drain(move done) { move a => drop_done(move a) }
     if ended is .Err(e) { fail e }
-    d.copies.restart_at != 0
+    d.copies.restarts
 }
 
 /// Does everything there is to do, until something asks the node to stop.
@@ -432,7 +432,7 @@ priv fn attend(
             for p in d.asked_problems { d.problems.push(p.clone()) }
             tell_state(mut d, n, now)
             tick_copies(mut d, n, now)
-            if d.copies.restart_at != 0 && now.mono >= d.copies.restart_at { log("starting again with the copy that was put back"); return }
+            if d.copies.restart_at != 0 && now.mono >= d.copies.restart_at { log("starting again with the copy that was put back"); d.copies.restarts = true; return }
             act(mut d, mut n, mut udp, mut cards, mut streams, mut ports, mut poll, mut out)
             // Everything else in here can wait a second: it looks for changes, or tries again what did not work. The poller of Windows
             // has to be asked again and again: see above.

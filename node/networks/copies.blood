@@ -57,6 +57,8 @@ pub struct Copies {
     priv incoming: Vec<u8> = []
     /// When the node starts anew with what was put back, or 0.
     pub restart_at: u64 = 0
+    /// Whether the node ended for that, and not because somebody told it to.
+    pub restarts: bool = false
 }
 
 /// One file of a copy.
@@ -487,7 +489,7 @@ pub fn route_copies(method: str, parts: Vec<str>, body: [u8], access: Access, mu
         if parts.len() == 4 && parts[2] == "piece" {
             if !get { fail move wrong }
             let at = std.num.parse_u64(parts[3]) catch { _ => fail Refusal { status: 400, message: "say from which byte on" } }
-            return std.json.encode(copy_piece(d, n, at)?)
+            return std.json.encode(copy_piece(d, n, at, now)?)
         }
         fail no_such("path")
     }
