@@ -177,6 +177,13 @@ priv fn copies_in(folder: str, who: vein.Addr) -> Vec<str> needs { std.sys.Fs } 
     files_in(folder, ".age")?.filter({ p => file_name(p).starts_with(start) })
 }
 
+/// The copies in `list` in the order in which they can go. One from after `now`, in Unix milliseconds, was made by a clock that was wrong, and goes first.
+priv fn by_worth(list: Vec<str>, now: u64) -> Vec<str> {
+    let out = list.filter({ p => made_at(file_name(p)) > now })
+    out.append_move(list.filter({ p => made_at(file_name(p)) <= now }))
+    out
+}
+
 priv fn file_name(path: str) -> str {
     let from: u64 = 0
     for i in 0..path.len() { if path.byte(i) == '/' || path.byte(i) == '\\' { from = i + 1 } }
@@ -204,7 +211,7 @@ priv fn write_copy(dir: str, c: Copies, who: vein.Addr, made: u64) needs { std.s
     let sealed = sealed_copy(dir, key, who, made)?
     make_private(c.folder)?
     write_file(std.path.join(c.folder, copy_name(who, made)), sealed)?
-    let old = copies_in(c.folder, who)?
+    let old = by_worth(copies_in(c.folder, who)?, made)
     for i in 0..old.len().saturating_sub(COPIES_KEPT) { remove_file(old[i])? }
 }
 
@@ -449,8 +456,8 @@ priv fn set_copies(b: CopiesBody, owner: bool, mut d: Desk, wall: u64) needs { s
 }
 
 /// The piece of the newest copy that starts at `at`.
-priv fn copy_piece(d: Desk, n: vein.Node, at: u64) -> PieceView needs { std.sys.Fs } fails { Refusal, StateError } {
-    let list = copies_in(d.copies.folder, n.address())?
+priv fn copy_piece(d: Desk, n: vein.Node, at: u64, now: vein.Now) -> PieceView needs { std.sys.Fs } fails { Refusal, StateError } {
+    let list = by_worth(copies_in(d.copies.folder, n.address())?, now.wall / vein.MILLI)
     if list.is_empty() { fail Refusal { status: 404, message: "there is no copy yet" } }
     let path = list[list.len() - 1]
     let bytes = read_bytes_if_there(path)? ?? []
