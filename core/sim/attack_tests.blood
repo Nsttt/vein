@@ -1245,6 +1245,8 @@ test "a stranger that changes its name with each request causes no writes and ge
         let m = std.bytes.Bytes.new()
         put_net_hello(mut m, net, 0, called("\u{202e}\u{7} $k"), [])
         advance(mut r, 10 * MILLI)
+        // It takes far longer than this until it has been listened to so often.
+        r.nodes[1].peers[i.to_u64()].dues.forgive()
         if read_message(m) is .Some(.NetHello { net: w, have, fields }) { on_net_hello(mut r.nodes[1], i, from, w, have, fields, r.now, mut out) }
     }
     // No event asks for a save, and nobody gets a new revision. Whoever looks at the list sees that it changed.

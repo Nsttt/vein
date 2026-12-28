@@ -19,6 +19,26 @@ test "each allowance holds its burst, and then fills up at its rate" {
     assert drain(mut d, t) { mut d, now => d.may_exchange(now) } == 16 && drain(mut d, t + 2 * vein.SECOND) { mut d, now => d.may_exchange(now) } == 8
 }
 
+test "whoever is no member asks twenty times at once, and then twice a second" {
+    let t = 1000 * vein.SECOND
+    let d = Dues.new()
+    assert drain(mut d, t) { mut d, now => d.may_knock(now) } == 20 && drain(mut d, t + 10 * vein.SECOND) { mut d, now => d.may_knock(now) } == 20 && drain(mut d, t + 11 * vein.SECOND) { mut d, now => d.may_knock(now) } == 2
+}
+
+test "whoever needs many pieces gets twice as many at once, and everybody 300, whatever other answers they have had" {
+    let t = 1000 * vein.SECOND
+    let d = Dues.new()
+    assert drain(mut d, t) { mut d, now => d.may_fetch(20, 1, now) } == 300 && drain(mut d, t + 2 * vein.SECOND) { mut d, now => d.may_fetch(20, 1, now) } == 60
+    assert d.may_answer(t)
+    let server = Dues.new()
+    assert drain(mut server, t) { mut d, now => d.may_fetch(1757, 1, now) } == 3514 && drain(mut server, t + 2 * vein.SECOND) { mut d, now => d.may_fetch(1757, 1, now) } == 60
+    // One that needs few by now has used up what it had.
+    assert !server.may_fetch(20, 1, t + 2 * vein.SECOND)
+    // Through a full heart it asks for a quarter of a piece at a time.
+    let far = Dues.new()
+    assert drain(mut far, t) { mut d, now => d.may_fetch(1000, 4, now) } == 8000
+}
+
 test "what passes for a peer is counted, with whom it was for last" {
     let d = Dues.new()
     d.carry(100, vein.Addr { b: [1; 10] })

@@ -798,6 +798,25 @@ test "what a machine says about itself stands beside the name, and is saved only
     }
 }
 
+/// `n` times what takes the most room in an answer: a quotation mark has two bytes there.
+priv fn filled(n: u64) -> str { std.text.join(["\"" for _ in 0..n], "") }
+
+test "the list of the largest network there can be fits into one answer, for the console and for the command line" {
+    let h = vein.Hosted.new(vein.NetId { controller: node(1).address(), number: 1 }, "lab", 0x0a4d_0000, 16, false)?
+    h.hides = true
+    // Everything that is known of a member, as long as it can be.
+    for k in 0..vein.MAX_GROUPS_OF { h.groups.push(vein.NamedGroup { number: (k + 1).to_u16(), name: "${filled(vein.MAX_GROUP_NAME - 2)}${k + 10}" }) }
+    let key = identity(2).public
+    let long = filled(vein.MAX_NAME)
+    h.applicants.push(vein.Applicant {
+        key, addr: key.addr(), name: long.clone(), v4: 0x0a4d_ffff, bridge: true, authorized: true, asked_at: NOW.wall / vein.SECOND, last_seen: NOW.wall / vein.MILLI, seen_at: .None,
+        description: filled(MAX_NOTE), owner: long.clone(), invited: long.clone(), until: NOW.wall / vein.SECOND + 1000, groups: [g.number for g in h.groups], whole: true,
+        claim: vein.Claim { name: long.clone(), system: filled(vein.MAX_ABOUT), version: filled(vein.MAX_ABOUT) },
+    })
+    let one = std.json.encode(member_views(h, Desk.new("", 9797, []), node(1), NOW)).len()
+    assert one > 3000 && one * vein.MAX_HIDDEN <= NODE_ANSWER_MOST && one * vein.MAX_HIDDEN <= ANSWER_MOST
+}
+
 test "a network has an invite once this node is on an artery, or has the aorta" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?
