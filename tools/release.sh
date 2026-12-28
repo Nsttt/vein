@@ -90,8 +90,10 @@ if [ -n "$renew" ]; then
   [[ "signed $now" > "$(sed -n 4p "$dir/$list")" ]] || { echo "the list is from later than now: look at the clock of this machine" >&2; exit 1; }
   sed "4s/.*/signed $now/" "$dir/$list" >"$dir/new"; mv "$dir/new" "$dir/$list"
   sign_list "$dir"
+  # Between the two the list does not fit its signature, and this directory has the only one that does.
+  trap - EXIT; echo "if this breaks off: gh release upload $tag --clobber $dir/$list $dir/$list.sig"
   for f in "$list" "$list.sig"; do gh release upload "$tag" --clobber "$dir/$f"; done
-  echo "the list of $tag is signed again"
+  rm -rf "$dir"; echo "the list of $tag is signed again"
   exit
 fi
 given=$(printf '%s\n' "${SIGN_APP:-}" "${SIGN_PKG:-}" "${NOTARY:-}" | grep -c . || true)
