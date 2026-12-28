@@ -124,12 +124,12 @@ priv fn access_word_of(open: bool) -> str { if open { "open" } else { "approval"
 priv fn on_word(on: bool) -> str { if on { "on" } else { "off" } }
 priv fn stay_word(hours: u64) -> str { hours_text(hours) }
 
-/// How the settings of a network differ between `a` and `b`.
-pub fn setting_changes(a: vein.Hosted, b: vein.Hosted) -> Vec<ChangeRow> {
+/// How the settings of a network differ between `a` and `b`. A request changes the range alone, and two controllers may differ in `every` way.
+pub fn setting_changes(a: vein.Hosted, b: vein.Hosted, every: bool = false) -> Vec<ChangeRow> {
     let out: Vec<ChangeRow> = []
     let (was, now) = ("${v4_text(a.v4_net)}/${a.v4_prefix}", "${v4_text(b.v4_net)}/${b.v4_prefix}")
     // Members, routes and rules move along, and that says it for all of them.
-    if was != now { note(mut out, "subnet", was, now); return out }
+    if was != now { note(mut out, "subnet", was, now); if !every { return out } }
     note(mut out, "name", a.name, b.name)
     note(mut out, "description", a.description, b.description)
     note(mut out, "access", access_word_of(a.open), access_word_of(b.open))
