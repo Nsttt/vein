@@ -1,0 +1,2 @@
+// Says which program this workspace is for. Without it, `veind` would only be something that lab/checks depends on, and Blood lets no such package use the whole machine.
+Package { name: "workspace", entry: "veind.main" }
