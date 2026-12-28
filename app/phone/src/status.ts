@@ -102,8 +102,8 @@ export function inviteIn(text: string): string {
     // How many parts it has follows from how it starts: node/networks/invite.blood.
     const parts = piece.replace(/\s+/g, '').split('/');
     const end = 4 + (mark[2] ? 1 : 0) + (mark[1] === '2' ? 1 : 0);
-    // The ID of a network is letters and digits, and in the words behind a mention there is more than that.
-    if (parts.length > end && /^[0-9a-z]+$/i.test(parts[1] ?? '')) return `${parts.slice(0, end).join('/')}/`;
+    // The ID of a network has 20 letters and digits. The words behind a mention do not look like that.
+    if (parts.length > end && /^[0-9a-z]{20}$/i.test(parts[1] ?? '')) return `${parts.slice(0, end).join('/')}/`;
   }
   return all;
 }

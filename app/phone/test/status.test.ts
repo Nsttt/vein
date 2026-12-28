@@ -37,13 +37,13 @@ test('why it ended is said, with its networks', () => {
 });
 
 test('an invite is found in a text around it', () => {
-  assert.equal(inviteIn(' Join us:\n vein1/abc/aorta/id/  see you/later '), 'vein1/abc/aorta/id/');
-  assert.equal(inviteIn('Join us: vein2/abc/aorta/id/key/ see you'), 'vein2/abc/aorta/id/key/');
-  assert.equal(inviteIn('Join us: vein2-secret/abc/t/aorta/id/key/ see you'), 'vein2-secret/abc/t/aorta/id/key/');
-  assert.equal(inviteIn('It starts with vein1/ and goes into Vein:\nvein1/abc/aorta/id/'), 'vein1/abc/aorta/id/');
-  assert.equal(inviteIn('It starts with vein1/, see https://vein.example/docs/guide/join/\nvein1/abc/aorta/id/'), 'vein1/abc/aorta/id/');
+  assert.equal(inviteIn(' Join us:\n vein1/2kv8rqh37ns1dc5t000g/aorta/id/  see you/later '), 'vein1/2kv8rqh37ns1dc5t000g/aorta/id/');
+  assert.equal(inviteIn('Join us: vein2/2kv8rqh37ns1dc5t000g/aorta/id/key/ see you'), 'vein2/2kv8rqh37ns1dc5t000g/aorta/id/key/');
+  assert.equal(inviteIn('Join us: vein2-secret/2kv8rqh37ns1dc5t000g/t/aorta/id/key/ see you'), 'vein2-secret/2kv8rqh37ns1dc5t000g/t/aorta/id/key/');
+  assert.equal(inviteIn('It starts with vein1/ and goes into Vein:\nvein1/2kv8rqh37ns1dc5t000g/aorta/id/'), 'vein1/2kv8rqh37ns1dc5t000g/aorta/id/');
+  assert.equal(inviteIn('It starts with vein1/, see docs/guide/join/\nvein1/2kv8rqh37ns1dc5t000g/aorta/id/'), 'vein1/2kv8rqh37ns1dc5t000g/aorta/id/');
   // A mail program breaks long lines.
-  assert.equal(inviteIn('Join: vein1/abc/def/KEY\n  REST@1.2.3.4:9797/ see you'), 'vein1/abc/def/KEYREST@1.2.3.4:9797/');
+  assert.equal(inviteIn('Join: vein1/2kv8rqh37ns1dc5t000g/def/KEY\n  REST@1.2.3.4:9797/ see you'), 'vein1/2kv8rqh37ns1dc5t000g/def/KEYREST@1.2.3.4:9797/');
   assert.equal(inviteIn('vein1-secret/x'), 'vein1-secret/x');
   assert.equal(inviteIn('  0123456789  '), '0123456789');
   assert.equal(inviteIn('   '), '');
