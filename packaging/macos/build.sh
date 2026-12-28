@@ -29,7 +29,8 @@ else (cd "$repo" && blood build veind.main -o "$place/vein"); fi
 cp "$here/uninstall.sh" "$place/vein-uninstall"
 chmod 755 "$place" "$place/"*
 mkdir "$place/doc"
-install -m 644 "$repo/LICENSE" "$repo/THIRD-PARTY.md" "$repo/docs/CONSOLE.md" "$repo/docs/API.md" "$repo/docs/APP.md" "$place/doc/"
+install -m 644 "$repo/LICENSE" "$place/doc/"
+"$repo/packaging/linux/docs.sh" "$place/doc"
 # The common hearts, for a machine that has never run Vein.
 if [ -e "$repo/packaging/aorta" ]; then install -m 644 "$repo/packaging/aorta" "$place/"; fi
 mkdir "$work/root/Library/LaunchAgents"
