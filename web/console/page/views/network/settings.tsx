@@ -1,7 +1,7 @@
 import type { Member, Move, Network, Route } from "../../api";
-import { ask, choose, learnNetwork, run, sendOver, wrong } from "../../ask";
-import { Button, Cell, Code, ErrorLine, Field, Fold, Form, LabelOf, Listed, Live, Meanwhile, Named, Question, Submit, Table, Tick } from "../../parts";
-import { busy, cameIn, drafts, draw, errors, looks, mayChange, members, modern, open, opened, state, turned, typed, type Watched } from "../../state";
+import { ask, choose, learnNetwork, run, saveOver, wrong } from "../../ask";
+import { Button, Cell, Clash, Code, ErrorLine, Field, Fold, Form, LabelOf, Live, Meanwhile, Named, Question, Submit, Table, Tick } from "../../parts";
+import { busy, cameIn, drafts, draw, errors, looks, mayChange, members, open, opened, state, turned, typed, type Watched } from "../../state";
 import { cidr, clean, plural, seen, sentence, sharing } from "../../text";
 import { cut, MOST, Rest, SOME } from "./members";
 import { Row } from "./row";
@@ -33,7 +33,7 @@ function Hours({ id, label, hint, saved, choices, words, save, done }: { id: str
 const STAYS = [24, 168, 720, 2160, 8760, 0];
 const stayText = (hours: number) => !hours ? "for ever" : hours % 24 ? `for ${plural(hours, "hour", "hours")}` : `for ${plural(hours / 24, "day", "days")}`;
 
-const StayPart = ({ n, path }: { n: Network; path: string }) => !n.private && n.strangerHours !== undefined && (
+const StayPart = ({ n, path }: { n: Network; path: string }) => !n.private && (
   <Hours id={`stay-${n.id}`} label="Keep the place of a silent machine" saved={n.strangerHours} choices={STAYS} words={x => sentence(stayText(x)).slice(0, -1)}
     hint="This applies to machines that got in by themselves. One that you name, or give a note or an address, always stays."
     save={hours => ask("POST", path, { strangerHours: hours })} done={hours => `A machine that goes silent keeps its place ${stayText(hours)}.`} />
@@ -43,8 +43,7 @@ const rushText = (on: boolean) =>
   on ? "The network asks for approval by itself when it fills up quickly." : "The network does not ask for approval by itself.";
 
 const RushTick = ({ n, path }: { n: Network; path: string }) =>
-  !n.private &&
-  n.approvalInRush !== undefined && (
+  !n.private && (
     <Tick
       id={`rush-${n.id}`}
       label="Ask for approval when it fills up quickly"
@@ -63,29 +62,24 @@ export function NameRow({ n }: { n: Network }) {
     about = `about-${n.id}`;
   const fields: Watched<Network>[] = [
     { id: title, label: "Name of the network", of: x => x.name },
-    { id: about, label: "Description", of: x => x.description || "" },
+    { id: about, label: "Description", of: x => x.description },
   ];
   const save = () =>
-    run(
+    saveOver(
       id,
-      () =>
-        sendOver(
-          id,
-          () => ask<Network>("GET", path),
-          learnNetwork,
-          fields,
-          async now => {
-            const name = typed(title, now.name).trim(),
-              change: Partial<Network> = {},
-              text = typed(about, now.description || "").trim();
-            if (!name) throw wrong("Give the network a name.", title);
-            if (name !== now.name) change.name = name;
-            if ("description" in now && text !== now.description) change.description = text;
-            return Object.keys(change).length ? ask<Network>("POST", path, change) : now;
-          },
-        ),
+      path,
+      learnNetwork,
+      fields,
+      async now => {
+        const name = typed(title, now.name).trim(),
+          change: Partial<Network> = {},
+          text = typed(about, now.description).trim();
+        if (!name) throw wrong("Give the network a name.", title);
+        if (name !== now.name) change.name = name;
+        if (text !== now.description) change.description = text;
+        return Object.keys(change).length ? ask<Network>("POST", path, change) : now;
+      },
       "Saved.",
-      [title, about],
     );
   const now = (
     <>
@@ -100,7 +94,7 @@ export function NameRow({ n }: { n: Network }) {
       <Form id={id} onSend={save}>
         <div className="fields">
           <Field form={id} id={title} label="Name of the network" saved={n.name} hint="Members see it." />
-          {modern() && <Field form={id} id={about} label="Description" saved={n.description} lines wide hint="Only people who control the network see it." />}
+          <Field form={id} id={about} label="Description" saved={n.description} lines wide hint="Only people who control the network see it." />
         </div>
         <Meanwhile form={id} now={n} fields={fields} send={save} />
         <Submit form={id} busy="Saving…" ready={drafts.has(title) || drafts.has(about)}>
@@ -153,11 +147,11 @@ export function WhoRow({ n }: { n: Network }) {
   const now = (
     <>
       <span>{n.private ? "Machines you approve" : isHolding(n) ? "Machines you approve, for now" : "Anyone with the network ID"}</span>
-      {!n.private && n.approvalInRush !== undefined && (
-        <p className="hint">{`When it fills up quickly, ${n.approvalInRush ? "new machines wait for approval" : "anyone with the ID still gets in"}.`}</p>
-      )}
-      {!n.private && n.strangerHours !== undefined && (
-        <p className="hint">{`Those that got in by themselves keep their place ${stayText(n.strangerHours)} when they are silent.`}</p>
+      {!n.private && (
+        <>
+          <p className="hint">{`When it fills up quickly, ${n.approvalInRush ? "new machines wait for approval" : "anyone with the ID still gets in"}.`}</p>
+          <p className="hint">{`Those that got in by themselves keep their place ${stayText(n.strangerHours)} when they are silent.`}</p>
+        </>
       )}
     </>
   );
@@ -216,41 +210,35 @@ export function WhoRow({ n }: { n: Network }) {
   );
 }
 
-/** What passes to all members, and how long a packet can be. An older node cannot change the second, or does not say it. */
+/** What passes to all members, and how long a packet can be. */
 export function BroadcastsRow({ n }: { n: Network }) {
   const path = `/controller/network/${n.id}`,
     id = `size-${n.id}`,
     mtu = `mtu-${n.id}`,
-    pass = `broadcast-${n.id}`,
-    says = "mtu" in n;
+    pass = `broadcast-${n.id}`;
   const fields: Watched<Network>[] = [{ id: mtu, label: "MTU", of: x => String(x.mtu) }];
   const save = () =>
-    run(
+    saveOver(
       id,
-      () =>
-        sendOver(
-          id,
-          () => ask<Network>("GET", path),
-          learnNetwork,
-          fields,
-          async now => {
-            const size = typed(mtu, String(now.mtu)).trim();
-            if (size === String(now.mtu)) return now;
-            if (!/^\d{1,5}$/.test(size)) throw wrong("Type a number of bytes, such as 1320.", mtu);
-            return ask<Network>("POST", path, { mtu: Number(size) });
-          },
-        ),
+      path,
+      learnNetwork,
+      fields,
+      async now => {
+        const size = typed(mtu, String(now.mtu)).trim();
+        if (size === String(now.mtu)) return now;
+        if (!/^\d{1,5}$/.test(size)) throw wrong("Type a number of bytes, such as 1320.", mtu);
+        return ask<Network>("POST", path, { mtu: Number(size) });
+      },
       "Saved.",
-      [mtu],
     );
   return (
     <Row
       n={n}
       what="broadcasts"
-      name={says ? "Broadcasts and MTU" : "Broadcasts"}
-      now={() => <span>{`${n.enableBroadcast ? "Passed to all members" : "Not passed, except ARP"}${says ? `, ${n.mtu} bytes` : ""}`}</span>}
+      name="Broadcasts and MTU"
+      now={() => <span>{`${n.enableBroadcast ? "Passed to all members" : "Not passed, except ARP"}, ${n.mtu} bytes`}</span>}
       change={mayChange() && "Change"}
-      about={says ? "broadcasts and MTU" : "broadcasts"}
+      about="broadcasts and MTU"
       fields={[mtu]}
       forms={[id, pass]}>
       <Tick
@@ -261,24 +249,21 @@ export function BroadcastsRow({ n }: { n: Network }) {
         save={on => ask("POST", path, { enableBroadcast: on })}
         done={on => (on ? "Broadcasts pass." : "Broadcasts are stopped.")}
       />
-      {modern() && (
-        <Form id={id} onSend={save}>
-          <div className="fields">
-            <Field form={id} id={mtu} label="MTU" saved={String(n.mtu)} digits narrow hint="In bytes." />
-          </div>
-          <Meanwhile form={id} now={n} fields={fields} send={save} />
-          <Submit form={id} busy="Saving…" ready={drafts.has(mtu)}>
-            Save MTU
-          </Submit>
-        </Form>
-      )}
+      <Form id={id} onSend={save}>
+        <div className="fields">
+          <Field form={id} id={mtu} label="MTU" saved={String(n.mtu)} digits narrow hint="In bytes." />
+        </div>
+        <Meanwhile form={id} now={n} fields={fields} send={save} />
+        <Submit form={id} busy="Saving…" ready={drafts.has(mtu)}>
+          Save MTU
+        </Submit>
+      </Form>
     </Row>
   );
 }
 
 export function ConnectionsRow({ n }: { n: Network }) {
   const id = `ask-links-${n.id}`;
-  if (n.askLinks === undefined) return null;
   return (
     <Row
       n={n}
@@ -304,7 +289,6 @@ export function ConnectionsRow({ n }: { n: Network }) {
 export function HideRow({ n, list }: { n: Network; list: Member[] }) {
   const id = `hide-${n.id}`,
     counts = list.map(m => m.sees).filter(x => x !== undefined);
-  if (n.hides === undefined) return null;
   return (
     <Row
       n={n}
@@ -338,7 +322,6 @@ const limitText = (hours: number) => !hours ? "Never" : hours % 24 ? plural(hour
 
 export function LimitRow({ n }: { n: Network }) {
   const id = `limit-${n.id}`;
-  if (n.limitHours === undefined) return null;
   return (
     <Row
       n={n}
@@ -404,7 +387,6 @@ export function RangeRow({ n }: { n: Network }) {
   const answer = (v: Move) => {
     const old = v.revision !== n.revision,
       again = old || errors.has(go),
-      clash = sharing(v.to, n.id),
       // Behind a long list of machines nobody would find the few routes and rules.
       all = v.changes.length > SOME ? [...v.changes.filter(c => !c.address), ...v.changes.filter(c => c.address)] : v.changes,
       shown = cut(whole, all),
@@ -439,12 +421,7 @@ export function RangeRow({ n }: { n: Network }) {
       <div className="look">
         <h3 id={title} tabIndex={-1}>{`What ${v.to} changes`}</h3>
         <p>{`This is for revision ${v.revision} of the network. Members that are on have their new address within seconds, and the old one is gone then. The IPv6 addresses stay, so the machines remain reachable.`}</p>
-        {clash.length > 0 && (
-          <p className="notice" role="status">
-            {"This range overlaps with that of "}
-            <Listed nets={clash} />. A machine that is on both can reach only one of them there.
-          </p>
-        )}
+        <Clash nets={sharing(v.to, n.id)} />
         {shown.length ? (
           <Table label="What changes" head={["What", "Now", "Then"]}>
             {shown.map((c, i) => (
@@ -503,7 +480,7 @@ export function RangeRow({ n }: { n: Network }) {
     </>
   );
   return (
-    <Row n={n} what="range" name="IPv4 range" now={() => now} change={mayChange() && modern() && "Change"} about="IPv4 range" fields={[to]} forms={[id, go]}>
+    <Row n={n} what="range" name="IPv4 range" now={() => now} change={mayChange() && "Change"} about="IPv4 range" fields={[to]} forms={[id, go]}>
       <p className="soft">
         Change it when another network has the same one, or when it is full. Each member keeps the last part of its address. You see what changes first.
       </p>
@@ -527,9 +504,8 @@ export function RoutesRow({ n, list }: { n: Network; list: Member[] }) {
     via = `via-${n.id}`;
   // The list as it is at this moment, because somebody else may have added a route too.
   const change = (f: (now: Route[]) => Route[]) => ask<Network>("GET", path).then(now => ask("POST", path, { routes: f(now.routes) }));
-  // What the gateways say of themselves. Older nodes do not know.
-  const tells = "gateways" in n,
-    forwards = new Map((n.gateways || []).map(g => [g.via, g.forwards])),
+  // What the gateways say of themselves.
+  const forwards = new Map(n.gateways.map(g => [g.via, g.forwards])),
     all = state.problem ? [] : [...forwards.values()];
   const does = (via: string) => {
     const forwarding = forwards.get(via);
@@ -573,7 +549,7 @@ export function RoutesRow({ n, list }: { n: Network; list: Member[] }) {
                       <Code>{r.via}</Code>
                       <MemberAt list={list} ip={r.via} />
                     </span>
-                    {tells && does(r.via)}
+                    {does(r.via)}
                   </div>
                 ) : (
                   "The network itself"
@@ -683,25 +659,20 @@ export function NamesRow({ n, list }: { n: Network; list: Member[] }) {
     { id: servers, label: "Name servers", of: x => theirs(x) },
   ];
   const save = () =>
-    run(
+    saveOver(
       id,
-      () =>
-        sendOver(
-          id,
-          () => ask<Network>("GET", path),
-          learnNetwork,
-          fields,
-          async now => {
-            const d = typed(domain, now.dns.domain).trim(),
-              s = typed(servers, theirs(now))
-                .split(/[\s,]+/)
-                .filter(Boolean);
-            if (!d) throw wrong("Type the domain, such as lab.example.", domain);
-            return ask<Network>("POST", path, { dns: { domain: d, servers: s } });
-          },
-        ),
+      path,
+      learnNetwork,
+      fields,
+      async now => {
+        const d = typed(domain, now.dns.domain).trim(),
+          s = typed(servers, theirs(now))
+            .split(/[\s,]+/)
+            .filter(Boolean);
+        if (!d) throw wrong("Type the domain, such as lab.example.", domain);
+        return ask<Network>("POST", path, { dns: { domain: d, servers: s } });
+      },
       "Saved. Members use these names where it is allowed.",
-      [domain, servers],
     );
   const example = list.find(m => m.dnsName),
     shared = list.filter(m => m.dnsNameShared).map(m => clean(m.name));

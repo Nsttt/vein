@@ -2,7 +2,7 @@
  *
  * The console has the page at /console/, behind a login, and passes on at /api/ what the page asks of the node. A viewer sees
  * everything but cannot change it. */
-import type { Artery, Change, Copies, Handed, Joined, Links, Member, Network, Peer, Session, Sight, Status, User, Way } from "./api";
+import type { Artery, Change, Copies, Handed, Joined, Links, Member, Network, Peer, Session, Sight, Status, User } from "./api";
 import { arrival, fromBefore, goInstead, onLoginPath, onSettings, shownNetwork, viewName, wayBack } from "./place";
 import * as s from "./state";
 import { accepted, busy, drafts, draw, errors, isAdmin, labels, links, logs, members, ofSome, open, opened, cameIn, overtaken, say, sights, state, typed, unsaved, unsettled, type Watched } from "./state";
@@ -64,7 +64,7 @@ function fail(e: unknown) {
 // ---- What is new ----
 
 /** When each answer came, by the clock of `performance`. */
-const at = { session: -Infinity, users: -Infinity, peers: -Infinity, ways: -Infinity, handed: -Infinity, copies: -Infinity };
+const at = { session: -Infinity, users: -Infinity, peers: -Infinity, handed: -Infinity, copies: -Infinity };
 const older = (when: number, ms: number) => performance.now() - when > ms;
 
 const texts = new WeakMap<object, string>();
@@ -85,14 +85,8 @@ const openLog = () => { const id = viewName() === "users" ? "users" : viewName()
 async function refreshLog(id: string, fresh: () => boolean) {
   const had = logs.get(id);
   if (had && !older(had.at, 4000)) return;
-  try {
-    const list = id === "users" ? await askConsole<Change[]>("GET", "change") : await ask<Change[]>("GET", id === "all" ? "/controller/change" : `/controller/network/${id}/change`);
-    if (fresh()) logs.set(id, { at: performance.now(), list });
-  } catch (e) {
-    // An older node has none.
-    if (!(e instanceof Refused) || e.status !== 404) throw e;
-    if (fresh()) logs.set(id, { at: performance.now(), list: null });
-  }
+  const list = id === "users" ? await askConsole<Change[]>("GET", "change") : await ask<Change[]>("GET", id === "all" ? "/controller/change" : `/controller/network/${id}/change`);
+  if (fresh()) logs.set(id, { at: performance.now(), list });
 }
 
 /** Whom the members see whose list of that is open on the screen. It comes with the rest, so the two do not contradict each other. */
@@ -131,13 +125,13 @@ export async function refresh() {
   try {
     await refreshConsole(fresh);
     if (!fresh()) return;
-    const status = await ask<Status>("GET", "/status"), all = status.access !== "controller", modern = (status.apiVersion ?? 0) >= 1;
+    const status = await ask<Status>("GET", "/status"), all = status.access !== "controller";
     // A long list of peers is asked for less often.
     const keepPeers = state.peers.length > 200 && !older(at.peers, 10000);
     const [nets, peers, networks, arteries] = await Promise.all([ask<Network[]>("GET", "/controller/network"), keepPeers ? state.peers : ofSome() ? [] : ask<Peer[]>("GET", "/peer"),
       all ? ask<Joined[]>("GET", "/network") : [], all ? ask<Artery[]>("GET", "/artery") : []]);
     const id = shownNetwork(), net = nets.find(n => n.id === id);
-    let list = null, ways: Way[] | null = null, one: Links | null = null;
+    let list = null, one: Links | null = null;
     if (net) {
       // Members report once a minute, and with a thousand of them this is long too.
       if (net.askLinks && older(links.get(id)?.at ?? -Infinity, 10000)) one = (await ask<{ links?: Links }>("GET", `/controller/network/${id}`)).links || null;
@@ -151,13 +145,11 @@ export async function refresh() {
       }
       if (openLog() === id) await refreshLog(id, fresh);
       await refreshSights(net, fresh);
-      if (modern && !("invite" in net) && older(at.ways, 30000)) ways = (await ask<{ arteries?: Way[] }>("GET", "/controller")).arteries || [];
     }
     if (openLog() === "all" && !ofSome()) await refreshLog("all", fresh);
-    const handed = modern && !id && !ofSome() && older(at.handed, 30000) ? (await ask<{ handedOver?: Handed[] }>("GET", "/controller")).handedOver || [] : null;
-    if (modern && !id && isAdmin() && older(at.copies, 10000)) {
-      let copies: Copies | null = null;
-      try { copies = await ask<Copies>("GET", "/controller/copy"); } catch (e) { if (!(e instanceof Refused) || e.status !== 404) throw e; }
+    const handed = !id && !ofSome() && older(at.handed, 30000) ? (await ask<{ handedOver?: Handed[] }>("GET", "/controller")).handedOver || [] : null;
+    if (!id && isAdmin() && older(at.copies, 10000)) {
+      const copies = await ask<Copies>("GET", "/controller/copy");
       if (fresh()) { state.copies = copies; at.copies = performance.now(); }
     }
     // Something was changed or asked meanwhile, and this may be from before it.
@@ -177,9 +169,6 @@ export async function refresh() {
       opened.delete(id);
       if (came.length) cameIn.set(id, came);
     }
-    if (ways) { state.ways = ways; at.ways = performance.now(); }
-    // Before the API said it, the arteries of the node did.
-    if (!modern) state.ways = all ? arteries.map(a => ({ id: a.id, seeds: a.hearts.flatMap(r => r.stableEndpoints.map(e => `${r.identity}@${e}`)) })) : null;
     state.problem = "";
     // Whatever began before the last save has not come this far.
     unsettled.clear();
@@ -268,17 +257,18 @@ export async function choose(slot: string, want: unknown, form: string, save: ()
   draw();
 }
 
-/** Saves a form, unless that would replace what somebody else has saved meanwhile. `get` asks the node for what it has at this moment,
- * `learn` takes that into the page, and `work` sends the change and returns what the node has then. The page takes that in too, or a field would show what
- * was there before until the page has asked again. */
-export async function sendOver<T>(form: string, get: () => Promise<T>, learn: (x: T) => void, fields: Watched<T>[], work: (now: T) => Promise<T>) {
-  const now = await get();
-  learn(now);
-  if (overtaken(now, fields).length) throw wrong("This is not saved yet. Choose which of the two stays.", `${form}-take`);
-  const said = await work(now);
-  learn(said);
-  return said;
-}
+/** Runs a form that saves `fields`, unless that would replace what somebody else has saved meanwhile. `path` is where the node says what it has at this
+ * moment, `learn` takes that into the page, and `work` sends the change and returns what the node has then. The page takes that in too, or a field would show
+ * what was there before until the page has asked again. */
+export const saveOver = <T,>(form: string, path: string, learn: (x: T) => void, fields: Watched<T>[], work: (now: T) => Promise<T>, done: string | ((said: Awaited<T>) => string)) =>
+  run(form, async () => {
+    const now = await ask<T>("GET", path);
+    learn(now);
+    if (overtaken(now, fields).length) throw wrong("This is not saved yet. Choose which of the two stays.", `${form}-take`);
+    const said = await work(now);
+    learn(said);
+    return said;
+  }, done, fields.map(f => f.id));
 
 export const learnNetwork = (n: Network) => { state.hosted = state.hosted.map(o => o.id === n.id ? n : o); };
 export const learnMember = (net: string) => (m: Member) => { const all = members.get(net); if (all) all.list = all.list.map(o => o.address === m.address ? m : o); };
@@ -334,9 +324,9 @@ export function fullLabel(id: string) {
 }
 
 function forgetAll() {
-  Object.assign(state, { status: null, users: null, networks: [], peers: [], arteries: [], hosted: [], peerAt: new Map(), ways: null, asking: "", demoted: null });
+  Object.assign(state, { status: null, users: null, networks: [], peers: [], arteries: [], hosted: [], peerAt: new Map(), asking: "", demoted: null });
   for (const x of [members, drafts, s.began, labels, s.turned, accepted, s.leaving, opened, cameIn, errors, open, s.cells, s.greeted, logs, sights, s.secrets, choosing]) x.clear();
-  at.peers = at.ways = at.users = -Infinity;
+  at.peers = at.users = -Infinity;
 }
 
 export const signIn = () => {

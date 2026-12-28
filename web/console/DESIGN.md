@@ -364,7 +364,7 @@ and the value goes below both.
   and says "Close" then. The names that a screen reader hears say of what.
 - **What stays open:** a row with something unsaved, a question or an error. Whoever closes one with something unsaved is told why it stays.
 - **Red:** when all is well, only a missing handover key.
-- **Who may only look** gets the same rows without buttons, and lists in full. A setting that the node does not know has no row.
+- **Who may only look** gets the same rows without buttons, and lists in full.
 
 ### Commands and rules
 

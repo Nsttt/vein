@@ -21,9 +21,7 @@ export const LogPart = ({ id, title, about }: { id: string; title: string; about
 /** Who changed what, the newest first. `id` is a network, or "all" or "users". The words come from the node or the console. */
 export function LogList({ id, title }: { id: string; title: string }) {
   const whole = `log-${id}-all`,
-    log = logs.get(id),
-    list = log && log.list,
-    shown = (open.has(whole) ? list : list?.slice(0, 50)) ?? [];
+    log = logs.get(id);
   const who = (r: Change) =>
     r.from === "user" ? (
       <Named>{r.by}</Named>
@@ -46,7 +44,8 @@ export function LogList({ id, title }: { id: string; title: string }) {
       <Code>{r.network}</Code>
     );
   if (!log) return <p className="soft">{state.problem ? "The log appears when the node answers again." : "Asking for the log…"}</p>;
-  if (!list) return <p>The node is too old to keep a log of changes. Update Vein there.</p>;
+  const { list } = log,
+    shown = open.has(whole) ? list : list.slice(0, 50);
   if (!list.length) return <p className="soft">Nothing has been changed since the log began.</p>;
   return (
     <>

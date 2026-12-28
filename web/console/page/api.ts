@@ -1,5 +1,5 @@
 /** What the console and the node answer, as far as the page reads it. docs/API.md says what each field means. A field with a `?` is
- * missing in the answers of an older node, and `"field" in x` is how the page tells. */
+ * not in every answer. */
 
 export type Reach = "DIRECT" | "RELAYED" | "NONE" | "MIXED";
 
@@ -12,8 +12,7 @@ export interface Status {
   address: string;
   publicIdentity: string;
   version: string;
-  apiVersion?: number;
-  access?: string;
+  access: string;
   online: boolean;
   isHeart: boolean;
   hearts: number;
@@ -60,15 +59,15 @@ export interface Joined {
   assignedAddresses: string[];
   routes: Route[];
   members: number;
-  dns: { domain: string; servers: string[]; builtIn?: boolean };
+  dns: { domain: string; servers: string[]; builtIn: boolean };
   allowManaged: boolean;
   allowGlobal: boolean;
   allowDefault: boolean;
   allowDNS: boolean;
-  askLinks?: boolean;
-  tellsLinks?: boolean;
+  askLinks: boolean;
+  tellsLinks: boolean;
   /** It hides its members, so `members` counts only this machine, those that it may reach and those that may reach it. */
-  hides?: boolean;
+  hides: boolean;
 }
 
 export interface Ticket { id: string; name: string; once: boolean; until: number; used: number; by: string }
@@ -78,82 +77,82 @@ export interface SecretInvite { invite: string; once: boolean; until: number }
 export interface Network {
   id: string;
   name: string;
-  description?: string;
+  description: string;
   private: boolean;
   subnet: string;
   mtu: number;
   revision: number;
-  changes?: number;
+  changes: number;
   rules: string[];
-  closed?: boolean;
+  closed: boolean;
   routes: Route[];
-  gateways?: { via: string; forwards: boolean | null }[];
-  dns: { domain: string; servers: string[]; builtIn?: boolean };
-  groups?: { name: string; members: number }[];
+  gateways: { via: string; forwards: boolean | null }[];
+  dns: { domain: string; servers: string[]; builtIn: boolean };
+  groups: { name: string; members: number }[];
   enableBroadcast: boolean;
-  askLinks?: boolean;
-  limitHours?: number;
+  askLinks: boolean;
+  limitHours: number;
   /** A machine sees only those that the rules let it reach, or be reached by. */
-  hides?: boolean;
-  strangerHours?: number;
-  approvalInRush?: boolean;
-  approvalSince?: number;
+  hides: boolean;
+  strangerHours: number;
+  approvalInRush: boolean;
+  approvalSince: number;
   authorizedMembers: number;
   waitingMembers: number;
   totalMembers: number;
-  newestVersion?: string;
-  behindMembers?: number;
-  turnedAway?: number;
-  lastTurnedAway?: number;
-  fullShares?: number;
-  tickets?: Ticket[];
-  invite?: string;
-  handoverKey?: string;
-  handovers?: number;
-  notFollowed?: number;
-  rival?: { signed: number; known: boolean; changes: string[] } | null;
-  copiedAt?: number;
+  newestVersion: string;
+  behindMembers: number;
+  turnedAway: number;
+  lastTurnedAway: number;
+  fullShares: number;
+  tickets: Ticket[];
+  invite: string;
+  handoverKey: string;
+  handovers: number;
+  notFollowed: number;
+  rival: { signed: number; known: boolean; changes: string[] } | null;
+  copiedAt: number;
   /** Who was put out, while a member has not said that it knows. Where members are hidden it says which ones. */
-  putOut?: { address: string; name: string; revision: number; time: number; notHeard: number; missedBy?: string[] }[];
+  putOut: { address: string; name: string; revision: number; time: number; notHeard: number; missedBy?: string[] }[];
 }
 
 export interface Member {
   address: string;
   identity: string;
   name: string;
-  description?: string;
+  description: string;
   authorized: boolean;
-  ignored?: boolean;
-  stranger?: boolean;
-  expected?: boolean;
+  ignored: boolean;
+  stranger: boolean;
+  expected: boolean;
   activeBridge: boolean;
   ipAssignments: string[];
-  ipv6?: string;
+  ipv6: string;
   creationTime: number;
-  lastSeen?: number;
-  online?: boolean;
-  physicalAddress?: string;
-  claimedName?: string;
-  claimedSystem?: string;
-  claimedVersion?: string;
-  behind?: boolean;
-  invitedBy?: string;
-  owner?: string;
-  until?: number;
-  dnsName?: string;
-  dnsNameShared?: boolean;
-  usedTwice?: string[];
-  notFollowed?: boolean;
+  lastSeen: number;
+  online: boolean;
+  physicalAddress: string;
+  claimedName: string;
+  claimedSystem: string;
+  claimedVersion: string;
+  behind: boolean;
+  invitedBy: string;
+  owner: string;
+  until: number;
+  dnsName: string;
+  dnsNameShared: boolean;
+  usedTwice: string[];
+  notFollowed: boolean;
   /** The first revision of the network that it may not know, or 0. It may still talk to whoever was put out in that one or later. */
-  mayMiss?: number;
+  mayMiss: number;
   /** It gets the whole list of members, whatever it may reach, so that it can take over one day, and it has said that it has it, so it could now. */
-  whole?: boolean;
-  canTakeOver?: boolean;
+  whole: boolean;
+  canTakeOver: boolean;
   /** How many others it sees, where members are hidden. */
   sees?: number;
-  groups?: string[];
-  tooOldFor?: string[];
-  cutOff?: boolean;
+  groups: string[];
+  tooOldFor: string[];
+  cutOff: boolean;
 }
 
 /** Whom a machine sees in a revision of its network, where members are hidden. */
@@ -184,4 +183,3 @@ export interface Restored { address: string; networks: number; made: number; not
 export interface Change { at: number; from: string; by: string; text: string; network: string; networkName: string }
 
 export interface Handed { id: string; name: string; controller: string }
-export interface Way { id: string; seeds: string[] }

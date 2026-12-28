@@ -39,7 +39,7 @@ export function RushPart({ n, list }: { n: Network; list: Member[] | null }) {
     <section>
       <div className="notice bad">
         <p>
-          <strong>{`This network began to ask for approval by itself ${since(n.approvalSince ?? 0)}.`}</strong>
+          <strong>{`This network began to ask for approval by itself ${since(n.approvalSince)}.`}</strong>
           {" Strangers took half of its free places within a day. Whoever is new has to wait now, also those you know. Members stay in."}
         </p>
         {mayChange() && (
@@ -69,20 +69,20 @@ export function RushPart({ n, list }: { n: Network; list: Member[] | null }) {
 }
 
 /** Somebody has to look at who comes into this open network: strangers from one place hold their share, or were turned away today. */
-export const isCrowded = (n: Network) => !asksFirst(n) && (!!n.fullShares || (!!n.turnedAway && status().clock - (n.lastTurnedAway ?? 0) < 86400000));
+export const isCrowded = (n: Network) => !asksFirst(n) && (!!n.fullShares || (!!n.turnedAway && status().clock - n.lastTurnedAway < 86400000));
 
 /** Who was turned away is not on any list, so this is all there is to see of them. */
 export function CrowdPart({ n }: { n: Network }) {
   if (!isCrowded(n)) return null;
   const strong = (text: string) => <strong>{text}</strong>,
-    turned = n.turnedAway ?? 0,
-    full = n.fullShares ?? 0,
+    turned = n.turnedAway,
+    full = n.fullShares,
     hold = `Strangers from ${plural(full, "internet address", "internet addresses")} hold all that one address can have in an open network.`;
   return (
     <section>
       <div className="notice bad">
         <p>
-          {turned > 0 && <>{strong(`${plural(turned, "machine was", "machines were")} turned away, the last one ${since(n.lastTurnedAway ?? 0)}.`)} </>}
+          {turned > 0 && <>{strong(`${plural(turned, "machine was", "machines were")} turned away, the last one ${since(n.lastTurnedAway)}.`)} </>}
           {full > 0 ? (
             <>
               {turned > 0 ? hold : strong(hold)}
@@ -160,22 +160,12 @@ export function WaitingPart({ n, list }: { n: Network; list: Member[] }) {
                 busy={busy.has(id)}>
                 {busy.has(id) ? "Letting it in…" : "Allow"}
               </Button>
-              {/* Older nodes can only forget that it asked. */}
-              {"ignored" in m ? (
-                <Button
-                  onPress={() => run(id, () => ask<Member>("POST", path, { ignored: true }), "Ignored. You find it below under “Put out and ignored”.", [], "waiting")}
-                  about={m.address}
-                  busy={busy.has(id)}>
-                  Ignore
-                </Button>
-              ) : (
-                <Button
-                  onPress={() => run(id, () => ask("DELETE", path), "Dismissed. If the machine still wants in, it asks again within a minute.", [], "waiting")}
-                  about={m.address}
-                  busy={busy.has(id)}>
-                  Dismiss
-                </Button>
-              )}
+              <Button
+                onPress={() => run(id, () => ask<Member>("POST", path, { ignored: true }), "Ignored. You find it below under “Put out and ignored”.", [], "waiting")}
+                about={m.address}
+                busy={busy.has(id)}>
+                Ignore
+              </Button>
             </div>
             <ErrorLine form={id} />
           </td>

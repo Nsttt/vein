@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import type { Network } from "../../api";
 import { refresh } from "../../ask";
 import { Code, Copied, LabelOf, Listed } from "../../parts";
-import { isAdmin, mayChange, members, modern, ofSome, state } from "../../state";
+import { isAdmin, mayChange, members, ofSome, state } from "../../state";
 import { clean, HERE, sharing } from "../../text";
 import { LogList } from "../log";
 import { AddButton, AddPart } from "./add";
@@ -85,7 +85,7 @@ export function NetworkView({ id }: { id: string }) {
         <p className="notice">
           {"The range overlaps with that of "}
           <Listed nets={clash} />. A machine that is on both can reach only one of them there.
-          {mayChange() && modern() && (
+          {mayChange() && (
             <>
               {" You can change it in the "}
               <ToSetting n={n} what="range">settings</ToSetting>.

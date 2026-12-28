@@ -574,46 +574,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
   const all = [];
   const side = (what, f) => { all.push(test(what, f)); };
 
-  side("console: a node from before all this", async () => {
-    const old = await startMock({ old: true, access: "full" });
-    const o = await visit(old, "/console/");
-    await signIn(o, "admin");
-    await o.sees("Arteries");
-    await o.click("office");
-    await o.sees("2 machines wait for approval");
-    await o.sees("Dismiss");
-    await o.click("Add a machine");
-    await o.sees(`sudo vein graft ${old.state.arteries[0].id} ${old.state.arteries[0].seeds[0]}`);
-    let text = await o.text();
-    await o.people();
-    await o.settings();
-    text += (await o.text()).replace("Broadcasts and MTU", "");
-    // It says how long a packet can be, and takes no other value.
-    await o.sees("Passed to all members, 1320 bytes");
-    await o.settings("Broadcasts and MTU");
-    await o.sees("Pass broadcasts to all members");
-    assert.equal(await o.eval("document.querySelector('[id^=mtu-]')"), null);
-    assert.deepEqual(await o.eval("[...document.querySelectorAll('.settings h2')].map(e => e.innerText)"), ["Name", "Who gets in", "Rules", "Routes", "Names", "IPv4 range", "Broadcasts and MTU", "Changes", "Delete the network"], "no row for what it does not know");
-    assert.equal(await o.eval("document.getElementById('range').closest('li').querySelector('button')"), null);
-    for (const word of ["undefined", "NaN", "null", "MTU", "before it asks", "Private note"]) assert(!text.includes(word), word);
-    await o.people();
-    await o.click("nas, change the name");
-    await o.send("Input.insertText", { text: "store" });
-    await o.key(...ENTER);
-    await until("the name", () => old.state.networks[0].members[0].name === "store");
-    await o.settings("Name");
-    await o.type("Name of the network", "bureau");
-    await o.key(...ENTER);
-    await until("the name of the network", () => old.state.networks[0].name === "bureau");
-    await o.sees("bureau");
-    await look(o, "console-old-node");
-    await o.settings("Changes");
-    await o.sees("The node is too old to keep a log of changes.");
-    await o.to(`/console/networks`);
-    await o.sees("Networks the controller has joined itself.");
-    await old.close();
-  });
-
   side("console: an address from before leads to the same view, and so does the Back button", async () => {
     const m = await startMock({ quick: true }), id = m.state.networks[0].id, v = await visit(m, `/console/#hosted/${id}`);
     const at = path => until(`it is at ${path}`, async () => await v.path() === path);
@@ -702,6 +662,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await until("it is no draft any more", async () => (await v.eval(`${field(`mtu-${n.id}`)}.value`)) === "1320");
     await v.click("Close broadcasts and MTU");
     assert.equal(await expanded("Broadcasts and MTU"), "false");
+    await v.sees("Passed to all members, 1320 bytes");
     // A reload stays on the page, and so does a link that somebody keeps.
     await v.click("Save");
     await until("it is saved", () => n.description === "half a thought");
@@ -1021,7 +982,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     assert.equal(await v.eval(`fetch("/api/controller/network/${n.id}/member/${key}", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"replacedBy":"${next.address}"}' }).then(r => r.status)`), 200);
     await v.sees(`print server (${key}) is out, but one machine may still talk to it: camera yard`);
     await m.close();
-    // A viewer reads it, and cannot set a limit. An older node does not say it.
+    // A viewer reads it, and cannot set a limit.
     const o = await startMock({}), w = o.state.networks[0], u = await visit(o, `/console/hosted/${w.id}`), off = w.members.find(x => x.authorized && x.name && !x.on);
     w.members[0].authorized = false; w.revision++; w.putOut.push({ address: w.members[0].address, name: "nas", revision: w.revision, time: Date.now() });
     await signIn(u, "viewer");
@@ -1029,13 +990,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await u.sees(off.name);
     await u.lacks("can leave the network by itself");
     await o.close();
-    const x = await startMock({ old: true, access: "full" }), y = await visit(x, "/console/");
-    x.state.networks[0].members[0].authorized = false; x.state.networks[0].revision++;
-    await signIn(y, "admin");
-    await y.click("office");
-    await y.people();
-    await y.lacks("may still talk to it");
-    await x.close();
   });
 
   side("console: what is typed while a save is still on its way back is kept, also when it is what was there before", async () => {
@@ -1196,6 +1150,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     const m = await startMock({ access: "full" }), v = await visit(m, "/console/");
     await signIn(v, "admin");
     await v.click("Joined networks");
+    await v.sees("Networks the controller has joined itself.");
     await v.sees("is not on a network yet");
     await v.type("Join a network by its ID", "short");
     await v.key(...ENTER);
@@ -1433,13 +1388,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await until("only its own are left", async () => { const k = await count(); return k > 0 && k < 25; });
     await look(w, "console-links-many");
     await g.close();
-    const o = await startMock({ old: true, access: "full" }), x = await visit(o, "/console/");
-    await signIn(x, "admin");
-    await x.click("office");
-    await x.settings("Broadcasts and MTU");
-    await x.sees("Pass broadcasts to all members");
-    await x.lacks("how they reach each other");
-    await o.close();
   });
 
   side("console: a network that asks for approval by itself says so, shows who came, and goes on when somebody has looked", async () => {
@@ -1544,14 +1492,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     m.state.down = true;
     await until("nothing is known any more", async () => (await said("192.168.7.")) === "Not known now");
     await m.close();
-    const o = await startMock({ old: true, access: "full" }), w = await visit(o, "/console/");
-    o.state.networks[0].routes = [{ target: "192.168.7.0/24", via: at(0) }];
-    await signIn(w, "viewer");
-    await w.click("office");
-    await w.settings();
-    await w.sees("192.168.7.0/24");
-    await w.lacks("Forwarding not known");
-    await o.close();
   });
 
   side("console: a key that two machines use is out of range, with both places and what to do", async () => {
@@ -1612,13 +1552,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await w.sees("Round trip");
     await w.lacks("Replace the key");
     await o.close();
-    const x = await startMock({ old: true, access: "full" }), u = await visit(x, "/console/");
-    await signIn(u, "admin");
-    await u.click("office");
-    await u.click("More about nas");
-    await u.sees("Put out");
-    await u.lacks("Replace the key");
-    await x.close();
   });
 
   /** What the page says for a moment, below everything else. */
@@ -1665,7 +1598,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     assert.equal(o.state.sent, "x".repeat(300000));
     await look(w, "console-restore");
     await o.close();
-    // Neither a viewer nor an older node has any of this.
+    // A viewer has none of this.
     const p = await startMock({}), x = await visit(p, "/console/");
     await signIn(x, "viewer");
     await x.sees("office");
@@ -1783,7 +1716,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await until("it is there", () => m.state.networks.some(x => x.name === "quiet"));
     assert.equal(m.state.networks.at(-1).hides, true);
     await m.close();
-    // A viewer reads all of it and changes nothing, and an older node knows nothing of it.
+    // A viewer reads all of it and changes nothing.
     const o = await startMock({}), w = o.state.networks[0], u = await visit(o, `/console/hosted/${w.id}`);
     w.hides = true; w.rules = ["drop"]; w.members[0].whole = true; w.revision++;
     await signIn(u, "viewer");
@@ -1793,12 +1726,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await u.sees("Not yet. It gets the whole list of members as soon as it is there");
     await u.lacks("Can take over the network");
     await o.close();
-    const x = await startMock({ old: true, access: "full" }), y = await visit(x, `/console/hosted/${x.state.networks[0].id}`);
-    await signIn(y, "admin");
-    await y.settings();
-    await y.sees("Broadcasts");
-    await y.lacks("Who sees whom");
-    await x.close();
   });
 
   side("console: what somebody has chosen does not go back for a moment after it is saved, and the last choice counts", async () => {
@@ -1981,7 +1908,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await fresh.sees("zyxwvtsrqpnmkjhg");
     await look(fresh, "console-handed-over");
     await m.close();
-    // A viewer reads it, and an older node does not have it.
+    // A viewer reads it.
     const o = await startMock({}), w = await visit(o, "/console/");
     await signIn(w, "viewer");
     await w.click("office");
@@ -1990,13 +1917,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, field }) {
     await w.sees("Whoever runs the machine of the controller can make one.");
     await w.lacks("vein net handover");
     await o.close();
-    const x = await startMock({ old: true, access: "full" }), u = await visit(x, "/console/");
-    await signIn(u, "admin");
-    await u.click("office");
-    await u.settings();
-    await u.sees("Delete the network");
-    await u.lacks("handover key");
-    await x.close();
   });
 
   side("console: an open network says how long a silent stranger stays, and a private one does not", async () => {

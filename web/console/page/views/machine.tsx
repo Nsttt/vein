@@ -48,7 +48,7 @@ export function MachineView() {
               : `The port is not forwarded: ${clean(status().portMapping)}.`}
         </Fact>
         {status().tcpFallbackActive && <Fact name="UDP">{`Blocked here. ${HERE} reaches its hearts over TCP, which is slower.`}</Fact>}
-        {/* A node from before this has no `newer`, and one that has heard nothing has no `newest`. */}
+        {/* The console takes `newer` out for some, and a node that has heard nothing has no `newest`. */}
         <Fact name="Version">
           {status().version}
           {status().newer?.newest && <p className="hint">{sentence(clean(status().newer!.line, 300))}</p>}
