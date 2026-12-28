@@ -342,7 +342,8 @@ Lit Red too. On red the underline is white, and the words turn Soft White.
 ### The vessel of the docs
 
 The list of pages is a vessel with a branch to each page. Empty ones are thin (2px, Pale Vessel). Blood runs from the top of the
-group to the open page, in Stamp Red and 5px thick. The name of that page is Lit Red and 800.
+group to the open page, in Stamp Red and 5px thick. The name of that page is Lit Red and looks bold, by its outline and not
+by its weight: a wider name could break into other lines and move all below it.
 
 ### Commands
 
