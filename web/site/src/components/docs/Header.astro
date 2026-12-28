@@ -3,6 +3,16 @@ import Search from "virtual:starlight/components/Search";
 import Top from "../Top.astro";
 ---
 <Top class="docs-top"><div class="find print:hidden"><Search /></div></Top>
+<script>
+  // The search opens at once and its box comes after it, from a file of its own. Starlight gives the focus only to a box that is there when it opens.
+  const place = document.querySelector("#starlight__search");
+  if (place) new MutationObserver((_, seen) => {
+    const box = place.querySelector("input");
+    if (!box) return;
+    seen.disconnect();
+    if (place.closest("dialog")?.open) box.focus();
+  }).observe(place, { childList: true, subtree: true });
+</script>
 <style>
   .docs-top { min-height: 0 !important; height: 100%; } .find { margin-inline-start: auto; }
   @media (max-width: 50rem) { .docs-top { padding-inline-end: calc(var(--sl-menu-button-size) + .75rem); gap: .75rem; } .docs-top :global(nav a:not(.pill)) { display: none; } }
