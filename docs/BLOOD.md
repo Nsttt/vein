@@ -28,7 +28,7 @@ A clone of Vein leaves it empty, and so does CI. To fill it, or to move it to th
 
 ```sh
 git submodule update --init --remote --filter=blob:none .repos/blood
-git -C .repos/blood log --oneline v0.0.25.. -- std pkg/tls     # what is new since our release, in the parts that we use
+git -C .repos/blood log --oneline v0.0.26.. -- std pkg/tls     # what is new since our release, in the parts that we use
 ```
 
 The second time and later, `git status` shows `.repos/blood` as changed: commit that. Without `--remote`, the first command gets the commit that
@@ -44,16 +44,23 @@ there, so look at `git status` first.
 
 ## Waiting for
 
-- **ML-KEM**, for [#7](https://github.com/Nsttt/vein/issues/7). 0.0.25 has none in `std.crypto`, so ours is in `core/session/mlkem.blood`. Blood has an open
+- **ML-KEM**, for [#7](https://github.com/Nsttt/vein/issues/7). 0.0.26 has none in `std.crypto`, so ours is in `core/session/mlkem.blood`. Blood has an open
   pull request, [#2605](https://github.com/anomalyco/blood/pull/2605), and ours uses its names. When a release has it: remove that file, write
   `std.crypto` for `vein.mlkem`, and let `core/session/mlkem_tests.blood` and `lab/cases/mlkem.sh` go on checking it.
 - **SLH-DSA.** Blood has none, and nobody has asked for one yet. Ours is in `core/session/slhdsa.blood`, and rests on `std.crypto.Sha256` alone. ML-DSA is in the pull request above. Its
   signatures have 3 KB in place of 17, but it takes arithmetic with secrets, which we did not want to write ourselves.
 - **Reads through two lists.** `hosts[h].peers[slot.to_u64()].line.current` is refused with `BorrowedDef`: a number or a flag, behind a second index that is a call, in a struct that is
   not `Copy`. Bind the index to a `let` first. Inside a test only `blood test` says so, and `blood check` does not. [#1342](https://github.com/anomalyco/blood/issues/1342) is close
-  to it. 0.0.24 and 0.0.25 have it.
+  to it. 0.0.24, 0.0.25 and 0.0.26 have it.
 
 ## What we took
+
+### 0.0.26, from 0.0.25
+
+- `package.blood` at the top is new, and says that `veind.main` is the program of this workspace. Blood lets only a program use the whole machine (`std.sys.Host`). A package that another
+  one of the workspace depends on is none any more, unless the package at the top names it ([#8271](https://github.com/anomalyco/blood/issues/8271)). `lab/checks` depends on `veind`.
+- No code had to change besides that. All tests pass, `blood lint` warns of the same places as before, and sealing or opening a packet of 1408 bytes takes as long as before.
+- Looked for and not found in our code: a constant in the braces of a pattern, such as `{ LIMIT }`. That always makes a new name now, without a word from the compiler.
 
 ### 0.0.25, from 0.0.24
 
