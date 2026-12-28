@@ -62,6 +62,33 @@ test "whoever was off when somebody was put out is waited for, until it asks aga
     assert out_list(l).is_empty() && !still_lists(l, 2, 0) && l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].changes > h.changes
 }
 
+test "a member whose word that it knows got lost is asked again within seconds" {
+    // Whether it was told, or has asked by itself.
+    for told in [true, false] {
+        let l = told_lab(915)
+        let (laptop, nas) = (address_of(l.w, l.members[0]), l.members[2])
+        let before = net_of(l, nas).revision
+        l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
+            let _ = try n.hosted[0].deauthorize(laptop, n.identity, now.wall)
+            n.announce(0, now, mut out)
+            if !told { n.notices.clear() }
+        }
+        for _ in 0..2000u64 { if net_of(l, nas).revision == before { l.w.run(MILLI) } }
+        assert !still_lists(l, 2, 0) && net_of(l, nas).fetch.is_empty() && !out_list(l).is_empty()
+        // It has everything, and what it says about that does not arrive. What the controller had said before comes late, and looks like an answer.
+        for to in [LAB_CONTROLLER, LAB_HEART] { l.w.cut(nas, to, 1000) }
+        l.w.run(500 * MILLI)
+        let m = std.bytes.Bytes.new()
+        put_net_head(mut m, l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].head())
+        let _ = hear(mut l.w, nas, LAB_CONTROLLER, m)
+        l.w.heal()
+        l.w.run(500 * MILLI)
+        assert net_of(l, nas).settled && out_list(l) == [("m0", 1)]
+        l.w.run(12 * SECOND)
+        assert out_list(l).is_empty() && l.w.hosts[LAB_CONTROLLER.to_u64()].node.notices.is_empty()
+    }
+}
+
 test "each one who is out has its own count, and one that knows of the last knows of all" {
     let l = told_lab(911)
     let (a, b) = (address_of(l.w, l.members[0]), address_of(l.w, l.members[1]))
