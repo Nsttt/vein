@@ -461,6 +461,8 @@ pub fn Hosted.authorize(mut h: Hosted, who: Addr, v4: u32, by: Identity, wall: u
     h.applicants[i].authorized = true
     h.applicants[i].ignored = false
     h.applicants[i].stranger = false
+    // It was out while the others followed a handover, so nobody is being called any more.
+    if h.applicants[i].behind { h.calls_at = 0 }
     // Its keys are the only thing here that nobody has checked against the others.
     h.publish(by, wall) catch { e => {
         h.applicants[i].v4 = old_v4

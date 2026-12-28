@@ -413,7 +413,7 @@ priv fn tick_handover(mut n: Node, now: Now) {
     for h in 0..n.hosted.len() {
         if n.hosted[h].reign.steps.is_empty() || n.hosted[h].calls_at > now.mono { continue }
         let left = n.hosted[h].behind() + (if n.hosted[h].owed is .Some(_) { 1u64 } else { 0 })
-        // Nobody falls behind later.
+        // Only [[Hosted.authorize]] can bring back somebody who has not followed, and that starts the calls again.
         if left == 0 { n.hosted[h].calls_at = std.u64.MAX; continue }
         n.hosted[h].calls += 1
         let span = std.num.max(if n.hosted[h].calls <= FOLLOW_ROUNDS { FOLLOW_EVERY } else { FOLLOW_LATER }, left * FOLLOW_COST)
