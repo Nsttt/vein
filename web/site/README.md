@@ -23,6 +23,9 @@ say that the version is on its way. Cloudflare takes files of up to 25 MiB here.
 `compose.yaml` is made by `scripts/sources.mjs` of the one in `packaging/container`, with the image of that version in `ghcr.io/nsttt/vein`. A release pushes it.
 Put the site online only once anybody can fetch that image: `docs/RELEASING.md` says how to make it public.
 
+**Pull requests** get a site of their own. Cloudflare is connected to the repository, builds each push to a branch that changes the site, and names the address in a comment. It is on
+`workers.dev`, and search engines leave it out. `main` is not put online by itself: `pnpm run deploy` does that. The settings are at Cloudflare, under *Builds* of the Worker `vein-site`.
+
 **What pages may load** is in `public/_headers`: files of the site, and the Web Analytics that Cloudflare adds to all sites of the domain.
 
 **The engine** is the module in `web/demo/index.html`, which `web/demo/build.sh` makes. `scripts/sources.mjs` takes it out of there.
