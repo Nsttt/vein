@@ -159,7 +159,8 @@ next version of it.
 [Commands and settings](docs/COMMANDS.md) · [Hearts and arteries](docs/ARTERIES.md) · [Bridges](docs/BRIDGE.md) ·
 [Local API](docs/API.md) · [Moving from ZeroTier](docs/FROM_ZEROTIER.md)
 
-**Understand it.** [The words](GLOSSARY.md) · [How it works, and its limits](docs/HOW_IT_WORKS.md) · [Why it is so](docs/adr) · [The protocol](docs/SPEC.md) ·
+**Understand it.** [The words](GLOSSARY.md) · [How it works, and its limits](docs/HOW_IT_WORKS.md) · [How it is built](docs/ARCHITECTURE.md) ·
+[Why it is so](docs/adr) · [The protocol](docs/SPEC.md) ·
 [What a heart learns](docs/HEARTS.md) · [What Vein protects against](docs/THREATS.md) · [Speed](docs/SPEED.md) ·
 [How it is tested](docs/TESTING.md)
 
