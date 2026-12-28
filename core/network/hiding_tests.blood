@@ -245,6 +245,26 @@ test "whoever was forgotten while it was away trusts nobody from its old part on
     assert h.gone.len() == MAX_GONE && h.gone.any({ v => v.addr == all[1].key.addr() }) && h.void.is_empty()
 }
 
+test "one that had the whole list hears who is out since then, also if the list was taken from it meanwhile" {
+    let by = vector_identity()
+    // Nobody sees anybody, but the third one has all certificates.
+    let (h, all) = staffed("drop", 4, by)?
+    let who = all[2].key.addr()
+    h.set_whole(who, true, by, OFFICE_DAY)?
+    all_ask(mut h, mut all, [0, 1, 2, 3], by, OFFICE_DAY)
+    assert all[2].part is .Some(p) && p.members.len() == 4
+    // While it is away the first one is forgotten and the second one put out. All others know that, and it was none of their business.
+    h.remove_applicant(all[0].key.addr(), by, OFFICE_DAY)?
+    h.deauthorize(all[1].key.addr(), by, OFFICE_DAY)?
+    all_ask(mut h, mut all, [3], by, OFFICE_DAY)
+    h.set_whole(who, false, by, OFFICE_DAY)?
+    all_ask(mut h, mut all, [3], by, OFFICE_DAY)
+    // By other rules it would see them, and it hears of these from another member.
+    h.set_rules([], by, OFFICE_DAY)?
+    all_ask(mut h, mut all, [3], by, OFFICE_DAY)
+    assert hears_others(h, mut all[2], by) && mates_of(all, 2) == [3] && trouble(h, all[2], by) == ""
+}
+
 test "a change is news for those whom it concerns, and the others go on with what they have" {
     let by = vector_identity()
     let (h, all) = staffed("accept from @laptops to @servers\ndrop", 5, by)?
