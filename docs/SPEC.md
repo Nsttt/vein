@@ -1,4 +1,4 @@
-# Vein: protocol and module contract
+# Vein: the protocol
 
 Vein is a virtual Ethernet switch that spans the internet. Machines join a
 network by id and behave as if they were plugged into the same switch. Every frame is end-to-end encrypted.
@@ -726,7 +726,7 @@ fields which of them it knows, and the operator hears who would be left behind b
 - Whoever has not said it yet counts as knowing only the first ones: 0x8004 to 0x8007 of the charter, 0x8002 to 0x8005 and 0x8008 of a certificate, 1 to 7
   of a rule, and the actions 0 and 1. A field that cannot be read, or an empty one, says the same. After the four lists there may be more one
   day, and a reader skips that.
-- A NET_HELLO without any fields changes nothing. If one has fields and not this one, what was said before does not count any more.
+- A NET_HELLO without this field changes nothing.
 - The controller keeps the lowest 32 kinds of each list, and only for who is on its list. Like a name it causes no write and no revision, and is saved with the next change.
 - It is part of the protocol and not of what a machine says about itself, so it is there also when `machineName` is empty.
 
@@ -788,11 +788,6 @@ A node keeps two apart: the head in force, whose pieces it has, and the one it i
 After "denied" or "no such network" the node forgets all pieces and what was on its way, takes the network down, and asks again. It keeps
 only the head it had, to compare, and saves it alone in place of the config. Until it has asked, no head counts. A node that waits for approval and has nothing
 yet takes one at any time. The head it kept may come back, and is then fetched whole.
-
-A controller that has not been updated yet has no heads, and a member goes on with what it has saved from that time. When such a controller
-is updated, it signs the same settings anew. The other way round, a member that has not been updated does not understand heads. It hears when
-it is put out itself, since NET_STATUS is what it was. But it goes on with the settings and the members it has, and may take frames from
-somebody who was put out, until it is updated.
 
 ### Members pass it on
 
@@ -985,7 +980,7 @@ put out and ignored, so that an open network does not let it back in. Rules, rou
 then. It is one revision. If the new machine has not asked yet, it is expected with all that. Nobody who is a member already can take the place, except one that
 an open network let in by itself. The MAC is new as well, so a system that has the old one in its ARP table reaches the new machine once that entry is old,
 within about a minute on Linux. A key whose end date has come has no place to give, or a new key would give more time.
-**Whatever a member gets from the operator belongs into `Given` there,** or it is lost with the key.
+**Whatever a member gets from the operator belongs into `Expected` and `swap_keys` there,** or it is lost with the key.
 
 A network can move to another IPv4 subnet (`core/network/subnet.blood`). `Hosted.plan_move` works out all of it before anything changes: members,
 those who were put out and keep an address, those who are expected, `via` of routes, name servers and rules. An address that is good in the new
@@ -1549,10 +1544,9 @@ The largest charter with the fields of today is 31,854 bytes: 22 + 67 (name) + 4
 signed config is 324,630 bytes: 162 (head) + 17,152 (lasting signature) + 4 + 31,854 + 2 + 1024 * (2 + 267). When one member changes, each member that has
 the revision before fetches the head and at most 17,427 bytes of pieces, for as long as the controller remembers what changed.
 
-## 7. Module contract
+## 7. What is where
 
-Every signature here is public and must keep its name, order and types. Add private helpers freely. One file per
-module, with tests beside it in `*_tests.blood`.
+One file per module, with tests beside it in `*_tests.blood`. The signatures and what they mean are in the code: `blood map --sig FILE` lists them.
 
 What the engine knows of a peer is not public, and is in parts. Only the name space of a part can write its fields, and everybody in the package can read them.
 [ADR 6](adr/0006-parts-that-the-compiler-keeps-apart.md) says why.
@@ -1567,61 +1561,9 @@ What the engine knows of a peer is not public, and is in parts. Only the name sp
 | | `dues` | `core/hearts/dues.blood` | how much we still send, check or pass on because of it |
 | `vein.network` | `net` | `core/network/dealings.blood`, `core/network/twice.blood` | what it is to us because of networks |
 
-### core/session/drbg.blood, `namespace vein`
-
-    pub struct Drbg                                     // ChaCha20 keystream generator that rekeys itself
-    pub fn Drbg.new(mut seed: [u8; 32]) -> Drbg         // wipes seed
-    pub fn Drbg.fill(mut d: Drbg, mut out: [u8])
-    pub fn Drbg.u32(mut d: Drbg) -> u32
-    pub fn Drbg.u64(mut d: Drbg) -> u64
-
-### core/session/noise.blood, `namespace vein.noise`
-
-    pub const INITIATION_LEN: u64 = 148; RESPONSE_LEN = 92; COOKIE_LEN = 64
-    @derive(Copy, Eq, Show) pub enum Error { Length, Type, Mac, Decrypt, LowOrder }
-    pub struct Keypair { priv secret, pub public: [u8; 32] }   // not Copy
-    pub fn Keypair.from_secret(mut secret: [u8; 32]) -> Keypair   // wipes the argument
-    pub fn Keypair.wipe(mut k: Keypair)
-    pub struct Handshake                                // not Copy; holds the chaining key, hash and ephemeral
-    pub fn Handshake.wipe(mut h: Handshake)
-    pub fn Handshake.local_index(h: Handshake) -> u32
-    // Writes a complete type 1 message with mac1 set and mac2 zero. out.len == INITIATION_LEN.
-    pub fn initiate(local: Keypair, peer: [u8; 32], move ephemeral: Keypair, index: u32,
-                    tai64n: [u8; 12], mut out: [u8]) -> Handshake fails { Error }
-    pub struct Initiation { pub peer: [u8; 32], pub tai64n: [u8; 12], pub handshake: Handshake }
-    // Checks mac1 first, then decrypts. Does not check the timestamp or who the peer is.
-    pub fn read_initiation(local: Keypair, message: [u8]) -> Initiation fails { Error }
-    // Responder. Writes a complete type 2 message. out.len == RESPONSE_LEN.
-    pub fn respond(mut h: Handshake, psk: [u8; 32], move ephemeral: Keypair, index: u32,
-                   mut out: [u8]) -> vein.TransportKeys fails { Error }
-    // Initiator. On failure `h` stays usable, so a forged response cannot kill a handshake.
-    pub fn read_response(h: Handshake, local: Keypair, psk: [u8; 32], message: [u8])
-        -> vein.TransportKeys fails { Error }
-    pub struct Response { pub keys: vein.TransportKeys, pub which: u64 }
-    // The same with several preshared keys to try. X25519 is computed once.
-    pub fn read_response_with(h: Handshake, local: Keypair, psks: [[u8; 32]], message: [u8]) -> Response fails { Error }
-    pub fn tai64n(wall_ns: u64) -> [u8; 12]
-    // Cookies (WireGuard section 5.4.7). `CookieGate` is the loaded responder, `CookieJar` the sender's side.
-    pub struct CookieGate; pub fn CookieGate.new(local_public: [u8; 32], mut d: vein.Drbg, now: u64) -> CookieGate
-    pub fn CookieGate.mac1_ok(g: CookieGate, message: [u8]) -> bool
-    pub fn CookieGate.mac2_ok(mut g: CookieGate, message: [u8], from: vein.Endpoint, now: u64, mut d: vein.Drbg) -> bool
-    pub fn CookieGate.reply(mut g: CookieGate, message: [u8], from: vein.Endpoint, now: u64,
-                            mut d: vein.Drbg, mut out: [u8]) fails { Error }     // out.len == COOKIE_LEN
-    pub struct CookieJar;  pub fn CookieJar.new(peer: [u8; 32]) -> CookieJar
-    // Sets mac2 on an outgoing handshake message when a cookie younger than 120 s is held; remembers its mac1.
-    pub fn CookieJar.stamp(mut j: CookieJar, mut message: [u8], now: u64)
-    pub fn CookieJar.accept(mut j: CookieJar, reply: [u8], now: u64) fails { Error }
-
 ### core/session/mlkem.blood, `namespace vein.mlkem`
 
 ML-KEM-768 of FIPS 203, with the names that Blood's own is going to have. It is ours, and nobody outside has reviewed it.
-
-    pub const MLKEM768_SEED_LEN: u64 = 64; MLKEM768_EK_LEN = 1184; MLKEM768_DK_LEN = 2400; MLKEM768_CT_LEN = 1088; MLKEM768_SHARED_LEN = 32
-    pub struct Mlkem768EncapsKey                        // public. from_bytes checks it (section 7.2 there), to_bytes
-    pub struct Mlkem768DecapsKey                        // secret, not Copy. from_seed, from_bytes, to_bytes, encaps_key, wipe, is_wiped
-    pub fn mlkem768_encaps_deterministic_into(ek: Mlkem768EncapsKey, m: [u8; 32], mut ct_out: [u8], mut ss_out: [u8])
-    // Never says that a ciphertext was not made for this key. The secret is then one that nobody else has.
-    pub fn mlkem768_decaps_into(dk: Mlkem768DecapsKey, ct: [u8], mut ss_out: [u8]) fails { Mlkem768Error }
 
 No branch, no address and no division depends on a secret. `lab/cases/mlkem.sh` checks that on the compiled program: valgrind takes the secrets for
 memory that was never written, and reports each branch and each address that depends on one. Reading the machine code finds no division. This
@@ -1631,382 +1573,25 @@ nothing about what a processor gives away in other ways, such as its power use.
 On an Apple M1 Max a key pair takes 18 microseconds, and so does opening a ciphertext. Checking a public key and making a secret for it takes 21.
 An X25519 takes 9 there, and a handshake has five of them on each side (`blood bench core/session/mlkem_bench.blood`).
 
-### core/session/session.blood, `namespace vein.session`
-
-    pub const OVERHEAD: u64 = 32                        // 16-byte header, 16-byte tag
-    @derive(Copy, Eq, Show) pub enum Error { Length, Type, Decrypt, Replay, Expired }
-    pub struct ReplayWindow                             // 2048 bits, RFC 6479
-    pub fn ReplayWindow.new() -> ReplayWindow
-    pub fn ReplayWindow.fresh(w: ReplayWindow, counter: u64) -> bool        // would it be accepted?
-    pub fn ReplayWindow.accept(mut w: ReplayWindow, counter: u64) -> bool   // marks it seen
-    pub struct Session { pub keys: vein.TransportKeys, pub initiator: bool, pub born: u64,
-                         pub sent: u64, pub window: ReplayWindow, pub confirmed: bool }
-    pub fn Session.new(move keys: vein.TransportKeys, initiator: bool, now: u64) -> Session
-    // Appends a type 4 packet. `plain` is already padded. Fails Expired past 180 s or 2^64 - 2^13 packets.
-    pub fn Session.seal(mut s: Session, plain: [u8], now: u64, mut out: std.bytes.Bytes) fails { Error }
-    // Appends the plaintext. Marks the counter only after the tag checks out.
-    pub fn Session.open(mut s: Session, packet: [u8], now: u64, mut out: std.bytes.Bytes) fails { Error }
-    pub fn Session.wants_rekey(s: Session, now: u64) -> bool    // initiator past 120 s, or 2^60 packets
-    pub fn Session.expired(s: Session, now: u64) -> bool
-    pub fn Session.wipe(mut s: Session)
-    pub fn receiver_index(packet: [u8]) -> Option<u32>          // of a type 2, 3 or 4 message
-
-### core/session/identity.blood and core/wire.blood, `namespace vein`
-
-    pub struct Identity { pub noise: vein.noise.Keypair, pub keys: LastingKeys, pub public: Public, .. }  // not Copy
-    pub fn Identity.from_secret(mut secret: [u8; 96]) -> Identity    // wipes the argument
-    pub fn Identity.card(i: Identity) -> [u8; 192]
-    pub fn Identity.sign(i: Identity, context: [u8], message: [u8]) -> [u8; 64]   // signs context || message
-    pub fn Identity.sign_lasting(i: Identity, context: [u8], message: [u8]) -> Vec<u8>    // LASTING_LEN bytes
-    pub fn Public.verify_lasting(p: Public, context: [u8], message: [u8], signature: [u8]) -> bool
-    pub fn Public.addr(p: Public) -> Addr
-    pub fn Public.verify(p: Public, context: [u8], message: [u8], signature: [u8]) -> bool
-    pub fn read_card(card: [u8]) -> Public fails { BadInput }        // checks length and signature
-    pub fn Public.text(p: Public) -> str; pub fn Public.parse(text: str) -> Public fails { BadInput }  // 154 digits
-    pub fn NetId.mac(n: NetId, a: Addr) -> Mac; NetId.v6(n: NetId, a: Addr) -> [u8; 16]; NetId.tag(n: NetId) -> u32
-
-    // A decoded inner message. Slices borrow the input.
-    pub enum Message {
-        Hello { version: u8, heart: bool, card: [u8] }, Probe { txid: u64 }, ProbeAck { txid: u64, seen: Endpoint },
-        Whois { addr: Addr }, WhoisOk { card: [u8] }, Relay { dst: Addr, packet: [u8] },
-        Relayed { src: Addr, packet: [u8] }, Endpoints { raw: [u8] }, Unreachable { addr: Addr },
-        Vessels { raw: [u8] }, Vessel { signed: [u8] },
-        Offer { algorithm: u8, number: u64, key: [u8] }, Answer { algorithm: u8, number: u64, ciphertext: [u8] },
-        NetHello { net: NetId, have: u64, fields: [u8] },
-        NetStatus { net: NetId, status: NetState }, NetHead { signed: [u8] },
-        NetFetch { net: NetId, from: u64, to: u64, chunk: u16 },
-        NetPart { net: NetId, from: u64, to: u64, size: u32, chunk: u16, bytes: [u8] },
-        Handover { net: NetId, number: u32, raw: [u8] }, NetReport { net: NetId, fields: [u8] },
-        Frame { tag: u32, frame: [u8] }, FramePart { tag: u32, number: u32, second: bool, size: u16, bytes: [u8] },
-        Groups { tag: u32, boot: u64, number: u32, kind: GroupsKind, raw: [u8] },
-    }
-    @derive(Copy, Eq, Show) pub enum NetState { Ok, Pending, Denied, Unknown, Outdated }
-    pub fn read_message(plain: [u8]) -> Option<Message>              // strict; .None on anything malformed
-    pub fn endpoint_at(raw: [u8], i: u64) -> Option<Endpoint>
-    @derive(Copy, Eq) pub struct VesselRef { pub kind: VesselType, pub id: Addr, pub timestamp: u64 }
-    pub fn vessel_ref_at(raw: [u8], i: u64) -> Option<VesselRef>
-    // Writers append one complete, padded inner message to `out`.
-    pub fn put_hello(mut out: Bytes, heart: bool, card: [u8]); put_probe(mut out, txid); put_probe_ack(mut out, txid, seen)
-    put_whois(mut out, addr); put_whois_ok(mut out, card, place); put_relay(mut out, dst, packet); put_relayed(mut out, src, packet)
-    put_endpoints(mut out, list: [Endpoint]); put_unreachable(mut out, addr); put_net_hello(mut out, net, have, claim: Claim, more)
-    put_net_status(mut out, net, status); put_net_head(mut out, signed); put_net_fetch(mut out, net, from, to, chunk)
-    put_net_part(mut out, net, from, to, size, chunk, bytes); put_frame(mut out, tag, frame)
-    put_handover(mut out, net, number, signed)
-    put_net_report(mut out, net, is: Forwarding)
-    pub fn forwarding_in(fields: [u8]) -> Option<Forwarding>         // of a NetReport
-    put_frame_part(mut out, tag, number, second, frame)              // one of its two pieces
-    put_groups(mut out, tag, boot, number, kind, groups: Vec<u64>)
-    put_vessels(mut out, list: [VesselRef]); put_vessel(mut out, signed)
-    put_key(mut out, key); put_offer(mut out, number, value); put_answer(mut out, number, value)     // of the second key exchange
-
-### core/session/signing.blood, `namespace vein`
-
-    pub fn hand_public(secret: [u8; 32]) -> [u8; 32]
-    pub fn hand_sign(secret: [u8; 32], context: [u8], message: [u8]) -> Vec<u8>           // HAND_SIGNATURE_LEN bytes, a tenth of a second
-    pub fn hand_verify(public: [u8; 32], context: [u8], message: [u8], signature: [u8]) -> bool
-
 ### core/session/slhdsa.blood, `namespace vein.slhdsa`
 
 SLH-DSA with SHA-256 of FIPS 205, in the sets 128s and 128f. It is ours, and nobody outside has reviewed it. It has no arithmetic that a secret goes into, only SHA-256.
 On an Apple M1 Max a signature takes 80 ms with 128s and 4 ms with 128f, and checking one 0.09 and 0.27 ms.
-
-    pub const SLH_128S: SlhSet; SLH_128F: SlhSet; pub fn SlhSet.signature_len(s: SlhSet) -> u64                 // 7856 and 17,088
-    pub struct SlhKey                                   // secret, not Copy. from_seed(set, seed: [u8; 48]), public_key, wipe
-    pub fn SlhKey.sign_into(k: SlhKey, context: [u8], message: [u8], fresh: [u8; 16], mut out: [u8])
-    pub fn slh_verify(set: SlhSet, public: [u8; 32], context: [u8], message: [u8], signature: [u8]) -> bool
-
-### core/network/netconf.blood, `namespace vein`
-
-    @derive(Copy, Eq) pub struct Cidr { pub ip: [u8; 16], pub prefix: u8 }     // IPv4-mapped, prefix 0..=128
-    @derive(Copy, Eq) pub struct Rule { pub accept: bool, pub syn: bool, pub ethertype: Option<u16>,
-        pub proto: Option<u8>, pub from: Option<Cidr>, pub to: Option<Cidr>,
-        pub sport_lo: u16, pub sport_hi: u16, pub dport_lo: u16, pub dport_hi: u16,
-        pub from_group: Option<u16>, pub to_group: Option<u16> }
-    pub struct Member { pub key: Public, pub v4: u32, pub bridge: bool, pub name: str, pub groups: Vec<u16> }
-    pub struct NetConfig { pub id: NetId, pub revision: u64, pub issued_at: u64, pub mtu: u16, pub v4_net: u32,
-        pub v4_prefix: u8, pub name: str, pub rules: Vec<Rule>, pub members: Vec<Member>,
-        pub routes: Vec<IpRoute>, pub dns: Option<Dns>, pub broadcast: bool, pub ask_links: bool, pub barred: Vec<Barred>,
-        pub groups: Vec<NamedGroup> }
-    @derive(Copy, Eq) pub struct Barred { pub addr: Addr, pub v4: u32 }        // a member whose certificate we cannot read
-    @derive(Copy, Eq) pub struct Head { pub id: NetId, pub revision: u64, pub issued_at: u64, pub members: u32,
-        pub charter: [u8; 32], pub list: [u8; 32] }
-    @derive(Copy, Eq) pub struct IpRoute { pub target: Cidr, pub via: Option<[u8; 16]> }
-    @derive(Eq) pub struct Dns { pub domain: str, pub servers: Vec<[u8; 16]> }
-    pub fn Cidr.contains(c: Cidr, ip: [u8; 16]) -> bool; Cidr.covers(c: Cidr, inner: Cidr) -> bool; Cidr.canonical(c: Cidr) -> bool
-    // A signed config is `head || pieces`.
-    pub fn NetConfig.sign(c: NetConfig, by: Identity) -> Vec<u8>
-    pub fn NetConfig.sign_after(c: NetConfig, before: [u8], by: Identity) -> Vec<u8>     // keeps the pieces that say the same
-    pub fn open_config(signed: [u8], controller: Public) -> NetConfig fails { BadInput }
-        // checks the head's signature, that controller.addr() == id.controller, the hashes, and every limit
-        // .Unknown: all of that is so, but the charter has something that a newer Vein put there and that must be known
-    pub fn open_head(signed: [u8], controller: Public) -> Option<Head>
-    pub fn patch_config(base: [u8], head: [u8], news: [u8]) -> Option<Vec<u8>>           // checks the layout and nothing else
-    // For a network whose controller is known not to be the one that the ID names. `.None` asks for that one.
-    pub fn open_config_of(signed: [u8], id: Option<NetId>, controller: Public) -> NetConfig fails { BadInput }
-    pub fn open_head_of(signed: [u8], id: Option<NetId>, controller: Public) -> Option<Head>
-
-### core/network/member_groups.blood, `namespace vein`
-
-    @derive(Eq, Ord) pub struct NamedGroup { pub number: u16, pub name: str }
-    pub fn is_group_name(name: str) -> bool; pub fn Member.is_in(m: Member, g: u16) -> bool       // 0: in no group
-    pub fn group_name(list, number: u16) -> str; pub fn group_number(list, name: str) -> Option<u16>
-    pub fn Hosted.set_groups(mut h, names: Vec<str>, by, wall) fails { HostError }           // the ones that stay keep number and members
-    Hosted.rename_group(mut h, old: str, new: str, by, wall); Hosted.set_groups_of(mut h, who: Addr, names: Vec<str>, by, wall)
-
-### core/network/known.blood, `namespace vein`
-
-    pub enum Part { Charter, Certificate, Rule, Action }
-    @derive(Copy, Eq) pub struct Kind { pub part: Part, pub number: u16 }
-    pub fn own_known() -> Vec<u8>                                           // the value of KNOWS
-    pub fn read_known(value: [u8]) -> Vec<u8>                               // what to keep of one, or nothing
-    pub fn knows(known: [u8], k: Kind) -> bool
-    @derive(Eq) pub struct Lacks { pub who: Addr, pub network: Vec<Kind>, pub members: Vec<Kind> }
-    pub fn Hosted.too_old(h: Hosted) -> Vec<Lacks>                          // everybody on the list, for the network as it is
-    pub fn Hosted.left_behind(h: Hosted, before: [u8]) -> Vec<Lacks>        // members, and only what is new since `before`
-
-### core/hearts/versions.blood, `namespace vein`
-
-    pub const MAX_OLDER: u64 = 16
-    pub fn Node.vessel_older(n: Node, kind: VesselType, id: Addr) -> Vec<Vec<u8>>        // to save
-    pub fn Node.add_older(mut n: Node, kind: VesselType, id: Addr, move list: Vec<Vec<u8>>)   // after a restart, once the vessel is there
-
-### core/network/handover.blood, `namespace vein`
-
-    @derive(Copy, Eq) pub struct Heir { pub number: u32, pub key: [u8; 32] }
-    @derive(Copy, Eq) pub struct Handover { pub id: NetId, pub number: u32, pub by: [u8; 32], pub to: Public, pub next: [u8; 32] }
-    pub fn Handover.sign(h, seed: [u8; 32]) -> Vec<u8>; read_handover(signed) -> Option<Handover>; handover_holds(signed) -> bool
-    pub struct Reign { pub controller: Option<Public>, pub heir: Option<Heir>, pub steps: Vec<Vec<u8>>, pub split: bool, pub odd: bool }
-    pub fn Reign.number(r) -> u32; Reign.is_sound(r, id: NetId) -> bool                  // of one that was saved
-    pub fn Node.reign(n, id: NetId) -> Option<Reign>; Node.resume(mut n, id: NetId, move r: Reign)     // to save, and after a restart or for an invite
-    pub fn Node.signer(n, id: NetId) -> Option<Public>                                   // in engine.blood: who signed the config in force
-    pub fn Hosted.set_heir(mut h, key: [u8; 32], by: Identity, wall: u64) fails { HostError }          // in controller.blood. Once
-    pub fn Node.take_over(n, signed: [u8], now: Now) -> Hosted fails { HandoverError }   // save it, and then:
-    pub fn Node.begin(mut n, move h: Hosted, now: Now, mut out: Outbox)
-    pub fn Hosted.behind(h) -> u64                                                       // members that have not followed
 
 ### core/network/passing.blood and core/network/ledger.blood, `namespace vein`
 
 `passing` is what members say to each other about the config of their network, and has no function for others. `ledger` remembers what changed from one revision to the next, and cuts the pieces that lead
 from one to another: a controller has one for each network, and so has a member.
 
-### core/network/spare.blood, `namespace vein`
-
-    pub struct Rival { pub head: Head, pub signed_head: Vec<u8>, pub config: Vec<NetConfig> }   // `config` is empty until a member has given it
-    pub fn Rival.read(signed_head: [u8], id: NetId, me: Public) -> Option<Rival>                 // from a file
-    pub fn Hosted.has_rival(h: Hosted) -> bool
-    pub fn Hosted.with_theirs(h: Hosted) -> Hosted                                              // to show what would be different
-    pub fn Node.go_on(mut n, h: u64, theirs: bool, now) fails { HostError }                      // save it, and then call Node.announce
-
-### core/network/limit.blood, `namespace vein`
-
-    pub const MAX_LIMIT: u32                                                                    // hours
-    pub fn Hosted.set_limit(mut h, hours: u32, by, wall) fails { HostError }                    // 0 for never
-    pub fn Node.last_config(n, net: u32) -> Option<NetConfig>                                   // also when the network is off for this
-
-### core/network/routes.blood, `namespace vein`
-
-    @derive(Copy, Eq) pub struct Allow { pub managed: bool = true, pub global: bool = false, pub default: bool = false,
-        pub dns: bool = false }
-    pub fn allowed_routes(c: NetConfig, a: Allow) -> Vec<IpRoute>           // by the settings alone
-    // hosts: hearts, gateways, name servers. links: subnets of other interfaces, and what earlier networks were given.
-    pub struct Underlay { pub hosts: Vec<[u8; 16]>, pub links: Vec<Cidr>, pub names: Vec<[u8; 16]> = [] }
-    pub fn Underlay.spares(u: Underlay, t: Cidr) -> bool
-    pub fn safe_subnet(c: NetConfig, a: Allow, u: Underlay) -> bool         // may the IPv4 address go on the interface?
-    pub fn safe_routes(c: NetConfig, a: Allow, me: Addr, u: Underlay) -> Vec<IpRoute>   // what goes into the system
-
-### core/network/twice.blood, `namespace vein` and `vein.network`
-
-    @derive(Copy) pub struct Twice { pub who: Addr, pub places: [Option<Endpoint>; 2] }     // `.None`: through a heart
-    pub fn Node.used_twice(n: Node, now: Now) -> Vec<Twice>; Node.twice_of(n: Node, who: Addr, now: Now) -> Option<Twice>
-
-### core/paths/outside.blood, `namespace vein`
-
-    pub enum Outside { Unknown, Steady, Changing, NoUdp }        // how others see a node
-    pub enum Obstacle { Nothing, ... }                           // why there is no direct path
-    pub fn Node.path_facts(n: Node, who: Addr, now: Now) -> Option<PathFacts>   // node/path.blood has the words
-
-### core/network/reports.blood, `namespace vein`
-
-    @derive(Copy, Eq) pub struct Forwarding { pub v4: Option<bool> = .None, pub v6: Option<bool> = .None }
-    pub fn routes_through(c: NetConfig, me: Public, v6: bool) -> Option<([u8; 16], Vec<Cidr>)>   // our address, and the targets
-    pub fn Node.set_forwarding(mut n: Node, id: NetId, is: Forwarding)      // what the system of this machine does
-    pub fn Hosted.forwards(h: Hosted, via: [u8; 16], now: u64) -> Option<bool>   // what the member there said lately
-
-### core/network/put_out.blood, `namespace vein`
-
-    pub struct PutOut { pub addr: Addr, pub name: str, pub revision: u64, pub at: u64, pub seers: Option<Vec<Addr>> = .None }     // `.None`: everybody worked with it
-    pub const MAX_PUT_OUT: u64 = 64
-    pub fn Hosted.unaware(h: Hosted, o: PutOut) -> Vec<Addr>                // who has not said that it knows
-    pub fn Hosted.may_miss(h: Hosted, a: Applicant) -> u64                  // the first revision that it may not know, or 0
-
-### core/network/sight.blood, hidden.blood, hiding.blood and news.blood, `namespace vein`
-
-    @derive(Copy, Eq, Ord) pub struct Sight; @derive(Copy) pub struct Sieve               // what rules can be about for one member, and what they do
-    pub fn NetConfig.sight_of(c, m: Member) -> Sight; NetConfig.sieve(c) -> Sieve; Sieve.sees(s, a: Sight, b: Sight) -> bool
-    @derive(Copy, Eq) pub struct Reason { pub first: bool, pub rule: Option<u64> }       // by the rule at that place, about what the first one sends
-    pub fn NetConfig.why_seen(c, a: Member, b: Member) -> Option<Reason>
-    pub const MAX_HIDDEN: u64 = 16_384                                      // members, where they are hidden from each other
-    pub const MAX_VOID: u64 = 1024; MAX_GONE: u64 = 4096                    // old numbers in the charter, and those of forgotten machines
-    pub fn NetConfig.is_void(c, x: [u8; 16]) -> bool; news_of(signed: [u8]) -> Option<Vec<u8>>       // the pieces that anybody may have
-    pub fn Hosted.set_hides(mut h, on: bool, by, wall) fails { HostError }; Hosted.set_whole(mut h, who: Addr, on: bool, by, wall)
-    pub fn Hosted.newest_for(h, a: Applicant) -> u64                        // the last revision with something for it
-    pub fn Hosted.could_follow(h, a: Applicant) -> bool                     // it says that it has the whole list, so it could take over
-    pub fn Hosted.seen_by(h, who: Addr) -> Vec<Seen>; Hosted.seen_counts(h) -> Map<Addr, u64>
-    pub fn Hosted.recall_numbers(mut h, c: NetConfig)                       // after a restart, with what was signed
-    pub fn Node.part_blob(n, id: NetId) -> Option<(Vec<u8>, Public)>        // to save beside `config_blob`. `restore` gets it first
-
-### core/network/links.blood, `namespace vein`
-
-    pub const MAX_LINKS: u64 = 64
-    @derive(Copy, Eq) pub struct Link { pub peer: Addr, pub why: Obstacle, pub tenths: u16, pub asked: u8, pub lost: u8 }
-    pub fn Link.is_up(l: Link) -> bool
-    @derive(Copy) pub struct Pair { pub a: Addr, pub b: Addr, pub from_a: Option<Link>, pub from_b: Option<Link> }
-    pub struct Links { pub pairs: Vec<Pair>, pub telling: Vec<Addr>, pub unnamed: u64 }
-    pub fn Node.set_tells_links(mut n: Node, tells: bool)                   // off until somebody says so
-    pub fn Node.is_telling_links(n: Node) -> bool
-    pub fn Hosted.set_ask_links(mut h, on: bool, by: Identity, wall: u64) fails { HostError }   // signs a new revision
-    pub fn Hosted.links(h: Hosted, now: u64) -> Links                       // what members said lately, by pairs
-    pub fn put_links_report(mut out, net: NetId, total: u64, links: [Link])
-    pub fn links_in(fields: [u8]) -> Option<(u64, Vec<Link>)>               // of a NetReport
-
-### core/paths/paths.blood and core/paths/lanes.blood, `namespace vein`
-
-    // In types.blood: Endpoint has `pub lane: u8 = 0` beside `ip` and `port`. It is never on the wire.
-    @derive(Copy, Eq) pub struct Lane { pub number: u8, pub card: u32, pub reserve: bool = false }
-    pub fn Node.set_lanes(mut n: Node, main: Lane, move list: Vec<Lane>, now: Now, mut out: Outbox)   // the caller's sockets beside the main one
-    // A datagram in the [[Outbox]] leaves from the socket that `to.lane` names, and `from.lane` says where one came in.
-
-### core/switch/groups.blood, `namespace vein`
-
-    // In engine.blood. What the system listens to on the interface, about once a second. `.None` is everything.
-    pub fn Node.set_groups(mut n: Node, net: u32, list: Option<Vec<Mac>>, now: Now, mut out: Outbox)
-
 ### core/paths/streams.blood, `namespace vein`
-
-    pub fn Endpoint.is_stream(e: Endpoint) -> bool                          // in types.blood: made up, for a connection
-    pub fn stream_endpoint(at: Endpoint, number: u16) -> Endpoint           // for connection `number` with the machine at `at`
-    pub struct StreamWant { pub heart: [u8; 32], pub homes: Vec<Endpoint> }
-    pub fn Node.streams_wanted(n: Node, now: Now) -> Vec<StreamWant>        // connect to these
-    pub fn Node.stream_opened(mut n: Node, heart: [u8; 32], e: Endpoint, now: Now) -> bool   // false: close it
-    pub fn Node.stream_closed(mut n: Node, e: Endpoint)                     // whoever opened it
-    pub fn Node.stream_needed(n: Node, e: Endpoint, now: Now) -> bool       // one we opened. False: close it
-    pub fn Node.streams_in_use(n: Node) -> Vec<Endpoint>                    // for a heart: those with a client behind them
-    pub fn Node.on_stream(mut n: Node, from: Endpoint, packet: [u8], now: Now, mut out: Outbox)   // as on_datagram
-    pub fn Node.on_tcp(n: Node) -> bool
-    pub fn Node.set_ignored(mut n: Node, move list: Vec<Cidr>)              // in engine.blood
 
 A datagram in the [[Outbox]] whose `to` is a stream goes into that connection.
 
-### core/session/exchange.blood, `namespace vein`
-
-    pub const ML_KEM_768: u8 = 1
-    pub enum Sealing { Nothing, Sealed, Waiting }                           // of a peer: PeerInfo.sealing
-    pub fn name_key(mut tai: [u8; 12], id: u16)                             // puts the id of a key into the timestamp of an initiation
-
 ### core/due.blood, `namespace vein`
-
-    pub fn Node.next_due(n: Node, now: Now) -> u64                          // when tick has to run next
 
 A tick that comes before that does nothing, so a caller may leave it out. It should tick once a second all the same, and within 100 ms
 of any packet, frame or change. Whoever adds a timer to a tick adds it here too: the tests run every tick, and stop when one that was
 not due does something.
-
-### core/paths/alone.blood, `namespace vein`
-
-    @derive(Copy, Eq) pub struct Remembered { pub who: Addr, pub at: Endpoint, pub reached: u64 }   // Unix seconds
-    pub fn Node.remembered(n: Node) -> Vec<Remembered>                      // to save
-    pub fn Node.remember(mut n: Node, list: [Remembered])                   // after a restart, once the networks are there
-
-### core/hearts/blocked.blood, `namespace vein`
-
-    pub fn Node.set_blocked(mut n: Node, list: [Cidr], mut out: Outbox)     // takes nothing from there, and forgets the strangers that are there
-    pub fn Node.turns_away(n: Node, e: Endpoint) -> bool                    // the caller asks this for a TCP connection
-    pub fn Node.set_room(mut n: Node, clients: u64)                         // in engine.blood. Before the node talks to anybody
-
-### core/network/tickets.blood, `namespace vein`
-
-    pub enum TicketSays { Taken, Gone, NotYou, Full, Later }
-    pub struct Ticket { pub mark: [u8; 32], pub once: bool, pub until: u64, pub made: u64, pub by: str, pub name: str, pub used: u64 }   // Unix seconds
-    pub fn ticket_mark(net: NetId, secret: [u8]) -> [u8; 32]; ticket_text(secret: [u8]) -> str; read_ticket(text: str) -> [u8; 16] fails { BadInput }
-    pub fn Node.make_ticket(mut n, h: u64, once: bool, hours: u64, by: str, name: str, now: Now) -> [u8; 16] fails { HostError }
-    pub fn Node.present(mut n, id: NetId, secret: [u8])                     // show it to the controller of this network
-    pub fn Node.ticket_of(n, id: NetId) -> str                              // to save, or nothing
-    pub fn Node.pass_says(n, id: NetId) -> Option<TicketSays>
-
-### core/switch/names.blood, `namespace vein`
-
-    pub fn NetId.name_server(id: NetId) -> [u8; 16]                 // where nodes answer for names themselves
-    pub fn NetId.answers(id: NetId, d: Option<Dns>) -> bool         // whether they do
-    pub fn dns_label(name: str) -> str                              // what a name is in DNS, or nothing
-    pub fn Node.use_v4(mut n: Node, net: u32, on: bool)             // in engine.blood: whether names lead to IPv4 addresses
-
-### core/network/controller.blood, `namespace vein`
-
-    // Each signs a new revision, or fails and changes nothing.
-    pub fn Hosted.set_routes(mut h, move routes: Vec<IpRoute>, by: Identity, wall: u64) fails { HostError }
-    Hosted.set_dns(mut h, move dns: Option<Dns>, by, wall); Hosted.set_broadcast(mut h, on: bool, by, wall)
-    Hosted.set_name(mut h, name: str, by, wall); Hosted.set_mtu(mut h, mtu: u16, by, wall)
-    Hosted.remove_applicant(mut h, who: Addr, by, wall)                     // no new revision for one who was not a member
-    Hosted.set_ignored(mut h, who: Addr, on: bool, by, wall)                // no new revision unless it was a member
-    pub fn Hosted.set_open(mut h, open: bool)                               // members do not see it: no new revision
-    pub fn Hosted.expect(mut h, move e: Expected) fails { HostError }       // nor this. Adds one or changes it
-    pub fn Hosted.unexpect(mut h, who: Addr) -> bool
-    pub fn Hosted.replace(mut h, old: Addr, new: Addr, by, wall) fails { HostError }     // in replace.blood
-    pub fn Hosted.shared_labels(h: Hosted) -> Vec<str>                      // names in DNS that more than one member has
-    pub fn Hosted.standing(h, who: Public) -> NetState                      // what to tell it about itself
-    pub fn Hosted.note_seen(mut h, who: Public, at: Option<Endpoint>, wall: u64)
-    pub fn Hosted.is_counting(h: Hosted) -> bool                           // save it before you stop: joins.blood
-    pub fn Hosted.touch(mut h, wall: u64)                                   // counts a change. Call it before you save one
-    // In engine.blood:
-    pub fn Node.announce(mut n, h: u64, now: Now, mut out: Outbox)          // tell everyone about a new revision
-    pub fn Node.unhost(mut n, h: u64, now: Now, mut out: Outbox)            // stop hosting a network, and tell everyone
-    pub fn Node.ask_again(mut n, id: NetId)                                 // this node was taken off the list of its own network
-
-### core/network/rush.blood, `namespace vein`
-
-    pub fn Hosted.set_approval_in_rush(mut h, on: bool)                     // members do not see it: no new revision
-    pub fn Hosted.is_holding(h: Hosted) -> bool                             // open, and asks for approval by itself now
-    pub fn Hosted.end_hold(mut h)                                           // the operator has looked
-
-### core/switch/rules.blood and core/switch/l2.blood, `namespace vein.l2`
-
-    pub struct RuleError { pub line: u64, pub message: str }
-    pub fn parse_rules(text: str, groups: Vec<vein.NamedGroup> = []) -> Vec<vein.Rule> fails { RuleError }
-    pub fn rule_text(r: vein.Rule, groups: Vec<vein.NamedGroup> = []) -> str   // parses back to the same rule
-    pub fn allowed(rules: Vec<vein.Rule>, frame: [u8]) -> bool     // the rules alone, without what is remembered
-    pub fn try_out(rules, id: vein.NetId, a: vein.Member, b: vein.Member, v6: bool, proto: u8, port: u16) -> Option<Tried>   // may a open that to b?
-    pub fn closes(rules: Vec<vein.Rule>) -> bool                   // whether one is a bare drop
-    pub fn carried(mtu: u16) -> u16; pub fn is_long(frame: [u8], mtu: u16) -> bool   // the longest packet of a network, and what is over its MTU
-    @derive(Copy, Eq, Show) pub enum DropReason { Runt, Oversize, SpoofedSource, SpoofedAddress, Rule, Storm, Loop, NoRoute, NotMember,
-        Broadcast }
-    @derive(Copy, Eq, Show) pub enum Plan { Drop(DropReason), Answer, Unicast(u32), Bridges, Flood, Group(u64) }  // u32: member index, u64: MAC address
-    pub struct Switch
-    pub fn Switch.new(id: vein.NetId, me: vein.Addr) -> Switch
-    pub fn Switch.configure(mut s: Switch, c: vein.NetConfig, now: u64)  // rebuilds tables, keeps valid learned MACs
-    // A frame from the TAP. On `Answer`, `reply` holds the ARP or ND answer for the TAP.
-    pub fn Switch.outbound(mut s: Switch, c: vein.NetConfig, frame: [u8], now: u64, mut reply: std.bytes.Bytes) -> Plan
-    // A frame from member `from`. `.None` means deliver it to the TAP.
-    pub fn Switch.inbound(mut s: Switch, c: vein.NetConfig, from: u32, frame: [u8], now: u64) -> Option<DropReason>
-    pub fn Switch.may_copy(mut s: Switch, count: u64, now: u64) -> bool    // whether a frame for several members may go out in `count` packets
-    // Takes out those who may not have a frame that goes to several. After `outbound`
-    pub fn Switch.pick(mut s: Switch, c: vein.NetConfig, frame: [u8], now: u64, mut targets: Vec<u32>)
-    pub fn Switch.learned(s: Switch) -> Vec<(vein.Mac, u32)>
-    // Frames dropped, by reason. The node keeps one for each network.
-    pub struct Drops; Drops.note(mut d, why: DropReason); Drops.of(d, why: DropReason) -> u64; Drops.total(d) -> u64
-
-### node/system/tap.blood, node/net/udp.blood, `namespace veind`
-
-    pub fn open_tap(name: str, mac: vein.Mac) -> TapEnds         // slow: { tap: Tap, setup: TapSetup }
-    pub linear struct Tap;  Tap.read(t, mut buf: [u8]) -> Option<u64>      // .None: nothing ready. Nothing in Tap waits
-    Tap.write(t, frame: [u8]) -> bool; Tap.watch(t, mut poll, token); Tap.moved(t) -> bool; Tap.groups(t) -> Option<Vec<vein.Mac>>; Tap.close(move t)
-    pub linear struct TapSetup;  TapSetup.configure(s, c: LinkConfig); TapSetup.follow(s); TapSetup.close(move s)   // slow
-    pub linear struct Udp;  Udp.open(port: u16) -> Udp          // dual-stack, non-blocking, large buffers
-    // Up to 64 datagrams per call, in storage the Udp owns. Returns how many arrived.
-    Udp.receive(mut u) -> u64; Udp.datagram(u, i: u64) -> [u8]; Udp.source(u, i: u64) -> vein.Endpoint
-    Udp.queue(mut u, to: vein.Endpoint, packet: [u8]); Udp.flush(mut u)      // batches sends
-    Udp.local_port(u) -> u16; Udp.fd(u) -> i32; Udp.close(move u)
-    // macOS only: connected sockets for busy peers. The poller reports them with base + descriptor.
-    Udp.tend(mut u, mut poll, base: u64); Udp.receive_link(mut u, raw: i32) -> u64; Udp.renew_links(mut u)
 
 ### The rest of node/, `namespace veind`
 
