@@ -354,8 +354,7 @@ pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) {
     out.push_byte(PROTOCOL_VERSION)
     out.push_byte(OLDEST_VERSION)
     out.push_byte(if heart { HELLO_HEART } else { 0 })
-    push_field_head(mut out, FIELD_CARD, CARD_LEN)
-    out.push_bytes(card)
+    push_field(mut out, FIELD_CARD, card)
     push_field_head(mut out, FIELD_BOOT, 8)
     out.push_u64_be(boot)
     push_field_head(mut out, FIELD_EXCHANGE, 1)
@@ -385,12 +384,8 @@ pub fn put_whois(mut out: std.bytes.Bytes, addr: Addr) { put_parts(mut out, MSG_
 pub fn put_whois_ok(mut out: std.bytes.Bytes, card: [u8], place: Option<[u8; 16]>) {
     let len = FIELD_HEAD + CARD_LEN + (if place is .Some(_) { FIELD_HEAD + 16 } else { 0 })
     if card.len() != CARD_LEN || !open_message(mut out, MSG_WHOIS_OK, len) { return }
-    push_field_head(mut out, FIELD_CARD, CARD_LEN)
-    out.push_bytes(card)
-    if place is .Some(p) {
-        push_field_head(mut out, FIELD_PLACE, 16)
-        out.push_bytes(p)
-    }
+    push_field(mut out, FIELD_CARD, card)
+    if place is .Some(p) { push_field(mut out, FIELD_PLACE, p) }
     close_message(mut out, len)
 }
 
@@ -491,17 +486,12 @@ priv fn cut(text: str, most: u64) -> view str { if text.len() <= most { text } e
 /// Appends a NET_STATUS. A member hears it only when nothing has changed for it. Nothing is written for what a node can only say to itself.
 pub fn put_net_status(mut out: std.bytes.Bytes, net: NetId, status: NetState) {
     let code: u8 = match status { .Ok => 0, .Pending => 1, .Denied => 2, .Unknown => 3, .Outdated | .Over | .Stale => return }
-    if !open_message(mut out, MSG_NET_STATUS, 13) { return }
-    out.push_bytes(net.octets())
-    out.push_byte(code)
-    close_message(mut out, 13)
+    put_parts(mut out, MSG_NET_STATUS, net.octets(), [code])
 }
 
 /// Appends a NET_HEAD.
 pub fn put_net_head(mut out: std.bytes.Bytes, signed: [u8]) {
-    if signed.len() != HEAD_LEN || !open_message(mut out, MSG_NET_HEAD, HEAD_LEN) { return }
-    out.push_bytes(signed)
-    close_message(mut out, HEAD_LEN)
+    if signed.len() == HEAD_LEN { put_parts(mut out, MSG_NET_HEAD, signed, []) }
 }
 
 /// Appends a NET_FETCH.

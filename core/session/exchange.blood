@@ -190,21 +190,3 @@ priv fn tick_exchange(mut n: Node, i: u32, route: Option<Route>, now: Now, mut o
     // Whoever opened the session offers. If that does not happen, the other one does.
     if n.slots[slot].session[0].initiator || n.slots[slot].session[0].born + vein.session.LEAVE_IT <= now.mono { offer_key(mut n, i, route, now, mut out) }
 }
-
-// ---- Status ----
-
-/// Whether a session with a peer carries everything yet.
-@derive(Copy, Eq, Show)
-pub enum Sealing {
-    /// There is no session.
-    Nothing
-    Sealed
-    /// The exchange is under way, and what matters waits for it.
-    Waiting
-}
-
-priv fn sealing_of(n: Node, i: u32, now: u64) -> Sealing {
-    let p = n.peers[i.to_u64()]
-    if !usable(n, p.line.current, now) { return .Nothing }
-    if n.slots[p.line.current.to_u64()].sealed != 0 { .Sealed } else { .Waiting }
-}

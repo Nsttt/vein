@@ -376,7 +376,7 @@ test "a heart that is a heart of the artery as well leads to its seed" {
     }
     // Leaving the artery leaves the aorta as it was.
     let id = s.l.w.hosts[s.artery.to_u64()].node.address()
-    s.l.w.with_node(s.l.members[0]) { mut n, now, mut _out => let _ = n.sever(id, now) }
+    s.l.w.with_node(s.l.members[0]) { mut n, _now, mut _out => let _ = n.sever(id) }
     s.l.w.run(vein.SECOND)
     assert role_at(s, s.l.members[0], s.artery) is .None && role_at(s, s.l.members[0], HEART) == .Some(.Aorta)
     assert talk(mut s, 1, 45)

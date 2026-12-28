@@ -73,8 +73,8 @@ test "a controller that is on the network says where both say they are, and leav
         if read_message(m) is .Some(.Endpoints { raw }) { note_where(mut l.w.hosts[LAB_CONTROLLER.to_u64()].node, i, raw) }
         assert l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[at].net.starts.list.any({ s => s.at == wanted }) && (wanted is .Some(_) || !l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[at].net.starts.list.any({ s => s.at is .Some(_) }))
     }
-    for e in [Endpoint.v4(192, 168, 9, 9, 1), Endpoint.v4(10, 0, 0, 1, 1), Endpoint.v4(172, 31, 0, 1, 1), Endpoint.v4(100, 64, 0, 1, 1), Endpoint.v4(169, 254, 0, 1, 1)] { assert in_a_lan(e) }
-    for e in [Endpoint.v4(172, 32, 0, 1, 1), Endpoint.v4(100, 128, 0, 1, 1), Endpoint.v4(192, 167, 0, 1, 1)] { assert !in_a_lan(e) }
+    for e in [Endpoint.v4(192, 168, 9, 9, 1), Endpoint.v4(10, 0, 0, 1, 1), Endpoint.v4(172, 31, 0, 1, 1), Endpoint.v4(100, 64, 0, 1, 1), Endpoint.v4(169, 254, 0, 1, 1)] { assert is_near(e) }
+    for e in [Endpoint.v4(172, 32, 0, 1, 1), Endpoint.v4(100, 128, 0, 1, 1), Endpoint.v4(192, 167, 0, 1, 1)] { assert !is_near(e) }
 }
 
 test "what decides: an older start opens a session after a newer one was heard" {

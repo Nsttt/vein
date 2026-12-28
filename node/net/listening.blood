@@ -32,7 +32,7 @@ priv fn read_dev_mcast(name: str, flags: str, table: str) -> Option<Vec<vein.Mac
     if bits & TAKES_ALL != 0 { return .None }
     let list: Vec<vein.Mac> = []
     for line in table.lines() {
-        let w = words_of(line)
+        let w = line.split_whitespace()
         if w.len() != 5 || w[1] != name { continue }
         let b: Vec<u8> = std.enc.hex_decode_vec(w[4]) ?? []
         if b.len() == 6 { list.push(mac_of_bytes(b)) }

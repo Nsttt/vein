@@ -340,9 +340,8 @@ pub fn sign_list(kind: vein.VesselType, id: vein.Addr, version: u64, move hearts
 
 /// Gives `host` a vessel from a file. Returns whether it is in force.
 pub fn World.give_vessel(mut w: World, host: u32, signed: [u8]) -> bool {
-    let now = w.clock_of(host)
     wake(mut w, host)
-    w.hosts[host.to_u64()].node.add_vessel(signed, now)
+    w.hosts[host.to_u64()].node.add_vessel(signed)
 }
 
 /// Grafts `host` to the artery named after host `id`, asking `seed`: by its address, or by key and endpoint when
@@ -350,12 +349,11 @@ pub fn World.give_vessel(mut w: World, host: u32, signed: [u8]) -> bool {
 pub fn World.graft(mut w: World, host: u32, id: u32, seed: u32, placed: bool) {
     let artery = w.hosts[id.to_u64()].node.address()
     let from = w.heart_of(seed)
-    let now = w.clock_of(host)
     wake(mut w, host)
     if placed {
-        w.hosts[host.to_u64()].node.graft_at(artery, from.key, from.endpoints[0], now)
+        w.hosts[host.to_u64()].node.graft_at(artery, from.key, from.endpoints[0])
         w.hosts[host.to_u64()].seeds.push((artery, from.key, from.endpoints[0]))
-    } else { w.hosts[host.to_u64()].node.graft(artery, .Some(from.key.addr()), now) }
+    } else { w.hosts[host.to_u64()].node.graft(artery, .Some(from.key.addr())) }
 }
 
 /// Moves a host to another gateway, as when a laptop changes networks.
@@ -452,7 +450,6 @@ pub fn World.reboot(mut w: World, host: u32) {
     w.restart(host)
     w.hosts[i].node.hosted = move hosted
     w.hosts[i].node.handed = move handed
-    let now = w.clock_of(host)
     for k in 0..vessels.len() {
         if !vessels[k].waiting {
             let _ = w.give_vessel(host, blobs[k])
@@ -460,8 +457,8 @@ pub fn World.reboot(mut w: World, host: u32) {
             continue
         }
         if seeds.find_index({ s => s.0 == vessels[k].id }) is .Some(s) {
-            w.hosts[i].node.graft_at(vessels[k].id, seeds[s].1, seeds[s].2, now)
-        } else { w.hosts[i].node.graft(vessels[k].id, vessels[k].seed, now) }
+            w.hosts[i].node.graft_at(vessels[k].id, seeds[s].1, seeds[s].2)
+        } else { w.hosts[i].node.graft(vessels[k].id, vessels[k].seed) }
     }
     let hearts = w.hosts[i].hearts.clone()
     for r in hearts { w.introduce(host, r) }
@@ -671,13 +668,8 @@ pub fn World.pipes_of(w: World, host: u32) -> u64 { w.pipes.filter({ p => p.clie
 
 /// Keeps `flights` sorted by time, soonest last. Equal times keep their order.
 priv fn launch(mut w: World, move f: Flight) {
-    let lo: u64 = 0
-    let hi = w.flights.len()
-    while lo < hi {
-        let mid = (lo + hi) / 2
-        if w.flights[mid].at > f.at { lo = mid + 1 } else { hi = mid }
-    }
-    w.flights.insert(lo, move f) ?? ()
+    let at = w.flights.view_of().partition_point({ x => x.at > f.at })
+    w.flights.insert(at, move f) ?? ()
 }
 
 priv fn map_out(mut w: World, g: u64, inside: vein.Endpoint, to: vein.Endpoint) -> vein.Endpoint {

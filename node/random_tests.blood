@@ -383,7 +383,7 @@ test "no request makes a node trap, and whatever it took, it starts again with t
         for k in 2..4u8 { let _ = b.n.hosted[0].admit(identity(k).public, b.n.identity, NOW.wall) }
         assert status(mut b, "POST /controller/network/$id", "{\"private\":false,\"groups\":[\"laptops\",\"servers\"]}") == 200
         // Without an artery there are no invites.
-        assert b.n.add_vessel(signed_artery(b.n.identity.public, 7)?, NOW)
+        assert b.n.add_vessel(signed_artery(b.n.identity.public, 7)?)
         b.d.newer = Newer { keys: [signer(7)] }
         assert b.n.hosted[0].admit(identity(5).public, b.n.identity, NOW.wall) == .Ok && b.n.hosted[0].applicants.any({ a => a.stranger })
         assert status(mut b, "POST /controller/network/$id/member/${who[0]}", "{\"authorized\":true}") == 200 && status(mut b, "POST /network/$id", "") == 200
@@ -474,7 +474,7 @@ test "no request makes a node trap, and whatever it took, it starts again with t
         assert seed > 7 || took > 5
         let again = node(1)
         let _ = load_networks(t.path(), mut again, now, mut b.out)?
-        let _ = load_vessels(t.path(), false, mut again, now)?
+        let _ = load_vessels(t.path(), false, mut again)?
         assert again.hosted.len() == b.n.hosted.len() && load_permits(t.path())?.len() == b.d.permits.len()
         assert load_blocked(t.path())?.len() == b.d.blocked.len() && load_machines(t.path())?.len() == b.d.machines.len() && load_changes(t.path())?.1.is_empty()
     }
@@ -690,7 +690,7 @@ test "no file makes a program trap that reads it, whoever wrote it" (seed: u64) 
                     }
                     4 => { let c = load_conf(dir); if round == 0 && !c.problem.is_empty() { std.test.fail_msg(c.problem) }; c.problem.is_empty() }
                     5 => (try load_permits(dir)).is_ok()
-                    6 => (try load_vessels(dir, true, mut n, NOW)).is_ok()
+                    6 => (try load_vessels(dir, true, mut n)).is_ok()
                     7 => (try load_blocked(dir)).is_ok()
                     8 => (try load_machines(dir)).is_ok()
                     9 => {
@@ -759,7 +759,7 @@ test "whatever stands in the file of older versions, a node keeps only true ones
     let file = std.bytes.Bytes.new()
     for v in [one.clone(), two.clone(), three.clone()] { file.push_u16_be((v.len() & 0xffff).to_u16()); file.push_bytes(v) }
     let n = node(1)
-    assert n.add_vessel(three, NOW)
+    assert n.add_vessel(three)
     let whole: u64 = 0
     for _k in 0..100u64 {
         let b: Vec<u8> = file.view_of().to_vec()
@@ -781,7 +781,7 @@ test "a saved network that is damaged is refused or read, and never traps" (seed
         let r = std.rand.seeded(seed)
         let b = bench(t.path())
         let id = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"groups\":[\"servers\"],\"rules\":[\"accept tcp to @servers dport 443\",\"drop\"],\"limitHours\":24}")?.id
-        assert b.n.add_vessel(signed_artery(b.n.identity.public, 7)?, NOW) && status(mut b, "POST /controller/network/$id/ticket", "{\"name\":\"phone\"}") == 200
+        assert b.n.add_vessel(signed_artery(b.n.identity.public, 7)?) && status(mut b, "POST /controller/network/$id/ticket", "{\"name\":\"phone\"}") == 200
         assert status(mut b, "POST /controller/network/$id/handover", "{\"key\":\"${key_line([7; 32])}\"}") == 200
         for k in 2..5u8 { let _ = b.n.hosted[0].admit(identity(k).public, b.n.identity, NOW.wall) }
         assert status(mut b, "POST /controller/network/$id/member/${identity(2).public.addr()}", "{\"authorized\":true}") == 200 && status(mut b, "POST /network/$id", "") == 200
@@ -855,29 +855,16 @@ test "no text that people pass on makes its reader trap, and an invite means the
 
 // ---- What the system says ----
 
-/// A message of macOS about interface 7, whose header has `size` bytes, with `rest` behind it.
-priv fn mac_message(kind: u8, size: u64, addrs: u32, rest: [u8]) -> Vec<u8> {
-    let b = std.bytes.Bytes.new()
-    b.push_u16_le((size + rest.len).to_u16())
-    b.push_bytes([5, kind])
-    b.push_u32_le(addrs)
-    b.push_u32_le(0)
-    b.push_u16_le(7)
-    b.resize(size, 0)
-    b.push_bytes(rest)
-    b.into_vec()
-}
-
 /// An interface with two addresses.
 priv fn mac_cards() -> Vec<u8> {
     let card = std.bytes.Bytes.new()
     push_card(mut card, "feth10", [2, 0, 0, 0, 0, 9])
-    let all = mac_message(RTM_IFINFO, LINK_HEADER, 0x10, card)
+    let all = message_of(RTM_IFINFO, LINK_HEADER, 7, 0x10, 0, card)
     for ip in [mac_mapped(10, 77, 0, 5), [0xfd, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5]] {
         let pair = std.bytes.Bytes.new()
         push_ip(mut pair, if is_mapped(ip) { mac_mapped(255, 255, 255, 0) } else { [255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] })
         push_ip(mut pair, ip)
-        all.append_move(mac_message(RTM_NEWADDR, ADDR_HEADER, 0x24, pair))
+        all.append_move(message_of(RTM_NEWADDR, ADDR_HEADER, 7, 0x24, 0, pair))
     }
     all
 }

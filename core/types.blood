@@ -161,16 +161,7 @@ pub fn NetId.parse(text: str) -> NetId fails { BadInput } {
     NetId.from_octets(b)
 }
 
-pub fn Mac.text(m: Mac) -> str {
-    let out: str = ""
-    for i in 0..6u64 {
-        if i > 0 { out.push(":") }
-        for d in [m.b[i] >> 4, m.b[i] & 15] {
-            out.push("0123456789abcdef"[d.to_u64()..d.to_u64() + 1])
-        }
-    }
-    out
-}
+pub fn Mac.text(m: Mac) -> str { std.text.join([std.enc.hex_str([b]) for b in m.b], ":") }
 
 impl Show for Addr { fn show(x: Self, mut s: str) { s.push(x.text()) } }
 impl Show for NetId { fn show(x: Self, mut s: str) { s.push(x.text()) } }

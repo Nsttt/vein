@@ -286,10 +286,7 @@ test "a member whose time was over finds its controller again without a heart, a
         vein.sim.chatter(mut l, 0, 1, 50, 1)
         assert vein.sim.path_is_direct(l, 0, 1)
         let who = l.w.hosts[LAB_A.to_u64()].node.identity.public.addr()
-        l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
-            n.hosted[0].set_until(who, now.wall / SECOND + 60, n.identity, now.wall) ?? {}
-            n.announce(0, now, mut out)
-        }
+        vein.sim.change(mut l) { mut h, by, wall => h.set_until(who, wall / SECOND + 60, by, wall) ?? {} }
         l.w.run(5 * SECOND)
         assert is_up(l)
         // The heart and the controller are gone. The operator takes the date back there, and no member can hear it.
@@ -309,10 +306,7 @@ test "a member whose time was over finds its controller again without a heart, a
 priv fn orphaned(seed: u64) -> (vein.sim.Lab, Addr) needs { std.test.Asserts } {
     let l = lab_with_key(seed, 3)
     let who = address_of(l.w, LAB_C)
-    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
-        n.hosted[0].set_until(who, now.wall / SECOND + 60, n.identity, now.wall) ?? {}
-        n.announce(0, now, mut out)
-    }
+    vein.sim.change(mut l) { mut h, by, wall => h.set_until(who, wall / SECOND + 60, by, wall) ?? {} }
     l.w.run(5 * SECOND)
     assert config_at(l.w, LAB_A).members.any({ m => m.key.addr() == who && m.until != 0 }) && config_at(l.w, LAB_B).members.len() == 3
     l.w.hosts[LAB_CONTROLLER.to_u64()].online = false
@@ -356,10 +350,9 @@ test "an end date beyond all clocks does no harm to whoever takes the network ov
     let l = lab_with_key(631, 2)
     let guest = address_of(l.w, LAB_B)
     // What a thief of the controller's key could sign.
-    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
-        for i in 0..n.hosted[0].applicants.len() { if n.hosted[0].applicants[i].addr == guest { n.hosted[0].applicants[i].until = std.u64.MAX } }
-        let _ = try n.hosted[0].set_mtu(1400, n.identity, now.wall)
-        n.announce(0, now, mut out)
+    vein.sim.change(mut l) { mut h, by, wall =>
+        for i in 0..h.applicants.len() { if h.applicants[i].addr == guest { h.applicants[i].until = std.u64.MAX } }
+        let _ = try h.set_mtu(1400, by, wall)
     }
     l.w.run(5 * SECOND)
     assert config_at(l.w, LAB_A).members.any({ m => m.until == std.u64.MAX })

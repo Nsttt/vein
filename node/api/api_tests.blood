@@ -10,11 +10,14 @@ priv struct Bench {
 
 priv fn bench(dir: str) -> Bench { Bench { n: node(1), d: Desk.new(dir, 9797, []), out: vein.Outbox.new() } }
 
-/// Sends METHOD PATH and a body.
-priv fn say(mut b: Bench, line: str, body: str) -> Reply needs { std.sys.Fs, std.os.Libc } {
+/// Sends METHOD PATH and a body, as somebody with the token for `access`.
+priv fn by(mut b: Bench, access: Access, line: str, body: str) -> Reply needs { std.sys.Fs, std.os.Libc } {
     let words = line.split(" ")
-    serve_request(words[0], words[1], body, .Full, mut b.d, mut b.n, NOW, mut b.out)
+    serve_request(words[0], words[1], body, access, mut b.d, mut b.n, NOW, mut b.out)
 }
+
+/// The same, with the token that may do everything.
+priv fn say(mut b: Bench, line: str, body: str) -> Reply needs { std.sys.Fs, std.os.Libc } { by(mut b, .Full, line, body) }
 
 /// The same, when only the status matters.
 priv fn status(mut b: Bench, line: str, body: str) -> u16 needs { std.sys.Fs, std.os.Libc } { say(mut b, line, body).status }
@@ -248,7 +251,7 @@ test "an artery comes from its file or from a seed, and stays gone when it is le
         for bad in ["x", "$id@", "${heart.text()}@host", "${heart.text()}@host:0", "@"] { assert status(mut b, "POST /artery/$id", "{\"seed\":\"$bad\"}") == 400 }
         let v = view<ArteryView>(mut b, "POST /artery/$id", "{\"seed\":\"$id\"}")?
         assert v.waiting && v.seed == .Some(id.text()) && v.hearts.is_empty()
-        assert load_vessels(t.path(), false, mut b.n, NOW)?.len() == 1
+        assert load_vessels(t.path(), false, mut b.n)?.len() == 1
         // Now somebody puts the file there.
         let file = t.join("arteries.d/$id.artery")?
         std.os.save_atomic(file, "nonsense")?
@@ -259,12 +262,12 @@ test "an artery comes from its file or from a seed, and stays gone when it is le
         let w = view<ArteryView>(mut b, "POST /artery/$id", "")?
         assert !w.waiting && w.timestamp == 7 && w.hearts.len() == 1 && w.hearts[0].identity == heart.text() && w.hearts[0].stable_endpoints == ["192.0.2.1:9797"]
         let again = node(1)
-        assert load_vessels(t.path(), false, mut again, NOW)?.len() == 1 && again.vessel_infos().len() == 1
+        assert load_vessels(t.path(), false, mut again)?.len() == 1 && again.vessel_infos().len() == 1
         assert view<StatusView>(mut b, "GET /status", "")?.hearts == 1 && say(mut b, "GET /peer", "").body.contains("\"role\":\"ARTERY\"")
         assert status(mut b, "DELETE /artery/$id", "") == 200 && say(mut b, "GET /artery", "").body == "[]" && !std.sys.Fs.exists(file)?
         assert status(mut b, "DELETE /artery/$id", "") == 404
         let gone = node(1)
-        assert load_vessels(t.path(), false, mut gone, NOW)?.is_empty() && gone.vessel_infos().is_empty()
+        assert load_vessels(t.path(), false, mut gone)?.is_empty() && gone.vessel_infos().is_empty()
     }
 }
 
@@ -282,12 +285,10 @@ test "PUT is POST, and the versions and rights are said" {
         assert c.status == 200 && c.body.contains("\"apiVersion\":1") && c.body.contains("\"access\":\"controller\"")
         // It cannot touch this machine, whatever the path is called later.
         for line in ["GET /network", "POST /network/${h.id}", "DELETE /network/${h.id}", "PUT /network/${h.id}", "GET /artery", "POST /artery/${b.n.address()}", "GET /", "GET /new", "GET /Controller", "GET /controller%2f..%2fnetwork"] {
-            let words = line.split(" ")
-            assert serve_request(words[0], words[1], "", .Controller, mut b.d, mut b.n, NOW, mut b.out).status == 403
+            assert by(mut b, .Controller, line, "").status == 403
         }
         for line in ["GET /peer", "GET /controller", "GET /controller/network", "GET /controller/network/${h.id}", "GET /controller/network/${h.id}/member", "DELETE /controller/network/${h.id}"] {
-            let words = line.split(" ")
-            assert serve_request(words[0], words[1], "", .Controller, mut b.d, mut b.n, NOW, mut b.out).status == 200
+            assert by(mut b, .Controller, line, "").status == 200
         }
         assert b.d.links.is_empty() && b.d.grafts.is_empty()
     }
@@ -304,7 +305,7 @@ test "the controller says how a new machine finds it" {
         let other = identity(5).public
         assert status(mut b, "POST /artery/${other.addr()}", "{\"seed\":\"${other.addr()}\"}") == 200
         assert view<ControllerView>(mut b, "GET /controller", "")?.arteries.is_empty()
-        assert b.n.add_vessel(signed_artery(other, 7)?, NOW) && b.n.add_vessel(signed_artery(b.n.identity.public, 7)?, NOW)
+        assert b.n.add_vessel(signed_artery(other, 7)?) && b.n.add_vessel(signed_artery(b.n.identity.public, 7)?)
         let list = view<ControllerView>(mut b, "GET /controller", "")?.arteries
         // Also the one this node is a heart of.
         assert list.len() == 2 && list.any({ a => a.id == me.text() }) && list.any({ a => a.id == other.addr().text() && a.seeds == ["${other.text()}@192.0.2.1:9797"] })
@@ -555,7 +556,7 @@ test "a graft that cannot be left stays, and one that has no room is not written
             count += 1
         }
         assert count > 1 && count < 100 && b.d.grafts.len() == count && b.n.vessel_infos().len() == count
-        assert load_vessels(t.path(), false, mut b.n, NOW)?.len() == count
+        assert load_vessels(t.path(), false, mut b.n)?.len() == count
         // One that is here already can still change where it comes from.
         assert view<ArteryView>(mut b, "POST /artery/$id", "{\"seed\":\"${identity(6).public.addr()}\"}")?.seed == .Some(identity(6).public.addr().text())
     }
@@ -712,12 +713,6 @@ test "one that is expected and cannot get in is among the problems" {
     }
 }
 
-/// What the node says to somebody with the token of users.
-priv fn user_says(mut b: Bench, line: str, body: str) -> Reply needs { std.sys.Fs, std.os.Libc } {
-    let words = line.split(" ")
-    serve_request(words[0], words[1], body, .User, mut b.d, mut b.n, NOW, mut b.out)
-}
-
 test "a user joins, leaves and grafts, and does nothing else" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?
@@ -728,10 +723,10 @@ test "a user joins, leaves and grafts, and does nothing else" {
         let artery = "/artery/${heart.addr()}"
         for (line, body) in [("GET /status", ""), ("GET /network", ""), ("POST /network/$net", "{}"), ("GET /network/$net", ""), ("POST /network/$net", "{\"allowDefault\":true}"), ("PUT /network/$net", "{\"allowDefault\":false}"),
             ("POST /network/$net", "{\"on\":false}"), ("POST /network/$net", "{\"on\":true}"),
-            ("DELETE /network/$net", ""), ("GET /artery", ""), ("POST $artery", "{\"seed\":\"${heart.text()}@127.0.0.1:1\"}"), ("GET $artery", "")] { assert user_says(mut b, line, body).status == 200 }
-        assert user_says(mut b, "GET /status", "").body.contains("\"access\":\"user\"")
+            ("DELETE /network/$net", ""), ("GET /artery", ""), ("POST $artery", "{\"seed\":\"${heart.text()}@127.0.0.1:1\"}"), ("GET $artery", "")] { assert by(mut b, .User, line, body).status == 200 }
+        assert by(mut b, .User, "GET /status", "").body.contains("\"access\":\"user\"")
         for line in ["GET /peer", "GET /controller", "GET /controller/network", "POST /controller/network", "GET /controller/network/$net", "DELETE /controller/network/$net", "GET /controller/network/$net/member",
-            "POST /controller/network/$net/member/${heart.addr()}", "GET /frob", "GET /", "GET //network"] { assert user_says(mut b, line, "{}").status == 403 }
+            "POST /controller/network/$net/member/${heart.addr()}", "GET /frob", "GET /", "GET //network"] { assert by(mut b, .User, line, "{}").status == 403 }
         assert b.n.hosted.len() == 1 && b.d.grafts.len() == 1
     }
 }
@@ -744,16 +739,16 @@ test "a user takes away the arteries of users, and touches none of an administra
         let seed = "{\"seed\":\"${identity(2).public.text()}@127.0.0.1:1\"}"
         let other = "{\"seed\":\"${identity(3).public.text()}@127.0.0.1:1\"}"
         assert say(mut b, "POST /artery/${identity(10).public.addr()}", seed).status == 200
-        for line in ["POST /artery/${identity(10).public.addr()}", "DELETE /artery/${identity(10).public.addr()}"] { assert user_says(mut b, line, other).status == 403 }
+        for line in ["POST /artery/${identity(10).public.addr()}", "DELETE /artery/${identity(10).public.addr()}"] { assert by(mut b, .User, line, other).status == 403 }
         assert b.d.grafts.len() == 1 && b.d.grafts[0].seed.contains(identity(2).public.text())
         // Their own they may change and take away.
-        for i in 11..19 { assert user_says(mut b, "POST /artery/${identity(i.to_u8()).public.addr()}", seed).status == 200 }
-        assert user_says(mut b, "POST /artery/${identity(11).public.addr()}", other).status == 200
+        for i in 11..19 { assert by(mut b, .User, "POST /artery/${identity(i.to_u8()).public.addr()}", seed).status == 200 }
+        assert by(mut b, .User, "POST /artery/${identity(11).public.addr()}", other).status == 200
         // There is room left for an administrator.
-        assert user_says(mut b, "POST /artery/${identity(20).public.addr()}", seed).status == 409 && say(mut b, "POST /artery/${identity(20).public.addr()}", seed).status == 200
-        assert user_says(mut b, "DELETE /artery/${identity(11).public.addr()}", "").status == 200 && user_says(mut b, "DELETE /artery/${identity(11).public.addr()}", "").status == 404
+        assert by(mut b, .User, "POST /artery/${identity(20).public.addr()}", seed).status == 409 && say(mut b, "POST /artery/${identity(20).public.addr()}", seed).status == 200
+        assert by(mut b, .User, "DELETE /artery/${identity(11).public.addr()}", "").status == 200 && by(mut b, .User, "DELETE /artery/${identity(11).public.addr()}", "").status == 404
         // It is in the file too.
-        assert load_vessels(t.path(), false, mut b.n, NOW)?.filter({ g => g.user }).len() == 7
+        assert load_vessels(t.path(), false, mut b.n)?.filter({ g => g.user }).len() == 7
     }
 }
 
@@ -763,12 +758,12 @@ test "a machine is on a limited number of networks" {
         defer std.test.TempDir.close_quiet(move t)
         let b = bench(t.path())
         let who = identity(9).public.addr()
-        for i in 0..MAX_JOINED { assert user_says(mut b, "POST /network/${vein.NetId { controller: who, number: i.to_u16() }}", "").status == 200 }
-        assert user_says(mut b, "POST /network/${vein.NetId { controller: who, number: 500 }}", "").status == 409
+        for i in 0..MAX_JOINED { assert by(mut b, .User, "POST /network/${vein.NetId { controller: who, number: i.to_u16() }}", "").status == 200 }
+        assert by(mut b, .User, "POST /network/${vein.NetId { controller: who, number: 500 }}", "").status == 409
         // Those it is on can still be changed and left.
-        assert user_says(mut b, "POST /network/${vein.NetId { controller: who, number: 5 }}", "{\"allowDNS\":true}").status == 200
-        assert user_says(mut b, "DELETE /network/${vein.NetId { controller: who, number: 5 }}", "").status == 200
-        assert user_says(mut b, "POST /network/${vein.NetId { controller: who, number: 500 }}", "").status == 200
+        assert by(mut b, .User, "POST /network/${vein.NetId { controller: who, number: 5 }}", "{\"allowDNS\":true}").status == 200
+        assert by(mut b, .User, "DELETE /network/${vein.NetId { controller: who, number: 5 }}", "").status == 200
+        assert by(mut b, .User, "POST /network/${vein.NetId { controller: who, number: 500 }}", "").status == 200
     }
 }
 
@@ -826,7 +821,7 @@ test "a network has an invite once this node is on an artery, or has the aorta" 
         assert net.invite.is_empty() && view<StatusView>(mut b, "GET /status", "")?.aorta == ""
         let common = identity(8).public
         let aorta = vein.Vessel { kind: .Aorta, id: common.addr(), timestamp: 5, next: common.ed, hearts: [vein.VesselHeart { key: common, endpoints: [vein.Endpoint.v4(192, 0, 2, 8, 9797)] }] }
-        assert b.n.add_vessel(aorta.sign([4; 32])?, NOW)
+        assert b.n.add_vessel(aorta.sign([4; 32])?)
         assert view<HostedView>(mut b, "GET /controller/network/${net.id}", "")?.invite == "vein1/${net.id}/aorta/${common.addr()}/"
         assert view<StatusView>(mut b, "GET /status", "")?.aorta == common.addr().text()
         // An artery is better, whether its heart answers or not: the machine that comes gets it from the invite. First one whose heart does not answer, and then one of this node itself, which is the better one.
@@ -835,7 +830,7 @@ test "a network has an invite once this node is on an artery, or has the aorta" 
         for (key, place) in [(far, vein.Endpoint.v4(192, 0, 2, 1, 9797)), (near, vein.Endpoint.v4(192, 0, 2, 2, 9797))] {
             let seed: [u8; 32] = [3; 32]
             let w = vein.Vessel { kind: .Artery, id: key.addr(), timestamp: 5, next: vein.hand_public(seed), hearts: [vein.VesselHeart { key, endpoints: [place] }] }
-            assert b.n.add_vessel(w.sign(seed)?, NOW)
+            assert b.n.add_vessel(w.sign(seed)?)
             let v = view<HostedView>(mut b, "GET /controller/network/${net.id}", "")?
             let i = read_invite(v.invite)?
             assert i.net.text() == net.id && i.way is .Artery { id, seed } && id == key.addr() && seed == "${key.text()}@${endpoint_text(place)}"

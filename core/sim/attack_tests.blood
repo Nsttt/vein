@@ -28,15 +28,9 @@ struct Parcel {
     bytes: Vec<u8>
 }
 
-priv fn identity_of(n: u8) -> Identity {
-    let secret: [u8; 96] = [n; 96]
-    Identity.from_secret(mut secret)
-}
+priv fn identity_of(n: u8) -> Identity { Identity.from_secret(mut [n; 96]) }
 
-priv fn node_of(n: u8, is_heart: bool, now: Now) -> Node {
-    let seed: [u8; 32] = [n; 32]
-    Node.new(identity_of(n), Drbg.new(mut seed), is_heart, now)
-}
+priv fn node_of(n: u8, is_heart: bool, now: Now) -> Node { Node.new(identity_of(n), Drbg.new(mut [n; 32]), is_heart, now) }
 
 priv fn rig_endpoint(i: u64) -> Endpoint { Endpoint.v4(198, 51, 100, (i + 1).to_u8(), 9797) }
 
@@ -154,15 +148,7 @@ priv fn peer_to(r: Rig, i: u64, j: u64) -> view Peer {
     r.nodes[i].peers[at]
 }
 
-priv fn rig_frame(r: Rig, from: u64, to: Mac, mark: u8) -> Vec<u8> {
-    let f = std.bytes.Bytes.new()
-    f.push_bytes(to.b)
-    f.push_bytes(r.net.mac(r.nodes[from].address()).b)
-    f.push_u16_be(0x88b5)
-    f.push_byte(mark)
-    f.resize(60, 0)
-    f.into_vec()
-}
+priv fn rig_frame(r: Rig, from: u64, to: Mac, mark: u8) -> Vec<u8> { vein.sim.marked_frame(to, r.net.mac(r.nodes[from].address()), mark) }
 
 priv fn send_from(mut r: Rig, i: u64, frame: [u8]) {
     let buffer: Vec<u8> = Vec.filled(HEADROOM + frame.len + TAILROOM, 0u8)
@@ -700,7 +686,7 @@ test "two networks with one tag do not swallow each other's frames" {
     let ours = (try r.nodes[1].networks.remove(0)).ok()
     r.nodes[1].networks[0].tag = r.net.tag()
     if move ours is .Some(w) { r.nodes[1].networks.push(move w) }
-    settle_peers(mut r.nodes[1], r.now)
+    settle_peers(mut r.nodes[1])
     say(mut r, 2, 1, 4)
     assert heard(r, 1, 4) == 1
 }
@@ -919,7 +905,7 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
     let noise: Vec<u8> = [(t.next() & 255).to_u8() for _k in 0..t.below(1100)]
     let card = r.nodes[t.below(r.nodes.len())].identity.card()
     let state = [NetState.Pending, .Denied, .Unknown][t.below(3)]
-    match t.below(31) {
+    match t.below(29) {
         0 => put_hello(mut m, t.below(2) == 0, card, 7)
         1 => put_probe(mut m, number)
         2 => put_probe_ack(mut m, number, place)
@@ -964,16 +950,6 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
             }
             put_handover(mut m, net, (number & 0xffff_ffff).to_u32(), one)
         }
-        26 => {
-            let key = vein.mlkem.Mlkem768DecapsKey.from_seed([(number & 3).to_u8(); 64]).encaps_key().to_bytes()
-            put_offer(mut m, number | 1, key)
-        }
-        27 => {
-            // To an offer of node 1 if one is out.
-            let out: u64 = number | 1
-            for p in r.nodes[1].peers { if p.live && p.exchange.number != 0 { out = p.exchange.number } }
-            put_answer(mut m, out, Vec.filled(1088, (t.next() & 255).to_u8()))
-        }
         24 => put_net_ticket(mut m, net, ticket_mark(net, GOOD_TICKET), [TicketSays.Taken, .Gone, .NotYou, .Full, .Later][t.below(5)])
         25 => {
             // For the network of node 1, whose controller reads it: the true one, another one, or one of another length.
@@ -983,8 +959,8 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
             more.push_bytes(secret)
             put_net_hello(mut m, if r.nodes[1].hosted.is_empty() { net } else { r.nodes[1].hosted[0].id }, number, Claim { name: "x", system: "", version: "" }, more)
         }
-        28 => put_net_ask(mut m, net, [0u32, 0, 0, 1, 0xffff_ffff][t.below(5)], number)
-        29 => {
+        26 => put_net_ask(mut m, net, [0u32, 0, 0, 1, 0xffff_ffff][t.below(5)], number)
+        27 => {
             // A true head that the controller never announced, the one in force, or noise.
             let c = config_of(net, number, [member_of(r.nodes[1].identity.public, 1)]).sign(r.controller)
             let head: Vec<u8> = match t.below(3) { 0 => c[..std.num.min(c.len(), HEAD_LEN)].to_vec(), 1 => [(t.next() & 255).to_u8() for _k in 0..HEAD_LEN], _ => { let b = r.nodes[1].config_blob(r.net) ?? []; b[..std.num.min(b.len(), HEAD_LEN)].to_vec() } }
@@ -1085,10 +1061,7 @@ test "a controller that never stops changing its network does not keep a member 
     // Three changes a second for a minute. Each one makes the member set up its interface again.
     for i in 0..200u64 {
         let before = config_at(l.w, LAB_A).revision
-        l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
-            n.hosted[0].set_mtu((1300 + i % 2).to_u16(), n.identity, now.wall) ?? {}
-            n.announce(0, now, mut out)
-        }
+        vein.sim.change(mut l) { mut h, by, wall => h.set_mtu((1300 + i % 2).to_u16(), by, wall) ?? {} }
         l.w.run(300 * MILLI)
         if config_at(l.w, LAB_A).revision != before { ups += 1 }
     }

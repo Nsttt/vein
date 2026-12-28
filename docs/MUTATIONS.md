@@ -90,7 +90,7 @@ Rules for groups of machines added 39: KN01 to KN09 for what members know, AN01 
 these, and CV02, CV04, L05 and R01, whose text had changed, were run then. All are caught. GN04 survived at first: the switch was tested for whom a frame may
 go to, and not the engine that sends it.
 
-B09, GR10, GR18, LR05, PS23, V07, WK07 and Y06 broke what was there for older machines, and went with it. KN10 is about tickets since then. OV01 and OV02 are for
+B09, GR10, GR18, KN06, LR05, PS23, V07, WK07 and Y06 broke what was there for older machines, and went with it. KN10 is about tickets since then. OV01 and OV02 are for
 what a machine that speaks another version must not get or hold up. Both are caught.
 
 When the engine got parts, 138 mutants got a new text, and 31 of them another file. Each was tried against the test that had caught it before, or against the tests of the file that
@@ -396,7 +396,7 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | DU34 | due.blood | forget a path in doubt | - | survived | a path in doubt has a probe out |
 | DU35 | due.blood | forget a path that is dead | - | survived | the time at which it ended has passed, so it is due all the same |
 | DU36 | due.blood | forget that a path ends | - | caught | sim.IPv4 stops, and everything over IPv6 goes on (+7) |
-| DU37 | due.blood | forget to probe a path | - | caught | a listener keeps a relayed session alive by answering now and then (+84) |
+| DU37 | due.blood | forget to probe a path | - | caught | a change is told once, to at most 16 members, and a network in which nothing changes says nothing of this (+154) |
 | DU38 | due.blood | forget the hourly save | - | caught | sim.a node that rests does the same at the same moments as one that does not |
 | DU39 | due.blood | forget strangers that wait for a revision | - | caught | a broadcast from the wire goes to the TAP and nowhere else (+126) |
 | DU40 | due.blood | forget a network that wants to be asked for | - | caught | sim.nor does the time since the machine was switched on make a difference |
@@ -479,11 +479,10 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | CV29 | l2.blood | send frames to a member that we cannot read | - | caught | a member that we do not understand is left alone, and nobody else gets its addresses |
 | CV30 | l2.blood | answer ARP for a member that we cannot read | - | caught | a member that we do not understand is left alone, and nobody else gets its addresses |
 | CV31 | l2.blood | let others use the IPv4 address of a member that we cannot read | - | caught | nobody can speak for the IPv4 or IPv6 address of a member that we do not understand |
-| CV32 | state.blood | leave a network of version 2 as it is | - | caught | networks that a Vein with config version 2 saved go on: the controller signs them anew, and a member keeps what it had |
 | CV33 | engine.blood | forget what a member saved from version 2 | - | caught | a member goes on with what it saved from version 2, until the controller has something newer |
 | CV34 | ledger.blood | let a member push out what others are halfway through | - | caught | no member can push out what another one is halfway through (+1) |
 | CV35 | ledger.blood | take pieces for the right ones whatever somebody has | - | caught | a broadcast from the wire goes to the TAP and nowhere else (+68) |
-| CV36 | engine.blood | let approvals wait for the next question | - | caught | a listener keeps a relayed session alive by answering now and then (+48) |
+| CV36 | engine.blood | let approvals wait for the next question | - | caught | a handover cannot give a peer another signing key than the one in its own card (+88) |
 | CV37 | ledger.blood | take what several members fetch for the property of the first | - | caught | what several members fetch does not go because the one who asked first asks for more |
 | CV38 | ledger.blood | leave a member stuck that wanted what is new and gets everything | - | caught | a controller that restarts in the middle of a fetch, and has less to send then, does not leave the member stuck |
 | CV39 | engine.blood | check every head that a controller sends | - | caught | a controller cannot keep a member busy with heads to check |

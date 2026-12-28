@@ -142,12 +142,12 @@ priv fn linux_command(program: str) -> std.sys.Command {
     cmd
 }
 
-/// Runs `program` with space-separated `args` and returns what it printed.
-priv fn linux_run(program: str, args: str) -> str needs { std.sys.Process } fails { TapError } {
+/// Runs `program` with space-separated `args` for at most `limit` nanoseconds, and returns what it printed. Ten seconds are
+/// far more than `ip` takes; a stuck netlink lock must not hang the daemon for ever.
+priv fn linux_run(program: str, args: str, limit: u64 = 10_000_000_000) -> str needs { std.sys.Process } fails { TapError } {
     let cmd = linux_command(program)
     for a in args.split(" ") { std.sys.arg(mut cmd, a) }
-    // Far more than it takes; a stuck netlink lock must not hang the daemon for ever.
-    std.sys.timeout(mut cmd, 10_000_000_000)
+    std.sys.timeout(mut cmd, limit)
     let out = try { std.sys.Process.run_status(cmd)? } catch {
         e => fail TapError.Link { command: "$program $args", reason: e.kind.message() },
     }
@@ -163,8 +163,7 @@ priv fn listed_addresses(text: str) -> Vec<str> {
     let found: Vec<str> = []
     for line in text.lines() {
         if !line.contains(" scope global") { continue }
-        let words: Vec<str> = []
-        for w in line.split(" ") { if !w.is_empty() { words.push(w.clone()) } }
+        let words = line.split_whitespace()
         for i in 1..words.len() {
             if words[i - 1] == "inet" || words[i - 1] == "inet6" {
                 found.push("${words[i - 1]} ${words[i]}")

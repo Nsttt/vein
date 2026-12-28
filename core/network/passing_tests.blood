@@ -451,10 +451,7 @@ priv fn said_by(l: vein.sim.Lab) -> Vec<u64> { [net_of(l, m).gossip.said for m i
 priv fn cost_of_change(count: u64) -> (u64, u64) needs { std.test.Asserts } {
     let l = meshed_lab(818, count)
     let before = said_by(l)
-    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
-        let _ = try n.hosted[0].set_name("changed", n.identity, now.wall)
-        n.announce(0, now, mut out)
-    }
+    vein.sim.change(mut l) { mut h, by, wall => let _ = try h.set_name("changed", by, wall) }
     l.w.run(3 * SECOND)
     let most: u64 = 0
     let all: u64 = 0

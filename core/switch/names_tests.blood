@@ -33,16 +33,10 @@ priv fn told(c: vein.NetConfig, v4: bool, frame: str) -> str {
     s.use_v4(v4)
     let reply = std.bytes.Bytes.new()
     match s.outbound(c, hex(frame), T0, mut reply) {
-        .Answer => hex_text(reply)
+        .Answer => std.enc.hex_str(reply)
         .Drop(.NoRoute) => "drop NoRoute"
         _ => "something else"
     }
-}
-
-priv fn hex_text(b: [u8]) -> str {
-    let out: str = ""
-    for x in b { for d in [x >> 4, x & 15] { out.push("0123456789abcdef"[d.to_u64()..d.to_u64() + 1]) } }
-    out
 }
 
 test "a node answers its own machine about the names of a network" {
@@ -69,12 +63,12 @@ test "questions about names never leave the machine, and nobody else is answered
     let other = q.clone()
     let theirs = c.id.v6(key(2).addr())
     for i in 0..16u64 { other.set(22 + i, theirs[i]) }
-    assert told(c, true, hex_text(other)) == "drop NoRoute"
+    assert told(c, true, std.enc.hex_str(other)) == "drop NoRoute"
     // To another port, too short, an answer, and a ping.
     for (at, b) in [(57u64, 54u8), (59, 4), (64, 0x80), (20, 58)] {
         let f = q.clone()
         f.set(at, b)
-        assert told(c, true, hex_text(f)) == "drop NoRoute"
+        assert told(c, true, std.enc.hex_str(f)) == "drop NoRoute"
     }
     // A network with name servers of its own, and one without any: not even then does it go to the bridge.
     let own = c.clone()
@@ -115,7 +109,7 @@ test "a name that two members have finds neither, and an address always finds it
     // Whoever is called like the address of another one does not get what is meant for that one.
     c.members[2].name = key(2).addr().text()
     assert told(c, true, A_ASK) == A_ANSWER
-    let there = hex_text(c.id.v6(key(2).addr()))
+    let there = std.enc.hex_str(c.id.v6(key(2).addr()))
     assert told(c, true, asking("${key(2).addr()}.home.internal", 28)).ends_with(there)
 }
 
@@ -132,7 +126,7 @@ priv fn asking(name: str, kind: u16) -> str {
     f.push_u16_be(1)
     f.put_u16_be(18, (f.len() - 54).to_u16())
     f.put_u16_be(58, (f.len() - 54).to_u16())
-    hex_text(f)
+    std.enc.hex_str(f)
 }
 
 @tag("random")
@@ -172,5 +166,5 @@ test "a label longer than DNS allows, or a pointer in its place, is no name" {
     // The first label starts at 74.
     f.set(74, 0xc0)
     f.set(75, 12)
-    assert told(c, true, hex_text(f))[128..132] == "8581"
+    assert told(c, true, std.enc.hex_str(f))[128..132] == "8581"
 }

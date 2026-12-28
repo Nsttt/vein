@@ -315,11 +315,7 @@ priv fn stream_in(count: u64, say: bool, frames: u64) -> Load {
         }
     }
     w.run(2 * SECOND)
-    let f = std.bytes.Bytes.new()
-    f.push_bytes(mac_of_group(MDNS).b)
-    f.push_bytes(net.mac(w.hosts[1].node.address()).b)
-    f.push_u16_be(0x88b5)
-    f.resize(60, 0)
+    let f = vein.sim.marked_frame(mac_of_group(MDNS), net.mac(w.hosts[1].node.address()), 0)
     let start = w.hosts[1].sent
     let copies: u64 = 0
     for _ in 0..frames {

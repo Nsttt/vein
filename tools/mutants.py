@@ -338,8 +338,8 @@ mutant('E33', 'engine', 'forward broadcasts from wire to wire',
        '    push_frame(mut out, k.to_u32(), frame)\n}',
        '    push_frame(mut out, k.to_u32(), frame)\n    if frame[0] & 1 == 0 { return }\n    let again = std.bytes.Bytes.new()\n    put_frame(mut again, tag, frame)\n    for j in 0..n.networks[k].peers.len() {\n        if j != m.to_u64() { send_frame(mut n, k, j.to_u32(), again, now, mut out) }\n    }\n}')
 mutant('E34', 'engine', 'keep sessions with peers of a network we left',
-       'n.networks.truncate(n.networks.len() - 1) }\n    settle_peers(mut n, now)\n',
-       'n.networks.truncate(n.networks.len() - 1) }\n    let _ = now\n')
+       'n.networks.truncate(n.networks.len() - 1) }\n    settle_peers(mut n)\n',
+       'n.networks.truncate(n.networks.len() - 1) }\n')
 mutant('E35', 'engine', 'evict members when the peer table is full',
        'p.live && !is_needed(p) && !p.net.member }', 'p.live && !p.net.member }')
 mutant('E36', 'engine', 'open the NAT with probes that travel all the way',
@@ -617,7 +617,7 @@ mutant('E68', 'engine', 'forget a member before it hears that its network is gon
        ' && !n.notices.any({ w => w.key.x == n.peers[i].x })',
        '')
 mutant('E69', 'engine', 'stay on our own network when it is gone',
-       'let .Some(h) = hosted_at(n, id) else { take_down(mut n, k, .Unknown, now, mut out); return }',
+       'let .Some(h) = hosted_at(n, id) else { take_down(mut n, k, .Unknown, mut out); return }',
        'let .Some(h) = hosted_at(n, id) else { return }')
 mutant('E70', 'engine', 'load our own network again when it is gone',
        '    if n.networks[k].controller == n.addr && hosted_at(n, id) is .None { return false }\n',
@@ -1609,8 +1609,8 @@ mutant('CV23', 'engine', 'report a torn config every time',
        '    if n.networks[k].torn { return }\n',
        '')
 mutant('CV24', 'engine', 'stay on a network whose settings we do not understand',
-       '    n.networks[k].config.clear()\n    out.events.push(Event.NetworkDown(n.networks[k].id))\n    settle_peers(mut n, now)\n}\n\n/// The controller says that we are not',
-       '    out.events.push(Event.NetworkDown(n.networks[k].id))\n    settle_peers(mut n, now)\n}\n\n/// The controller says that we are not')
+       '    n.networks[k].config.clear()\n    out.events.push(Event.NetworkDown(n.networks[k].id))\n    settle_peers(mut n)\n}\n\n/// The controller says that we are not',
+       '    out.events.push(Event.NetworkDown(n.networks[k].id))\n    settle_peers(mut n)\n}\n\n/// The controller says that we are not')
 mutant('CV25', 'engine', 'do not save a config that is too new for us',
        '    n.networks[k].state = .Outdated\n    n.networks[k].settled = true\n    n.networks[k].signed = signed.to_vec()\n',
        '    n.networks[k].state = .Outdated\n    n.networks[k].settled = true\n    let _ = signed\n')
@@ -1630,9 +1630,6 @@ mutant('CV30', 'l2', 'answer ARP for a member that we cannot read',
        '    if member == me { return .None }\n')
 mutant('CV31', 'l2', 'let others use the IPv4 address of a member that we cannot read',
        '        if b.v4 != 0 { s.v4s.push(Row { hi: 0, lo: b.v4.to_u64(), member: BARRED }) }\n',
-       '')
-mutant('CV32', 'node/state', 'leave a network of version 2 as it is',
-       '        if h.revision > 0 && h.signed.is_empty() && (try h.publish(n.identity, now.wall)) is .Ok { h.touch(now.wall); out.events.push(vein.Event.HostedChanged(h.id)) }\n',
        '')
 mutant('CV34', 'ledger', 'let a member push out what others are halfway through',
        'let rank = (t.asked + TRANSFER_IDLE <= now, count, t.to == revision)',
@@ -1690,10 +1687,9 @@ mutant('KN04', 'known', 'say nothing of members that cannot be reached any more'
        'if s.2 || s.1 != who { l.members.push(k) }', '')
 mutant('KN05', 'known', 'say again what a member has lost already',
        '        if !had.network.is_empty() { continue }\n', '')
-mutant('KN06', 'controller', 'go on believing a machine that was put back to an older Vein',
-       'is .Some(v) { read_known(v) } else { [] }', 'is .Some(v) { read_known(v) } else { return news }')
 mutant('KN07', 'controller', 'forget what a machine knows with each new session',
-       '    if fields.is_empty() { return news }\n', '')
+       '    let .Some(v) = field_of(fields, FIELD_KNOWS) else { return news }\n    let known = read_known(v)\n',
+       '    let known = if field_of(fields, FIELD_KNOWS) is .Some(v) { read_known(v) } else { [] }\n')
 mutant('KN08', 'node/api', 'sign what some members are too old for without a word',
        '        if !leaves { check_left_behind(n.hosted[h], before.signed)? }\n', '')
 mutant('KN09', 'node/state', 'forget over a restart what machines know',
@@ -1907,7 +1903,7 @@ mutant('HO35', 'twice', 'log it each time',
 mutant('HO36', 'twice', 'say it for ever',
        '    if twice == 0 || twice + TWICE_FOR <= now.mono { return .None }', '    if twice == 0 { return .None }')
 mutant('HO37', 'twice', 'say nothing of where a machine is that comes through a heart',
-       '        if !in_a_lan(place) { n.peers[at].net.place_start(k, place); return }\n', '        let _ = place\n')
+       '        if may_probe(place) && !is_near(place) { n.peers[at].net.place_start(k, place); return }\n', '        let _ = place\n')
 # ---- another key for a member: replace.blood. HO01 to HO16 are for handover.blood ----
 
 mutant('HO21', 'replace', 'let the old key back into an open network',
@@ -2051,9 +2047,9 @@ mutant('ED48', 'replace', 'give a new key more time than the old one had',
        '    if has_ended(place.until, wall) { fail .Over }\n', '')
 mutant('ED49', 'replace', 'forget the end date with a new key',
        '        h.applicants[i].until = place.until\n', '')
-mutant('ED50', 'replace', 'forget the end date with a new key that has not asked yet',
-       'groups: place.groups.clone(), until: place.until, whole',
-       'groups: place.groups.clone(), whole')
+mutant('ED50', 'replace', 'forget the end date of the old key',
+       'groups: a.groups, until: a.until, whole',
+       'groups: a.groups, whole')
 
 # ---- the second key exchange ----
 
@@ -2216,7 +2212,7 @@ mutant('PS75', 'spare', 'keep any number as the end of a member that this contro
 mutant('PS76', 'controller', 'go beyond the highest revision',
        '    if h.revision == std.u64.MAX { fail .Last }\n', '')
 mutant('PS79', 'node/state', 'forget over a restart which revision it signed, if that is far ahead',
-       'if f.signed.is_empty() { sane(f.revision) } else { f.revision }', 'sane(f.revision)')
+       'h.revision = f.revision', 'h.revision = sane(f.revision)')
 mutant('PS77', 'node/copies', 'take any date from a copy',
        '    if note.made > vein.END_LATEST * 1000 { fail move bad }\n', '')
 mutant('PS78', 'node/copies', 'show any number as the date of the other controller',
@@ -2292,7 +2288,7 @@ mutant('PS50', 'engine', 'take frames for a network that has stopped',
 mutant('PS51', 'due', 'sleep through the end of the time',
        'std.num.min(limit_due(n, k, now), passing_due(n, k, t))', 'passing_due(n, k, t)')
 mutant('PS52', 'node/state', 'forget the limit over a restart',
-       '            h.limit = c.limit\n', '')
+       '        h.limit = c.limit\n', '')
 mutant('PS53', 'spare', 'lose the limit with a handover',
        '    h.limit = c.limit\n', '')
 mutant('PS66', 'limit', 'count a date that is years ahead as it is',

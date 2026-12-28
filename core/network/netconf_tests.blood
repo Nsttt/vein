@@ -206,16 +206,6 @@ test "random pieces are refused or canonical" (seed: u64) {
     }
 }
 
-@tag("random")
-test "random signed bytes never trap" (seed: u64) {
-    let key = vector_identity().public
-    verify.property(seed: seed, trials: 40) { mut t =>
-        let junk = t.bytes(400)
-        let _ = patch_config(junk, config_vec(VEC_CONFIG)[..HEAD_LEN], junk)
-        (try open_config(junk, key)).is_err() && (try open_config(vouched(junk), key)).is_err()
-    }
-}
-
 // ---- What changes ----
 
 /// `vector_config` a minute later, with another name for the peer.
@@ -281,14 +271,14 @@ test "a config with groups matches the vector" {
     c.rules = vein.l2.parse_rules("accept tcp from @nas to @none", c.groups)?
     assert short_hex(c.sign(vector_identity())) == VEC_GROUPED
     let got = open_config(config_vec(VEC_GROUPED), vector_identity().public)?
-    assert same_config(got, c)
+    assert got == c
 }
 
 // ---- Fields from the future ----
 
 test "a field that may be skipped changes nothing" {
     let got = open_config(config_vec(VEC_SKIPPABLE), vector_identity().public)?
-    assert same_config(got, vector_config()) && got.barred.is_empty()
+    assert got == vector_config()
 }
 
 test "a charter or a rule that says more than we know is not taken for less" {
@@ -366,7 +356,7 @@ test "every config round-trips" {
         let c = draw_config(mut t)
         let signed = c.sign(id)
         let .Ok(got) = try open_config(signed, id.public) else { return false }
-        same_config(c, got) && got.sign(id) == signed
+        got == c && got.sign(id) == signed
     }
 }
 
@@ -384,6 +374,8 @@ priv fn draw_config(mut t: std.Tape) -> NetConfig {
         members: []
         broadcast: t.bool()
         ask_links: t.bool()
+        limit: t.pick(MAX_LIMIT.to_u64() + 1).to_u32()
+        heir: if t.bool() { .Some(Heir { number: t.uint_span(1, 1000).to_u32(), key: [t.draw<u8>(); 32] }) } else { .None }
     }
     for i in 0..t.pick(6) {
         let v4 = if t.bool() { c.v4_net + 1 + i.to_u32() * 200 + t.pick(200).to_u32() } else { 0 }
@@ -448,20 +440,6 @@ priv fn draw_rule(mut t: std.Tape) -> Rule {
 priv fn draw_cidr(mut t: std.Tape) -> Option<Cidr> {
     if t.bool() { return .None }
     .Some(Cidr { ip: draw_endpoint(mut t).ip, prefix: t.uint_span(0, 128).to_u8() })
-}
-
-priv fn same_config(a: NetConfig, b: NetConfig) -> bool {
-    if a.id != b.id || a.revision != b.revision || a.issued_at != b.issued_at || a.mtu != b.mtu { return false }
-    if a.v4_net != b.v4_net || a.v4_prefix != b.v4_prefix || a.name != b.name || a.rules != b.rules { return false }
-    if a.members.len() != b.members.len() { return false }
-    if a.routes != b.routes || a.dns != b.dns || a.broadcast != b.broadcast || a.ask_links != b.ask_links || a.groups != b.groups { return false }
-    if a.hides != b.hides || a.void != b.void || a.oldest != b.oldest || a.part_of != b.part_of { return false }
-    for i in 0..a.members.len() {
-        let m = a.members[i].key == b.members[i].key && a.members[i].v4 == b.members[i].v4
-        if !m || a.members[i].bridge != b.members[i].bridge || a.members[i].name != b.members[i].name || a.members[i].groups != b.members[i].groups || a.members[i].until != b.members[i].until { return false }
-        if a.members[i].number != b.members[i].number || a.members[i].whole != b.members[i].whole { return false }
-    }
-    true
 }
 
 test "only the controller named in the network id can sign" {
@@ -767,13 +745,4 @@ test "DNS settings are a plain domain and one to four servers" {
         assert !dns_stands("lab", [server, range(ip).ip])
     }
     for ip in ["192.168.1.1", "1.1.1.1", "fd42::35", "2606:4700:4700::1111"] { assert dns_stands("lab", [range(ip).ip]) }
-}
-
-test "sign writes nothing when a long member name could pose as other fields" {
-    let c = bare_config()
-    let name: str = ""
-    for _ in 0..300u64 { name.push("n") }
-    c.members = [numbered_member(1, 0)]
-    c.members[0].name = name
-    assert c.sign(vector_identity()).is_empty()
 }

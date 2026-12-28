@@ -218,16 +218,16 @@ priv fn IpCard.ask(mut c: IpCard, i: u64, now: u64) {
         out.push_bytes(ip[12..16])
     } else {
         let group: [u8; 16] = [0xff, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0xff, ip[13], ip[14], ip[15]]
-        push_discovery(mut out, vein.Mac { b: [0x33, 0x33, 0xff, ip[13], ip[14], ip[15]] }, c.mac, c.v6, group, 135, 0, ip)
+        push_discovery(mut out, mac_bits([0x33, 0x33, 0xff, ip[13], ip[14], ip[15]], 0), mac_bits(c.mac.b, 0), c.v6, group, 135, 0, ip)
     }
     c.frames.push(std.bytes.Bytes.into_vec(move out))
 }
 
 /// Appends a neighbour solicitation or an advertisement, with the MAC address of `from`.
-priv fn push_discovery(mut out: std.bytes.Bytes, to: vein.Mac, from: vein.Mac, source: [u8; 16], goal: [u8; 16], kind: u8, flags: u32, target: [u8; 16]) {
+priv fn push_discovery(mut out: std.bytes.Bytes, to: u64, from: u64, source: [u8; 16], goal: [u8; 16], kind: u8, flags: u32, target: [u8; 16]) {
     let start = out.len()
-    out.push_bytes(to.b)
-    out.push_bytes(from.b)
+    push_mac(mut out, to)
+    push_mac(mut out, from)
     out.push_u16_be(IPV6)
     out.push_u32_be(0x6000_0000)
     out.push_u16_be(32)
@@ -243,8 +243,18 @@ priv fn push_discovery(mut out: std.bytes.Bytes, to: vein.Mac, from: vein.Mac, s
     // The MAC address of who asks, or of who answers.
     out.push_byte(if kind == 135 { 1 } else { 2 })
     out.push_byte(1)
-    out.push_bytes(from.b)
+    push_mac(mut out, from)
     out.put_u16_be(start + 56, checksum(out.view_range(start + 22, start + 54), out.view_range(start + 54, start + 86)))
+}
+
+/// Appends the advertisement that `target` is at the MAC address `mac`, for whoever asked: the machine `to` with the address `asker`.
+priv fn push_advertisement(mut out: std.bytes.Bytes, to: u64, mac: u64, target: [u8; 16], asker: [u8; 16]) {
+    // Somebody who looks whether the address is free has none to answer to yet, so all nodes get the answer.
+    let probe = asker == [0; 16]
+    let nodes: [u8; 16] = [0xff, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+    // Override, and solicited when there is someone who asked.
+    let flags: u32 = if probe { 0x2000_0000 } else { 0x6000_0000 }
+    push_discovery(mut out, if probe { 0x3333_0000_0001 } else { to }, mac, target, if probe { nodes } else { asker }, 136, flags, target)
 }
 
 priv fn IpCard.take_arp(mut c: IpCard, frame: [u8], now: u64) {
@@ -278,12 +288,8 @@ priv fn IpCard.take_discovery(mut c: IpCard, frame: [u8], at: u64, now: u64) {
     if frame[54] != 135 { return }
     if mac is .Some(m) { c.learn(source, m, now) }
     if target != c.v6 { return }
-    // Somebody who looks whether the address is free has none to answer to yet.
-    let probe = source == [0; 16]
-    let nodes: [u8; 16] = [0xff, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
-    let to = if probe { vein.Mac { b: [0x33, 0x33, 0, 0, 0, 1] } } else { mac ?? vein.Mac { b: [frame[6], frame[7], frame[8], frame[9], frame[10], frame[11]] } }
     let out = std.bytes.Bytes.with_capacity(86)
-    push_discovery(mut out, to, c.mac, c.v6, if probe { nodes } else { source }, 136, if probe { 0x2000_0000 } else { 0x6000_0000 }, c.v6)
+    push_advertisement(mut out, if mac is .Some(m) { mac_bits(m.b, 0) } else { mac_bits(frame, 6) }, mac_bits(c.mac.b, 0), c.v6, source)
     c.frames.push(std.bytes.Bytes.into_vec(move out))
 }
 

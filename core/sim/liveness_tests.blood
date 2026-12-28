@@ -104,10 +104,7 @@ fn revision_now(l: Lab) -> u64 { l.w.hosts[CONTROLLER.to_u64()].node.hosted[0].r
 fn change_config(mut l: Lab) {
     let who = addr_of(l, 0)
     let name = "m${l.w.now}"
-    l.w.with_node(CONTROLLER) { mut n, now, mut out =>
-        let _ = try n.hosted[0].set_member(who, false, name, n.identity, now.wall)
-        n.announce(0, now, mut out)
-    }
+    change(mut l) { mut h, by, wall => let _ = try h.set_member(who, false, name, by, wall) }
 }
 
 /// Time until every member holds the controller's revision.
@@ -514,7 +511,7 @@ test "leaving and joining again" {
             let l = varied(seed, [.PortRestricted, .PortRestricted], 5 * vein.SECOND)
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
             let net = l.net
-            l.w.with_node(l.members[0]) { mut n, now, mut _out => n.leave(net, now) }
+            l.w.with_node(l.members[0]) { mut n, _now, mut _out => n.leave(net) }
             let away = l.w.random.below(60) * vein.SECOND
             let _ = longest_gap(mut l, 1, 0, false, away)
             l.w.with_node(l.members[0]) { mut n, _now, mut _out => let _ = n.join(net) }
@@ -534,7 +531,7 @@ test "two networks share the same peers" {
             l.w.run(10 * vein.SECOND)
             for m in l.members { if l.w.hosts[m.to_u64()].node.config(1) is .None { return 99 * vein.SECOND } }
             let _ = longest_gap(mut l, 0, 1, true, 10 * vein.SECOND)
-            l.w.with_node(l.members[seed % 2]) { mut n, now, mut _out => n.leave(other, now) }
+            l.w.with_node(l.members[seed % 2]) { mut n, _now, mut _out => n.leave(other) }
             let first = longest_gap(mut l, 0, 1, true, 30 * vein.SECOND)
             l.w.with_node(l.members[seed % 2]) { mut n, _now, mut _out => let _ = n.join(other) }
             let second = longest_gap(mut l, 0, 1, true, 30 * vein.SECOND)

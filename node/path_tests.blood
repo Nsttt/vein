@@ -54,3 +54,16 @@ test "vein path prints the reason, the help and the addresses" {
     assert path_text(q) == "aaaa is reached directly at 192.0.2.1:5, 7.5 ms\n"
     assert path_text(PeerView { online: false, relayed: false, ..a_peer("aaaa", "", "") }) == "aaaa is not connected\n"
 }
+
+test "a peer has the name and the address that our networks give it" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let _ = furnished(mut b)?
+        // The last one is expected, and not on the network yet.
+        let rows = [PeerView { ip_assignments: [], ..a_peer(identity(who).public.addr().text(), "", "") } for who in [2u8, 4, 3]]
+        name_peers(b.n, mut rows)
+        assert [r.name.clone() for r in rows] == ["bob", "", ""] && rows[0].ip_assignments == ["10.77.0.7"] && rows[1].ip_assignments.is_empty()
+    }
+}

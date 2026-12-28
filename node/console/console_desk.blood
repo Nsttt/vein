@@ -137,9 +137,7 @@ pub fn Front.open(dir: str, node_dir: str, credentials: str) -> Front needs { st
         // A node that is older than that file.
         places.push(std.path.join(node_dir, "authtoken.secret"))
     }
-    let key: [u8; 32] = [0; 32]
-    let draw = std.sys.Random.bytes(32) catch { std.os.Errno { code } => fail StateError { message: "no randomness from the system: errno $code" } }
-    for i in 0..32u64 { key[i] = draw[i] }
+    let key = random_key()?
     let names = site_names(conf)
     let f = Front {
         dir: dir.clone(), conf: move conf, names: move names, token_places: move places, token_from: "", users: [], users_file: .None, users_read: false,

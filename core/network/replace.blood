@@ -4,19 +4,6 @@
 /// revision. The IPv6 address and the MAC come from the key and are new.
 namespace vein
 
-/// What a member has because the operator gave it. Whatever is added to a member for the operator to set belongs in here too,
-/// or it is lost with the old key.
-priv struct Given {
-    name: str
-    v4: u32
-    bridge: bool
-    description: str
-    owner: str
-    groups: Vec<u16>
-    until: u64
-    whole: bool
-}
-
 /// Takes the place of `old`, a member or one that was put out or is expected, and gives it to `new`. That one is a member at once if it has
 /// asked, and otherwise as soon as it does. `old` stays out, also of an open network. Rules, routes and name servers that name the IPv6
 /// address of `old` name that of `new` then.
@@ -28,18 +15,18 @@ pub fn Hosted.replace(mut h: Hosted, old: Addr, new: Addr, by: Identity, wall: u
     if before.find(old) is .Some(i) && is_known(before.applicants[i]) { h.note_out(old, before.applicants[i].name.clone(), move seers, wall) }
 }
 
+/// Whatever is added to a member for the operator to set belongs into [[Expected]] and `place` here too, or it is lost with the old key.
 fn Hosted.swap_keys(mut h: Hosted, old: Addr, new: Addr, by: Identity, wall: u64) fails { HostError } {
-    let place = Given { name: "", v4: 0, bridge: false, description: "", owner: "", groups: [], until: 0, whole: false }
+    let place = Expected { addr: new, name: "", v4: 0, bridge: false, description: "" }
     if h.expected.find_index({ e => e.addr == old }) is .Some(i) {
-        let e = h.expected[i].clone()
-        place = Given { name: e.name, v4: e.v4, bridge: e.bridge, description: e.description, owner: e.owner, groups: e.groups, until: e.until, whole: e.whole }
+        place = Expected { addr: new, ..h.expected[i].clone() }
         let _ = h.unexpect(old)
     } else {
         let .Some(i) = h.find(old) else { fail .NoMember }
         let a = h.applicants[i].clone()
         // Whoever only asked has nothing to give.
         if !a.authorized && a.v4 == 0 { fail .NoMember }
-        place = Given { name: a.name, v4: a.v4, bridge: a.bridge, description: a.description, owner: a.owner, groups: a.groups, until: a.until, whole: a.whole }
+        place = Expected { addr: new, name: a.name, v4: a.v4, bridge: a.bridge, description: a.description, owner: a.owner, groups: a.groups, until: a.until, whole: a.whole }
         h.applicants[i].authorized = false
         h.applicants[i].unsigned = false
         h.applicants[i].stranger = false
@@ -74,7 +61,7 @@ fn Hosted.swap_keys(mut h: Hosted, old: Addr, new: Addr, by: Identity, wall: u64
         return
     }
     if h.expected.any({ e => e.addr == new }) { let _ = h.unexpect(new) }
-    h.expect(Expected { addr: new, name: place.name.clone(), v4: place.v4, bridge: place.bridge, description: place.description.clone(), owner: place.owner.clone(), groups: place.groups.clone(), until: place.until, whole: place.whole })?
+    h.expect(move place)?
     // It gets no config yet, and the others have to hear that the old one is out.
     h.publish(by, wall)?
 }

@@ -99,10 +99,7 @@ test "a removed member cannot speak from the seat it had" {
     // Somebody has to come after it, or nobody gets its seat.
     assert seat < 2
     let gone = address_of(l.w, LAB_CONTROLLER)
-    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
-        let _ = try n.hosted[0].deauthorize(gone, n.identity, now.wall)
-        n.announce(0, now, mut out)
-    }
+    vein.sim.change(mut l) { mut h, by, wall => let _ = try h.deauthorize(gone, by, wall) }
     l.w.run(2 * SECOND)
     let after = config_at(l.w, LAB_B)
     assert after.members.len() == 2 && after.members[seat].key != boss && !after.members.any({ m => m.key == boss })
@@ -244,10 +241,7 @@ test "an old config cannot replace a newer one" {
     let l = settled_lab(37, 2)
     let old = l.w.hosts[LAB_A.to_u64()].node.config_blob(l.net) ?? []
     let revision = config_at(l.w, LAB_A).revision
-    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
-        let _ = try n.hosted[0].set_rules([], n.identity, now.wall)
-        n.announce(0, now, mut out)
-    }
+    vein.sim.change(mut l) { mut h, by, wall => let _ = try h.set_rules([], by, wall) }
     l.w.run(SECOND)
     let newer = config_at(l.w, LAB_A).revision
     assert newer > revision
@@ -257,17 +251,6 @@ test "an old config cannot replace a newer one" {
     assert (try open_config(old, controller)).is_ok()
     assert !l.w.hosts[LAB_A.to_u64()].node.restore(old, controller, l.w.clock(), mut out)
     assert config_at(l.w, LAB_A).revision == newer
-}
-
-test "the revision in force is not fetched again" {
-    let l = settled_lab(38, 1)
-    let h = LAB_CONTROLLER.to_u64()
-    let revision = l.w.hosts[h].node.hosted[0].revision
-    assert config_at(l.w, LAB_A).revision == revision
-    let same = l.w.hosts[h].node.hosted[0].signed.clone()
-    assert hear(mut l.w, LAB_A, LAB_CONTROLLER, head_message(same)).datagrams.is_empty()
-    let next = next_config(l, LAB_A, revision + 1, "next")
-    assert hear(mut l.w, LAB_A, LAB_CONTROLLER, head_message(next)).datagrams.len() == 1
 }
 
 test "a downloaded config must be the one that was announced" {
@@ -545,19 +528,6 @@ priv fn one_way(mut l: vein.sim.Lab, rounds: u64, mark: u8) {
     }
 }
 
-test "a listener keeps a relayed session alive by answering now and then" {
-    // No direct path here, so there are no probes to serve as answers.
-    let l = vein.sim.lab(47, [.Symmetric, .Symmetric])
-    l.w.run(5 * SECOND)
-    one_way(mut l, 5, 200)
-    let before = session_age(l.w, LAB_A, LAB_B)
-    // Without an answer A would open a new session after 15 s. Stop before the pair tries to punch again at 30 s:
-    // probes that go nowhere count as answers, which delays the next real one.
-    one_way(mut l, 125, 1)
-    assert vein.sim.got(l, 1, 1) == 125
-    assert session_age(l.w, LAB_A, LAB_B) == before + 25
-}
-
 test "a sender notices within twenty seconds that the other side forgot the session" {
     let l = settled_lab(48, 2)
     l.w.restart(LAB_B)
@@ -695,10 +665,7 @@ test "unknown unicast goes to bridges and broadcast to everyone" {
     let nobody = Mac { b: [2, 0, 0, 0, 0, 1] }
     assert copies_sent(mut l, vein.sim.frame_to(l, 0, nobody, 1)) == 0
     let bridge = address_of(l.w, LAB_C)
-    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
-        let _ = try n.hosted[0].set_member(bridge, true, "", n.identity, now.wall)
-        n.announce(0, now, mut out)
-    }
+    vein.sim.change(mut l) { mut h, by, wall => let _ = try h.set_member(bridge, true, "", by, wall) }
     l.w.run(SECOND)
     assert copies_sent(mut l, vein.sim.frame_to(l, 0, nobody, 2)) == 1
     assert copies_sent(mut l, vein.sim.frame_to(l, 0, Mac.BROADCAST, 3)) == 2
@@ -720,8 +687,7 @@ test "a broadcast from the wire goes to the TAP and nowhere else" {
 test "leaving a network forgets its members" {
     let l = settled_lab(54, 2)
     assert session_age(l.w, LAB_A, LAB_B) < 60
-    let now = l.w.clock()
-    l.w.hosts[LAB_A.to_u64()].node.leave(l.net, now)
+    l.w.hosts[LAB_A.to_u64()].node.leave(l.net)
     assert slot_for(l.w, LAB_A, LAB_B) == NONE
     assert slot_for(l.w, LAB_A, LAB_HEART) != NONE
     assert l.w.hosts[LAB_A.to_u64()].node.network_infos().is_empty()

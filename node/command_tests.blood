@@ -40,7 +40,7 @@ test "days and hours read back as they are shown" {
 }
 
 test "table lines up names that are not ASCII" {
-    assert table(["A", "B"], [["é", "1"], ["abc", "2"]]) == "A    B\né    1\nabc  2\n"
+    assert table(["A", "B"], [["é", "1"], ["abc", "2"], ["猫", "3"]]) == "A    B\né    1\nabc  2\n猫   3\n"
 }
 
 test "people get one line of status, and see what is wrong with a network" {

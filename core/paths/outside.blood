@@ -89,7 +89,7 @@ pub struct PathFacts {
 }
 
 /// Whether `e` only means something close to the machine that has it: private, shared (RFC 6598) or link-local.
-priv fn is_near(e: Endpoint) -> bool {
+pub fn is_near(e: Endpoint) -> bool {
     is_private(Cidr { ip: e.ip, prefix: 128 }) || (if e.is_v4() { e.ip[12] == 169 && e.ip[13] == 254 } else { e.ip[0] == 0xfe && e.ip[1] & 0xc0 == 0x80 })
 }
 

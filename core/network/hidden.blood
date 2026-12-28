@@ -115,19 +115,7 @@ fn Head.hides(h: Head) -> bool { h.members == 0 }
 fn NetConfig.is_news(c: NetConfig) -> bool { c.part_of == .Some(Addr { b: [0; 10] }) }
 
 /// Whether the certificate with number `x` counts no more.
-pub fn NetConfig.is_void(c: NetConfig, x: [u8; 16]) -> bool {
-    let from: u64 = 0
-    let to = c.void.len()
-    while from < to {
-        let mid = (from + to) / 2
-        match std.bytes.cmp(c.void[mid], x) {
-            .Less => from = mid + 1,
-            .Greater => to = mid,
-            .Equal => return true,
-        }
-    }
-    false
-}
+pub fn NetConfig.is_void(c: NetConfig, x: [u8; 16]) -> bool { (try c.void.view_of().binary_search_by({ v => std.bytes.cmp(v, x) })).is_ok() }
 
 // ---- The controller ----
 
@@ -237,31 +225,17 @@ fn Shares.of(c: NetConfig, signed: [u8], by: Identity) -> Option<Shares> {
 }
 
 /// The first place in sorted `list` that is not before `x`, which is in there.
-priv fn place_of_sight(list: Vec<Sight>, x: Sight) -> u64 {
-    let from: u64 = 0
-    let to = list.len()
-    while from < to {
-        let mid = (from + to) / 2
-        if list[mid] < x { from = mid + 1 } else { to = mid }
-    }
-    from
-}
+priv fn place_of_sight(list: Vec<Sight>, x: Sight) -> u64 { list.view_of().partition_point({ s => s < x }) }
 
 /// What the head stands for.
 fn Shares.root(s: Shares) -> [u8; 32] { s.tree[s.tree.len() - 1][0].b }
 
 /// The proof for the leaf `leaf`.
 priv fn Shares.proof(s: Shares, kind: u8, addr: Addr, salt: [u8; 16], leaf: KeyBytes) -> Vec<u8> {
-    let from: u64 = 0
-    let to = s.tree[0].len()
-    while from < to {
-        let mid = (from + to) / 2
-        if s.tree[0][mid] < leaf { from = mid + 1 } else { to = mid }
-    }
     let steps = std.bytes.Bytes.with_capacity(32 * s.tree.len())
     let sides: u32 = 0
     let depth: u8 = 0
-    let at = from
+    let at = s.tree[0].view_of().partition_point({ x => x < leaf })
     for low in 0..s.tree.len() - 1 {
         let other = at ^ 1
         if other < s.tree[low].len() {
@@ -283,19 +257,7 @@ priv fn Shares.proof(s: Shares, kind: u8, addr: Addr, salt: [u8; 16], leaf: KeyB
 
 fn Shares.proof_of_all(s: Shares) -> Vec<u8> { s.proof(PROOF_ALL, Addr { b: [0; 10] }, s.salt, s.leaf) }
 
-priv fn Shares.find(s: Shares, who: Addr) -> Option<u64> {
-    let from: u64 = 0
-    let to = s.rows.len()
-    while from < to {
-        let mid = (from + to) / 2
-        match std.bytes.cmp(s.rows[mid].addr.b, who.b) {
-            .Less => from = mid + 1,
-            .Greater => to = mid,
-            .Equal => return .Some(mid),
-        }
-    }
-    .None
-}
+priv fn Shares.find(s: Shares, who: Addr) -> Option<u64> { (try s.rows.view_of().binary_search_by({ r => r.addr.cmp(who) })).ok() }
 
 /// Whether the members at places `a` and `b` see each other.
 priv fn Shares.sees(s: Shares, a: u64, b: u64) -> bool { s.sieve.sees(s.kinds[s.rows[a].class.to_u64()], s.kinds[s.rows[b].class.to_u64()]) }

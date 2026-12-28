@@ -21,7 +21,7 @@ priv fn linux_test_at(text: str) -> vein.Endpoint { endpoint_of(text, 9797) ?? v
 
 priv fn linux_test_route(target: str, via: str) -> vein.IpRoute {
     let v6 = target.contains(":")
-    vein.IpRoute { target: linux_target(target, v6) ?? vein.Cidr { ip: [9; 16], prefix: 1 }, via: linux_read_ip(via) }
+    vein.IpRoute { target: linux_target(target, v6) ?? vein.Cidr { ip: [9; 16], prefix: 1 }, via: (try parse_ip(via)).ok() }
 }
 
 priv fn linux_test_link(routes: Vec<vein.IpRoute>, underlay: Vec<str>) -> LinkConfig {

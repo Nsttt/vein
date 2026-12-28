@@ -144,7 +144,7 @@ pub fn all_setups(links: Vec<Link>, permits: Vec<Permit>, n: vein.Node, spared: 
         // Without an address here a program could not be answered.
         s.games = s.v4 != 0 && is_for_games(permits, l.net)
         let refused = vein.refused_routes(c, permit_of(permits, l.net), n.address(), machine)
-        if s.v4 != 0 { machine.links.push(vein.Cidr { ip: vein.Endpoint.v4((c.v4_net >> 24).to_u8(), (c.v4_net >> 16).to_u8(), (c.v4_net >> 8).to_u8(), c.v4_net.to_u8(), 0).ip, prefix: 96 + c.v4_prefix }) }
+        if s.v4 != 0 { machine.links.push(vein.Cidr { ip: mapped_bits(c.v4_net), prefix: 96 + c.v4_prefix }) }
         for r in s.routes {
             // A route for all traffic claims nothing: every other one is narrower and wins.
             if r.target.prefix > 97 || (r.target.prefix > 1 && r.target.ip[0] != 0) { machine.links.push(r.target) }

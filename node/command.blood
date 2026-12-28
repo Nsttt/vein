@@ -189,17 +189,10 @@ priv fn read_setting(text: str) -> Option<(str, bool)> {
     .Some((name.to_owned(), on))
 }
 
-/// How many characters `text` has. Close enough to columns for a table.
-priv fn width(text: str) -> u64 {
-    let n: u64 = 0
-    for _c in text.chars() { n += 1 }
-    n
-}
-
 /// Lines up `rows` under `head`.
 priv fn table(head: Vec<str>, rows: Vec<Vec<str>>) -> str {
-    let widths = [width(h) for h in head]
-    for r in rows { for i in 0..r.len() { widths[i] = std.num.max(widths[i], width(r[i])) } }
+    let widths = [std.text.str_width(h) for h in head]
+    for r in rows { for i in 0..r.len() { widths[i] = std.num.max(widths[i], std.text.str_width(r[i])) } }
     let out: str = ""
     push_row(mut out, head, widths)
     for r in rows { push_row(mut out, r, widths) }
@@ -209,7 +202,7 @@ priv fn table(head: Vec<str>, rows: Vec<Vec<str>>) -> str {
 priv fn push_row(mut out: str, row: Vec<str>, widths: Vec<u64>) {
     for i in 0..row.len() {
         out.push(row[i])
-        if i + 1 < row.len() { for _p in width(row[i])..widths[i] + 2 { out.push(" ") } }
+        if i + 1 < row.len() { out.push(std.text.repeat(" ", widths[i] + 2 - std.text.str_width(row[i]))) }
     }
     out.push("\n")
 }
@@ -400,12 +393,7 @@ priv fn fetch(dir: str, method: str, path: str, body: str) -> str needs { Native
 }
 
 /// Like [[shown]], for a whole message.
-priv fn shown_line(text: str) -> str {
-    let out: str = ""
-    let at: u64 = 0
-    for part in text.split(" ") { if at > 0 { out.push(" ") }; out.push(shown(part)); at += 1 }
-    out
-}
+priv fn shown_line(text: str) -> str { std.text.join([shown(part) for part in text.split(" ")], " ") }
 
 /// Reads one of our own answers.
 priv fn read_view<T: std.Json>(text: str) -> T fails { CommandError } {

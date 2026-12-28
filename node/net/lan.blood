@@ -73,13 +73,6 @@ priv fn table_text(path: str) -> str needs { std.os.Libc } {
     std.bytes.to_str(bytes.view_of()[..filled]) ?? ""
 }
 
-/// The words of a line.
-priv fn words_of(line: str) -> Vec<str> {
-    let words: Vec<str> = []
-    for w in line.replace("\t", " ").split(" ") { if !w.is_empty() { words.push(w.clone()) } }
-    words
-}
-
 /// 4 or 16 bytes in hex. The kernel prints an IPv4 address as a number, which turns its bytes around.
 priv fn table_ip(text: str) -> Option<[u8; 16]> {
     let b: Vec<u8> = std.enc.hex_decode_vec(text) ?? []
@@ -106,7 +99,7 @@ priv fn linux_lan(four: str, six: str, six_own: str, own: Vec<[u8; 16]>) -> vein
     let inner: Vec<vein.Cidr> = []
     for line in four.lines() {
         // Interface, target, gateway, flags, three counters, mask. Flag 1 is up, 2 a gateway and 0x200 a refusal.
-        let w = words_of(line)
+        let w = line.split_whitespace()
         if w.len() < 8 { continue }
         let (.Some(to), .Some(via), .Some(mask), .Some(flags)) = (table_ip(w[1]), table_ip(w[2]), table_ip(w[7]), table_number(w[3])) else { continue }
         if flags & 1 == 0 || flags & 0x200 != 0 || !is_mapped(to) || !is_mapped(via) || !is_mapped(mask) { continue }
@@ -119,7 +112,7 @@ priv fn linux_lan(four: str, six: str, six_own: str, own: Vec<[u8; 16]>) -> vein
     let outer = own.filter({ ip => !inner.any({ c => c.contains(ip) }) })
     for line in six_own.lines() {
         // Address, interface number, prefix, scope, flags, name.
-        let w = words_of(line)
+        let w = line.split_whitespace()
         if w.len() < 6 || is_link_name(w[5]) { continue }
         let (.Some(ip), .Some(prefix)) = (table_ip(w[0]), table_number(w[2])) else { continue }
         outer.push(ip)
@@ -127,7 +120,7 @@ priv fn linux_lan(four: str, six: str, six_own: str, own: Vec<[u8; 16]>) -> vein
     }
     for line in six.lines() {
         // Target, prefix, source, prefix, gateway, metric, two counters, flags, interface.
-        let w = words_of(line)
+        let w = line.split_whitespace()
         if w.len() < 10 || is_link_name(w[9]) { continue }
         let (.Some(to), .Some(prefix), .Some(via), .Some(flags)) = (table_ip(w[0]), table_number(w[1]), table_ip(w[4]), table_number(w[8])) else { continue }
         if flags & 1 == 0 || flags & 0x200 != 0 { continue }
@@ -140,7 +133,7 @@ priv fn linux_lan(four: str, six: str, six_own: str, own: Vec<[u8; 16]>) -> vein
 
 priv fn read_resolv_conf(text: str, mut u: vein.Underlay) {
     for line in text.lines() {
-        let w = words_of(line)
+        let w = line.split_whitespace()
         if w.len() >= 2 && w[0] == "nameserver" { add_name_server(mut u, w[1]) }
     }
 }

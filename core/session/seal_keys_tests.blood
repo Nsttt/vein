@@ -16,15 +16,9 @@ fn offering(number: u64, seed: [u8; 64], wrap: [u8; 32], lasting: [u8]) -> Excha
 
 priv const DAWN: u64 = 1000 * vein.SECOND
 
-priv fn person(k: u8) -> vein.Identity {
-    let secret: [u8; 96] = [k; 96]
-    vein.Identity.from_secret(mut secret)
-}
+priv fn person(k: u8) -> vein.Identity { vein.Identity.from_secret(mut [k; 96]) }
 
-priv fn random(k: u8) -> vein.Drbg {
-    let seed: [u8; 32] = [k; 32]
-    vein.Drbg.new(mut seed)
-}
+priv fn random(k: u8) -> vein.Drbg { vein.Drbg.new(mut [k; 32]) }
 
 /// Where somebody is who knows the lasting key of `other`.
 priv fn with_key_of(other: vein.Identity) -> Exchange {

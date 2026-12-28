@@ -65,7 +65,7 @@ pub fn lasting_six(ignored: Vec<str>) -> Vec<NicAddress> needs { Native } {
 priv fn read_if_inet6(text: str) -> Vec<NicAddress> {
     let list: Vec<NicAddress> = []
     for line in text.lines() {
-        let w = words_of(line)
+        let w = line.split_whitespace()
         if w.len() < 6 || is_link_name(w[5]) { continue }
         let (.Some(ip), .Some(prefix), .Some(flags)) = (table_ip(w[0]), table_number(w[2]), table_number(w[4])) else { continue }
         // IFA_F_TEMPORARY, OPTIMISTIC, DADFAILED, DEPRECATED and TENTATIVE.
@@ -106,8 +106,7 @@ priv fn windows_alias(luid: u64) -> str needs { WinSys } {
 priv fn read_ip_addr(text: str) -> Vec<NicAddress> {
     let list: Vec<NicAddress> = []
     for line in text.lines() {
-        let words: Vec<str> = []
-        for w in line.replace("\t", " ").split(" ") { if !w.is_empty() { words.push(w.clone()) } }
+        let words = line.split_whitespace()
         if words.len() < 4 || (words[2] != "inet" && words[2] != "inet6") { continue }
         // A tunnel has "inet OURS peer THEIRS/32". Without a prefix it is one address.
         let slash = words[3].find("/") ?? words[3].len()

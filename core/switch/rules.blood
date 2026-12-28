@@ -29,27 +29,12 @@ pub fn parse_rules(text: str, groups: Vec<vein.NamedGroup> = []) -> Vec<vein.Rul
     let number: u64 = 0
     for line in text.split("\n") {
         number += 1
-        let words = words_of(line)
+        // A remark starts at a `#`.
+        let words = line[..line.find("#") ?? line.len()].split_whitespace()
         if words.len() == 0 { continue }
         if out.len() == MAX_RULES { fail RuleError { line: number, message: "a network has at most $MAX_RULES rules" } }
         out.push(parse_rule(number, words, groups)?)
     }
-    out
-}
-
-/// The words before any `#`, split on spaces, tabs and carriage returns.
-priv fn words_of(line: str) -> Vec<str> {
-    let out: Vec<str> = []
-    let start: u64 = 0
-    for i in 0..line.len() {
-        let c = line.byte(i)
-        if c == '#' || c == ' ' || c == '\t' || c == '\r' {
-            if i > start { out.push(line[start..i].clone()) }
-            if c == '#' { return out }
-            start = i + 1
-        }
-    }
-    if start < line.len() { out.push(line[start..].clone()) }
     out
 }
 
@@ -206,19 +191,7 @@ priv fn decimal(w: str, max: u32) -> Option<u32> {
 priv fn hex16(w: str) -> Option<u16> {
     if w.len() != 6 || !w.starts_with("0x") { return .None }
     let n: u16 = 0
-    for i in 2..6u64 {
-        let c = w.byte(i)
-        let digit: u8 = if c >= '0' && c <= '9' {
-            c - '0'
-        } else if c >= 'a' && c <= 'f' {
-            c - 'a' + 10
-        } else if c >= 'A' && c <= 'F' {
-            c - 'A' + 10
-        } else {
-            return .None
-        }
-        n = (n << 4) | digit.to_u16()
-    }
+    for i in 2..6u64 { n = n << 4 | (std.enc.hex_nibble(w.byte(i))?).to_u16() }
     .Some(n)
 }
 
@@ -261,13 +234,7 @@ pub fn rule_text(r: vein.Rule, groups: Vec<vein.NamedGroup> = []) -> str {
             ARP => s.push(" arp"),
             IPV4 => s.push(" ipv4"),
             IPV6 => s.push(" ipv6"),
-            _ => {
-                s.push(" ethertype 0x")
-                for shift in [12u16, 8, 4, 0] {
-                    let d = ((t >> shift) & 15).to_u64()
-                    s.push("0123456789abcdef"[d..d + 1])
-                }
-            },
+            _ => s.push(" ethertype 0x${std.text.fmt_hex_u64(t.to_u64(), 4)}"),
         }
     }
     if r.proto is .Some(p) {
@@ -296,7 +263,8 @@ priv fn push_ports(mut s: str, word: str, lo: u16, hi: u16) {
     if hi != lo { s.push("-$hi") }
 }
 
-priv fn cidr_text(c: vein.Cidr) -> str {
+/// An address range the way people write it.
+pub fn cidr_text(c: vein.Cidr) -> str {
     if is_v4(c) {
         let a = std.sys.Ipv4Addr.from_bits(std.bytes.load_u32_be(c.ip, 12))
         return "${a.text()}/${c.prefix - 96}"
@@ -645,10 +613,6 @@ priv fn ruling(rules: Vec<vein.Rule>, members: Vec<vein.Member>, p: Packet, ends
     }
     (.Accept, i)
 }
-
-/// Whether the rules alone let `frame` through between two machines in no group. In a network that closes, [[Switch]] also lets answers
-/// through: see answers.blood.
-pub fn allowed(rules: Vec<vein.Rule>, frame: [u8]) -> bool { rules.is_empty() || judge(rules, [], examine(frame), Ends { from: SEVERAL, to: SEVERAL }) == .Accept }
 
 // ---- Trying rules out ----
 

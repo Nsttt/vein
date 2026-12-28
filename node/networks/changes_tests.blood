@@ -1,18 +1,13 @@
 /// Who changed what: the log of a node and of a console.
 namespace veind
 
-priv const NOON: vein.Now = vein.Now { mono: 1, wall: 1_800_000_000_000_000_000 }
-
-priv struct Office { n: vein.Node, d: Desk, out: vein.Outbox }
-
-priv fn act_as(mut o: Office, author: Author, line: str, body: str) -> Reply needs { std.sys.Fs, std.os.Libc } {
-    let words = line.split(" ")
+priv fn act_as(mut o: Bench, author: Author, line: str, body: str) -> Reply needs { std.sys.Fs, std.os.Libc } {
     o.d.author = author.clone()
-    serve_request(words[0], words[1], body, .Controller, mut o.d, mut o.n, NOON, mut o.out)
+    by(mut o, .Controller, line, body)
 }
 
 /// `WHO: TEXT` for each change that `path` has, the newest first.
-priv fn told_at(mut o: Office, path: str) -> Vec<str> needs { std.sys.Fs, std.os.Libc } fails { std.json.Bad } {
+priv fn told_at(mut o: Bench, path: str) -> Vec<str> needs { std.sys.Fs, std.os.Libc } fails { std.json.Bad } {
     let rows = std.json.decode<Vec<ChangeRow>>(act_as(mut o, .Program, "GET $path", "").body)?
     ["${r.from}${if r.by.is_empty() { "" } else { " ${r.by}" }}: ${r.text}" for r in rows]
 }
@@ -21,11 +16,11 @@ test "the log says who changed what, and only what is different" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
-        let o = Office { n: node(1), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+        let o = bench(t.path())
         let made = std.json.decode<HostedView>(act_as(mut o, .User("ann"), "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}").body)?.id
         let who = identity(2).public
         let (net, member) = ("/controller/network/$made", "/controller/network/$made/member/${who.addr()}")
-        assert o.n.hosted[0].admit(who, o.n.identity, NOON.wall) == .Pending
+        assert o.n.hosted[0].admit(who, o.n.identity, NOW.wall) == .Pending
         assert act_as(mut o, .User("ann"), "POST $member", "{\"authorized\":true,\"name\":\"nas\"}").status == 200
         // Nothing of this is new.
         assert act_as(mut o, .User("bob"), "POST $member", "{\"authorized\":true,\"name\":\"nas\",\"activeBridge\":false}").status == 200
@@ -58,7 +53,7 @@ test "the end of a rush is in the log, once and with who ended it" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
-        let o = Office { n: node(1), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+        let o = bench(t.path())
         let id = std.json.decode<HostedView>(act_as(mut o, .Command, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false}").body)?.id
         let net = "/controller/network/$id"
         assert act_as(mut o, .User("ann"), "POST $net", "{\"approvalInRush\":true}").status == 200
@@ -80,10 +75,10 @@ test "the log has groups by name, and a group that is renamed changes no rule" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
-        let o = Office { n: node(1), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+        let o = bench(t.path())
         let net = "/controller/network/${std.json.decode<HostedView>(act_as(mut o, .Command, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}").body)?.id}"
         let who = identity(2).public
-        assert o.n.hosted[0].admit(who, o.n.identity, NOON.wall) == .Pending
+        assert o.n.hosted[0].admit(who, o.n.identity, NOW.wall) == .Pending
         let member = "$net/member/${who.addr()}"
         assert act_as(mut o, .Command, "POST $member", "{\"authorized\":true,\"name\":\"nas\"}").status == 200
         o.n.hosted[0].applicants[0].known = vein.own_known()
@@ -99,7 +94,7 @@ test "who is let in ahead, and a range that moves everybody, are one change each
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
-        let o = Office { n: node(1), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+        let o = bench(t.path())
         let id = std.json.decode<HostedView>(act_as(mut o, .Command, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false}").body)?.id
         let who = identity(3).public.addr()
         assert act_as(mut o, .Command, "POST /controller/network/$id/member/$who", "{\"authorized\":true,\"name\":\"web\"}").status == 200
@@ -147,11 +142,11 @@ test "the ID of a deleted network is not given out again, also after a restart" 
         defer std.test.TempDir.close_quiet(move t)
         let make = "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}"
         // What the dice of this node say first.
-        let first = Office { n: node(1), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+        let first = bench(t.path())
         assert act_as(mut first, .Command, "POST /controller/network", make).status == 200
         let id = first.n.hosted[0].id
         assert act_as(mut first, .Command, "DELETE /controller/network/$id", "").status == 200
-        let again = Office { n: node(1), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+        let again = bench(t.path())
         again.d.log = load_changes(t.path())?.0
         assert again.d.log.gone == [id.number] && act_as(mut again, .Command, "POST /controller/network", make).status == 200
         assert again.n.hosted.len() == 1 && again.n.hosted[0].id != id
@@ -173,7 +168,7 @@ test "a log that is damaged or cannot be written stops nothing, and the owner he
         // A directory where the file belongs. That is no damage of ours, so nothing is put aside.
         std.sys.Fs.make_dir_all(t.join("changes.json/x")?)?
         assert (try load_changes(t.path())) is .Err(_) && std.sys.Fs.read_text(t.join("changes.json.damaged")?)? == "{\"changes\":[{"
-        let o = Office { n: node(1), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+        let o = bench(t.path())
         assert act_as(mut o, .User("ann"), "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}").status == 200
         assert o.d.log.unsaved && act_as(mut o, .Program, "GET /status", "").body.contains("The log of changes is not on the disk yet")
         std.os.rmdir(t.join("changes.json/x")?)?
@@ -187,10 +182,10 @@ test "a machine has an owner, whom the log names and members do not see" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
-        let o = Office { n: node(1), d: Desk.new(t.path(), 9797, []), out: vein.Outbox.new() }
+        let o = bench(t.path())
         let id = std.json.decode<HostedView>(act_as(mut o, .Command, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}").body)?.id
         let (who, later) = (identity(2).public, identity(3).public)
-        assert o.n.hosted[0].admit(who, o.n.identity, NOON.wall) == .Pending
+        assert o.n.hosted[0].admit(who, o.n.identity, NOW.wall) == .Pending
         let (path, ahead) = ("/controller/network/$id/member/${who.addr()}", "/controller/network/$id/member/${later.addr()}")
         assert act_as(mut o, .Command, "POST $path", "{\"authorized\":true,\"name\":\"nas\"}").status == 200
         let revision = o.n.hosted[0].revision
@@ -201,9 +196,9 @@ test "a machine has an owner, whom the log names and members do not see" {
         // One that is let in ahead keeps it when it comes, and all of it outlives a restart.
         assert act_as(mut o, .User("ann"), "POST $ahead", "{\"authorized\":true,\"owner\":\"Bob\"}").status == 200
         let again = node(1)
-        let _ = load_networks(t.path(), mut again, NOON, mut o.out)?
+        let _ = load_networks(t.path(), mut again, NOW, mut o.out)?
         assert again.hosted[0].applicants[0].owner == "Ada" && again.hosted[0].expected[0].owner == "Bob"
-        assert again.hosted[0].admit(later, again.identity, NOON.wall) == .Ok && again.hosted[0].applicants[1].owner == "Bob"
+        assert again.hosted[0].admit(later, again.identity, NOW.wall) == .Ok && again.hosted[0].applicants[1].owner == "Bob"
         assert std.json.decode<MemberView>(act_as(mut o, .User("bob"), "POST $path", "{\"owner\":\"\"}").body)?.owner == ""
         assert told_at(mut o, "/controller/network/$id/change")?[..3].to_vec() == ["user bob: Owner of nas taken away. It was Ada", "user ann: Owner of ${later.addr()} set to Bob", "user ann: Let ${later.addr()} in before it asked, as 10.77.0.2"]
         let rows = std.json.decode<Vec<MemberView>>(act_as(mut o, .Program, "GET /controller/network/$id/member", "").body)?

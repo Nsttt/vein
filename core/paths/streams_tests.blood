@@ -61,18 +61,6 @@ test "both ends on TCP reach each other, and find each other when UDP is allowed
     }
 }
 
-test "a direct pair that loses UDP goes on over TCP within fifteen seconds" {
-    for seed in 0..5u64 {
-        let l = walled(30 + seed, 2)
-        l.w.run(5 * vein.SECOND)
-        assert heard_both(mut l, 1) >= 49 && path_is_direct(l, 0, 1)
-        l.w.run(seed * 1300 * vein.MILLI)
-        set_udp(mut l, 0, false)
-        chatter(mut l, 0, 1, 75, 2)
-        assert heard_both(mut l, 3) >= 49 && on_tcp(l, 0)
-    }
-}
-
 /// Blocks UDP at member 0 and answers how long, in milliseconds, until frames cross both ways again. Gives up after 40 s.
 fn gap_without_udp(mut l: Lab, mark: u8) -> u64 {
     set_udp(mut l, 0, false)
@@ -90,6 +78,7 @@ test "TCP takes over 5 s after the first sign of trouble, whenever UDP is blocke
         // A quarter of a second and a round trip until the path is in doubt, and 5 s in which the heart is silent.
         chatter(mut l, 0, 1, 3 * k, 2)
         worst = std.num.max(worst, gap_without_udp(mut l, 3))
+        assert heard_both(mut l, 4) >= 49 && on_tcp(l, 0)
     }
     assert worst > 5400 && worst <= 6200
 }
@@ -240,7 +229,7 @@ test "an artery is fetched from its seed over TCP by a node that knows nobody el
     s.l.w.run(120 * vein.SECOND)
     assert role_at(s, alone, s.artery) == .Some(.Artery) && s.l.w.pipes_of(alone) == 1
     let id = s.l.w.hosts[s.artery.to_u64()].node.address()
-    s.l.w.with_node(alone) { mut n, now, mut _out => let _ = n.sever(id, now) }
+    s.l.w.with_node(alone) { mut n, _now, mut _out => let _ = n.sever(id) }
     s.l.w.run(vein.SECOND)
     assert s.l.w.pipes_of(alone) == 0
 }
@@ -266,7 +255,7 @@ test "nobody outside can name a connection" {
     // By hand, in a vessel, for an artery, as an address of our own, or from a peer.
     let n = vein.Node.new(vein.Identity.from_secret(mut [7; 96]), vein.Drbg.new(mut [7; 32]), false, now)
     n.add_heart(key, made_up)
-    n.graft_at(key.addr(), key, made_up, now)
+    n.graft_at(key.addr(), key, made_up)
     assert n.peer_infos(now).is_empty() && n.vessel_infos().is_empty()
     let w = vein.Vessel { kind: .Artery, id: key.addr(), timestamp: 1, next: key.ed, hearts: [vein.VesselHeart { key, endpoints: [made_up] }] }
     assert (try w.sign([7; 32])).is_err()
@@ -284,16 +273,8 @@ test "nobody outside can name a connection" {
 }
 
 test "an interface the user wants left alone carries nothing either way" {
-    let l = lab(95, [])
-    let g = l.w.add_gateway(.Symmetric)
-    for _i in 0..2u64 {
-        let h = l.w.add_host(.Some(g), false, 20 * vein.MILLI)
-        l.w.introduce(h, HEART)
-        let _ = l.w.hosts[h.to_u64()].node.join(l.net)
-        l.members.push(h)
-    }
-    let lan = vein.Cidr { ip: vein.Endpoint.v4(192, 168, g.to_u8(), 0, 0).ip, prefix: 120 }
-    l.w.hosts[l.members[0].to_u64()].node.set_ignored([lan])
+    let l = homes(95, 0x0a4d_0000, [.Symmetric], [(0, 12), (0, 13)])
+    l.w.hosts[l.members[0].to_u64()].node.set_ignored([HOME])
     l.w.log_hops = true
     l.w.run(5 * vein.SECOND)
     let before = l.w.hosts[l.members[0].to_u64()].node.refused
@@ -302,7 +283,7 @@ test "an interface the user wants left alone carries nothing either way" {
     // Not even looked at.
     let bad: Vec<u8> = Vec.filled(148, 0u8)
     bad[0] = 1
-    let from = vein.Endpoint.v4(192, 168, g.to_u8(), 77, 1)
+    let from = vein.Endpoint.v4(192, 168, 5, 77, 1)
     l.w.with_node(l.members[0]) { mut n, now, mut out => n.on_datagram(from, bad, now, mut out) }
     assert l.w.hosts[l.members[0].to_u64()].node.refused == before
     l.w.hosts[l.members[0].to_u64()].node.set_ignored([])

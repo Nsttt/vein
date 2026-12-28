@@ -55,7 +55,7 @@ test "an aorta is made like an artery, and only the key that it names can follow
         // An artery is no version of an aorta, and a node takes what the file has.
         assert (try check_successor(file, sign_draft(Draft { vessel_type: "artery", ..next.clone() }, places, 1235)?)).is_err()
         let n = node(1)
-        assert load_vessels(t.path(), false, mut n, vein.Now { mono: 1, wall: 1 })?.is_empty() && n.vessel_infos()[0].kind is .Aorta
+        assert load_vessels(t.path(), false, mut n)?.is_empty() && n.vessel_infos()[0].kind is .Aorta
         std.os.save_atomic(file, "nonsense")?
         assert (try check_successor(file, first)).is_err()
     }

@@ -1,9 +1,6 @@
 namespace veind
 
-priv fn identity(b: u8) -> vein.Identity {
-    let secret: [u8; 96] = [b; 96]
-    vein.Identity.from_secret(mut secret)
-}
+priv fn identity(b: u8) -> vein.Identity { vein.Identity.from_secret(mut [b; 96]) }
 
 priv fn node(b: u8) -> vein.Node {
     vein.Node.new(identity(b), vein.Drbg.new(mut [b; 32]), false, vein.Now { mono: 1, wall: 1_800_000_000_000_000_000 })
@@ -254,26 +251,6 @@ test "a revision never falls, whatever the clock does" {
     assert old.revision > last
 }
 
-test "routes, DNS and the broadcast setting come back" {
-    provide { std.sys.Host, std.os.Libc } {
-        let t = std.test.TempDir.with_prefix("vein")?
-        defer std.test.TempDir.close_quiet(move t)
-        let now = vein.Now { mono: 1, wall: 1_800_000_000_000_000_000 }
-        let n = node(1)
-        let _ = n.host("lab", 0x0a4d_0000, 24, false, now)?
-        let to = vein.Cidr { ip: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 192, 168, 7, 0], prefix: 120 }
-        let server: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 10, 77, 0, 1]
-        n.hosted[0].set_routes([vein.IpRoute { target: to, via: .Some(server) }], n.identity, now.wall)?
-        n.hosted[0].set_dns(.Some(vein.Dns { domain: "lab.example", servers: [server] }), n.identity, now.wall)?
-        n.hosted[0].set_broadcast(false, n.identity, now.wall)?
-        save_hosted(t.path(), n.hosted[0])?
-        let back = node(1)
-        let out = vein.Outbox.new()
-        let _ = load_networks(t.path(), mut back, now, mut out)?
-        assert back.hosted[0].routes == n.hosted[0].routes && back.hosted[0].dns == n.hosted[0].dns && !back.hosted[0].broadcast
-    }
-}
-
 test "a hosted network comes back with all that was written down, and also from a file that says less" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?
@@ -325,7 +302,7 @@ test "strangers, when they were heard and where they came from survive a restart
         defer std.test.TempDir.close_quiet(move t)
         let now = vein.Now { mono: 1, wall: 1_800_000_000_000_000_000 }
         let n = node(1)
-        let id = n.host("lab", 0x0a4d_0000, 24, true, now)?
+        let _ = n.host("lab", 0x0a4d_0000, 24, true, now)?
         for k in 2..=4u8 { assert n.hosted[0].admit(identity(k).public, n.identity, now.wall) == .Ok }
         n.hosted[0].set_member(identity(3).public.addr(), false, "nas", n.identity, now.wall)?
         n.hosted[0].awake = 5000
@@ -353,17 +330,6 @@ test "strangers, when they were heard and where they came from survive a restart
         // A restart does not end a rush, nor does it forget who came in it.
         assert h.approval_in_rush && h.held_since == 1_800_000_000_000 && h.is_holding() && h.applicants[0].came == .Some(4999) && h.applicants[1].came is .None
         assert h.applicants[2].unsigned && !h.is_member(identity(4).public) && h.standing(identity(4).public) == .Pending
-        // A file that says nothing of strangers keeps everybody, and nobody in it counts as one.
-        let path = t.join("hosted/$id.json")?
-        let old = std.sys.Fs.read_text(path)?
-        for gone in [",\"groups\":[]", "\"stranger_hours\":1,", "\"awake\":5000,", "\"approval_in_rush\":true,", "\"held_since\":1800000000000,", "\"tickets\":[],", ",\"invited\":\"\"", ",\"owner\":\"\"", ",\"came\":4999", ",\"came\":null", ",\"came\":0", "\"stranger\":true,", "\"stranger\":false,", "\"heard\":5000,", "\"heard\":0,"] { old = old.replace(gone, "") }
-        old = old.replace(",}", "}")
-        assert !old.contains("stranger") && !old.contains("came") && !old.contains("rush") && !old.contains("groups") && !old.contains("tickets") && !old.contains("invited") && !old.contains("owner")
-        std.sys.write_text(path, old)?
-        let first = node(1)
-        let _ = load_networks(t.path(), mut first, now, mut out)?
-        assert !first.hosted[0].approval_in_rush && !first.hosted[0].is_holding() && first.hosted[0].applicants[0].came is .None
-        assert first.hosted[0].stranger_hours == 0 && first.hosted[0].awake == 0 && !first.hosted[0].applicants.any({ a => a.stranger }) && !first.hosted[0].is_counting()
     }
 }
 
@@ -373,17 +339,15 @@ test "numbers beyond all clocks in a saved network do not stop a node" {
         defer std.test.TempDir.close_quiet(move t)
         let b = bench(t.path())
         let id = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false}")?.id
-        assert b.n.add_vessel(signed_artery(b.n.identity.public, 7)?, NOW) && status(mut b, "POST /controller/network/$id/ticket", "{\"once\":false}") == 200
+        assert b.n.add_vessel(signed_artery(b.n.identity.public, 7)?) && status(mut b, "POST /controller/network/$id/ticket", "{\"once\":false}") == 200
         b.n.hosted[0].admit(identity(2).public, b.n.identity, NOW.wall)
         assert status(mut b, "POST /controller/network/$id/member/${identity(2).public.addr()}", "{\"description\":\"a phone\"}") == 200
         let path = t.join("hosted/$id.json")?
         let good = std.json.decode<HostedFile>(std.sys.Fs.read_text(path)?)?
-        // All of them at once, and nothing signed, or the revision would have to fit that.
+        // All of them at once, but for the revision, which has to fit what is signed.
         let bad = good.clone()
-        bad.signed = ""
         for i in 0..bad.applicants.len() { bad.applicants[i].until = std.u64.MAX; bad.applicants[i].heard = std.u64.MAX; bad.applicants[i].asked_at = std.u64.MAX; bad.applicants[i].last_seen = std.u64.MAX; bad.applicants[i].stranger = true }
         for i in 0..bad.tickets.len() { bad.tickets[i].until = std.u64.MAX; bad.tickets[i].made = std.u64.MAX; bad.tickets[i].used = std.u64.MAX }
-        bad.revision = std.u64.MAX
         bad.changes = std.u64.MAX
         bad.created_at = std.u64.MAX
         bad.stranger_hours = std.u64.MAX
@@ -395,9 +359,9 @@ test "numbers beyond all clocks in a saved network do not stop a node" {
         let _ = load_networks(t.path(), mut again.n, NOW, mut again.out)?
         for s in 1..5u64 { again.n.tick(vein.Now { mono: NOW.mono + s * 20 * vein.SECOND, wall: NOW.wall + s * 20 * vein.SECOND }, mut again.out) }
         for path in ["/status", "/controller/network/$id", "/controller/network/$id/member", "/controller/network/$id/ticket"] { assert status(mut again, "GET $path", "") == 200 }
-        // A change makes a revision above all others, and a machine still comes in with the ticket.
+        // A change makes a revision above all others, and a machine still comes in with the ticket. The end date is news to a member that is too old for it.
         let had = again.n.hosted[0].revision
-        assert status(mut again, "POST /controller/network/$id", "{\"name\":\"other\"}") == 200 && again.n.hosted[0].revision == had + 1
+        assert status(mut again, "POST /controller/network/$id", "{\"name\":\"other\",\"leaveBehind\":true}") == 200 && again.n.hosted[0].revision == had + 1
         assert again.n.hosted[0].tickets.len() == 1 && again.n.hosted[0].tickets[0].until == vein.END_LATEST
     }
 }

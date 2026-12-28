@@ -39,15 +39,7 @@ priv fn is_master(who: str) -> bool {
 
 /// The access mask that `text` stands for: a number, or pairs of letters. What we do not know counts as everything.
 priv fn sddl_rights(text: str) -> u32 {
-    if text.starts_with("0x") {
-        let mask: u64 = 0
-        if text.len() == 2 || text.len() > 10 { return ANY_ACCESS }
-        for i in 2..text.len() {
-            let .Some(d) = std.enc.hex_nibble(text.byte(i)) else { return ANY_ACCESS }
-            mask = mask << 4 | d.to_u64()
-        }
-        return mask.to_u32()
-    }
+    if text.starts_with("0x") { return table_number(text[2..]) ?? ANY_ACCESS }
     let mask: u32 = 0
     let i: u64 = 0
     while i + 2 <= text.len() {

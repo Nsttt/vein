@@ -129,14 +129,6 @@ pub fn init_vessel(dir: str, kind: vein.VesselType, places: Vec<str>) -> str nee
     "wrote $path for $what ${me.public.addr()}, and $spare\n$more, then run vein artery sign $path\nKeep both secret, and apart. The key in $path signs this version, and the one in $spare the next. After that only $spare can change the $what: do not lose it, and take it off this machine\n"
 }
 
-priv fn random_key() -> [u8; 32] needs { std.sys.Random } fails { StateError } {
-    let fresh = std.sys.Random.bytes(32) catch { _ => fail StateError { message: "no randomness from the system" } }
-    let seed: [u8; 32] = [0; 32]
-    for i in 0..32u64 { seed[i] = fresh[i] }
-    std.mem.volatile_zero_slice(mut fresh)
-    seed
-}
-
 priv fn read_next(path: str) -> Option<NextKey> needs { std.sys.Fs } fails { StateError } {
     let .Some(text) = read_if_there(path)? else { return .None }
     .Some(std.json.decode<NextKey>(text) catch { b => fail StateError { message: "$path: ${b.format()}" } })

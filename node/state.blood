@@ -171,8 +171,7 @@ priv struct HostedFile {
     rival: str = ""
     copied_at: u64 = 0
     put_out: Vec<PutOutFile> = []
-    /// It hides its members. Then there are the numbers of old certificates that somebody may still have.
-    hides: bool = false
+    /// The numbers of old certificates that somebody may still have.
     void: Vec<VoidFile> = []
     /// The same of machines that this controller was told to forget.
     gone: Vec<VoidFile> = []
@@ -326,6 +325,15 @@ pub fn split_host_port(text: str) -> Option<(str, u16)> {
     let host: view str = if bracketed { text[1..colon - 1] } else { text[0..colon] }
     if host.is_empty() || host.contains("[") || host.contains("]") || host.contains(" ") { return .None }
     .Some((host.to_owned(), port.to_u16()))
+}
+
+/// 32 secret bytes from the system. The caller wipes them after use.
+priv fn random_key() -> [u8; 32] needs { std.sys.Random } fails { StateError } {
+    let fresh = std.sys.Random.bytes(32) catch { _ => fail StateError { message: "no randomness from the system" } }
+    let seed: [u8; 32] = [0; 32]
+    for i in 0..32u64 { seed[i] = fresh[i] }
+    std.mem.volatile_zero_slice(mut fresh)
+    seed
 }
 
 /// Writes `count` random bytes to `path` in hex, unless another process gets there first: `vein id` and `vein up`
@@ -520,7 +528,7 @@ pub fn save_hosted(dir: str, h: vein.Hosted) needs { std.sys.Fs, std.os.Libc } f
         tickets: [InviteFile { mark: std.enc.hex_str(t.mark), once: t.once, until: t.until, made: t.made, by: t.by.clone(), name: t.name.clone(), used: t.used } for t in h.tickets],
         rival: if h.has_rival() { std.enc.hex_str(h.rival[0].proof) } else { "" }, copied_at: h.copied_at,
         put_out: [PutOutFile { address: o.addr.text(), name: o.name.clone(), revision: o.revision, at: o.at, seers: if o.seers is .Some(list) { .Some([a.text() for a in list]) } else { .None } } for o in h.put_out],
-        hides: h.hides, void: pack_numbers(h.void), gone: pack_numbers(h.gone),
+        void: pack_numbers(h.void), gone: pack_numbers(h.gone),
     }
     save(dir, "hosted", h.id, std.json.encode(file))?
 }
@@ -567,29 +575,21 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
         if (if reign.controller is .Some(k) { k != me } else { id.controller != me.addr() }) { fail StateError { message: "$path: made by another identity: put back the identity file it came with, or move it away" } }
         let h = vein.Hosted.new(id, f.name, f.v4_net, f.v4_prefix, f.open)?
         h.mtu = f.mtu
-        // One that goes with something signed is checked below. It can be far ahead: see core/network/spare.blood.
-        h.revision = if f.signed.is_empty() { sane(f.revision) } else { f.revision }
+        // Checked below. It can be far ahead: see core/network/spare.blood.
+        h.revision = f.revision
         h.signed = std.enc.hex_decode_vec(f.signed)?
-        let signed: Vec<vein.Public> = []
-        // A network whose settings broke a limit has no signed config until the next change mends it.
-        if !h.signed.is_empty() {
-            let c = vein.open_config_of(h.signed, .Some(id), me) catch { _ => fail StateError { message: "$path: its signed config is not one that this Vein can read. One from before version 0.2 has to be made again" } }
-            if c.id != id || c.revision != f.revision { fail StateError { message: "$path: its signed config is of another revision" } }
-            // The file does not list these again.
-            h.routes = c.routes.clone()
-            h.dns = c.dns.clone()
-            h.broadcast = c.broadcast
-            h.ask_links = c.ask_links
-            h.limit = c.limit
-            for m in c.members { signed.push(m.key) }
-            if f.void.len() > vein.MAX_VOID || f.gone.len() > vein.MAX_GONE { fail StateError { message: "$path: it has more old numbers than there can be" } }
-            h.void = unpack_numbers(f.void) ?? fail StateError { message: "$path: a number of a certificate in it is damaged" }
-            h.gone = unpack_numbers(f.gone) ?? fail StateError { message: "$path: a number of a certificate in it is damaged" }
-            h.recall_numbers(c)
-        } else {
-            h.hides = f.hides
-            for a in f.applicants { signed.push(vein.Public.parse(a.key)?) }
-        }
+        let c = vein.open_config_of(h.signed, .Some(id), me) catch { _ => fail StateError { message: "$path: its signed config is not one that this Vein can read. One from before version 0.2 has to be made again" } }
+        if c.id != id || c.revision != f.revision { fail StateError { message: "$path: its signed config is of another revision" } }
+        // The file does not list these again.
+        h.routes = c.routes.clone()
+        h.dns = c.dns.clone()
+        h.broadcast = c.broadcast
+        h.ask_links = c.ask_links
+        h.limit = c.limit
+        if f.void.len() > vein.MAX_VOID || f.gone.len() > vein.MAX_GONE { fail StateError { message: "$path: it has more old numbers than there can be" } }
+        h.void = unpack_numbers(f.void) ?? fail StateError { message: "$path: a number of a certificate in it is damaged" }
+        h.gone = unpack_numbers(f.gone) ?? fail StateError { message: "$path: a number of a certificate in it is damaged" }
+        h.recall_numbers(c)
         h.groups = [vein.NamedGroup { number: g.number, name: g.name.clone() } for g in f.groups]
         h.rules = vein.l2.parse_rules(std.text.join(f.rules, "\n"), h.groups)?
         for a in f.applicants {
@@ -605,6 +605,7 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
                 whole: a.whole, part_only: a.part_only, part_at: if a.part_at == 0 { h.revision } else { std.num.min(a.part_at, h.revision) },
             })
         }
+        let signed = [m.key for m in c.members]
         // It was saved after somebody came and before the revision that has them. Until there is one, they are not in.
         for i in 0..h.applicants.len() { if h.applicants[i].authorized && !signed.contains(h.applicants[i].key) { h.applicants[i].unsigned = true } }
         for t in f.tickets {
@@ -674,8 +675,6 @@ pub fn load_networks(dir: str, mut n: vein.Node, now: vein.Now, mut out: vein.Ou
             if n.handed[o].reign.number() > h.reign.number() { out.events.push(vein.Event.Retired(h.id)); continue }
             let _ = try n.handed.remove(o)
         }
-        // Nothing in the file is signed, so everybody gets its settings anew.
-        if h.revision > 0 && h.signed.is_empty() && (try h.publish(n.identity, now.wall)) is .Ok { h.touch(now.wall); out.events.push(vein.Event.HostedChanged(h.id)) }
         n.hosted.push(move h)
     }
     let links: Vec<Link> = []

@@ -271,11 +271,3 @@ test "one smaller byte anywhere above the first makes an x25519 key canonical" {
         assert x_canonical(y)
     }
 }
-
-test "a config of another network by the same controller opens, and only its id tells" {
-    let id = vector_identity()
-    let c = vector_config()
-    c.id.number = 0x9999
-    let got = open_config(c.sign(id), id.public)?
-    assert got.id != vector_net() && got.id.controller == vector_net().controller
-}

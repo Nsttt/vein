@@ -81,15 +81,8 @@ priv fn note_where(mut n: Node, i: u32, raw: [u8]) {
     let .Some(k) = n.peers[at].net.starts.unplaced() else { return }
     for e in 0..MAX_ENDPOINTS {
         let .Some(place) = endpoint_at(raw, e) else { return }
-        if !in_a_lan(place) { n.peers[at].net.place_start(k, place); return }
+        if may_probe(place) && !is_near(place) { n.peers[at].net.place_start(k, place); return }
     }
-}
-
-/// Whether `e` means something only where it is.
-priv fn in_a_lan(e: Endpoint) -> bool {
-    if !e.is_v4() { return e.ip[0] & 0xfe == 0xfc || (e.ip[0] == 0xfe && e.ip[1] & 0xc0 == 0x80) }
-    let (a, b) = (e.ip[12], e.ip[13])
-    a == 10 || a == 127 || (a == 172 && b & 0xf0 == 16) || (a == 192 && b == 168) || (a == 169 && b == 254) || (a == 100 && b & 0xc0 == 64)
 }
 
 /// A key that two machines use, and where they are. `.None` is somewhere behind a heart.

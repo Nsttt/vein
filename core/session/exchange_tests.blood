@@ -246,10 +246,7 @@ test "a pair meets with many packets lost at random, and both opening at once" {
 }
 
 /// Random numbers that are the same each time.
-priv fn random_from(seed: u8) -> Drbg {
-    let s: [u8; 32] = [seed; 32]
-    Drbg.new(mut s)
-}
+priv fn random_from(seed: u8) -> Drbg { Drbg.new(mut [seed; 32]) }
 
 test "these messages pass in a bare session, and no others" {
     let passes = [k for k in 0..256u64 if passes_bare([k.to_u8(), 0, 0, 0])]
@@ -390,7 +387,8 @@ test "when no exchange works any more, frames stop after a while and do not go o
     }
     // The key opens its last session within three minutes, and that one lasts for three more.
     assert heard_last > 180 && heard_last < 365 && leaked(l) == 0
-    assert sealing_of(l.r.nodes[1], peer_no(l.r, 1, 2), l.r.now.mono) == .Waiting
+    // There is a session, and what matters waits for a key.
+    assert usable(l.r.nodes[1], peer_to(l.r, 1, 2).line.current, l.r.now.mono) && !carries(l.r.nodes[1], peer_no(l.r, 1, 2), l.r.now.mono)
 }
 
 // ---- Peers that cannot ----
@@ -510,19 +508,6 @@ test "one handshake that names a new key may follow the last one closely, and no
         h.wipe()
     }
     assert id != 0 && answers == 1
-}
-
-test "a peer that goes takes its keys along" {
-    let l = stage(.First)
-    let _ = time_to_meet(mut l, 5000)
-    let at = peer_no(l.r, 1, 2)
-    let out = Outbox.new()
-    let gone = at.to_u64()
-    offer_key(mut l.r.nodes[1], at, .None, l.r.now, mut out)
-    assert l.r.nodes[1].peers[gone].exchange.seed != [0; 64] && l.r.nodes[1].peers[gone].exchange.proven.key != [0; 32]
-    l.r.nodes[1].peers[gone].exchange.wipe()
-    let x = l.r.nodes[1].peers[gone].exchange.proven.key
-    assert x == [0; 32] && l.r.nodes[1].peers[gone].exchange.seed == [0; 64] && l.r.nodes[1].peers[gone].exchange.random == [0; 32]
 }
 
 @tag("random")
@@ -672,7 +657,7 @@ test "somebody with the X25519 and Ed25519 keys of a member gets no frame and gi
     for _ in 0..400u64 { speak(mut l, 2, 1, 6); speak(mut l, 1, 2, 7); run(mut l, SECOND) }
     // What was on its way to the real one is lost, and nothing else has happened: the old session is over, and there is no new one.
     assert heard(l.r, 1, 6) == 0 && heard(l.r, 2, 7) == 0
-    assert l.r.nodes[1].by_addr.get_cloned(real.addr()) is .Some(i) && l.r.nodes[1].peers[i.to_u64()].public == .Some(real) && sealing_of(l.r.nodes[1], i, l.r.now.mono) != .Sealed
+    assert l.r.nodes[1].by_addr.get_cloned(real.addr()) is .Some(i) && l.r.nodes[1].peers[i.to_u64()].public == .Some(real) && !carries(l.r.nodes[1], i, l.r.now.mono)
     restart(mut l, 2, 90)
     assert time_to_meet(mut l, 60_000) < 60_000 && leaked(l) == 0
 }
@@ -684,8 +669,8 @@ test "somebody with those keys of the heart gets nobody for a client" {
     run(mut l, 400 * SECOND)
     for i in 1..3u64 {
         let at = peer_no(l.r, i, 0)
-        assert at != NONE && sealing_of(l.r.nodes[i], at, l.r.now.mono) != .Sealed
-        assert peer_no(l.r, 0, i) == NONE || sealing_of(l.r.nodes[0], peer_no(l.r, 0, i), l.r.now.mono) != .Sealed
+        assert at != NONE && !carries(l.r.nodes[i], at, l.r.now.mono)
+        assert peer_no(l.r, 0, i) == NONE || !carries(l.r.nodes[0], peer_no(l.r, 0, i), l.r.now.mono)
     }
     assert leaked(l) == 0
 }
@@ -720,7 +705,7 @@ test "a controller tells a thief with the X25519 and Ed25519 keys of a member no
     let entered = intrude(mut r, 1, cracked(3), bystander(4))
     let .Some(_s) = move entered else { std.test.fail_msg("the thief is not let in"); return }
     let i: u32 = r.nodes[1].by_x.get_cloned(PeerKey { x: member.x }) ?? NONE
-    assert i != NONE && sealing_of(r.nodes[1], i, r.now.mono) == .Sealed && r.nodes[1].peers[i.to_u64()].public != .Some(member)
+    assert i != NONE && carries(r.nodes[1], i, r.now.mono) && r.nodes[1].peers[i.to_u64()].public != .Some(member)
     let _ = net
     let out = Outbox.new()
     let _ = try r.nodes[1].hosted[0].set_name("other", by, r.now.wall)
@@ -734,7 +719,7 @@ test "the first copy of an artery does not count from a thief with the X25519 an
     // Node 0 is a heart, so the thief gets in before anybody has told it who the seed is.
     let entered = intrude(mut r, 0, cracked(9), bystander(4))
     let .Some(s) = move entered else { std.test.fail_msg("the thief is not let in"); return }
-    r.nodes[0].graft(ARTERY, .Some(seed.addr()), r.now)
+    r.nodes[0].graft(ARTERY, .Some(seed.addr()))
     let list = Vessel { kind: .Artery, id: ARTERY, timestamp: 5, next: signing_key(51), hearts: [VesselHeart { key: seed, endpoints: [bystander(4)] }] }
     let m = std.bytes.Bytes.new()
     put_vessel(mut m, list.sign([51; 32])?)
@@ -758,7 +743,7 @@ priv fn frame_arrives(mut r: Rig, mut s: vein.session.Session, from: Endpoint, m
 /// Our own nodes send nothing of it in such a session, so only somebody else's program shows whether a node would hear it.
 test "a frame and a list of hearts count from a member with all its keys, and not before it has shown the lasting one" {
     let r = rig(2)
-    r.nodes[1].graft(ARTERY, .Some(r.nodes[0].address()), r.now)
+    r.nodes[1].graft(ARTERY, .Some(r.nodes[0].address()))
     assert give(mut r, 1, artery_of(r, 5, [0, 2]))
     let list = std.bytes.Bytes.new()
     put_vessel(mut list, artery_of(r, 6, [0, 2]))

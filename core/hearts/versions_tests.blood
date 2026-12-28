@@ -8,7 +8,7 @@ priv fn turned(s: Sky, v: u8) -> Vec<u8> { s.l.w.sign_change(.Artery, s.artery, 
 priv fn turning_sky(seed: u64) -> Sky needs { std.test.Asserts } {
     let s = sky(seed, 2)
     let id = s.l.w.hosts[s.artery.to_u64()].node.address()
-    s.l.w.with_node(s.artery) { mut n, now, mut _out => let _ = n.sever(id, now) }
+    s.l.w.with_node(s.artery) { mut n, _now, mut _out => let _ = n.sever(id) }
     let first = turned(s, 1)
     for h in [s.artery, s.l.members[0], s.l.members[1]] { assert s.l.w.give_vessel(h, first) }
     s.l.w.run(30 * vein.SECOND)
@@ -54,7 +54,7 @@ test "what a node keeps are the steps that lead to the present version, one for 
     assert vein.leading_to(step[29], []).is_empty() && vein.leading_to([], step).is_empty()
     // Nor does one get in with a false signature.
     let n = vein.Node.new(vein.Identity.from_secret(mut [1; 96]), vein.Drbg.new(mut [2; 32]), false, s.l.w.clock())
-    assert n.add_vessel(third, s.l.w.clock())
+    assert n.add_vessel(third)
     let bad = late.clone()
     bad[bad.len() - 1] ^= 1
     n.add_older(.Artery, id, [bad])

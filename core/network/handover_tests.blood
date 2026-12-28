@@ -10,10 +10,7 @@ priv fn key_of(l: vein.sim.Lab, host: u32) -> Public { l.w.hosts[host.to_u64()].
 /// A lab whose network names the owner's key, and where all members have heard so.
 priv fn lab_with_key(seed: u64, count: u64) -> vein.sim.Lab {
     let l = settled_lab(seed, count)
-    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
-        let _ = try n.hosted[0].set_heir(ed_of(OWNER), n.identity, now.wall)
-        n.announce(0, now, mut out)
-    }
+    vein.sim.change(mut l) { mut h, by, wall => let _ = try h.set_heir(ed_of(OWNER), by, wall) }
     l.w.run(2 * SECOND)
     l
 }
@@ -41,16 +38,6 @@ priv fn says_handover(net: NetId, number: u32, signed: [u8]) -> std.bytes.Bytes 
 /// Who `host` takes for the controller of its first network.
 priv fn boss_of(l: vein.sim.Lab, host: u32) -> Addr { l.w.hosts[host.to_u64()].node.networks[0].controller }
 
-priv fn same_members(a: NetConfig, b: NetConfig) -> bool {
-    if a.members.len() != b.members.len() || a.members.is_empty() { return false }
-    for i in 0..a.members.len() {
-        let x = a.members[i]
-        let y = b.members[i]
-        if x.key != y.key || x.v4 != y.v4 || x.bridge != y.bridge || x.name != y.name { return false }
-    }
-    true
-}
-
 /// Lets the present controller `host` rename the network, and says whether each of `members` hears of it.
 priv fn renames(mut l: vein.sim.Lab, host: u32, name: str, members: Vec<u32>) -> bool needs { std.test.Asserts } {
     l.w.with_node(host) { mut n, now, mut out =>
@@ -63,10 +50,9 @@ priv fn renames(mut l: vein.sim.Lab, host: u32, name: str, members: Vec<u32>) ->
 
 test "a network goes to another controller, and its members follow without joining again" {
     let l = lab_with_key(601, 3)
-    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
-        let _ = try n.hosted[0].set_ask_links(true, n.identity, now.wall)
-        let _ = try n.hosted[0].set_limit(240, n.identity, now.wall)
-        n.announce(0, now, mut out)
+    vein.sim.change(mut l) { mut h, by, wall =>
+        let _ = try h.set_ask_links(true, by, wall)
+        let _ = try h.set_limit(240, by, wall)
     }
     l.w.run(3 * SECOND)
     let was = l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].clone()
@@ -79,7 +65,7 @@ test "a network goes to another controller, and its members follow without joini
         assert l.w.hosts[m.to_u64()].node.controller_key(l.net) == .Some(key_of(l, LAB_A))
         // Signed by the new one, and with the same things in it.
         let c = config_at(l.w, m)
-        assert same_members(c, before) && c.v4_net == before.v4_net && c.mtu == before.mtu && c.dns == before.dns && c.rules == before.rules && c.ask_links && before.ask_links && c.limit == 240 && before.limit == 240
+        assert contents(c) == contents(before) && before.ask_links && before.limit == 240 && !before.members.is_empty()
         assert c.heir == .Some(Heir { number: 2, key: ed_of(OWNER) })
         let blob = l.w.hosts[m.to_u64()].node.config_blob(l.net) ?? []
         assert (try open_config_of(blob, .Some(l.net), key_of(l, LAB_A))).is_ok() && (try open_config(blob, key_of(l, LAB_CONTROLLER))).is_err()
@@ -208,7 +194,7 @@ test "the old controller leads on whoever still asks it, also a new machine that
     l.w.run(65 * SECOND)
     assert boss_of(l, LAB_B) == address_of(l.w, LAB_A)
     let net = l.net
-    l.w.with_node(LAB_B) { mut n, now, mut _out => n.leave(net, now); let _ = n.join(net) }
+    l.w.with_node(LAB_B) { mut n, _now, mut _out => n.leave(net); let _ = n.join(net) }
     l.w.run(15 * SECOND)
     assert boss_of(l, LAB_B) == address_of(l.w, LAB_A) && l.w.hosts[LAB_B.to_u64()].node.config(0) is .None
     l.w.hosts[LAB_A.to_u64()].online = true
@@ -444,7 +430,7 @@ test "a new controller rests between its calls to an old one that never comes ba
 test "a machine that knows nothing but the ID takes the first handover from the controller that the ID names, and from nobody else" {
     let l = lab_with_key(616, 3)
     let net = l.net
-    l.w.with_node(LAB_B) { mut n, now, mut out => n.leave(net, now); let _ = n.join(net); out.clear() }
+    l.w.with_node(LAB_B) { mut n, _now, mut out => n.leave(net); let _ = n.join(net); out.clear() }
     // By somebody who made up a key, and brought by a heart and a member.
     let made_up = says_handover(net, 1, handover_to(l, LAB_C, 1, THIEF))
     for from in [LAB_HEART, LAB_A] {

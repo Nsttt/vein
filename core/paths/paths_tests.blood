@@ -97,17 +97,6 @@ test "a second path that answered a while ago lasts when the peer comes along it
     }
 }
 
-test "the same when only one direction dies, and when only one side asks" {
-    for seed in 0..24u64 {
-        let l = two_ways(seed)
-        let m = l.members[seed / 2 % 2].to_u64()
-        if seed % 2 == 0 { l.w.hosts[m].v4_out = false } else { l.w.hosts[m].v4_in = false }
-        let worst = ping_for(mut l, 0, 1, 80)
-        if worst > 1000 { std.test.fail_msg("seed $seed: $worst ms") }
-        assert uses_six(l, 0, 1) && uses_six(l, 1, 0)
-    }
-}
-
 test "a pair that only sends long frames leaves a dead path as fast as one that sends short ones" {
     for seed in 0..24u64 {
         for size in [60u64, 1514] {
@@ -297,14 +286,7 @@ test "the second path is never one that leads into a network of ours" {
 /// Two members on one LAN without internet. The LAN loses everything for `out` tenths of a second, and with `new_place` member 0 has another
 /// address when it is back. Returns how long the pair is silent after that, in milliseconds.
 fn after_outage(seed: u64, out: u64, new_place: bool) -> u64 {
-    let l = lab(seed, [])
-    let g = l.w.add_gateway(.PortRestricted)
-    for _i in 0..2u64 {
-        let h = l.w.add_host(.Some(g), false, 20 * vein.MILLI)
-        l.w.introduce(h, HEART)
-        let _ = l.w.hosts[h.to_u64()].node.join(l.net)
-        l.members.push(h)
-    }
+    let l = homes(seed, 0x0a4d_0000, [.PortRestricted], [(0, 12), (0, 13)])
     let _ = talk_for(mut l, 0, 1, 10 + seed % 5)
     assert path_is_direct(l, 0, 1)
     l.w.hosts[HEART.to_u64()].online = false

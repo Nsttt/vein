@@ -214,7 +214,7 @@ priv fn settle(mut f: Finder, mut n: vein.Node, now: vein.Now) needs { std.sys.S
     if f.seats[i].at == .Some(e) && f.seats[i].also == also { return }
     f.seats[i].at = .Some(e)
     f.seats[i].also = also
-    if f.seats[i].artery is .Some(m) { n.graft_at(m, f.seats[i].line.key, e, now) } else { n.place_heart(f.seats[i].line.key, both_places(f.seats[i])) }
+    if f.seats[i].artery is .Some(m) { n.graft_at(m, f.seats[i].line.key, e) } else { n.place_heart(f.seats[i].line.key, both_places(f.seats[i])) }
     log("$what $host is at ${std.text.join([endpoint_text(p) for p in both_places(f.seats[i])], " and ")}")
 }
 

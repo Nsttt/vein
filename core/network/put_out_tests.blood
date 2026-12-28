@@ -1,22 +1,11 @@
 /// Who does not know yet that somebody is out: exactly those who still have a list with that one on it.
 namespace vein
 
-/// Has the operator do something to the network of the lab, which has to work, and tells its members.
-priv fn operate(mut l: vein.sim.Lab, f: (mut Hosted, Identity, u64) -> bool) needs { std.test.Asserts } {
-    let worked = false
-    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
-        worked = f(mut n.hosted[0], n.identity, now.wall)
-        n.announce(0, now, mut out)
-    }
-    assert worked
-    l.w.run(3 * SECOND)
-}
-
 /// Three members, called m0 to m2, that all have the config.
 priv fn told_lab(seed: u64) -> vein.sim.Lab needs { std.test.Asserts } {
     let l = vein.sim.lab(seed, [.Open, .Open, .Open])
     l.w.run(5 * SECOND)
-    for m in 0..3u64 { let who = address_of(l.w, l.members[m]); operate(mut l, { mut h, by, wall => (try h.set_member(who, false, "m$m", by, wall)) is .Ok }) }
+    for m in 0..3u64 { let who = address_of(l.w, l.members[m]); runs_it(mut l, { mut h, by, wall => (try h.set_member(who, false, "m$m", by, wall)) is .Ok }) }
     l
 }
 
@@ -51,7 +40,7 @@ test "whoever was off when somebody was put out is waited for, until it asks aga
     assert l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].applicants.all({ a => a.has == .Some(revision) })
     turn(mut l, 2, false)
     let at = l.w.clock().wall / MILLI
-    operate(mut l, { mut h, by, wall => (try h.deauthorize(laptop, by, wall)) is .Ok })
+    runs_it(mut l, { mut h, by, wall => (try h.deauthorize(laptop, by, wall)) is .Ok })
     let h = l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].clone()
     assert out_list(l) == [("m0", 1)] && h.unaware(h.put_out[0]) == [nas]
     assert h.put_out[0].addr == laptop && h.put_out[0].revision == h.revision && h.put_out[0].at == at
@@ -93,13 +82,13 @@ test "each one who is out has its own count, and one that knows of the last know
     let l = told_lab(911)
     let (a, b) = (address_of(l.w, l.members[0]), address_of(l.w, l.members[1]))
     for m in [1u64, 2] { turn(mut l, m, false) }
-    operate(mut l, { mut h, by, wall => (try h.deauthorize(a, by, wall)) is .Ok })
+    runs_it(mut l, { mut h, by, wall => (try h.deauthorize(a, by, wall)) is .Ok })
     assert out_list(l) == [("m0", 2)]
     turn(mut l, 1, true)
     l.w.run(90 * SECOND)
     assert out_list(l) == [("m0", 1)]
     // Now that one goes itself.
-    operate(mut l, { mut h, by, wall => (try h.deauthorize(b, by, wall)) is .Ok })
+    runs_it(mut l, { mut h, by, wall => (try h.deauthorize(b, by, wall)) is .Ok })
     assert out_list(l) == [("m0", 1), ("m1", 1)]
     turn(mut l, 2, true)
     l.w.run(90 * SECOND)
@@ -111,13 +100,13 @@ test "nobody waits for one who is back, or for a member that is out itself" {
         let l = told_lab(912)
         let (a, b, c) = (address_of(l.w, l.members[0]), address_of(l.w, l.members[1]), address_of(l.w, l.members[2]))
         turn(mut l, 2, false)
-        operate(mut l, { mut h, by, wall => (try h.deauthorize(a, by, wall)) is .Ok })
+        runs_it(mut l, { mut h, by, wall => (try h.deauthorize(a, by, wall)) is .Ok })
         assert out_list(l) == [("m0", 1)]
-        if back { operate(mut l, { mut h, by, wall => (try h.authorize(a, 0, by, wall)) is .Ok }) } else { operate(mut l, { mut h, by, wall => (try h.deauthorize(c, by, wall)) is .Ok }) }
+        if back { runs_it(mut l, { mut h, by, wall => (try h.authorize(a, 0, by, wall)) is .Ok }) } else { runs_it(mut l, { mut h, by, wall => (try h.deauthorize(c, by, wall)) is .Ok }) }
         assert out_list(l).is_empty()
         if back { continue }
         // It has the old list all the same. So once it is let in again it is waited for, also for the one who went before.
-        operate(mut l, { mut h, by, wall => (try h.authorize(c, 0, by, wall)) is .Ok && (try h.deauthorize(b, by, wall)) is .Ok })
+        runs_it(mut l, { mut h, by, wall => (try h.authorize(c, 0, by, wall)) is .Ok && (try h.deauthorize(b, by, wall)) is .Ok })
         assert out_list(l) == [("m0", 1), ("m1", 1)] && still_lists(l, 2, 0) && still_lists(l, 2, 1)
     }
 }
@@ -281,7 +270,7 @@ test "a controller that is on its own network does not wait for itself, also whe
     carry(mut r, 1, move out)
     pass(mut r, 5 * SECOND, [0, 1, 2, 3, 4])
     assert r.nodes[1].hosted[0].put_out.len() == 1 && late(r.nodes[1].hosted[0], 0) == 0
-    r.nodes[1].leave(net, now)
+    r.nodes[1].leave(net)
     let b = r.nodes[3].address()
     r.nodes[1].hosted[0].deauthorize(b, by, r.now.wall)?
     assert !r.nodes[1].hosted[0].unaware(r.nodes[1].hosted[0].put_out[1]).contains(me.addr())
@@ -293,7 +282,7 @@ test "one that the operator lets in and that never asks for the network again ha
     let (a, b) = (address_of(l.w, l.members[0]), l.w.hosts[l.members[1].to_u64()].node.identity.public)
     l.w.with_node(LAB_CONTROLLER) { mut n, _now, mut _out => for i in 0..n.hosted[0].applicants.len() { if n.hosted[0].applicants[i].key == b { n.hosted[0].applicants[i].has = .Some(0); n.hosted[0].note_given(b, n.hosted[0].revision) } } }
     turn(mut l, 1, false)
-    operate(mut l, { mut h, by, wall => (try h.deauthorize(a, by, wall)) is .Ok })
+    runs_it(mut l, { mut h, by, wall => (try h.deauthorize(a, by, wall)) is .Ok })
     assert out_list(l) == [("m0", 1)] && still_lists(l, 1, 0)
 }
 

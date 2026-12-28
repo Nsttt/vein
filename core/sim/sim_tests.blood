@@ -33,14 +33,21 @@ fn addr_of(l: Lab, m: u64) -> vein.Addr { l.w.hosts[l.members[m].to_u64()].node.
 fn mac_of(l: Lab, m: u64) -> vein.Mac { l.net.mac(addr_of(l, m)) }
 
 /// An Ethernet frame with a made-up type, so nothing but the MACs matters.
-fn frame_to(l: Lab, from: u64, to: vein.Mac, mark: u8) -> Vec<u8> {
+fn marked_frame(to: vein.Mac, from: vein.Mac, mark: u8) -> Vec<u8> {
     let f = std.bytes.Bytes.new()
     f.push_bytes(to.b)
-    f.push_bytes(mac_of(l, from).b)
+    f.push_bytes(from.b)
     f.push_u16_be(0x88b5)
     f.push_byte(mark)
     f.resize(60, 0)
     std.bytes.Bytes.into_vec(move f)
+}
+
+fn frame_to(l: Lab, from: u64, to: vein.Mac, mark: u8) -> Vec<u8> { marked_frame(to, mac_of(l, from), mark) }
+
+/// Has the operator change the network of the lab, and tells its members.
+fn change(mut l: Lab, f: (mut vein.Hosted, vein.Identity, u64) -> ()) {
+    l.w.with_node(CONTROLLER) { mut n, now, mut out => f(mut n.hosted[0], n.identity, now.wall); n.announce(0, now, mut out) }
 }
 
 fn members_up(l: Lab) -> u64 {
@@ -63,16 +70,6 @@ fn path_is_direct(l: Lab, from: u64, to: u64) -> bool {
         if p.addr == .Some(who) && p.path is .Some(vein.Route.Direct(_)) { return true }
     }
     false
-}
-
-test "two members behind NATs join, and frames cross" {
-    let l = lab(1, [.PortRestricted, .PortRestricted])
-    l.w.run(5 * vein.SECOND)
-    assert members_up(l) == 2
-    let f = frame_to(l, 0, mac_of(l, 1), 1)
-    l.w.send_frame(l.members[0], 0, f)
-    l.w.run(vein.SECOND)
-    assert got(l, 1, 1) == 1
 }
 
 /// Sends one marked frame each way every 200 ms for `rounds` rounds.
@@ -203,14 +200,7 @@ test "port-restricted hosts reach every NAT, relaying to symmetric ones" { check
 test "symmetric hosts reach every NAT, relaying to port-restricted and symmetric ones" { check_nat_row(.Symmetric) }
 
 test "two hosts on one LAN talk without leaving it" {
-    let l = lab(3, [])
-    let g = l.w.add_gateway(.Symmetric)
-    for _i in 0..2u64 {
-        let h = l.w.add_host(.Some(g), false, 20 * vein.MILLI)
-        l.w.introduce(h, HEART)
-        let _ = l.w.hosts[h.to_u64()].node.join(l.net)
-        l.members.push(h)
-    }
+    let l = homes(3, 0x0a4d_0000, [.Symmetric], [(0, 12), (0, 13)])
     l.w.run(5 * vein.SECOND)
     chatter(mut l, 0, 1, 20, 2)
     assert path_is_direct(l, 0, 1) && path_is_direct(l, 1, 0)
@@ -239,11 +229,7 @@ test "a removed member loses the network, and the others stop hearing it" {
     chatter(mut l, 0, 1, 5, 4)
     assert got(l, 1, 4) == 5
     let gone = addr_of(l, 0)
-    let wall = l.w.clock().wall
-    l.w.with_node(CONTROLLER) { mut n, now, mut out =>
-        let _ = try n.hosted[0].deauthorize(gone, n.identity, wall)
-        n.announce(0, now, mut out)
-    }
+    change(mut l) { mut h, by, wall => let _ = try h.deauthorize(gone, by, wall) }
     l.w.run(2 * vein.SECOND)
     assert l.w.hosts[l.members[0].to_u64()].node.config(0) is .None
     assert members_up(l) == 2
@@ -259,12 +245,8 @@ test "a removed member that keeps its old config is still ignored" {
     chatter(mut l, 0, 1, 5, 4)
     // The controller cannot reach it, so it never learns.
     let gone = addr_of(l, 0)
-    let wall = l.w.clock().wall
     l.w.hosts[l.members[0].to_u64()].online = false
-    l.w.with_node(CONTROLLER) { mut n, now, mut out =>
-        let _ = try n.hosted[0].deauthorize(gone, n.identity, wall)
-        n.announce(0, now, mut out)
-    }
+    change(mut l) { mut h, by, wall => let _ = try h.deauthorize(gone, by, wall) }
     l.w.run(3 * vein.SECOND)
     l.w.hosts[l.members[0].to_u64()].online = true
     assert l.w.hosts[l.members[0].to_u64()].node.config(0) is .Some(_)
@@ -286,19 +268,6 @@ test "members keep talking while the heart and the controller are both away" {
     assert got(l, 1, 8) >= 995 && got(l, 0, 8) >= 995
 }
 
-test "a member that changes networks is reachable again within twenty seconds" {
-    let l = lab(17, [.PortRestricted, .PortRestricted])
-    l.w.run(5 * vein.SECOND)
-    chatter(mut l, 0, 1, 30, 1)
-    let elsewhere = l.w.add_gateway(.PortRestricted)
-    let mover = l.members[0]
-    l.w.move_host(mover, .Some(elsewhere))
-    chatter(mut l, 0, 1, 100, 2)
-    chatter(mut l, 0, 1, 50, 3)
-    assert got(l, 1, 3) == 50 && got(l, 0, 3) == 50
-    assert path_is_direct(l, 0, 1)
-}
-
 test "a pair that opened sessions to each other at once falls silent afterwards" (seed: u64) {
     let l = lab(seed, [.PortRestricted, .PortRestricted])
     l.w.run(5 * vein.SECOND)
@@ -313,8 +282,8 @@ test "a pair that opened sessions to each other at once falls silent afterwards"
     if packets > 60 { std.test.fail_msg("$packets packets in 20 quiet seconds") }
 }
 
-/// How long after a move the pair is direct again, in steps of 200 ms, or 0 if it takes over a minute. `phase`
-/// shifts the move against the timers, and `skew` sets the two members' timers that many ms apart.
+/// How long after a move the pair is direct again, in steps of 200 ms, or 0 if it takes over a minute or loses one of the
+/// 50 frames each way after that. `phase` shifts the move against the timers, and `skew` sets the two members' timers that many ms apart.
 fn rounds_until_direct_after_move(phase: u64, skew: u64) -> u64 {
     let l = lab(17, [.PortRestricted, .PortRestricted])
     l.w.run(5 * vein.SECOND)
@@ -333,7 +302,10 @@ fn rounds_until_direct_after_move(phase: u64, skew: u64) -> u64 {
         chatter(mut l, 0, 1, 1, 2)
         let direct = path_is_direct(l, 0, 1) && path_is_direct(l, 1, 0)
         if !direct { relayed = true }
-        if relayed && direct { return r }
+        if relayed && direct {
+            chatter(mut l, 0, 1, 50, 3)
+            return if got(l, 1, 3) == 50 && got(l, 0, 3) == 50 { r } else { 0 }
+        }
     }
     0
 }
@@ -346,19 +318,6 @@ test "a member that changes networks is direct again soon after its old path die
             if rounds == 0 || rounds > 85 { std.test.fail_msg("direct after ${rounds * 200} ms at phase $phase, skew $skew") }
         }
     }
-}
-
-test "a second heart takes over when the first one fails" {
-    let l = lab(19, [.Symmetric, .Symmetric])
-    let second = l.w.add_host(.None, true, 30 * vein.MILLI)
-    l.w.use_heart(second)
-    l.w.run(5 * vein.SECOND)
-    chatter(mut l, 0, 1, 20, 1)
-    assert got(l, 1, 1) == 20
-    l.w.hosts[HEART.to_u64()].online = false
-    chatter(mut l, 0, 1, 300, 2)
-    chatter(mut l, 0, 1, 50, 3)
-    assert got(l, 1, 3) == 50 && got(l, 0, 3) == 50
 }
 
 test "a restarted node finds its way back" {

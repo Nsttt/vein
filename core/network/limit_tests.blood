@@ -4,10 +4,7 @@ namespace vein
 /// A lab whose network wants that after one hour, and where all have heard so.
 priv fn limited_lab(seed: u64, count: u64) -> vein.sim.Lab {
     let l = settled_lab(seed, count)
-    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
-        let _ = try n.hosted[0].set_limit(1, n.identity, now.wall)
-        n.announce(0, now, mut out)
-    }
+    vein.sim.change(mut l) { mut h, by, wall => let _ = try h.set_limit(1, by, wall) }
     l.w.run(3 * SECOND)
     l
 }
@@ -127,7 +124,7 @@ test "a new date is signed ten times in a limit, is no new revision, and gives n
     assert std.bytes.eq(l.w.hosts[h].node.hosted[0].signed[HEAD_LEN + LASTING_LEN..], before[HEAD_LEN + LASTING_LEN..]) && open_config(l.w.hosts[h].node.hosted[0].signed, l.w.hosts[h].node.identity.public)?.revision == revision
     // The date is saved, and without a limit nothing is signed anew.
     assert l.w.events.any({ e => e.1 == LAB_A && e.2 == Event.Dated(l.net) })
-    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out => let _ = try n.hosted[0].set_limit(0, n.identity, now.wall); n.announce(0, now, mut out) }
+    vein.sim.change(mut l) { mut h, by, wall => let _ = try h.set_limit(0, by, wall) }
     l.w.run(3 * SECOND)
     let last = l.w.hosts[h].node.hosted[0].signed.clone()
     l.w.run(3 * 3600 * SECOND)
@@ -198,7 +195,7 @@ test "whatever number stands for a date, nobody stops with a trap, and the limit
         for odd in [0u64, 1, 7_289_654_401, 9_223_372_036, 18_446_744_073, 18_446_744_074, 1 << 63, std.u64.MAX - 1, std.u64.MAX] {
             let l = limited_lab(1013, 1)
             if limit != 1 {
-                l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out => let _ = try n.hosted[0].set_limit(limit, n.identity, now.wall); n.announce(0, now, mut out) }
+                vein.sim.change(mut l) { mut h, by, wall => let _ = try h.set_limit(limit, by, wall) }
                 l.w.run(3 * SECOND)
             }
             strand(mut l, LAB_A, true)
@@ -282,10 +279,9 @@ test "with a limit and an end date, whoever is stale stays off when the time of 
     let ids = [address_of(l.w, m) for m in l.members]
     let from = l.w.clock().wall / SECOND
     // B is out for A two hours after now, by the clock of A, and A itself an hour later.
-    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
-        let _ = try n.hosted[0].set_until(ids[1], from + 3600, n.identity, now.wall)
-        let _ = try n.hosted[0].set_until(ids[0], from + 7200, n.identity, now.wall)
-        n.announce(0, now, mut out)
+    vein.sim.change(mut l) { mut h, by, wall =>
+        let _ = try h.set_until(ids[1], from + 3600, by, wall)
+        let _ = try h.set_until(ids[0], from + 7200, by, wall)
     }
     l.w.run(3 * SECOND)
     let kept = l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].clone()
@@ -304,10 +300,9 @@ test "with a limit and an end date, whoever is stale stays off when the time of 
     assert state_at(l, LAB_A) == .Over
     assert !l.w.events.any({ e => e.1 == LAB_A && e.2 == Event.NetworkUp(l.net) })
     // The controller gives it more time, and it is back.
-    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
-        n.hosted[0].applicants = kept.applicants.clone()
-        let _ = try n.hosted[0].set_until(ids[0], 0, n.identity, now.wall)
-        n.announce(0, now, mut out)
+    vein.sim.change(mut l) { mut h, by, wall =>
+        h.applicants = kept.applicants.clone()
+        let _ = try h.set_until(ids[0], 0, by, wall)
     }
     l.w.heal()
     l.w.run(90 * SECOND)
@@ -328,10 +323,7 @@ test "the field for the limit, against another program, and the values that it m
 
 test "a network that stopped because its controller is gone is up again once a member has taken it over" {
     let l = lab_with_key(1012, 3)
-    l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
-        let _ = try n.hosted[0].set_limit(1, n.identity, now.wall)
-        n.announce(0, now, mut out)
-    }
+    vein.sim.change(mut l) { mut h, by, wall => let _ = try h.set_limit(1, by, wall) }
     l.w.run(5 * SECOND)
     l.w.hosts[LAB_CONTROLLER.to_u64()].online = false
     l.w.run(2 * 3600 * SECOND)
