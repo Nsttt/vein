@@ -70,7 +70,8 @@ be_heart() {
 
 case "${1:-node}" in
 node)
-  shift || true
+  # In dash a shift without anything to shift ends the script.
+  [ $# = 0 ] || shift
   # Before the first start. One that has run, or has a list already, keeps what it has.
   if [ -e /usr/share/vein/aorta ]; then vein --dir $state start-with /usr/share/vein/aorta >/dev/null || true; fi
   [ -z "${VEIN_HEART:-}" ] || be_heart "$VEIN_HEART"
