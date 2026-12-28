@@ -7,8 +7,8 @@
 ///
 ///     crowd stay HEART_KEY IP:PORT NETWORK COUNT
 ///
-/// is for `lab/speed/size.sh`: COUNT members that stay, each with a socket of its own. For each revision of the network it prints a line when all of
-/// them have it: the revision, and the time in Unix milliseconds.
+/// is for `lab/speed/size.sh` and `large.sh`: COUNT members that stay, each with a socket of its own. It prints a line when each of them has some config,
+/// `in` and the time in Unix milliseconds, and one for each revision of the network when all of them have it: the revision and the time.
 namespace crowd_check
 
 priv const TICK: u64 = 100 * vein.MILLI
@@ -135,6 +135,7 @@ priv fn stay(args: Vec<str>) needs { std.sys.Host, std.os.Libc, veind.UdpSys } f
     let events: Vec<std.sys.PollEvent> = []
     let out = vein.Outbox.new()
     let told: u64 = 0
+    let is_in = false
     let turn: u64 = 0
     let next_tick = read_clock().mono
     while true {
@@ -156,6 +157,10 @@ priv fn stay(args: Vec<str>) needs { std.sys.Host, std.os.Libc, veind.UdpSys } f
                 here[i].node.tick(read_clock(), mut out)
                 if settle(mut here[i], mut sockets[i], mut out) is .Some(r) { has[i] = r; heard = true }
             }
+        }
+        if heard && !is_in && !has.contains(0) {
+            is_in = true
+            std.sys.Stdio.eprintln("in ${read_clock().wall / vein.MILLI}")
         }
         if heard && has[0] != told && !has.any({ r => r != has[0] }) {
             told = has[0]
