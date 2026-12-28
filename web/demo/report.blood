@@ -35,16 +35,6 @@ priv fn endpoint_text(e: vein.Endpoint) -> str {
     "${v4_text(std.bytes.load_u32_be(e.ip, 12))}:${e.port}"
 }
 
-priv fn put_hex(mut o: std.bytes.Bytes, data: [u8], most: u64) {
-    let digits: view str = "0123456789abcdef"
-    o.push_byte('"')
-    for i in 0..std.num.min(data.len, most) {
-        o.push_byte(digits.byte((data[i] >> 4).to_u64()))
-        o.push_byte(digits.byte((data[i] & 15).to_u64()))
-    }
-    o.push_byte('"')
-}
-
 priv fn nat_name(n: vein.sim.Nat) -> str {
     match n {
         .Open => "open"
@@ -68,11 +58,6 @@ pub fn Demo.state(d: Demo, mut o: std.bytes.Bytes) {
     o.push_u64(d.w.now / MICRO)
     put_field(mut o, "net", d.net.text())
     put_number(mut o, "rev", d.w.hosts[c].node.hosted[0].revision)
-    put_flag(mut o, "open", d.w.hosts[c].node.hosted[0].open)
-    put_number(mut o, "loss", d.w.loss)
-    put_number(mut o, "extra", d.extra / vein.MILLI)
-    put_number(mut o, "delivered", d.w.delivered)
-    put_number(mut o, "dropped", d.w.lost)
     o.push_str(",\"hosts\":[")
     let first = true
     for i in 0..d.machines.len() {
@@ -95,7 +80,6 @@ priv fn put_host(d: Demo, h: u32, mut o: std.bytes.Bytes) {
     put_flag(mut o, "on", d.w.hosts[i].online)
     put_field(mut o, "addr", d.w.hosts[i].node.address().text())
     put_field(mut o, "lan", endpoint_text(d.w.hosts[i].endpoint))
-    put_number(mut o, "refused", d.w.hosts[i].node.refused)
     // Where the heart last heard it from, which is what the rest of the internet can reach.
     let who = d.w.hosts[i].node.address()
     for p in d.w.hosts[HEART.to_u64()].node.peer_infos(now) {
@@ -128,10 +112,7 @@ priv fn put_host(d: Demo, h: u32, mut o: std.bytes.Bytes) {
             put_field(mut o, "path", "direct")
             put_field(mut o, "at", endpoint_text(e))
         } else if p.path is .Some(vein.Route.Relay { heart: _, addr: _ }) { put_field(mut o, "path", "relay") }
-        if p.rtt_ns > 0 { put_number(mut o, "rtt", p.rtt_ns / MICRO) }
         if d.trips.find_index({ t => t.0 == h && t.1 == other }) is .Some(k) { put_number(mut o, "ping", d.trips[k].2 / MICRO) }
-        put_number(mut o, "rx", p.rx_bytes)
-        put_number(mut o, "tx", p.tx_bytes)
         o.push_byte('}')
     }
     o.push_str("]}")
@@ -230,10 +211,8 @@ pub fn Demo.log(d: Demo, mut o: std.bytes.Bytes) {
         put_number(mut o, "tried", d.w.sample[0].tried.to_u64())
         put_number(mut o, "opened", d.w.sample[0].opened.to_u64())
         // The first 16 bytes are the WireGuard header; the sealed part starts after it.
-        o.push_str(",\"sealed\":")
-        put_hex(mut o, d.w.sample[0].sealed, 1500)
-        o.push_str(",\"frame\":")
-        put_hex(mut o, d.w.sample[0].frame, 1500)
+        put_field(mut o, "sealed", std.enc.hex_str(d.w.sample[0].sealed))
+        put_field(mut o, "frame", std.enc.hex_str(d.w.sample[0].frame))
         o.push_byte('}')
     }
     o.push_byte('}')

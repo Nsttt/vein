@@ -119,32 +119,24 @@ pub fn Demo.join(mut d: Demo, h: u32) -> bool {
 }
 
 /// The controller lets `h` in. Fails when it never asked.
-pub fn Demo.allow(mut d: Demo, h: u32) -> bool {
-    if !is_machine(d, h) { return false }
-    let who = d.w.hosts[h.to_u64()].node.address()
-    let wall = d.w.clock().wall
-    let done = set_seat(mut d.w.hosts[CONTROLLER.to_u64()].node, who, true, wall)
-    if done { announce(mut d) }
-    done
-}
+pub fn Demo.allow(mut d: Demo, h: u32) -> bool { seat(mut d, h, true) }
 
 /// The controller takes `h` off the member list and tells everyone.
-pub fn Demo.deny(mut d: Demo, h: u32) -> bool {
+pub fn Demo.deny(mut d: Demo, h: u32) -> bool { seat(mut d, h, false) }
+
+/// Lets `h` in or takes it off the list, and tells everyone if that worked.
+priv fn seat(mut d: Demo, h: u32, allowed: bool) -> bool {
     if !is_machine(d, h) { return false }
     let who = d.w.hosts[h.to_u64()].node.address()
     let wall = d.w.clock().wall
-    let done = set_seat(mut d.w.hosts[CONTROLLER.to_u64()].node, who, false, wall)
-    if done { announce(mut d) }
+    let done = set_seat(mut d.w.hosts[CONTROLLER.to_u64()].node, who, allowed, wall)
+    if done { d.w.with_node(CONTROLLER) { mut n, now, mut out => n.announce(0, now, mut out) } }
     done
 }
 
 priv fn set_seat(mut n: vein.Node, who: vein.Addr, allowed: bool, wall: u64) -> bool {
     if allowed { return (try n.hosted[0].authorize(who, 0, n.identity, wall)) is .Ok }
     (try n.hosted[0].deauthorize(who, n.identity, wall)) is .Ok
-}
-
-priv fn announce(mut d: Demo) {
-    d.w.with_node(CONTROLLER) { mut n, now, mut out => n.announce(0, now, mut out) }
 }
 
 /// Takes the machine away for good: off the list, then unplugged.

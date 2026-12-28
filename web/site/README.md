@@ -16,9 +16,9 @@ pnpm run deploy                           # builds, and puts it online
 **The docs come from the repo.** `scripts/docs.mjs` cuts them out of `README.md` and `docs/` at each build, and says which sections make
 which page. The menu follows from that list. Change the text there and not here. When a section or a sentence that it needs is gone, the build stops and names it.
 
-**A release.** Put the address of each file into `src/data/release.json`, such as `"pkg": "https://…/vein-0.1.0.pkg"`, and set `out` to
-`true`. The pages then have the downloads, and nothing says any more that they are on their way. Cloudflare takes files of up to 25 MiB here.
-`container` is `/compose.yaml`, which `scripts/sources.mjs` makes of the one in `packaging/container`, with the image of that version in `ghcr.io/nsttt/vein`. A release pushes it.
+**A release.** Put its version into `src/data/release.json`. The addresses of the files follow from it. While `out` is `false` there, the pages
+say that the version is on its way. Cloudflare takes files of up to 25 MiB here.
+`compose.yaml` is made by `scripts/sources.mjs` of the one in `packaging/container`, with the image of that version in `ghcr.io/nsttt/vein`. A release pushes it.
 Put the site online only once anybody can fetch that image: `docs/RELEASING.md` says how to make it public.
 
 **What pages may load** is in `public/_headers`: files of the site, and the Web Analytics that Cloudflare adds to all sites of the domain.
