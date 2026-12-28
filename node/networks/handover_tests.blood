@@ -121,6 +121,41 @@ test "a member remembers who the controller is, and an old controller that it is
     }
 }
 
+test "a controller that cannot write down that its network was handed over says so, and tries until it can" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let b = bench(t.path())
+        let net = b.n.host("lab", 0x0a4d_0000, 24, false, NOW) ?? vein.NetId { controller: b.n.address(), number: 0 }
+        save_hosted(t.path(), b.n.hosted[0])?
+        let h = (vein.Handover { id: net, number: 1, by: [0; 32], to: identity(3).public, next: [9; 32] }).sign(OWNER)
+        let f = ReignFile { controller: identity(3).public.text(), number: 2, heir: std.enc.hex_str([9u8; 32]), handovers: [std.enc.hex_str(h)] }
+        let .Some(reign) = unpack_reign(f, net) else { std.test.fail_msg("a good one is refused"); return }
+        // What the engine makes of it when the new controller has called.
+        b.n.hosted.truncate(0)
+        b.n.handed.push(vein.Handed { id: net, name: "lab", reign: move reign })
+        // A file where a directory must be makes every save fail, for root too.
+        b.d.dir = t.join("blocked")?
+        std.sys.write_text(b.d.dir, "")?
+        for _ in 0..2u64 {
+            store_hosted(mut b.d, b.n, net)
+            assert b.d.unsaved == [net] && problems(b.n, b.d, [], 0, NOW).any({ p => p.contains(net.text()) && p.contains("not on the disk") })
+        }
+        // A restart now would have it control the network again, and the new controller calls it no more.
+        let early = node(1)
+        let out = vein.Outbox.new()
+        let _ = load_networks(t.path(), mut early, NOW, mut out)?
+        assert early.hosted.len() == 1 && early.handed.is_empty()
+        // With room again it is written down.
+        b.d.dir = t.path().clone()
+        store_hosted(mut b.d, b.n, net)
+        assert b.d.unsaved.is_empty() && std.sys.Fs.exists(t.join("handed/$net.was")?)?
+        let again = node(1)
+        let _ = load_networks(t.path(), mut again, NOW, mut out)?
+        assert again.hosted.is_empty() && again.handed.len() == 1 && again.handed[0].id == net
+    }
+}
+
 test "the API names a handover key once, and an invite moves nobody who is on the network" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?
