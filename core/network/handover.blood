@@ -404,7 +404,7 @@ priv fn call_members(mut n: Node, h: u64, span: u64, now: Now) {
     if n.hosted[h].owed is .Some(key) && !keys.contains(key) { keys.push(key) }
     for key in keys {
         if n.notices.any({ w => w.net == net && w.key == key && w.wake }) { continue }
-        n.notices.push(Notice { net, key, next: now.mono + n.drbg.u64() % span, sent: 0, wake: true })
+        add_notice(mut n, Notice { net, key, next: now.mono + n.drbg.u64() % span, sent: 0, wake: true })
     }
 }
 
