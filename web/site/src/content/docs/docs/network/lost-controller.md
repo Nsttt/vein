@@ -130,7 +130,8 @@ The network keeps its ID, and nobody joins again. Members that are off follow wh
 
 **What to look at after that:**
 
-- **If the key was stolen,** put the old controller out of the network, and give out new invites.
+- **If the key was stolen,** put the old controller out of the network, and give out new invites. They start with `vein2/`, and name the
+  new controller.
 - **Missing machines.** If the new controller had missed something, some machines on its list are not in. It says so, and you let in those that
   belong there.
 - **What it does not know:** your notes, whom you expected, and whom you turned away. It starts with approval for each new machine.
