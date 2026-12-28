@@ -48,7 +48,7 @@ export const PAGES = [
       ["iPhones, for which there is [an app that nobody can install yet](IOS.md), FreeBSD", "iPhones, FreeBSD"],
     ] }] },
   { id: "protocol", group: "Inside", title: "The protocol", about: "Every byte on the wire, for people who want to check.",
-    parts: [{ from: "docs/SPEC.md", until: "7. Module contract", edit: [
+    parts: [{ from: "docs/SPEC.md", until: "7. What is where", edit: [
       ["\n\nWhat it costs, in nanoseconds for one packet through the switches of both ends, is in [SPEED.md](SPEED.md).", ""],
       ["\n\nThe core (`core/`, package `vein`) does no I/O and has no capabilities. The caller passes in datagrams,\nframes and the time, and gets back datagrams and frames to send. The same code runs in tests, in the\nsimulator, in a browser and in the daemon (`node/`, package `veind`).", ""],
     ] }] },
