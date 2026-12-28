@@ -557,13 +557,17 @@ pub fn rival_view(h: vein.Hosted, wall: u64) -> Option<RivalView> {
     })
 }
 
-/// Goes on as the only controller of hosted network `h`, and writes down what that changed.
+/// Goes on as the only controller of hosted network `h`, and writes down what that changed. As with every change, members hear of it only once it is on the disk.
 pub fn end_rivalry(h: u64, b: RivalBody, mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) needs { std.sys.Fs, std.os.Libc } fails { Refusal, StateError } {
     if b.with != "theirs" && b.with != "ours" { fail Refusal { status: 400, message: "go on with \"theirs\", what the other controller signed, or with \"ours\", what this one has" } }
     if !n.hosted[h].has_rival() { fail Refusal { status: 409, message: "no other controller is ahead of this one" } }
     let before = n.hosted[h].clone()
-    n.go_on(h, b.with == "theirs", now, mut out) catch { e => fail host_refusal(e) }
-    save_hosted(d.dir, n.hosted[h])?
+    try {
+        n.go_on(h, b.with == "theirs", now) catch { e => fail host_refusal(e) }
+        n.hosted[h].touch(now.wall)
+        save_hosted(d.dir, n.hosted[h])?
+    } catch { e => { n.hosted[h] = move before; fail e } }
+    n.announce(h, now, mut out)
     let rows: Vec<ChangeRow> = [ChangeRow { what: "wentOn", now: b.with.clone() }]
     rows.append_move(all_changes(before, n.hosted[h]))
     log_changes(mut d, n.hosted[h], move rows, now.wall)

@@ -133,8 +133,9 @@ priv fn prove_rival(mut n: Node, h: u64, now: Now, mut out: Outbox) -> bool {
 }
 
 /// Goes on as the controller of hosted network `h`, above the revision of the other one: with what that one signed if `theirs`, and with what we have otherwise.
-/// What only we know, such as notes and who is expected, stays either way, but for secret invites: they end.
-pub fn Node.go_on(mut n: Node, h: u64, theirs: bool, now: Now, mut out: Outbox) fails { HostError } {
+/// What only we know, such as notes and who is expected, stays either way, but for secret invites: they end. Nobody hears of it before the caller has saved it
+/// and calls [[Node.announce]].
+pub fn Node.go_on(mut n: Node, h: u64, theirs: bool, now: Now) fails { HostError } {
     if !n.hosted[h].has_rival() { return }
     if theirs && n.hosted[h].rival[0].config.is_empty() { fail .NotYet }
     let before = n.hosted[h].clone()
@@ -161,7 +162,6 @@ pub fn Node.go_on(mut n: Node, h: u64, theirs: bool, now: Now, mut out: Outbox) 
     n.hosted[h].copied_at = 0
     // The other one may have let somebody in with one of them, and one that is good once must not let in two.
     n.hosted[h].tickets.clear()
-    n.announce(h, now, mut out)
 }
 
 /// Makes the network what config `c` says. Whatever a config says has to be here, or it is lost with a handover, and with a spare as well. Whose time is
