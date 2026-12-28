@@ -1,16 +1,23 @@
 #!/bin/bash
-# docs.sh DIR: puts the documents of the packages into DIR, all side by side. Links between them lead there, and all others to the repository.
+# docs.sh DIR [PAGE...]: puts the documents of the packages into DIR, for a machine without internet: README.md, and the pages of the site, all side by side.
+# With names of pages, such as app, only those. Links between them lead there, and all others to the site or the repository.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-shipped=(README.md THIRD-PARTY.md docs/{API,APP,ARTERIES,BRIDGE,COMMANDS,CONSOLE,CONTROLLER,EXIT,FIRST_NETWORK,GAMES,GUIDE,HEARTS,INSTALL,LAPTOP_TO_SERVER,LIMITS}.md
-  docs/{MEMBERS,NAMES,OWN_PAGE,PERMISSIONS,ROUTES,RULES,RUN_A_HEART,SERVICE,SETTINGS,SPEC,TROUBLESHOOTING,WAKE}.md)
-install -m 644 "${shipped[@]}" "$1/"
-for f in "${shipped[@]}"; do
-  SHIPPED="${shipped[*]}" FROM=$(dirname "$f") perl -i -pe '
-    BEGIN { %here = map { $_ => 1 } split / /, $ENV{SHIPPED} }
-    s{\]\((?!https?:|#)([^)\s#]+)(#[^)\s]*)?\)}{
-      my ($to, $at) = ($ENV{FROM} eq "." ? $1 : "$ENV{FROM}/$1", $2 // "");
-      1 while $to =~ s{[^/]+/\.\./}{};
-      "](" . ($here{$to} ? $to =~ s{.*/}{}r : "https://github.com/Nsttt/vein/blob/main/$to") . "$at)"
-    }ge' "$1/$(basename "$f")"
+to=$1; shift
+pages=web/site/src/content/docs/docs
+if [ $# = 0 ]; then
+  install -m 644 README.md THIRD-PARTY.md "$to/"
+  set -- $(cd $pages && ls *.md | sed 's/\.md$//')
+  perl -i -pe 's{\]\((?!https?:|#)([^)\s]+)\)}{$1 eq "THIRD-PARTY.md" ? "]($1)" : "](https://github.com/Nsttt/vein/blob/main/$1)"}ge' "$to/README.md" "$to/THIRD-PARTY.md"
+fi
+for page; do
+  install -m 644 "$pages/$page.md" "$to/"
+  # The title is a heading here, and :::caution[Warning] a word in bold.
+  HERE="$*" perl -0777 -i -pe '
+    BEGIN { %here = map { $_ => 1 } split / /, $ENV{HERE}; %word = (note => "Note", tip => "Tip", caution => "Warning", danger => "Be careful") }
+    s{\A---\ntitle: "?(.*?)"?\n.*?\n---\n}{# $1\n}s;
+    s{^:::(\w+)(?:\[(.+?)\])?$}{"**" . ($2 // $word{$1}) . "**\n"}gme; s{^:::\n}{}gm;
+    s{\]\(/docs/(?:([a-z-]+)/)?(#[^)\s]*)?\)}{my ($p, $at) = ($1 // "index", $2 // ""); $here{$p} ? "]($p.md$at)" : "](https://vein.nstlopez.com/docs/" . ($p eq "index" ? "" : "$p/") . "$at)"}ge;
+    s{\]\(/(?!docs/)([^)\s]*)\)}{](https://vein.nstlopez.com/$1)}g;
+    s{\]\((?:\.\./)+assets/([^)\s]+)\)}{](https://github.com/Nsttt/vein/raw/main/web/site/src/assets/$1)}g' "$to/$page.md"
 done

@@ -144,7 +144,7 @@ each member reads a list of 1000 again, and there are 250 of them in one program
 - The controller is the heart as well, as in our container, and nothing limits the links. **On a real line the time is what the line
   needs:** 30 MB take 2.4 s at 100 Mbit/s, and 24 s at 10.
 - An open network lets newcomers in at most once every 3 seconds, so a crowd does not cause a change for each.
-- What idle machines cost a heart is in [RUN_A_HEART.md](RUN_A_HEART.md#what-idle-machines-cost).
+- What idle machines cost a heart is in [Run your own heart](https://vein.nstlopez.com/docs/run-a-heart/#what-idle-machines-cost).
 
 ### Thousands of members
 
@@ -183,7 +183,7 @@ real line 316 MB take 25 s at 100 Mbit/s.
 - The laptops here are the real engine, many of them in one program, and need 330 KB each. So 10,000 of them take 4 GB of memory, and 16,384 take 6.
 - For the controller alone there is `blood bench core/network/large_bench.blood`. With 10,000 members a change takes it 47 ms on the Mac laptop, most of that for hashes and signatures. To tell a member that nothing is new for it takes 2 µs, and a stranger who asks costs
   0.2 ms at most.
-- What idle machines cost is in [RUN_A_HEART.md](RUN_A_HEART.md#what-idle-machines-cost). Members ask their controller once a minute besides.
+- What idle machines cost is in [Run your own heart](https://vein.nstlopez.com/docs/run-a-heart/#what-idle-machines-cost). Members ask their controller once a minute besides.
 
 ## Where the time goes
 
@@ -226,7 +226,7 @@ harm: a plain queue has a limit in packets and counts a row as one, so it takes 
 So a link that is full saves next to nothing. All of it is from network namespaces: we have not measured rows on a network card of metal.
 
 Linux 7.0, and 7.1 before 7.1.5, get no rows, since they damage them on some network cards. `sendRows` in
-[vein.conf](SETTINGS.md#veinconf) overrules that. The server has such a version, mended by its distribution, so to measure there set it to `true`.
+[vein.conf](https://vein.nstlopez.com/docs/settings/#veinconf) overrules that. The server has such a version, mended by its distribution, so to measure there set it to `true`.
 
 ## What rules cost
 

@@ -98,7 +98,7 @@ Description: virtual Ethernet switch across the internet
  Vein joins machines anywhere into one encrypted Ethernet network, directly
  between them where it can. The service starts at boot and stays joined.
  .
- Networks are managed from a page in a container: see CONSOLE.md.
+ Networks are managed from a page in a container: see console.md.
 END
   dpkg-deb --root-owner-group -Zxz --build "$root" "$out/vein_${version}_$arch.deb"
 

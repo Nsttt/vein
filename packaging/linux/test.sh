@@ -74,7 +74,7 @@ wait_for 5 "$running"
 # Out of the packages themselves, since the small images of Debian install no documents.
 check "no link in the documents leads to a file that is not there" "mkdir /root/docs && dpkg-deb -x /root/pkg/vein_*_$arch.deb /root/docs && tar -C /root/docs -xzf /root/pkg/vein-*-linux-$arch.tar.gz &&"'
   for d in /root/docs/usr/share/doc/vein /root/docs/vein-*; do
-    cd "$d" && [ -e GUIDE.md ] || exit 1
+    cd "$d" && [ -e index.md ] && [ -e console.md ] || exit 1
     for f in $(grep -ohE "\]\([^)#[:space:]]+" *.md | cut -c3- | grep -v "^https*:" | sort -u); do [ -e "$f" ] || { echo "$d: $f"; exit 1; }; done
   done'
 check "the license is where Debian wants it, and in the archive" "grep -q '^MIT License' /usr/share/doc/vein/copyright && tar -xzOf /root/pkg/vein-*-linux-$arch.tar.gz --wildcards '*/LICENSE' | cmp - /usr/share/doc/vein/copyright"

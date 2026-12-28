@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""The app in the tray: whether this machine is connected, and joining and leaving networks. docs/APP.md says what it does.
+"""The app in the tray: whether this machine is connected, and joining and leaving networks. https://vein.nstlopez.com/docs/app/ says what it does.
 
     vein-app              opens the window
     vein-app --at-login   only shows the icon, and ends if this user may not use Vein"""

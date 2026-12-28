@@ -3,25 +3,25 @@ name: ci
 run-name: ${{ github.event.pull_request.title }} ${{ github.sha }}
 on:
   pull_request:
-    # Nothing that is built or tested here reads these. main.yml has the same list. The other documents go into packages, or are tested.
-    paths-ignore:
-      - .impeccable/**
-      - web/site/**
-      - AGENTS.md
-      - web/console/.impeccable/**
-      - web/console/DESIGN.md
-      - web/console/PRODUCT.md
-      - SECURITY.md
-      - docs/ARCHITECTURE.md
-      - docs/BLOOD.md
-      - docs/FROM_ZEROTIER.md
-      - docs/HOW_IT_WORKS.md
-      - docs/MUTATIONS.md
-      - docs/NETMAKER.md
-      - docs/RELEASING.md
-      - docs/TESTING.md
-      - docs/THREATS.md
-      - docs/TRY.md
+    # Nothing that is built or tested here reads those with a !, but for one page of the site: a test of the console copies its example. The packages bring the pages
+    # of the site too, and site.yml looks at those. main.yml has the same list.
+    paths:
+      - '**'
+      - '!.impeccable/**'
+      - '!web/site/**'
+      - '!AGENTS.md'
+      - '!web/console/.impeccable/**'
+      - '!web/console/DESIGN.md'
+      - '!web/console/PRODUCT.md'
+      - '!SECURITY.md'
+      - '!docs/ARCHITECTURE.md'
+      - '!docs/BLOOD.md'
+      - '!docs/MUTATIONS.md'
+      - '!docs/NETMAKER.md'
+      - '!docs/RELEASING.md'
+      - '!docs/TESTING.md'
+      - '!docs/THREATS.md'
+      - web/site/src/content/docs/docs/own-page.md
 permissions:
   contents: read
 concurrency:

@@ -5,9 +5,9 @@
 Vein joins computers, servers and whole home networks into one virtual Ethernet switch. Each machine gets an interface, and they see each other
 as if they were plugged into the same switch, also from behind home routers. Traffic is encrypted from end to end and takes the direct way
 where there is one. There is no account to sign up for, and you alone decide who is in your network. Machines find each other through a common server that
-cannot read what they send, or through [one of your own](docs/RUN_A_HEART.md).
+cannot read what they send, or through [one of your own](https://vein.nstlopez.com/docs/run-a-heart/).
 
-It runs on Linux, macOS and Windows, and [as an app on Android](docs/ANDROID.md).
+It runs on Linux, macOS and Windows, and [as an app on Android](https://vein.nstlopez.com/docs/android/).
 
 - **Direct connections.** Machines find each other through routers and firewalls. When no direct path opens, a server passes the
   traffic on and cannot read it. That is the common one, or yours.
@@ -19,7 +19,7 @@ It runs on Linux, macOS and Windows, and [as an app on Android](docs/ANDROID.md)
 - **An app and a web page.** People join from the menu bar or the tray. You manage networks from a page in a container of your own.
 - **Names without a name server.** The machine `nas` in the network `home` is `nas.home.internal`.
 - **Rules, routes and exits.** Decide what may pass, reach a LAN through one member, or send all traffic through it.
-- **Made to be scripted.** Commands that list something have `--json`, and a [local API](docs/API.md) manages networks and members on a running node.
+- **Made to be scripted.** Commands that list something have `--json`, and a [local API](https://vein.nstlopez.com/docs/api/) manages networks and members on a running node.
 
 [Get started](#get-started) · [Documentation](#documentation) · [Security](#security) · [Build](#build)
 
@@ -37,7 +37,7 @@ docker compose logs console      # the password of admin
 **2. Make a network.** Open `http://localhost:9798`, log in, and give it a name. *Add a machine* then shows the invite.
 
 **3. Install Vein on each machine.** The packages for Linux, macOS and Windows are in the [releases](https://github.com/Nsttt/vein/releases), and
-[Install Vein](docs/INSTALL.md) has the command for each system.
+[Install Vein](https://vein.nstlopez.com/docs/install/) has the command for each system.
 
 **4. Join.** Click the icon in the menu bar or the tray, then *Join a network…*, and paste the invite. On a server:
 
@@ -48,7 +48,7 @@ sudo vein join INVITE
 **5. Let them in.** Each machine that asks appears on the page. Compare its address with the one that the machine shows, and click *Allow*. Now they can ping
 each other.
 
-[Your first network](docs/FIRST_NETWORK.md) has these steps with more words, and the way [without the container](docs/FIRST_NETWORK.md#without-the-container).
+[Your first network](https://vein.nstlopez.com/docs/first-network/) has these steps with more words, and the way [without the container](https://vein.nstlopez.com/docs/first-network/#without-the-container).
 
 ## Documentation
 
@@ -56,36 +56,36 @@ It is also on [the site](https://vein.nstlopez.com/docs/), with a search.
 
 **Start here**
 
-- [Install Vein](docs/INSTALL.md), with updates and how to remove it
-- [Your first network](docs/FIRST_NETWORK.md)
-- [From your laptop to your server](docs/LAPTOP_TO_SERVER.md): SSH by name, and port 22 closed to the internet
-- [When something does not work](docs/TROUBLESHOOTING.md)
+- [Install Vein](https://vein.nstlopez.com/docs/install/), with updates and how to remove it
+- [Your first network](https://vein.nstlopez.com/docs/first-network/)
+- [From your laptop to your server](https://vein.nstlopez.com/docs/laptop-to-server/): SSH by name, and port 22 closed to the internet
+- [When something does not work](https://vein.nstlopez.com/docs/troubleshooting/)
 
 **Do more with a network**
 
 | I want to | |
 |---|---|
-| reach machines that do not have Vein | [Reach a whole LAN](docs/ROUTES.md) |
-| have printers, media servers and games find my machines | [Bring a home LAN in](docs/BRIDGE.md) |
-| use the internet from another place | [Send all traffic through a member](docs/EXIT.md) |
-| type names and not IP addresses | [Names and addresses](docs/NAMES.md) |
-| decide who may reach what, and who sees whom | [Rules and groups](docs/RULES.md) |
-| invite guests, or replace a machine | [Manage members](docs/MEMBERS.md) |
-| be ready for the loss of a controller | [If the controller is lost](docs/CONTROLLER.md) |
-| put a single service on a network | [A container with one setting](docs/SERVICE.md) |
-| turn on a machine that sleeps | [Wake a machine](docs/WAKE.md) |
-| write a page or a program of my own | [A page of your own](docs/OWN_PAGE.md) and [the local API](docs/API.md) |
+| reach machines that do not have Vein | [Reach a whole LAN](https://vein.nstlopez.com/docs/routes/) |
+| have printers, media servers and games find my machines | [Bring a home LAN in](https://vein.nstlopez.com/docs/bridge/) |
+| use the internet from another place | [Send all traffic through a member](https://vein.nstlopez.com/docs/exit/) |
+| type names and not IP addresses | [Names and addresses](https://vein.nstlopez.com/docs/names/) |
+| decide who may reach what, and who sees whom | [Rules and groups](https://vein.nstlopez.com/docs/rules/) |
+| invite guests, or replace a machine | [Manage members](https://vein.nstlopez.com/docs/members/) |
+| be ready for the loss of a controller | [If the controller is lost](https://vein.nstlopez.com/docs/lost-controller/) |
+| put a single service on a network | [A container with one setting](https://vein.nstlopez.com/docs/service/) |
+| turn on a machine that sleeps | [Wake a machine](https://vein.nstlopez.com/docs/wake/) |
+| write a page or a program of my own | [A page of your own](https://vein.nstlopez.com/docs/own-page/) and [the local API](https://vein.nstlopez.com/docs/api/) |
 
-[The guide](docs/GUIDE.md) lists every page.
+[The guide](https://vein.nstlopez.com/docs/) lists every page.
 
-**Look something up.** [Commands](docs/COMMANDS.md) · [Settings and files](docs/SETTINGS.md) · [The container](docs/CONSOLE.md) ·
-[The app in the tray](docs/APP.md) · [The app for Android](docs/ANDROID.md) · [Limits](docs/LIMITS.md) · [Moving from ZeroTier](docs/FROM_ZEROTIER.md)
+**Look something up.** [Commands](https://vein.nstlopez.com/docs/commands/) · [Settings and files](https://vein.nstlopez.com/docs/settings/) · [The container](https://vein.nstlopez.com/docs/console/) ·
+[The app in the tray](https://vein.nstlopez.com/docs/app/) · [The app for Android](https://vein.nstlopez.com/docs/android/) · [Limits](https://vein.nstlopez.com/docs/limits/) · [Moving from ZeroTier](https://vein.nstlopez.com/docs/from-zerotier/)
 
-**Understand it.** [How it works](docs/HOW_IT_WORKS.md) · [Hearts and arteries](docs/ARTERIES.md) · [What a heart learns](docs/HEARTS.md) ·
+**Understand it.** [How it works](https://vein.nstlopez.com/docs/how-it-works/) · [Hearts and arteries](https://vein.nstlopez.com/docs/hearts/) · [What a heart learns](https://vein.nstlopez.com/docs/what-a-heart-learns/) ·
 [What Vein protects against](docs/THREATS.md) · [Speed](docs/SPEED.md) · [The words](GLOSSARY.md)
 
 **Work on it.** [How it is built](docs/ARCHITECTURE.md) · [Why it is so](docs/adr) · [The protocol](docs/SPEC.md) · [How it is tested](docs/TESTING.md) ·
-[Three machines inside one](docs/TRY.md), to try it without installing anything
+[Three machines inside one](https://vein.nstlopez.com/docs/try/), to try it without installing anything
 
 ## Security
 
@@ -109,7 +109,7 @@ You need [Blood](https://github.com/anomalyco/blood/releases), 0.0.19 or later, 
 ```sh
 blood pkg fetch
 packaging/linux/build.sh        # on Linux, or anywhere with Docker
-packaging/container/build.sh    # the image of the container, after the line above
+packaging/container/build.sh    # the image of the container, after the line above. compose.yaml beside it uses that one
 packaging/macos/build.sh        # on a Mac, with the command line tools of Xcode
 packaging/windows/build.sh      # anywhere with Docker and Python, and with the libraries of the Windows SDK
 ```

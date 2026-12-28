@@ -6,24 +6,23 @@ on:
   push:
     branches: [main]
     # The same list as in ci.yml, which says why.
-    paths-ignore:
-      - .impeccable/**
-      - web/site/**
-      - AGENTS.md
-      - web/console/.impeccable/**
-      - web/console/DESIGN.md
-      - web/console/PRODUCT.md
-      - SECURITY.md
-      - docs/ARCHITECTURE.md
-      - docs/BLOOD.md
-      - docs/FROM_ZEROTIER.md
-      - docs/HOW_IT_WORKS.md
-      - docs/MUTATIONS.md
-      - docs/NETMAKER.md
-      - docs/RELEASING.md
-      - docs/TESTING.md
-      - docs/THREATS.md
-      - docs/TRY.md
+    paths:
+      - '**'
+      - '!.impeccable/**'
+      - '!web/site/**'
+      - '!AGENTS.md'
+      - '!web/console/.impeccable/**'
+      - '!web/console/DESIGN.md'
+      - '!web/console/PRODUCT.md'
+      - '!SECURITY.md'
+      - '!docs/ARCHITECTURE.md'
+      - '!docs/BLOOD.md'
+      - '!docs/MUTATIONS.md'
+      - '!docs/NETMAKER.md'
+      - '!docs/RELEASING.md'
+      - '!docs/TESTING.md'
+      - '!docs/THREATS.md'
+      - web/site/src/content/docs/docs/own-page.md
 permissions:
   contents: read
 jobs:

@@ -4,7 +4,7 @@ Vein comes with a common heart, so that a first network needs no server. No feat
 would be somebody in the middle after all, and Vein is there so that people can run their networks themselves.
 
 It depends on one person, who alone can sign a new version of the common aorta. The docs say so plainly, and how to
-[move to a heart of one's own](../ARTERIES.md#if-the-common-heart-goes-away). Before 1.0 it gets a second heart at another provider.
+[move to a heart of one's own](https://vein.nstlopez.com/docs/hearts/#if-the-common-heart-goes-away). Before 1.0 it gets a second heart at another provider.
 
 ## Considered options
 
