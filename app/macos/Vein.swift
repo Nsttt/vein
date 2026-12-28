@@ -72,7 +72,7 @@ extension KeyedDecodingContainer where Key == Vein.Key {
     nonisolated func text(_ key: Key) throws -> String { try decodeIfPresent(String.self, forKey: key) ?? "" }
 }
 
-/// What a network may do to this machine, with the words of docs/APP.md.
+/// What a network may do to this machine, with the words of https://vein.nstlopez.com/docs/permissions/.
 nonisolated struct Setting: Sendable {
     let name: String, label: String
     /// What to ask before it is turned on, for those that take trust. `NAME` stands for the network.

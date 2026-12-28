@@ -137,7 +137,7 @@ state directory of each release, and have a test start the newest Vein on all of
 ## What not to take
 
 - **Relays that decrypt.** A heart that cannot read is one of the best things about Vein.
-- **Logs of who talked to whom,** sent to a server. It is the opposite of [HEARTS.md](HEARTS.md). #40 is off by default, and should stay so.
+- **Logs of who talked to whom,** sent to a server. It is the opposite of [What a heart learns](https://vein.nstlopez.com/docs/what-a-heart-learns/). #40 is off by default, and should stay so.
 - **Checks of a machine's state,** its antivirus or its management by a company. The machine reports most of that itself, and it is for companies.
 - **Logins of large companies, many tenants, email.** Another product.
 - **An SSH server of its own.** The usual one works over Vein, and a second one that runs as root is one more way in.

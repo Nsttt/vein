@@ -1,6 +1,6 @@
 #!/bin/bash
 # Programs that find each other by broadcast and multicast: between two members, and between a member and a machine behind a bridge. The
-# bridge is the one of docs/BRIDGE.md: bob is at home on a LAN with a router, and the network has the range of that LAN.
+# bridge is the one of https://vein.nstlopez.com/docs/bridge/: bob is at home on a LAN with a router, and the network has the range of that LAN.
 LAB=${LAB:-disco}; . "$(dirname "$0")/../lib.sh"; trap finish EXIT
 here=$(cd "$(dirname "$0")" && pwd)
 backbone 192.168.12.0/24
@@ -14,7 +14,7 @@ check "the controller lets bob bridge" vein_in ctl net bridge "$NET" "$(address_
 withheld() { vein_in bob networks | grep -q 'its IPv4 range is not used'; }
 check "bob's node takes no address, since his LAN has that range" wait_for 15 withheld
 
-# What docs/BRIDGE.md says to do.
+# What https://vein.nstlopez.com/docs/bridge/ says to do.
 in_ns bob ip link add br0 type bridge
 in_ns bob ip link set eth0 master br0
 in_ns bob ip link set vein0 master br0

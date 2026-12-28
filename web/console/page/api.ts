@@ -1,4 +1,4 @@
-/** What the console and the node answer, as far as the page reads it. docs/API.md says what each field means. A field with a `?` is
+/** What the console and the node answer, as far as the page reads it. The page "The local API" in the public docs says what each field means. A field with a `?` is
  * not in every answer. */
 
 export type Reach = "DIRECT" | "RELAYED" | "NONE" | "MIXED";

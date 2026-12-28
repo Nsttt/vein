@@ -34,7 +34,7 @@ services:
     ports:
       - "${VEIN_PORT:-9797}:9797/udp"
       - "${VEIN_PORT:-9797}:9797/tcp"
-      # The console. Take 127.0.0.1 away only with HTTPS in front: see docs/CONSOLE.md.
+      # The console. Take 127.0.0.1 away only with HTTPS in front: see https://vein.nstlopez.com/docs/console/.
       - "127.0.0.1:${VEIN_CONSOLE_PORT:-9798}:9798/tcp"
     # Or a member could pose as a router. The node cannot set this itself in here, and makes no interface without it.
     sysctls:

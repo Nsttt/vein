@@ -9,7 +9,7 @@ Remove:
 
 The app in the tray
   It shows whether this machine is connected, and joins and leaves networks. Windows hides new icons: click the arrow in the
-  taskbar and drag it out. "Vein" in the Start menu opens it too. doc\APP.md says more.
+  taskbar and drag it out. "Vein" in the Start menu opens it too. doc\app.md says more.
   Whoever sits at the desktop when you install Vein may use it. For somebody else, in an elevated prompt:
     vein app allow "COMPUTER\User Name"
   vein app list shows who may, and vein app forbid takes the name as it is there. The app starts for everybody who logs in,

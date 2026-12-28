@@ -8,13 +8,14 @@ cd site
 pnpm install
 pnpm dev                                  # while you work on it. The search needs a build
 pnpm build && pnpm preview                # what gets deployed, on a port that it prints
-pnpm test                                 # the cutting of the docs, the tree, and all links of the last build
+pnpm test                                 # the links between the docs and the repository, the tree, and all links of the last build
 BASE=http://localhost:4321 pnpm drive     # uses the built site as a visitor does. Needs Chrome
 pnpm run deploy                           # builds, and puts it online
 ```
 
-**The docs come from the repo.** `scripts/docs.mjs` makes them from `docs/` at each build, and says which file makes which page. A note there, such as
-`> [!WARNING]`, becomes one of Starlight's. The menu follows from that list. Change the text there and not here. When a section or a sentence that it needs is gone, the build stops and names it.
+**The docs** are in `src/content/docs/docs/`, a file for each page, and this is the only place where they are written. `src/data/sidebar.mjs` is the menu. They are for people who use Vein.
+What is for people who work on it stays in `docs/` of the repository, and the site links there. The packages bring these pages too, so `packaging/linux/docs.sh` has to understand what they use:
+Markdown, notes such as `:::note`, and links such as `/docs/install/`.
 
 **A release.** Put its version into `src/data/release.json`. The addresses of the files follow from it. While `out` is `false` there, the pages
 say that the version is on its way. Cloudflare takes files of up to 25 MiB here.
@@ -28,6 +29,6 @@ Put the site online only once anybody can fetch that image: `docs/RELEASING.md` 
 **The tree** on the home page: `src/scripts/grow.ts` grows it around the words, `resin.ts` draws it, and `hero.ts` lets the engine's packets
 run through it. `scripts/shots.mjs` takes pictures of all pages. Its picture `og` is `public/og.png`, for links that people share.
 
-The site speaks of Vein as a product, so sentences of `docs/` about audits stay out. `docs.mjs` names each one, and a test looks for them.
+The site speaks of Vein as a product, so it has no sentences about audits. A test looks for them.
 
 The look is a cast of blood vessels, in the manner of the site of [Blood](https://blood-lang.org). No code or font of it is in here.

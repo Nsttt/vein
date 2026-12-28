@@ -1,4 +1,4 @@
-// The Vein app: an icon in the menu bar that shows how this machine is. docs/APP.md says what it does. It has no rights and no
+// The Vein app: an icon in the menu bar that shows how this machine is. https://vein.nstlopez.com/docs/app/ says what it does. It has no rights and no
 // network access of its own, and does all it does by running `vein`.
 import AppKit
 

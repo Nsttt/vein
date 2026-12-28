@@ -4,7 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@12.18.0",
   "scripts": {
-    "sources": "node scripts/docs.mjs && node scripts/sources.mjs",
+    "sources": "node scripts/sources.mjs",
     "dev": "pnpm sources && astro dev",
     "build": "pnpm sources && astro build",
     "preview": "astro preview",

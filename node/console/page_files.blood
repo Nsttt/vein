@@ -1,5 +1,5 @@
 /// The files of the page, as tools/page.sh built them from web/console. Change those and run it again.
-/// sum: 35ff685927b41e2ff90b658fb8ed33185602bd3680466e89e0e46fc59fc478b2
+/// sum: 86752daf88af5f5c03e6e8705a04f2d9f300d0815e8038cb5c44f219e0afd08f
 namespace veind
 
 priv const PAGE_HTML: str = r###"<!DOCTYPE html><html lang="en" data-mode="console"><head><meta charSet="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><link rel="preload" as="image" href="/console/mark.svg"/><link rel="stylesheet" href="/console/page.css" data-precedence="default"/><meta name="color-scheme" content="light dark"/><link rel="modulepreload" href="/console/page.js" fetchPriority="low"/><link rel="icon" href="/console/icon.svg" type="image/svg+xml"/><title>Vein</title></head><body><a class="skip" href="#content">Skip to the content</a><div id="app"><noscript><p class="blank">This page needs JavaScript.</p></noscript><div class="door"><p class="brand"><img src="/console/mark.svg" alt="Vein"/></p><p role="status">Asking the console…</p></div></div><p id="note" role="status"></p><script src="/console/start.js"></script><script type="module" async="" src="/console/page.js"></script></body></html>"###
