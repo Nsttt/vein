@@ -329,7 +329,7 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | A26 | api.blood | take null for a dns that stays | - | caught | forms that send every field can clear a name and the name servers |
 | A27 | api.blood | leave ourselves out when we were forgotten | - | caught | a controller that forgot itself can be let in again |
 | A28 | api.blood | count only changes that are signed | - | caught | every change is counted, also one that is not signed |
-| A29 | state.blood | refuse to start over a route that an older version took | - | caught | one that is expected and cannot get in is among the problems (+1) |
+| A29 | state.blood | refuse to start over what was fine when it was saved | - | caught | one that is expected and cannot get in is among the problems (+1) |
 | A30 | text.blood | take a name that nobody can see | - | caught | a machine is let in before it asks (+3) |
 | A31 | text.blood | take characters without width in a name | - | caught | a name has something to see and nothing hidden in it |
 | J01 | joins.blood | sign a revision for each stranger | - | caught | a hundred joins in ten seconds are a handful of revisions, and everybody gets in (+1) |
