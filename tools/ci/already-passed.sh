@@ -1,6 +1,7 @@
 #!/bin/bash
 # already-passed.sh COMMIT: whether ci.yml has passed for exactly the files of COMMIT, which was just pushed to main. Prints the run and
-# ends with 0 if so. Anything else, also a doubt or an error, ends with another number.
+# ends with 0 if so. Anything else, also a doubt or an error, ends with another number. While such a run is still going, this waits for
+# its end, for at most 45 minutes or WAIT seconds.
 #
 # For a pull request GitHub makes a commit that merges it, and tests that. ci.yml puts this commit at the end of the name of its run. It asks
 # GitHub for everything, so that it needs neither the history nor a login for git.
@@ -12,13 +13,20 @@ tree=$(tree_of "$1")
 [[ $tree =~ ^[0-9a-f]{40}$ ]]
 # The pull requests that brought the commit, and their runs.
 heads=$(gh api "repos/$repo/commits/$1/pulls" --jq '.[].head.sha')
-for head in $heads; do
-  runs=$(gh api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&status=success" \
-    --jq '.workflow_runs[] | select(.conclusion == "success") | (.display_title | capture(" (?<sha>[0-9a-f]{40})$").sha) + " " + .html_url')
-  while read -r tested url; do
-    [ -n "$tested" ] && [ "$(tree_of "$tested")" = "$tree" ] || continue
-    echo "$url"
-    exit 0
-  done <<<"$runs"
+while :; do
+  going=
+  for head in $heads; do
+    runs=$(gh api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request" \
+      --jq '.workflow_runs[] | (.conclusion // "going") + " " + (.display_title | capture(" (?<sha>[0-9a-f]{40})$").sha) + " " + .html_url')
+    while read -r word tested url; do
+      case $word in success | going) ;; *) continue ;; esac
+      [ "$(tree_of "$tested")" = "$tree" ] || continue
+      [ "$word" = going ] || { echo "$url"; exit 0; }
+      going=$url
+    done <<<"$runs"
+  done
+  # None is left that could still pass, or it takes too long.
+  [ -n "$going" ] && [ $SECONDS -lt "${WAIT:-2700}" ] || exit 1
+  echo "waiting for $going" >&2
+  sleep 30
 done
-exit 1
