@@ -39,17 +39,11 @@ jobs:
         env: { COREPACK_ENABLE_DOWNLOAD_PROMPT: 0 }
       - run: git diff --stat --exit-code
 
-  # What these have in common takes less than a minute, and one after the other they took five.
+  # One after the other, since both want the same program. Together they take six minutes, and `unit` takes longer.
   page:
-    name: ${{ matrix.name }}
+    name: page, console and users
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: console and users, run: node tools/newer_test.mjs && node tools/console_test.mjs && node tools/user_test.mjs }
-          - { name: page, run: CHROME=$(command -v google-chrome) node web/console/test/page_test.mjs }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -57,8 +51,12 @@ jobs:
         with: { node-version: 22 }
       - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood" && echo "$RUNNER_TEMP/blood" >>"$GITHUB_PATH"
       - run: blood pkg fetch
-      - run: mkdir -p out && blood build veind.main -o out/vein
-      - run: ${{ matrix.run }}
+      - id: program
+        run: mkdir -p out && blood build veind.main -o out/vein
+      - run: node tools/newer_test.mjs && node tools/console_test.mjs && node tools/user_test.mjs
+      # Also when those fail, so that one run says all that is wrong.
+      - if: ${{ !cancelled() && steps.program.outcome == 'success' }}
+        run: CHROME=$(command -v google-chrome) node web/console/test/page_test.mjs
 
   labs:
     name: labs ${{ matrix.part }}
@@ -67,17 +65,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # One after the other, not lab/all.sh: they measure time, and these machines are small. All parts take about as long. The first has
-        # the labs that want programs of their own, so that no other part builds those.
+        # One after the other, not lab/all.sh: they measure time, and these machines are small. All parts take about as long, and no longer than
+        # `unit`. Each makes the image and builds the program first, which takes two minutes, so more parts cost more. The first has the labs
+        # that want programs of their own, so that no other part builds those.
         include:
-          - { part: 1, labs: crowd mlkem slhdsa quantum hostile homes fresh }
-          - { part: 2, labs: cli discover conf basic moved }
-          - { part: 3, labs: uplinks tolls long spare }
-          - { part: 4, labs: tcp twins dual quiet failover }
-          - { part: 5, labs: exit loss lan6 wake recovery }
-          - { part: 6, labs: own range both bridge handover }
-          - { part: 7, labs: map revoke tickets groups subnet ends }
-          - { part: 8, labs: rules alone symmetric secrecy names hidden }
+          - { part: 1, labs: crowd mlkem slhdsa quantum hostile homes fresh map revoke tickets groups subnet ends }
+          - { part: 2, labs: cli discover conf basic moved uplinks tolls long spare }
+          - { part: 3, labs: tcp twins dual quiet failover rules alone symmetric secrecy names hidden }
+          - { part: 4, labs: exit loss lan6 wake recovery own range both bridge handover }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
