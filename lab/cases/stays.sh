@@ -17,7 +17,8 @@ has() { in_ns "$1" ip link show "$2"; } # NAME INTERFACE
 into() { in_ns "$1" ip route get "$2" | grep "dev vein0"; } # NAME ADDRESS
 addresses() { in_ns "$1" ip -o addr show dev vein0 scope global | grep .; }
 index() { in_ns "$1" cat /sys/class/net/vein0/ifindex; }
-up_again() { node "$1" --heart "$HEART"; wait_for 10 has_addresses "$1" "$2"; } # NAME LAST
+# The node first: after a crash the addresses of the last run are there until it has started.
+up_again() { node "$1" --heart "$HEART"; wait_for 5 vein_in "$1" status && wait_for 10 has_addresses "$1" "$2"; } # NAME LAST
 
 echo "--- A container on a VLAN"
 check "the container reaches alice" wait_for 10 pings box 10.55.0.1
@@ -31,7 +32,8 @@ check "with the same interface" [ "$FIRST" = "$(index bob)" ]
 check "the container reaches alice again" wait_for 5 pings box 10.55.0.1
 crash bob
 check "it has its card after a crash" has box eth0
-refute "then packets to members do not go into the interface either" into bob 10.77.0.1
+# The kernel looks at the carrier of its interfaces once a second.
+check "then packets to members do not go into the interface either" wait_for 3 fails into bob 10.77.0.1
 check "bob's node starts again after that, with its IPv4 address" up_again bob 2
 check "and the container reaches alice" wait_for 5 pings box 10.55.0.1
 check "bob does too" wait_for 5 pings bob 10.77.0.1

@@ -68,7 +68,7 @@ description: Every command of vein, by what it is for.
 | `vein service install` | runs Vein from now on, also after a restart. `uninstall`, `start`, `stop` and `status` do what they say |
 | `vein up` | runs it here, until Ctrl-C. It joins the invites in `VEIN_JOIN`, and uses each once |
 | `vein start-with FILE` | gives a node that has never run the signed list of common hearts in FILE. Installers do this |
-| `vein take-back` | closes what Vein opened in a router that keeps ports open forever. An uninstall does this too |
+| `vein take-back` | closes what Vein opened in a router that keeps ports open forever, and on Linux removes the interfaces that Vein left. An uninstall does this too |
 | `vein app allow [USER]` | lets a user join and leave networks without administrator rights |
 | `vein app forbid USER` | takes that back |
 | `vein app list` | who may do it |

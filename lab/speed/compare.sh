@@ -39,6 +39,8 @@ pinned() { local n=$1 p; node "$@"; eval "p=\$PID_$n"; taskset -acp "${CPU[$n]}"
 start() { # INTERNET PROGRAM
   i=$1
   internet_of "$1"; VEIN=$2; rm -rf "${STATE:?}"/*; PIDS_OF[$1]=
+  # What the nodes before have left. Its address would pass for that of the next.
+  local m; for m in heart alice bob carol erin; do in_ns $m ip link del vein0 2>/dev/null; done
   HEART="$(key_of heart)@198.51.100.1:9797"
   pinned heart --serve-heart
   wait_for 5 vein_in heart status

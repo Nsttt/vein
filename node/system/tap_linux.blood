@@ -15,17 +15,25 @@ pub struct IfReq {
 pub shareable extern service TapSys {
     @target(os: "linux")
     fn ioctl_ifreq(fd: i32, request: u64, ...mut value: IfReq) -> i32 fails { std.os.Errno } = "ioctl";
+    @target(os: "linux")
+    fn ioctl_number(fd: i32, request: u64, ...value: u64) -> i32 fails { std.os.Errno } = "ioctl";
 }
 
-/// An open TAP interface. The kernel removes the interface when this closes.
+/// An open TAP interface. One that we have made with a mark outlasts this, and our process. See [[linux_keep]].
 pub linear struct LinuxTap {
     priv fd: std.os.Fd
     priv name: str
+    /// It was there before.
+    priv found: bool
 }
 
 /// What is set for one interface.
 pub linear struct LinuxSetup {
     priv name: str
+    /// See [[link_mark]].
+    priv mark: str
+    /// What an earlier run has set for DNS may still be in force.
+    priv found: bool
     /// The metric of our routes, once there may be some on other interfaces, or 0.
     priv metric: u64
     /// The DNS settings in force.
@@ -52,22 +60,118 @@ priv fn attach(fd: std.os.Fd, name: str) needs { std.os.Libc, TapSys } fails { T
     }
 }
 
-/// Creates the TAP interface `name`, or attaches to a persistent one, in non-blocking mode.
-/// It is down and has no address until [[LinuxSetup.configure]].
-pub fn LinuxTap.open(name: str) -> LinuxTap needs { std.sys.Fs, std.os.Libc, TapSys } fails { TapError } {
+/// Creates the TAP interface `name`, or attaches to a persistent one, in non-blocking mode. A new one is down and has no address
+/// until [[LinuxSetup.configure]]. With a `mark` it stays when this closes, and what others have built on it does too.
+pub fn LinuxTap.open(name: str, mark: str) -> LinuxTap needs { Fitting } fails { TapError } {
     if !(std.os.target() is .Linux) { fail .Unsupported }
     check_name(name)?
+    let line: str = if mark.is_empty() { "" } else { linux_link_line(name) }
+    let theirs = linux_mark_in(line)
+    if !theirs.is_empty() && theirs != mark {
+        // It was for another network. What is built on it must not get into this one.
+        linux_release(name)
+        line = linux_link_line(name)
+    }
     let fd = try { std.sys.Fs.open("/dev/net/tun", .ReadWrite)? } catch {
         e => fail TapError.Device { code: device_code(e.kind) },
     }
     try { attach(fd, name)? } catch {
         e => { std.sys.Fs.close_quiet(move fd); fail e },
     }
-    LinuxTap { fd, name: name.clone() }
+    let t = LinuxTap { fd, name: name.clone(), found: !line.is_empty() }
+    // One that was there without our mark belongs to somebody else, who has made it to last.
+    if !mark.is_empty() && !t.found { linux_keep(t, mark) }
+    move t
 }
 
-/// Nothing is set yet.
-pub fn LinuxSetup.new(name: str) -> LinuxSetup { LinuxSetup { name: name.clone(), metric: 0, dns: .None, told: false } }
+/// Nothing is set yet for the interface of `t`.
+pub fn LinuxSetup.new(t: LinuxTap, mark: str) -> LinuxSetup {
+    LinuxSetup { name: t.name.clone(), mark: mark.clone(), found: t.found, metric: 0, dns: .None, told: false }
+}
+
+// ---- Interfaces that stay ----
+//
+// When a TAP interface goes away, the kernel takes along what others have built on it: VLANs, macvlans of containers, its place in a
+// bridge. None of that comes back with it. So ours stay while no node runs, and go when the machine leaves the network.
+// Each has a mark, as its alias, that says whose it is.
+
+/// Has the interface stay when `t` closes. The mark comes first: without one nobody would ever remove it.
+priv fn linux_keep(t: LinuxTap, mark: str) needs { Fitting } {
+    let done = try {
+        let _ = ip("link set dev ${t.name} alias $mark")?
+        // TUNSETPERSIST.
+        let _ = TapSys.ioctl_number(t.fd(), 0x400454cb, 1) catch { std.os.Errno { code } => fail TapError.Attach { name: t.name.clone(), code } }
+    }
+    if done is .Err(e) { log("${t.name} goes away when Vein stops, with all that is built on it: ${e.message()}") }
+}
+
+/// Removes the interface `name`, unless a program has it open.
+priv fn linux_release(name: str) needs { std.sys.Fs, std.os.Libc, TapSys } {
+    if std.os.target() is .Linux {
+        let opened = try std.sys.Fs.open("/dev/net/tun", .ReadWrite)
+        if move opened is .Ok(fd) {
+            if (try attach(fd, name)) is .Ok(_) { let _ = try TapSys.ioctl_number(std.os.Fd.borrow(fd).raw_fd(), 0x400454cb, 0) }
+            std.sys.Fs.close_quiet(move fd)
+        }
+    }
+}
+
+/// The name in a line of `ip -o link show`, without what the interface is built on.
+priv fn linux_name_in(line: str) -> str {
+    let words = line.split_whitespace()
+    if words.len() < 2 { return "" }
+    words[1].split(":")[0].split("@")[0].clone()
+}
+
+/// Our mark in such a line, or nothing.
+priv fn linux_mark_in(line: str) -> str {
+    // A backslash is where `ip` would begin a new line.
+    let words = line.replace("\\", " ").split_whitespace()
+    for i in 1..words.len() { if words[i - 1] == "alias" && words[i].starts_with(LINK_MARK) { return words[i].clone() } }
+    ""
+}
+
+/// The line about the interface `name`, or nothing when there is none.
+priv fn linux_link_line(name: str) -> str needs { std.sys.Process } {
+    for l in linux_listed_links(ip("-o link show") ?? "") { if linux_name_in(l.1) == name { return l.1.clone() } }
+    ""
+}
+
+/// Takes the addresses off an interface that stays, so that packets to members do not go into it while no node runs.
+priv fn linux_quiet(name: str) needs { std.sys.Process } { let _ = try ip("addr flush dev $name scope global") }
+
+/// What to do at the start with the interface in `line`, which an earlier run of node `who` may have left.
+@derive(Eq, Show)
+priv enum LinuxLeft { Keep, Remove, Other }
+
+priv fn linux_left(line: str, who: str, wanted: Vec<KeptLink>) -> LinuxLeft {
+    let name = linux_name_in(line)
+    let mark = linux_mark_in(line)
+    for w in wanted {
+        // Without a mark somebody else has made it, but we have used it.
+        if w.name == name && (w.mark == mark || (mark.is_empty() && line.contains(" link/ether ${w.mac.text()} "))) { return .Keep }
+    }
+    if !mark.is_empty() && mark.ends_with("/$who") { .Remove } else { .Other }
+}
+
+/// Puts in order what an earlier run of node `who` has left: see [[Tap.tidy]].
+pub fn linux_tidy(who: str, wanted: Vec<KeptLink>) needs { Fitting } {
+    for l in linux_listed_links(ip("-o link show") ?? "") {
+        let name = linux_name_in(l.1)
+        match linux_left(l.1, who, wanted) {
+            // After a crash it has them still, and they would pass for the machine's own.
+            .Keep => { linux_drop_routes(LINUX_METRIC_BASE + l.0); linux_quiet(name) }
+            .Remove => linux_release(name)
+            .Other => ()
+        }
+    }
+}
+
+/// Removes every interface of ours that no node has open, for an uninstall.
+pub fn linux_clear() needs { std.sys.Fs, std.sys.Process, std.os.Libc, TapSys } {
+    if !(std.os.target() is .Linux) { return }
+    for l in linux_listed_links(ip("-o link show") ?? "") { if !linux_mark_in(l.1).is_empty() { linux_release(linux_name_in(l.1)) } }
+}
 
 priv fn device_code(kind: std.sys.IoKind) -> i32 {
     match kind {
@@ -118,16 +222,20 @@ pub fn LinuxTap.alive(t: LinuxTap) -> bool needs { TapSys } {
 /// The descriptor, for a poller. It stays owned by `t`.
 pub fn LinuxTap.fd(t: LinuxTap) -> i32 { std.os.Fd.borrow(t.fd).raw_fd() }
 
-/// Closes the interface. The kernel then removes it and its routes, unless it was made persistent.
+/// Closes the interface. The kernel then removes it and its routes, unless it is to stay.
 pub fn LinuxTap.close(move t: LinuxTap) needs { std.sys.Fs } {
     let LinuxTap { fd, .. } = move t
     std.sys.Fs.close_quiet(move fd)
 }
 
-/// Removes the routes that do not go away with the interface.
-pub fn LinuxSetup.close(move s: LinuxSetup) needs { std.sys.Process } {
-    let LinuxSetup { metric, .. } = move s
+/// Removes the interface, or only what was set for it when it `stays`. One that somebody else has made always stays.
+pub fn LinuxSetup.close(move s: LinuxSetup, stays: bool) needs { Fitting } {
+    let LinuxSetup { name, mark, metric, dns, .. } = move s
+    if !stays && !mark.is_empty() && linux_mark_in(linux_link_line(name)) == mark { linux_release(name) }
     if metric != 0 { linux_drop_routes(metric) }
+    if mark.is_empty() || linux_link_line(name).is_empty() { return }
+    linux_quiet(name)
+    if dns is .Some(_) { let _ = try linux_set_dns(name, .None) }
 }
 
 /// Runs `ip` with space-separated `args` and returns what it printed.
@@ -174,11 +282,11 @@ priv fn listed_addresses(text: str) -> Vec<str> {
     found
 }
 
-/// Writes one of the interface's IPv6 settings. `/proc` files must be written in place, which
+/// Writes one of the interface's settings for `family`, ipv4 or ipv6. `/proc` files must be written in place, which
 /// `std.sys.write_text` does not do.
-priv fn set_ipv6(name: str, key: str, value: str) -> bool needs { std.sys.Fs } {
+priv fn set_kernel(family: str, name: str, key: str, value: str) -> bool needs { std.sys.Fs } {
     let done = try {
-        let fd = std.sys.Fs.open("/proc/sys/net/ipv6/conf/$name/$key", .ReadWrite)?
+        let fd = std.sys.Fs.open("/proc/sys/net/$family/conf/$name/$key", .ReadWrite)?
         defer std.sys.Fs.close_quiet(move fd)
         std.sys.Fs.write_all(fd, value)?
     }
@@ -188,7 +296,7 @@ priv fn set_ipv6(name: str, key: str, value: str) -> bool needs { std.sys.Fs } {
 /// Makes the kernel ignore router advertisements on `name`. By default one from any member would give this
 /// machine an address and a default route.
 priv fn refuse_routers(name: str) needs { std.sys.Fs } fails { TapError } {
-    if set_ipv6(name, "accept_ra", "0") { return }
+    if set_kernel("ipv6", name, "accept_ra", "0") { return }
     // `/proc/sys` is read-only in many containers. That is fine if the setting is off already, or if the kernel
     // has no IPv6 and so no such file.
     let now: Option<str> = try std.sys.Fs.read_text("/proc/sys/net/ipv6/conf/$name/accept_ra")
@@ -213,7 +321,10 @@ pub fn LinuxSetup.configure(mut t: LinuxSetup, c: LinkConfig) needs { std.sys.Fs
         let _ = ip("link set dev $name address ${c.mac.text()} mtu ${c.mtu} up")?
     }
     // Some systems start interfaces with IPv6 off. If this fails, `ip` says why below.
-    let _ = set_ipv6(name, "disable_ipv6", "0")
+    let _ = set_kernel("ipv6", name, "disable_ipv6", "0")
+    // After a crash the interface stays with all its routes, and without a node it has no carrier. Then the system is to do as if they
+    // were not there, or a route for all traffic would cut the machine off. Where `/proc/sys` is read-only, the next start removes them.
+    for family in ["ipv4", "ipv6"] { let _ = set_kernel(family, name, "ignore_routes_with_linkdown", "1") }
     linux_set_addresses(name, c)?
     if !c.routes.is_empty() { t.metric = LINUX_METRIC_BASE + index }
     linux_set_names(mut t, c.dns)
@@ -241,7 +352,8 @@ priv fn linux_set_addresses(name: str, c: LinkConfig) needs { std.sys.Process } 
 
 /// Applies `want`. A machine without systemd-resolved does without: names are not worth losing the network for.
 priv fn linux_set_names(mut t: LinuxSetup, want: Option<vein.Dns>) needs { std.sys.Process, std.sys.Stdio, std.sys.Clock } {
-    if t.dns == want { return }
+    if t.dns == want && !t.found { return }
+    t.found = false
     let done = try linux_set_dns(t.name, want)
     if done is .Ok(_) { t.dns = want.clone(); t.told = false; return }
     if done is .Err(e) && want is .Some(_) && !t.told {

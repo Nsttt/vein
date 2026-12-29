@@ -36,7 +36,8 @@ check "between alice and bob, who are direct, it sees that they talk and reads n
 for n in alice bob carol dave; do check "nor what the controller tells $n, or that it does" unseen $n ctl; done
 
 # The computer gives a thief both keys of bob that it can break. The third part of his secret is one of their own.
-crash bob; mkdir -m 700 "$STATE/thief"
+# Bob's own interface outlasts him, with his address on it.
+crash bob; in_ns bob ip link del vein0; mkdir -m 700 "$STATE/thief"
 (umask 077; echo "$(head -c 128 "$STATE/bob/identity")$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')" >"$STATE/thief/identity")
 in_ns bob "$VEIN" --dir "$STATE/thief" up --heart "$HEART" >"$STATE/thief.log" 2>&1 & PIDS+=($!)
 wait_for 10 in_ns bob "$VEIN" --dir "$STATE/thief" status

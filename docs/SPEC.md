@@ -584,7 +584,7 @@ then be direct, if one of them maps ports.
 - What the router no longer has, or has given to somebody else, is forgotten, but only when its UDN is the one written down: the next
   router with the address 192.168.1.1 says nothing about ours. If a router does not let go, for example because it lets a machine
   remove only what leads to that machine, the node tries again every 30 minutes, and `problems` says what to remove by hand.
-- `vein take-back` does the same without a node, for 6 seconds at most. Every uninstaller calls it.
+- `vein take-back` does the same without a node, for 6 seconds at most. Every uninstaller calls it. On Linux it also removes the [interfaces that stayed](#the-interface).
 - The worst a lying router can do is to have our peers send probes to an address of its choice, as any peer can.
 - After a router that does none of it, it asks again after 2, 4 and up to 30 minutes, and at once on another network.
 
@@ -1375,6 +1375,20 @@ new key with each of them every two minutes.
 The node sets the interface up: the derived MAC, the MTU (at least 1500 on a member that bridges), the two addresses, and `accept_ra` off. With `accept_ra`
 on, as Linux has it by default, a router advertisement from any member would give every other member an address and
 a default route through it. If the setting cannot be turned off, the interface stays down.
+
+**On Linux the interface outlasts the node** (`TUNSETPERSIST`), since the kernel would take along all that others have built on it: VLANs, the macvlans of containers,
+its place in a bridge. It goes when the network goes down on this machine, so when it is left, turned off or taken away, and with an uninstall. Its alias, `vein/MAC/NODE`, says
+whose it is. The derived MAC stands for the network there, since everybody on the machine can read an alias, and whoever has the ID of an open network gets in.
+
+| when | what happens to it |
+|---|---|
+| The node stops | it loses its addresses, routes and name servers, so nothing goes into it |
+| The node crashes | it keeps them, but has no carrier, and with `ignore_routes_with_linkdown` the system passes over its routes. The next start takes them away before it looks at the addresses of the machine, or it would take them for the machine's own |
+| A node starts | those of its networks that are up stay, and its others go |
+| Another network needs its name | it is made anew, so that nothing gets from one network into another |
+| Somebody made it before Vein | Vein uses it, and never removes it |
+
+macOS and Windows remove the interface with the node.
 
 A program that sends to 255.255.255.255 or to a multicast group and names no interface reaches one network only. The system picks it: on
 Windows the one with the lowest metric, on Linux the one that a route leads to. That is the LAN, on purpose. With `preferForGames`, which

@@ -23,6 +23,8 @@ pub enum Task {
     Follow
     /// Take the interface away.
     Lower
+    /// The node stops. The interface stays for the next run, where the system can do that.
+    Close
 }
 
 /// One thing to do for network `id`.
@@ -32,11 +34,11 @@ pub linear struct Job {
     /// For .Raise.
     pub name: str
     pub config: Option<LinkConfig>
-    /// For .Lower: the packet end, if the node has it.
+    /// For .Lower and .Close: the packet end, if the node has it.
     pub tap: Vec<Tap>
 }
 
-/// The answer to one .Raise or .Lower.
+/// The answer to one .Raise, .Lower or .Close.
 pub linear struct Done {
     pub what: Task
     pub id: vein.NetId
@@ -56,7 +58,7 @@ priv linear struct Fitted {
 
 priv fn close_taps(move taps: Vec<Tap>) needs { Fitting } { Vec.drain_with(move taps) { move t => Tap.close(move t) } }
 
-/// Does jobs until `jobs` is closed and empty, then removes every interface that is left.
+/// Does jobs until `jobs` is closed and empty. The interfaces that are left then stay for the next run, where the system can do that.
 pub fn fit_loop(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, bell: std.sys.Waker) needs { Fitting } {
     let all = Vec.new_linear<Fitted>()
     while true {
@@ -72,7 +74,7 @@ pub fn fit_loop(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, bell:
                     let worked = try {
                         let .Some(c) = config else { fail TapError.Unsupported }
                         if at is .None {
-                            let TapEnds { tap, setup } = open_tap(name, c.mac)?
+                            let TapEnds { tap, setup } = open_tap(name, c.mac, c.mark)?
                             answer.tap.push_linear(move tap)
                             all.push_linear(Fitted { id, setup: move setup })
                             at = .Some(all.len_linear() - 1)
@@ -86,9 +88,9 @@ pub fn fit_loop(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, bell:
                     close_taps(move tap)
                     if at is .Some(i) { all[i].setup.follow() }
                 }
-                .Lower => {
+                .Lower | .Close => {
                     close_taps(move tap)
-                    if at is .Some(i) { take_down(mut all, i) }
+                    if at is .Some(i) { take_down(mut all, i, what is .Close) }
                     answer_job(done, bell, Done { what, id, tap: Vec.new_linear<Tap>(), problem: "" })
                 }
             }
@@ -98,7 +100,7 @@ pub fn fit_loop(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, bell:
     drain_done(done)
     Vec.drain_with(move all) { move f =>
         let Fitted { setup, .. } = move f
-        TapSetup.close(move setup)
+        TapSetup.close(move setup, true)
     }
 }
 
@@ -129,11 +131,11 @@ priv fn drop_job(move j: Job) needs { Fitting } {
     close_taps(move tap)
 }
 
-priv fn take_down(mut all: Vec<Fitted>, i: u64) needs { Fitting } {
+priv fn take_down(mut all: Vec<Fitted>, i: u64, stays: bool) needs { Fitting } {
     let gone = all.try_remove(i)
     if move gone is .Some(f) {
         let Fitted { setup, .. } = move f
-        TapSetup.close(move setup)
+        TapSetup.close(move setup, stays)
     }
 }
 

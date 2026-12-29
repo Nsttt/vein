@@ -55,7 +55,7 @@ one is called on yours.
 Do this at the machine itself, or have a way to restart it. If you make a mistake, it is off the network.
 :::
 
-### Try it until the next restart
+### Try it until the machine restarts
 
 As root:
 
@@ -104,7 +104,7 @@ Gateway=192.168.77.1
 DNS=192.168.77.1
 ```
 
-`vein0` goes away when Vein stops. This puts it back into the bridge when it comes again.
+Vein can restart and update meanwhile: `vein0` stays in the bridge.
 
 **If Docker runs on that machine,** its firewall also looks at what goes through a bridge, and drops it. Let it pass:
 `iptables -I DOCKER-USER -i br0 -o br0 -j ACCEPT`.

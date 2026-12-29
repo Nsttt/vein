@@ -172,7 +172,10 @@ priv fn linux_remove_unit(step: str, unit: str) needs { Native } fails { Service
     }
 }
 
-priv fn linux_service_uninstall() needs { Native } fails { ServiceError } { linux_uninstall_unit(LINUX_NODE, LINUX_UNIT_MARK)? }
+priv fn linux_service_uninstall() needs { Native } fails { ServiceError } {
+    linux_uninstall_unit(LINUX_NODE, LINUX_UNIT_MARK)?
+    linux_clear()
+}
 
 /// Stops `unit` and has it start no more. Its file goes if it is ours, by `mark`: that of a package stays.
 priv fn linux_uninstall_unit(unit: str, mark: str) needs { Native } fails { ServiceError } {

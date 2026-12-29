@@ -122,7 +122,7 @@ v4() { in_ns alice ip -4 -o addr show dev vein0 | grep -q "inet 10.77.0.1/24"; }
 expect "forbid the network to set addresses" 0 "allowManaged is 0" alice set "$NET" allowManaged=0
 check "the address is gone when set returns" no v4
 mkdir "$STATE/evil"; printf '#!/bin/sh\n[ "$1" = netns ] || touch %s/evil/ran\nexec %s "$@"\n' "$STATE" "$(command -v ip)" >"$STATE/evil/ip"; chmod 755 "$STATE/evil/ip"
-stop alice; PATH="$STATE/evil:$PATH" node alice --heart "$HEART"; wait_for 10 in_ns alice ip link show dev vein0 up
+stop alice; PATH="$STATE/evil:$PATH" node alice --heart "$HEART"; wait_for 5 vein_in alice status; wait_for 10 eval '[ -n "$(v6_of alice)" ]'
 check "a program called ip in the PATH of the user is not run" no test -e "$STATE/evil/ran"
 check "and does not come back with a restart" no v4
 expect "get says so" 0 0 alice get "$NET" allowManaged
@@ -537,7 +537,8 @@ expect "a damaged hosted network is an error" 1 "not a saved network" full up --
 echo "--- Signals"
 for s in TERM INT HUP; do
   stop alice $s; code=$?
-  check "$s leaves no port and no interface" eval '[ ! -e "$STATE/alice/port" ] && ! in_ns alice ip link show vein0'
+  # The interface itself stays: see stays.sh.
+  check "$s leaves no port, no address and no route" eval '[ ! -e "$STATE/alice/port" ] && in_ns alice ip link show vein0 && [ -z "$(in_ns alice ip -o addr show dev vein0 scope global; in_ns alice ip -4 route show dev vein0)" ]'
   node alice --heart "$HEART"; wait_for 5 vein_in alice status
 done
 stop alice KILL; node alice --heart "$HEART"

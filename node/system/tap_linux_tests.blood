@@ -53,3 +53,40 @@ test "a tun device that is not for us says so. In a container it is EPERM, and e
         assert device_code(std.sys.io_of(code, "/dev/net/tun").kind) == code
     }
 }
+
+priv const LEFT: str = "7: vein0: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1320 qdisc fq_codel state DOWN mode DEFAULT group default qlen 1000\\    link/ether 02:11:22:33:44:55 brd ff:ff:ff:ff:ff:ff"
+
+test "the name and the mark of an interface are found in what ip prints" {
+    assert linux_name_in(LEFT) == "vein0" && linux_mark_in(LEFT) == ""
+    assert linux_mark_in("$LEFT\\    alias vein/net/node") == "vein/net/node"
+    assert linux_mark_in("$LEFT\\    alias vein/net/node\\    altname other") == "vein/net/node"
+    // Somebody else's alias is no mark.
+    assert linux_mark_in("$LEFT\\    alias uplink") == "" && linux_mark_in("") == "" && linux_name_in("") == ""
+    assert linux_name_in("8: vein0.5@vein0: <BROADCAST,MULTICAST,UP> mtu 1320 qdisc noqueue state UP") == "vein0.5"
+}
+
+priv fn left_with(mark: str) -> str { "$LEFT\\    alias $mark" }
+
+test "at the start an interface stays only for the network that it was for, and only our own go" {
+    let mac = vein.Mac { b: [2, 0x11, 0x22, 0x33, 0x44, 0x55] }
+    let wanted: Vec<KeptLink> = [KeptLink { name: "vein0", mark: "vein/home/me", mac }]
+    assert linux_left(left_with("vein/home/me"), "me", wanted) == .Keep
+    // It was left, or has another name now.
+    assert linux_left(left_with("vein/office/me"), "me", wanted) == .Remove
+    assert linux_left(left_with("vein/home/me").replace("vein0", "vein1"), "me", wanted) == .Remove
+    assert linux_left(left_with("vein/home/me"), "me", []) == .Remove
+    // Another node on this machine may start again and need it.
+    assert linux_left(left_with("vein/home/you"), "me", wanted) == .Other
+    // Somebody has made it for us, and we have used it. With another MAC we have not.
+    assert linux_left(LEFT, "me", wanted) == .Keep
+    assert linux_left(LEFT, "me", [KeptLink { name: "vein0", mark: "vein/home/me", mac: vein.Mac { b: [2, 0, 0, 0, 0, 1] } }]) == .Other
+    // What is built on it has the same MAC.
+    assert linux_left(LEFT.replace("vein0:", "vein0.5@vein0:"), "me", wanted) == .Other
+}
+
+test "the mark of an interface is one word, and does not say which network it is" {
+    let id = vein.NetId.parse("f19w7x48v3n12afn79ag")?
+    let mark = link_mark(id.mac(id.controller), id.controller)
+    assert mark.starts_with(LINK_MARK) && mark.ends_with("/${id.controller}") && mark.split_whitespace().len() == 1
+    assert !mark.contains(id.text())
+}

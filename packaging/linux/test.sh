@@ -85,17 +85,22 @@ wait_for 5 "$up"
 check "nobody else can read the state" '[ "$(stat -c %a /var/lib/vein)" = 700 ]'
 check "a user may not use it, until root says so" "! $ann vein status 2>/root/said && grep -q 'sudo vein app allow' /root/said && vein app allow ann && $ann vein status"
 check "killed" "$kill_it"
-wait_for 8 "$back $up"
+# Its interface has the address all the time.
+wait_for 8 "$back vein status && $up"
 check "a killed node comes back, still joined" "$back $up && $same"
 check "and what it left in the route table is gone" '[ -z "$(ip route show proto 118)" ]'
 check "on another port the user still finds it" "echo '{\"port\": 9811}' >/var/lib/vein/vein.conf && systemctl restart vein && sleep 1 && $ann vein status && [ \$(cat /var/lib/vein-app/port) = 9811 ]; r=\$?; rm /var/lib/vein/vein.conf; systemctl restart vein; exit \$r"
 docker restart -t 20 $box >/dev/null; boot
 wait_for 10 "$up"
 check "still joined after a reboot, as the same node" "$up && $same && $ann vein status"
+# As Docker makes one for a container, but in here, and a bridge.
+built='ip link show card && ip -o link show dev vein0 | grep "master br9"'
+check "somebody builds on the interface" "ip link add br9 type bridge && ip link set vein0 master br9 && ip link add link br9 name br9.5 type vlan id 5 && ip link add link br9.5 name card type macvlan mode bridge && $built"
 check "a new version installs" "echo '{\"machineName\": \"box\"}' >/var/lib/vein/vein.conf && cd /root && dpkg-deb -R pkg/vein_*_$arch.deb new && sed -i 's/^Version: .*/&.1/' new/DEBIAN/control &&
   dpkg-deb -b new new.deb && systemctl show vein -p MainPID --value >/root/pid && dpkg -i new.deb"
 wait_for 5 "$back $up"
 check "the upgrade restarted it, still joined and with its settings" "$back $up && $same && $named && $ann vein status"
+check "and what is built on its interface is still there" "$built && ip link del br9"
 check "an upgrade leaves a service the user turned off alone" "systemctl disable --now vein && dpkg -i /root/new.deb && ! systemctl is-active vein && ! systemctl is-enabled vein"
 in_box 'systemctl enable --now vein' >/dev/null 2>&1
 check "a node in a directory of its own" "vein --dir /srv/node service install && vein --dir /srv/node net new home 10.9.1.0/24 && vein --dir /srv/node app allow ann && systemctl restart vein && sleep 1 && $ann vein --dir /srv/node status"
@@ -126,7 +131,8 @@ check "installs" "$sh_in"
 check "runs at once and at boot" "$running && systemctl is-enabled vein"
 check "makes a network and joins it" "$start_network"
 check "killed" "$kill_it"
-wait_for 8 "$back $up"
+# Its interface has the address all the time.
+wait_for 8 "$back vein status && $up"
 check "a killed node comes back, still joined" "$back $up && $same"
 docker restart -t 20 $box >/dev/null; boot
 wait_for 10 "$up"
