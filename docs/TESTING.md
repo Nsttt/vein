@@ -29,6 +29,7 @@ side by side.
 |---|---|
 | Two machines behind two routers, and routers that cannot be opened, with what the controller hears about each pair | `basic.sh`, `symmetric.sh` |
 | A whole LAN brought in, with DHCP, and two LANs with frames of full size | `bridge.sh`, `long.sh` |
+| What a container and a bridge have on Vein's interface, while the node restarts, crashes and leaves | `stays.sh` |
 | Multicast that only some listen to, a game with a LAN list, mDNS, SSDP and a printer | `groups.sh`, `discover.sh` |
 | Captured traffic, searched for what should not be there, and what a heart logs and keeps | `secrecy.sh`, `quiet.sh` |
 | Traffic that was recorded, read by somebody for whom X25519 hides nothing any more, and a thief with the two keys of a member that a quantum computer gives | `quantum.sh` |
