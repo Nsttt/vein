@@ -8,7 +8,8 @@ deletes those files first, so a wrong list fails and hides nothing. After a week
 
 ## The protocol
 
-- **Unit tests.** `tools/test.sh` runs them, for the protocol and the program.
+- **Unit tests.** `tools/test.sh` runs them, for the protocol and the program. On your own machine it leaves out those of `core/` when they passed there in the last week
+  with exactly the same files, and says so. `tools/test.sh --all` runs them all the same, as CI always does. Use it when a test fails now and then.
 - **A made-up internet.** `core/sim/sim.blood` has latency and six kinds of routers. It is deterministic, so a failure can be repeated. Tests join
   nodes across every pair of routers, and throw random and damaged packets at them.
 - **The kernel's WireGuard.** `lab/cases/wireguard.sh` lets it talk to our sessions, in both directions.
