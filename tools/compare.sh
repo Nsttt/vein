@@ -21,7 +21,8 @@ cp -R lab "$pack/lab"
 docker build -q -t vein-lab lab >/dev/null
 # Both are built in one place, one after the other, so that the same code gives the same program.
 code=0
-tar -C "$pack" --no-xattrs -cf - . | docker run --rm -i --init --privileged -e ROUNDS -e RAW -e RUN="${RUN:-speed/compare}" -v "$BLOOD_LINUX:/opt/blood:ro" vein-lab bash -c '
+# COPYFILE_DISABLE, or a Mac's tar packs a ._NAME beside each file with an attribute, also with --no-xattrs.
+COPYFILE_DISABLE=1 tar -C "$pack" --no-xattrs -cf - . | docker run --rm -i --init --privileged -e ROUNDS -e RAW -e RUN="${RUN:-speed/compare}" -v "$BLOOD_LINUX:/opt/blood:ro" vein-lab bash -c '
   set -e; export PATH=/opt/blood:$PATH; mkdir -p /root/compare; cd /root/compare; tar -xf -
   # Before the builds, which would count too.
   read -r load rest </proc/loadavg; echo "$(uname -m), $(nproc) processors, load $load"
