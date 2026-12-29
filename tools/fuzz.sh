@@ -11,6 +11,8 @@ minutes=${1:-10} text=${2:-}
 # Blood runs a batch again in parts when it takes longer than this. The usual 30 seconds are too short on a slow machine.
 export BLOOD_NO_VERDICT_CACHE=1 BLOOD_TEST_TIMEOUT_MS=300000
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
+# `blood test` keeps others off its store until it is done, so tests that run side by side each need one. They are gone afterwards.
+export BLOOD_DB=$out/store0
 blood check >"$out/check" 2>&1 || { cat "$out/check"; exit 1; }
 tests=()
 while IFS= read -r name; do [[ $name == *"$text"* ]] && tests+=("$name"); done < <(blood test core node --tag random --list 2>/dev/null | sed -n 's/ (depth [0-9]*, .*//p')
@@ -33,9 +35,12 @@ try() { # NUMBER SECONDS
   done
   echo "ok    $name: $((seed - first)) seeds from $first"
 }
-# As in tools/test.sh: in a new checkout several must not be the first.
+# A small test first, so that the copies have what all of them need. On a Mac they share their blocks on disk.
 blood test core/types_tests.blood --release >/dev/null 2>&1
+clone=-Rp; [ "$(uname)" != Darwin ] || clone=-cRp
+for ((w = 1; w < jobs; w++)); do cp "$clone" "$out/store0" "$out/store$w" || exit 1; done
 work() { # NUMBER: every test whose turn is with this one, and the same time for each
+  export BLOOD_DB=$out/store$1
   local i bad=0 mine=$(((${#tests[@]} - $1 + jobs - 1) / jobs))
   for ((i = $1; i < ${#tests[@]}; i += jobs)); do try "$i" $((minutes * 60 / mine)) || bad=1; done
   return $bad
