@@ -57,14 +57,16 @@ final class JoinTest: XCTestCase {
         see(app.buttons["Copy"].firstMatch, "9 the log")
         app.navigationBars.buttons.firstMatch.tap()
 
+        see(button("home, Connected"), "10 back from the log")
         button("home, Connected").tap()
+        see(button("Leave the network"), "11 the network again")
         button("Leave the network").tap()
-        see(app.alerts.firstMatch, "10 asks first")
+        see(app.alerts.firstMatch, "12 asks first")
         app.alerts.buttons["Leave"].tap()
-        see(text("Not on a network yet"), "11 left")
+        see(text("Not on a network yet"), "13 left")
 
         app.open(try XCTUnwrap(URL(string: "vein:vein1/abc/def")))
-        see(app.textViews.firstMatch, "12 a link")
+        see(app.textViews.firstMatch, "14 a link")
         XCTAssertEqual(app.textViews.firstMatch.value as? String, "vein1/abc/def")
         XCTAssert(app.buttons["Join"].firstMatch.exists, "a link only fills the field")
     }
