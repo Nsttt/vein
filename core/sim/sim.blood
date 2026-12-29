@@ -109,6 +109,8 @@ pub struct Uplink {
 
 priv struct Flight {
     at: u64
+    /// Of those that arrive at one moment the first to leave comes first.
+    number: u64 = 0
     from: vein.Endpoint
     to: vein.Endpoint
     /// The gateway the packet is still inside of, when it stays on a LAN.
@@ -119,6 +121,14 @@ priv struct Flight {
     /// The [[Hop]] this is drawn as, or 0.
     hop: u64
     bytes: Vec<u8>
+}
+
+impl Eq for Flight { fn eq(a: Self, b: Self) -> bool { a.at == b.at && a.number == b.number } }
+
+/// The greatest is the one that arrives next, since that is what a heap gives.
+impl Ord for Flight {
+    fn cmp(a: Self, b: Self) -> Ordering { if a.at != b.at { b.at.cmp(a.at) } else { b.number.cmp(a.number) } }
+    fn unordered(_v: Self) -> bool { false }
 }
 
 /// Extra loss on packets from one host to another, and not on those coming back.
@@ -186,7 +196,8 @@ pub struct World {
     pub now: u64
     pub hosts: Vec<Host>
     priv gateways: Vec<Gateway>
-    priv flights: Vec<Flight>
+    priv flights: std.BinaryHeap<Flight>
+    priv flight_count: u64
     priv cuts: Vec<Cut>
     priv pipes: Vec<Pipe>
     priv pipe_count: u16
@@ -235,7 +246,7 @@ priv const PORT: u16 = 9797
 
 pub fn World.new(seed: u64) -> World {
     World {
-        now: vein.SECOND, hosts: [], gateways: [], flights: [], cuts: [], pipes: [], pipe_count: 0, random: std.rand.seeded(seed),
+        now: vein.SECOND, hosts: [], gateways: [], flights: std.BinaryHeap.new(), flight_count: 0, cuts: [], pipes: [], pipe_count: 0, random: std.rand.seeded(seed),
         loss: 0, duplicate: 0, jitter: 0, six_detour: 0, lan_dead: false, no_hairpin: false, arrivals: [], hops: [], log_hops: false,
         fates: [], sample: [], hop_count: 0, events: [],
         wire: [], log_wire: false, delivered: 0, lost: 0, looped: 0, rests: false, ticks: 0, next_tick: vein.SECOND,
@@ -670,10 +681,11 @@ priv fn tick_pipes(mut w: World, host: u32) {
 /// How many connections `host` has open to hearts.
 pub fn World.pipes_of(w: World, host: u32) -> u64 { w.pipes.filter({ p => p.client == host && p.open }).len() }
 
-/// Keeps `flights` sorted by time, soonest last. Equal times keep their order.
+/// Sends `f` on its way.
 priv fn launch(mut w: World, move f: Flight) {
-    let at = w.flights.view_of().partition_point({ x => x.at > f.at })
-    w.flights.insert(at, move f) ?? ()
+    w.flight_count += 1
+    f.number = w.flight_count
+    w.flights.push(move f)
 }
 
 priv fn map_out(mut w: World, g: u64, inside: vein.Endpoint, to: vein.Endpoint) -> vein.Endpoint {
@@ -794,7 +806,7 @@ pub fn World.in_flight(w: World) -> u64 { w.flights.len() }
 pub fn World.run(mut w: World, span: u64) {
     let end = w.now + span
     while true {
-        let flight = if w.flights.is_empty() { std.u64.MAX } else { w.flights[w.flights.len() - 1].at }
+        let flight = if w.flights.peek_view() is .Some(f) { f.at } else { std.u64.MAX }
         let next = std.num.min(flight, w.next_tick)
         if next > end { break }
         w.now = std.num.max(w.now, next)
@@ -823,7 +835,7 @@ priv fn tick_host(mut w: World, host: u32) {
 }
 
 priv fn land(mut w: World) {
-    let last = (try w.flights.pop()).ok()
+    let last = w.flights.pop()
     if move last is .Some(f) {
         if f.pipe is .Some(number) {
             let .Some(k) = w.pipes.find_index({ p => p.number == number }) else { w.lost += 1; return }
