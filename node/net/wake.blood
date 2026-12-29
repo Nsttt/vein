@@ -136,7 +136,7 @@ priv fn wake_view(n: vein.Node, group: u64) -> Option<WakeView> {
         let v = WayView { address: w.who.text(), network: w.net.text(), bridge: w.bridge, state: woken_word(w.state), lans: if w.state is .Sent(lans) { lans.to_u64() } else { 0 } }
         for i in infos {
             if i.id != w.net { continue }
-            let .Some(c) = n.config(i.number) else { continue }
+            let .Some(c) = n.config_view(i.number) else { continue }
             v.network_name = c.name.clone()
             for m in c.members { if m.key.addr() == w.who { v.name = m.name.clone() } }
         }

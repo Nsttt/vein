@@ -184,6 +184,7 @@ real line 316 MB take 25 s at 100 Mbit/s.
 - For the controller alone there is `blood bench core/network/large_bench.blood`. With 10,000 members a change takes it 47 ms on the Mac laptop, most of that for hashes and signatures. To tell a member that nothing is new for it takes 2 µs, and a stranger who asks costs
   0.2 ms at most.
 - What idle machines cost is in [Run your own heart](https://vein.nstlopez.com/docs/hearts/run-a-heart/#what-idle-machines-cost). Members ask their controller once a minute besides.
+- A member looks every five seconds how its interfaces should be. `blood bench node/quiet_bench.blood` measures that, with 14 µs on a network of 1000 members and 115 µs with 10,000 on the Mac laptop.
 
 ## Where the time goes
 

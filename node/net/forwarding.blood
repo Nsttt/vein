@@ -57,7 +57,7 @@ pub fn passages(n: vein.Node, links: Vec<Link>) -> Vec<Passage> needs { Native }
         let .Some(l) = link_at(links, w.id) else { continue }
         // Without an interface nothing comes in, and the owner reads about that instead.
         if links[l].device.is_empty() { continue }
-        let .Some(c) = n.config(w.number) else { continue }
+        let .Some(c) = n.config_view(w.number) else { continue }
         for v6 in [false, true] {
             let .Some((own, targets)) = vein.routes_through(c, n.identity.public, v6) else { continue }
             list.push(Passage { net: w.id, v6, targets, forwards: forwards(own, links[l].device) })

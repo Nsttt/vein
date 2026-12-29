@@ -1843,7 +1843,13 @@ pub fn Node.controller_key(n: Node, id: NetId) -> Option<Public> {
 }
 
 /// The config in force for network number `net`, unless the network is off here.
-pub fn Node.config(n: Node, net: u32) -> Option<NetConfig> { if net.to_u64() < n.networks.len() && is_stale(n.networks[net.to_u64()]) { .None } else { n.last_config(net) } }
+pub fn Node.config(n: Node, net: u32) -> Option<NetConfig> { if n.config_view(net) is .Some(c) { .Some(c.to_owned()) } else { .None } }
+
+/// The same without a copy, for whoever only reads it. A network can have thousands of members.
+pub fn Node.config_view(n: Node, net: u32) -> Option<view NetConfig> {
+    if net.to_u64() >= n.networks.len() || is_stale(n.networks[net.to_u64()]) { return .None }
+    n.networks[net.to_u64()].config.get_view(0)
+}
 
 /// The same, also when it is off because we have heard from nobody for too long.
 pub fn Node.last_config(n: Node, net: u32) -> Option<NetConfig> {

@@ -1031,7 +1031,7 @@ priv fn log_up(d: Desk, n: vein.Node, id: vein.NetId, setup: LinkSetup) needs { 
     let .Some(l) = link_at(d.links, id) else { return }
     for w in n.network_infos() {
         if w.id != id { continue }
-        let .Some(c) = n.config(w.number) else { return }
+        let .Some(c) = n.config_view(w.number) else { return }
         log("network ${shown(c.name)} ($id) is up on ${d.links[l].device}${if setup.v4 == 0 { "" } else { " as ${v4_text(setup.v4)}/${setup.v4_prefix}" }}${if setup.withheld { ": $WITHHELD" } else { "" }}")
     }
 }

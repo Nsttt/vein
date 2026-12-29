@@ -11,7 +11,7 @@ priv fn routed(move routes: Vec<IpRoute>) -> NetConfig {
     c
 }
 
-priv fn me() -> Addr { numbered_member(1, 0).key.addr() }
+priv fn me() -> Public { numbered_member(1, 0).key }
 
 /// Routes as "TARGET" or "TARGET via GATEWAY".
 priv fn texts(routes: Vec<IpRoute>) -> Vec<str> {
@@ -173,7 +173,7 @@ test "a subnet is a route as well" {
 
 test "a gateway does not route to itself, and a machine without IPv4 gets no IPv4 routes" {
     let nowhere = Underlay { hosts: [], links: [] }
-    let v6_1 = vector_net().v6(me())
+    let v6_1 = vector_net().v6(me().addr())
     let v6_2 = vector_net().v6(numbered_member(2, 0).key.addr())
     let c = routed([
         IpRoute { target: range("192.168.7.0/24"), via: .Some(range("10.7.0.1").ip) }, IpRoute { target: range("192.168.8.0/24"), via: .Some(range("10.7.0.2").ip) },
@@ -184,7 +184,7 @@ test "a gateway does not route to itself, and a machine without IPv4 gets no IPv
     let two = vein.l2.cidr_text(Cidr { ip: v6_2, prefix: 128 })
     let one = vein.l2.cidr_text(Cidr { ip: v6_1, prefix: 128 })
     assert texts(safe_routes(c, a, me(), nowhere)) == ["192.168.8.0/24 via 10.7.0.2/32", "172.20.0.0/16", "fd43::/32 via $two"]
-    assert texts(safe_routes(c, a, numbered_member(2, 0).key.addr(), nowhere)) == [
+    assert texts(safe_routes(c, a, numbered_member(2, 0).key, nowhere)) == [
         "192.168.7.0/24 via 10.7.0.1/32", "172.20.0.0/16", "fd42::/32 via $one", "0.0.0.0/1 via 10.7.0.1/32", "128.0.0.0/1 via 10.7.0.1/32",
     ]
     c.members[0].v4 = 0
@@ -261,7 +261,7 @@ test "every route that is left out has its reason" {
     c.members[0].v4 = 0
     assert refused_routes(c, all, me(), u) == [RefusedRoute { route: c.routes[0], why: .NoAddress }]
     // A route that this machine is the gateway of is not refused, and neither is one half of a default route that has another gateway.
-    let gate = routed([IpRoute { target: range("172.20.0.0/16"), via: .Some(range("10.7.0.1").ip) }, IpRoute { target: range("fd42::/32"), via: .Some(vector_net().v6(me())) }])
+    let gate = routed([IpRoute { target: range("172.20.0.0/16"), via: .Some(range("10.7.0.1").ip) }, IpRoute { target: range("fd42::/32"), via: .Some(vector_net().v6(me().addr())) }])
     assert refused_routes(gate, all, me(), u).is_empty()
     let halved = routed([IpRoute { target: range("0.0.0.0/0"), via: .Some(range("10.7.0.2").ip) }, IpRoute { target: range("128.0.0.0/1"), via: .Some(range("10.7.0.9").ip) }])
     assert refused_routes(halved, all, me(), u).is_empty()
