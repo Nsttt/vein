@@ -25,11 +25,15 @@ on:
       - web/site/src/content/docs/docs/network/own-page.md
 permissions:
   contents: read
+concurrency:
+  # One at a time, and none is broken off. Of those that wait GitHub keeps only the newest, which has the changes of the others too.
+  group: main
 jobs:
   passed:
     name: has this passed already
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # Mostly seconds. It waits when the pull request was merged before its tests were through, which costs one machine and not all of them.
+    timeout-minutes: 50
     permissions:
       actions: read
       contents: read
