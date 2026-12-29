@@ -199,7 +199,7 @@ td .dot { margin-right: 6px }
           <p class="small">Machines meet through it. Switch it off and see who can still talk.</p>
           <button type="button" id="heart-power">Switch the heart off</button>
           <label class="check" for="auto"><input type="checkbox" id="auto" checked>Ping on their own</label>
-          <label class="check" for="admit"><input type="checkbox" id="admit" checked>Let new machines in</label>
+          <label class="check" for="admit"><input type="checkbox" id="admit" checked>Approve new machines</label>
         </fieldset>
         <fieldset>
           <legend>The internet</legend>
@@ -477,7 +477,7 @@ function drawNodes() {
     el.setAttribute("aria-pressed", h.i === picked);
     const tag = el.querySelector(".tag");
     set(tag.firstChild, h.name);
-    set(tag.lastChild, !h.on ? "switched off" : h.role === "heart" ? "relay" : h.role === "controller" ? "member list" : h.member ? h.v4 : h.asked && !h.listed ? (firsts.has("was" + h.i) ? "removed" : "waiting") : "joining");
+    set(tag.lastChild, !h.on ? "switched off" : h.role === "heart" ? "relay" : h.role === "controller" ? "member list" : h.member ? h.v4 : h.asked && !h.listed ? (firsts.has("was" + h.i) ? "revoked" : "pending") : "joining");
     if (h.member) firsts.add("was" + h.i);
   }
 }
@@ -618,7 +618,7 @@ function refresh(all) {
     ? "Introduces machines and forwards packets for pairs with no direct path. It is not a member and has none of their keys."
     : "Signs the list of members. Everyone checks it, so not even the heart can add a machine.");
   const pill = $("s-state");
-  const [tone, words] = !h.on ? ["bad", "Switched off"] : !seat ? ["good", "Running"] : h.member ? h.listed ? ["good", "On the network"] : ["bad", "Off the list, not told yet"] : h.asked && !h.listed ? [firsts.has("was" + h.i) ? "bad" : "", firsts.has("was" + h.i) ? "Removed" : "Waiting to be let in"] : ["", "Joining"];
+  const [tone, words] = !h.on ? ["bad", "Switched off"] : !seat ? ["good", "Running"] : h.member ? h.listed ? ["good", "On the network"] : ["bad", "Off the list, not told yet"] : h.asked && !h.listed ? [firsts.has("was" + h.i) ? "bad" : "", firsts.has("was" + h.i) ? "Access revoked" : "Pending approval"] : ["", "Joining"];
   pill.className = "pill " + tone; set(pill, words);
   const facts = [["Node address", h.addr]];
   if (seat && h.v4) facts.unshift(["Network address", h.v4 + "/24"]);
@@ -630,8 +630,8 @@ function refresh(all) {
 
   const acts = [];
   if (seat) {
-    if (h.listed) acts.push({ key: "out", words: "Remove from network", cls: "danger", run: () => { wasm.vein_deny(demo, h.i); tellUser(`The controller took ${h.name} off the list.`); } });
-    else if (h.asked) acts.push({ key: "in", words: "Let it in", cls: "strong", run: () => { wasm.vein_allow(demo, h.i); tellUser(`The controller put ${h.name} on the list.`); } });
+    if (h.listed) acts.push({ key: "out", words: "Revoke access", cls: "danger", run: () => { wasm.vein_revoke(demo, h.i); tellUser(`The controller took ${h.name} off the list.`); } });
+    else if (h.asked) acts.push({ key: "in", words: "Approve", cls: "strong", run: () => { wasm.vein_approve(demo, h.i); tellUser(`The controller put ${h.name} on the list.`); } });
     acts.push({ key: "all", words: "Ping everyone", run: () => pingAll(h.i) });
   }
   if (h.role !== "heart") acts.push({ key: "power", words: h.on ? "Switch off" : "Switch on", run: () => power(h.i, !h.on) });
@@ -655,9 +655,9 @@ function refresh(all) {
       li.run = () => { picked = m.i; };
     } else {
       li.className = m.listed ? "direct" : ""; set(box.lastChild, m.listed ? "On the list" : m.asked ? "Not on the list" : "Has not asked yet"); set(rtt, "");
-      set(go, m.listed ? "Remove" : "Let in"); go.disabled = !m.asked;
-      go.setAttribute("aria-label", (m.listed ? "Remove " : "Let in ") + m.name);
-      li.run = () => { m.listed ? wasm.vein_deny(demo, m.i) : wasm.vein_allow(demo, m.i); tellUser(`The controller ${m.listed ? "took " + m.name + " off" : "put " + m.name + " on"} the list.`); };
+      set(go, m.listed ? "Revoke" : "Approve"); go.disabled = !m.asked;
+      go.setAttribute("aria-label", (m.listed ? "Revoke the access of " : "Approve ") + m.name);
+      li.run = () => { m.listed ? wasm.vein_revoke(demo, m.i) : wasm.vein_approve(demo, m.i); tellUser(`The controller ${m.listed ? "took " + m.name + " off" : "put " + m.name + " on"} the list.`); };
     }
   });
 
@@ -733,12 +733,12 @@ $("controls").onsubmit = e => { e.preventDefault(); guard(() => {
   wasm.vein_join(demo, h);
   picked = h;
   act();
-  tellUser(`Added ${name}. It asks the controller to let it in.`);
+  tellUser(`Added ${name}. It asks the controller for approval.`);
   const spare = ["Printer", "Game console", "Build box", "TV", "Sensor", "Camera"];
   $("new-name").value = spare.find(n => !machines().some(m => m.name === n)) ?? "Machine";
 }); };
 $("heart-power").onclick = () => guard(() => { power(HEART, !host(HEART).on); act(); });
-$("admit").onchange = e => guard(() => { wasm.vein_admit_all(demo, e.target.checked ? 1 : 0); tellUser(e.target.checked ? "The controller lets in anyone who asks." : "New machines now wait until you let them in."); });
+$("admit").onchange = e => guard(() => { wasm.vein_admit_all(demo, e.target.checked ? 1 : 0); tellUser(e.target.checked ? "The controller approves anyone who asks." : "New machines now wait for your approval."); });
 $("auto").onchange = e => tellUser(e.target.checked ? "The machines ping each other on their own." : "Nothing is sent unless you ask for it.");
 $("loss").oninput = $("extra").oninput = () => guard(weather);
 $("pause").onclick = () => { running = !running; set($("pause"), running ? "Pause" : "Play"); };

@@ -12,7 +12,7 @@ test "ping frames have the right shape and checksums" {
 fn demo_of(nats: [vein.sim.Nat]) -> Demo {
     let d = Demo.new(1)
     for n in nats { if d.add(n, 20 * vein.MILLI, "m") is .Some(h) { let _ = d.join(h) } }
-    // Newcomers are let in together, every three seconds.
+    // Newcomers are approved together, every three seconds.
     d.step(6 * vein.SECOND)
     d
 }
