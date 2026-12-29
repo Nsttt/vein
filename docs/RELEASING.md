@@ -292,6 +292,7 @@ the new program, so the network is away for a second or two. Identity, networks 
 |---|---|---|
 | Debian, Ubuntu without the repository | `sudo apt install ./vein_VERSION_amd64.deb`, on a desktop with `./vein-app_VERSION_all.deb` too | `packaging/linux/test.sh` |
 | Other Linux with systemd | unpack the `.tar.gz`, then `sudo ./install.sh`, and `sudo ./install.sh app` if the app is there | `packaging/linux/test.sh` |
+| UniFi gateways | unpack the `.tar.gz` for arm64, then `./install.sh`, which keeps everything in `/data/vein` there | `packaging/linux/test.sh`, on a system that imitates one |
 | macOS | `sudo installer -pkg vein-VERSION.pkg -target /` | `tools/ci/update-mac.sh`, in CI only, since it installs Vein |
 | Windows | unpack the `.zip`, then `powershell -ExecutionPolicy Bypass -File install.ps1` as administrator | `packaging/windows/test.ps1` |
 | The container | `docker compose pull`, or build the new image, then `docker compose up -d`. The keys are in its volumes | `packaging/container/test.sh` |
