@@ -408,10 +408,11 @@ fn Hosted.sign_next(mut h: Hosted, by: Identity, wall: u64) fails { HostError } 
     let next = std.num.max(h.revision + 1, wall / MILLI)
     let c = h.draft(next, wall)
     let t = h.tally(next, by)
-    for i in 0..c.members.len() { if place_in(t.numbers, c.members[i].key.addr()) is .Some(at) { c.members[i].number = .Some(t.numbers[at].number) } }
+    let addrs = c.addresses()
+    for i in 0..c.members.len() { if place_in(t.numbers, addrs[i]) is .Some(at) { c.members[i].number = .Some(t.numbers[at].number) } }
     c.void = sorted_numbers(t.void)
     c.oldest = t.oldest
-    let (signed, parts) = c.sign_with_parts(h.signed, by)
+    let (signed, parts) = c.sign_with_parts(addrs, h.signed, by)
     if signed.is_empty() { fail .BadSettings }
     let _ = h.work_out(by)
     if is_crowded(h.shares, parts) { fail .Crowded }

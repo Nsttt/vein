@@ -73,11 +73,12 @@ fn Hosted.tally(h: Hosted, next: u64, by: Identity) -> Tally {
     if !h.hides { return t }
     let secret = by.secret_of(b"numbers of certificates")
     defer std.mem.volatile_zero(mut secret)
+    let out = sorted_numbers(h.void)
     for a in h.applicants {
         if !a.authorized { continue }
         let rights = rights_of(a.key, a.v4, a.bridge, a.until, a.groups)
         let number: [u8; 16] = [0; 16]
-        if h.numbered(a.addr) is .Some(old) && old.rights == rights && !h.void.any({ v => v.number == old.number }) { number = old.number } else {
+        if h.numbered(a.addr) is .Some(old) && old.rights == rights && !has_number(out, old.number) { number = old.number } else {
             let b = std.bytes.Bytes.with_capacity(64)
             b.push_bytes(secret)
             b.push_bytes(h.id.octets())
@@ -146,6 +147,9 @@ priv fn sorted_numbers(list: Vec<Void>) -> Vec<[u8; 16]> {
     out
 }
 
+/// Whether `x` is in `list`, which is sorted.
+priv fn has_number(list: Vec<[u8; 16]>, x: [u8; 16]) -> bool { (try list.view_of().binary_search_by({ v => std.bytes.cmp(v, x) })).is_ok() }
+
 // ---- Parts ----
 
 /// Whether members see so many others with `next` that a change costs more than it could on a network that hides nobody, and more others in all than with what was there `before`. Whatever has
@@ -171,7 +175,7 @@ fn Hosted.work_out(mut h: Hosted, by: Identity) -> bool {
 /// What the charter of `c` says to everybody, without the date and the numbers.
 priv fn essence_of(c: NetConfig) -> [u8; 32] {
     let b = std.bytes.Bytes.with_capacity(1024)
-    write_charter(mut b, NetConfig { issued_at: 0, void: [], ..c.clone() })
+    write_charter_as(mut b, c, 0, [])
     std.crypto.blake2s_256(b)
 }
 
