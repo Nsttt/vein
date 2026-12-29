@@ -48,8 +48,10 @@ pub struct Vessel {
 pub fn Vessel.sign(w: Vessel, seed: [u8; 32]) -> Vec<u8> fails { BadInput } {
     check_vessel(w)?
     let out = std.bytes.Bytes.with_capacity(MAX_VESSEL_LEN)
-    push_vessel(mut out, w, hand_public(seed))
-    let signature = hand_sign(seed, VESSEL_CONTEXT, out)
+    let k = HandKey.new(seed)
+    push_vessel(mut out, w, k.public)
+    let signature = k.sign(VESSEL_CONTEXT, out)
+    k.wipe()
     out.push_bytes(signature)
     out.into_vec()
 }

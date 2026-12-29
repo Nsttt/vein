@@ -104,16 +104,22 @@ pub enum HandoverError {
 
 /// Signs `h` with the secret `seed`, whose public key becomes `by`.
 pub fn Handover.sign(h: Handover, seed: [u8; 32]) -> Vec<u8> {
+    let k = HandKey.new(seed)
+    let out = h.sign_with(k)
+    k.wipe()
+    out
+}
+
+fn Handover.sign_with(h: Handover, k: HandKey) -> Vec<u8> {
     let out = std.bytes.Bytes.with_capacity(HANDOVER_LEN)
     out.push_byte(HANDOVER_VERSION)
     out.push_bytes(h.id.octets())
     out.push_u32_be(h.number)
-    let by = hand_public(seed)
-    out.push_bytes(by)
+    out.push_bytes(k.public)
     let to = h.to.octets()
     out.push_bytes(to)
     out.push_bytes(h.next)
-    let signature = hand_sign(seed, HANDOVER_CONTEXT, out)
+    let signature = k.sign(HANDOVER_CONTEXT, out)
     out.push_bytes(signature)
     out.into_vec()
 }

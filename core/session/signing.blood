@@ -13,7 +13,39 @@ pub const HAND_SIGNATURE_LEN: u64 = 7984
 /// The secret of the key for `what`: nobody gets from one to the other, nor back to `secret`.
 priv fn derived(what: [u8], secret: [u8]) -> [u8; 32] { labelled_hash(b"vein derive v1", what, secret) }
 
-priv fn hand_key(secret: [u8; 32]) -> ([u8; 32], vein.slhdsa.SlhKey) { (derived(b"hand ed25519", secret), lasting_signer(vein.slhdsa.SLH_128S, b"hand slh-dsa 1", b"hand slh-dsa 2", secret)) }
+/// Such a key, ready to sign. To make one takes a seventh of the time of a signature. Not `Copy`: call `wipe` when it retires.
+struct HandKey {
+    priv seed: [u8; 32]
+    priv slh: vein.slhdsa.SlhKey
+    /// The public half.
+    public: [u8; 32]
+}
+
+/// The key with this secret.
+fn HandKey.new(secret: [u8; 32]) -> HandKey {
+    let seed = derived(b"hand ed25519", secret)
+    let slh = lasting_signer(vein.slhdsa.SLH_128S, b"hand slh-dsa 1", b"hand slh-dsa 2", secret)
+    let public = labelled_hash(b"vein signer v1", std.crypto.ed25519_public_slice(seed), slh.public_key())
+    let k = HandKey { seed, slh: move slh, public }
+    std.mem.volatile_zero(mut seed)
+    k
+}
+
+/// Erases the secrets. The public half stays readable.
+fn HandKey.wipe(mut k: HandKey) {
+    std.mem.volatile_zero(mut k.seed)
+    k.slh.wipe()
+}
+
+/// Signs `context || message`. This takes about a tenth of a second.
+fn HandKey.sign(k: HandKey, context: [u8], message: [u8]) -> Vec<u8> {
+    let out = Vec.filled(HAND_SIGNATURE_LEN, 0u8)
+    let _ = std.slice.copy_bytes(mut out.items.slice_mut(0, 32), std.crypto.ed25519_public_slice(k.seed))
+    let _ = std.slice.copy_bytes(mut out.items.slice_mut(32, 64), k.slh.public_key())
+    let _ = std.slice.copy_bytes(mut out.items.slice_mut(64, 128), std.crypto.ed25519_sign_slice(k.seed, signed_bytes(context, message)))
+    k.slh.sign_into(context, message, [0; 16], mut out.items.slice_mut(128, HAND_SIGNATURE_LEN))
+    out
+}
 
 /// An SLH-DSA key that follows from `secret`. It takes 48 bytes, so two hashes.
 priv fn lasting_signer(set: vein.slhdsa.SlhSet, one: [u8], two: [u8], secret: [u8]) -> vein.slhdsa.SlhKey {
@@ -31,23 +63,16 @@ priv fn lasting_signer(set: vein.slhdsa.SlhSet, one: [u8], two: [u8], secret: [u
 
 /// The public half of the key with this secret.
 pub fn hand_public(secret: [u8; 32]) -> [u8; 32] {
-    let (seed, slh) = hand_key(secret)
-    let k = labelled_hash(b"vein signer v1", std.crypto.ed25519_public_slice(seed), slh.public_key())
-    std.mem.volatile_zero(mut seed)
-    slh.wipe()
-    k
+    let k = HandKey.new(secret)
+    k.wipe()
+    k.public
 }
 
-/// Signs `context || message`. This takes about a tenth of a second.
+/// Signs `context || message` with the key that has this secret.
 pub fn hand_sign(secret: [u8; 32], context: [u8], message: [u8]) -> Vec<u8> {
-    let (seed, slh) = hand_key(secret)
-    let out = Vec.filled(HAND_SIGNATURE_LEN, 0u8)
-    let _ = std.slice.copy_bytes(mut out.items.slice_mut(0, 32), std.crypto.ed25519_public_slice(seed))
-    let _ = std.slice.copy_bytes(mut out.items.slice_mut(32, 64), slh.public_key())
-    let _ = std.slice.copy_bytes(mut out.items.slice_mut(64, 128), std.crypto.ed25519_sign_slice(seed, signed_bytes(context, message)))
-    slh.sign_into(context, message, [0; 16], mut out.items.slice_mut(128, HAND_SIGNATURE_LEN))
-    std.mem.volatile_zero(mut seed)
-    slh.wipe()
+    let k = HandKey.new(secret)
+    let out = k.sign(context, message)
+    k.wipe()
     out
 }
 
