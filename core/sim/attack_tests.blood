@@ -375,6 +375,18 @@ priv fn cut_up(plain: [u8]) -> Vec<Vec<u8>> {
     all
 }
 
+test "a message that says it is longer than it is goes out whole" {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(MSG_OFFER)
+    b.push_byte(0)
+    b.push_u16_be((WHOLE_MOST + 1).to_u16())
+    b.push_bytes(Vec.filled(WHOLE_MOST + 1 - MESSAGE_HEADER, 0u8))
+    let long = b.into_vec()
+    // It has the four bytes of its header less than it says.
+    assert long.len() == WHOLE_MOST + 1 && is_too_long(long)
+    assert cut_up(long) == [long.clone()]
+}
+
 priv fn advance(mut r: Rig, span: u64) {
     r.now.mono += span
     r.now.wall += span
