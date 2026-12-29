@@ -23,7 +23,7 @@ vein_in home join "$NET" >/dev/null
 asks() { vein_in home net members "$NET" | grep -q "$(address_of "$1")"; }
 check "alice joins with it" vein_in alice join "$INVITE"
 check "and asks to be let in" wait_for 15 asks alice
-for m in home alice; do vein_in home net allow "$NET" "$(address_of $m)" >/dev/null; done
+for m in home alice; do vein_in home net approve "$NET" "$(address_of $m)" >/dev/null; done
 up() { vein_in "$1" networks | grep -q ' ok$'; }
 check "both are on it" wait_for 15 eval 'up home && up alice'
 HOME6=$(v6_of home)

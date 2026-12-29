@@ -7,7 +7,7 @@ priv fn plan(h: Hosted, text: str) -> SubnetMove { h.plan_move(four(text), range
 
 priv fn snags(h: Hosted, text: str) -> Vec<Snag> { plan(h, text).snags.clone() }
 
-/// 10.77.0.0/24 with .1 and .2 as members, .3 put out, and .9 expected.
+/// 10.77.0.0/24 with .1 and .2 as members, .3 revoked, and .9 expected.
 priv fn moving() -> Hosted fails { HostError } {
     let by = vector_identity()
     let h = hosted(true)?
@@ -46,7 +46,7 @@ test "a network moves with everybody and everything that names an address, in on
     assert [r.target for r in c.routes] == [r.target for r in before.routes]
     let servers: Vec<[u8; 16]> = if c.dns is .Some(d) { d.servers.clone() } else { [] }
     assert servers == [range("10.9.8.1").ip, range("9.9.9.9").ip, h.id.v6(applicant(1).addr())]
-    // Who was expected comes to the new address, and who was put out comes back to theirs.
+    // Who was expected comes to the new address, and who was revoked comes back to theirs.
     assert h.admit(applicant(4), by, WALL) == .Ok
     h.authorize(applicant(3).addr(), 0, by, WALL)?
     assert signed_members(h)? == [(applicant(1).addr(), four("10.9.8.1")), (applicant(2).addr(), four("10.9.8.2")), (applicant(3).addr(), four("10.9.8.3")), (applicant(4).addr(), four("10.9.8.9"))]

@@ -28,7 +28,7 @@ comes() { # NAME LAST
   wait_for 5 vein_in "$1" status
   vein_in "$1" join "$NET" >/dev/null
   wait_for 15 has_asked "$1"
-  vein_in ctl net allow "$NET" "$(address_of "$1")" "${RANGE%.*}.$2" >/dev/null
+  vein_in ctl net approve "$NET" "$(address_of "$1")" "${RANGE%.*}.$2" >/dev/null
   wait_for 15 has_addresses "$1" "$2"
 }
 node alice; node bob; node carol
@@ -70,7 +70,7 @@ none_to_near() { [ -s "$STATE/dave.pcap" ] || return 1; echo "$(to_near dave) pa
 sleep 1
 node dave
 wait_for 5 vein_in dave status
-check "dave's node says that it knows no heart, and why" eval 'vein_in dave status | tee /dev/stderr | grep -q "knows no heart.*ownHeartsOnly"'
+check "dave's node says that it knows no heart, and why" eval 'vein_in dave status | tee /dev/stderr | grep -q "No hearts configured.*ownHeartsOnly"'
 graft dave
 comes dave 4
 check "with the artery he joins, and reaches alice through its heart" wait_for 20 goes_by far near dave 10.77.0.1

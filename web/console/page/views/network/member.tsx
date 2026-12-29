@@ -1,61 +1,59 @@
-import { memo, type ReactNode } from "react";
-import type { Member, Network } from "../../api";
+import { Fragment, memo, type ReactNode } from "react";
+import type { Member, Network, Peer } from "../../api";
 import { ask, learnMember, memberPath, refresh, run, saveOver, wrong } from "../../ask";
 import { Button, careful, Code, Copied, Fact, Field, Form, InPlace, type Kind, Meanwhile, Named, State, Submit, Tick, When } from "../../parts";
 import { busy, cells, drafts, draw, errors, mayChange, members, open, sights, state, status, typed, type Watched } from "../../state";
-import { ADDRESS, clean, dayOf, delay, endOf, HERE, plural, seen, since, tidy, untilWords, whoIs } from "../../text";
+import { ADDRESS, clean, dayOf, delay, endOf, HERE, lapse, plural, seen, tidy, untilWords, whoIs } from "../../text";
 import { asksFirst } from "./settings";
 
-/** What a machine says about itself, or nothing. Anybody can say anything, so this never stands where the name does. */
-export function says(m: Member) {
-  const name = seen(m.claimedName),
-    runs = [seen(m.claimedSystem), seen(m.claimedVersion) && `Vein ${m.claimedVersion}`]
-      .filter(Boolean)
-      .map(x => clean(x))
-      .join(", ");
-  if (!name)
-    return (
-      runs && (
-        <>
-          {"Says it runs "}
-          <bdi>{runs}</bdi>
-        </>
-      )
-    );
+/** What a machine says about itself, or nothing. */
+function claims(m: Member) {
+  const all = [seen(m.claimedName), seen(m.claimedSystem), seen(m.claimedVersion) && `Vein ${m.claimedVersion}`].filter(Boolean);
   return (
-    <>
-      {"Says it is "}
-      <Named>{name}</Named>
-      {runs && (
-        <>
-          {" ("}
-          <bdi>{runs}</bdi>)
-        </>
-      )}
-    </>
+    all.length > 0 &&
+    all.map((x, i) => (
+      <Fragment key={i}>
+        {i > 0 && " · "}
+        <Named>{x}</Named>
+      </Fragment>
+    ))
   );
 }
 
-export const isWaiting = (m: Member) => !m.authorized && !m.ignored && !m.ipAssignments.length;
+/** Marks what a machine says about itself. Anybody can say anything, so this never stands where the name does. */
+const Claim = ({ children }: { children: ReactNode }) => <>{children} <span className="claim">(self-reported)</span></>;
 
-export const isAway = (m: Member) => !m.authorized && !isWaiting(m);
+/** The same, marked. */
+export function says(m: Member) {
+  const all = claims(m);
+  return all && <Claim>{all}</Claim>;
+}
+
+export const isPending = (m: Member) => !m.authorized && !m.denied && !m.ipAssignments.length;
+
+/** Revoked, expired or denied. */
+export const isAway = (m: Member) => !m.authorized && !isPending(m);
 
 export const isOver = (m: Member) => !!m.until && m.until <= status().clock;
 
 /** What the network uses that the Vein of a machine is too old for, or nothing. */
 export const oldFor = (m: Member) =>
   m.tooOldFor.length > 0 &&
-  `Its Vein is too old for ${m.tooOldFor.map(x => clean(x)).join(" and ")}. ${m.cutOff ? "The network is off there until somebody updates it" : "It cannot reach the members who have that until somebody updates it"}.`;
+  `This version is too old for ${m.tooOldFor.map(x => clean(x)).join(" and ")}. ${m.cutOff ? "The network is off on this machine until it is updated" : "It cannot reach members that have this until it is updated"}.`;
 
+export const OUTDATED = "outdated";
 /** For one that says it has an older version than others. The words are also what finds it. */
-export const agedText = (m: Member) => `Vein ${m.claimedVersion}, older than others`;
+export const agedText = (m: Member) => `Vein ${m.claimedVersion} (${OUTDATED})`;
 
 /** Two machines take turns with one key, as when a disk was copied. */
 const isTwice = (m: Member) => m.usedTwice.length === 2;
 
-const twicePlace = (at: string | undefined) => (at ? <Code>{at}</Code> : "behind a heart");
+const twicePlace = (at: string | undefined) => (at ? <Code>{at}</Code> : "through a heart");
 
-interface How { kind: Kind; word: string; /** When, if that says more. */ more: string; /** Where it is. */ at: string; /** For the order of a list. */ rank: number }
+interface How { kind: Kind; word: string; /** Its latency, or for how long it has been offline. */ more: string; /** Where it is. */ at: string; /** For the order of a list. */ rank: number }
+
+/** The latency in whole milliseconds, so that a list need not be drawn again for every little change. */
+const latencyOf = (p: Peer) => (p.latency < 0 ? "" : p.latency < 1 ? "<1 ms" : `${Math.round(p.latency)} ms`);
 
 /** How a member is doing: a word for it, where it is, and when it was last heard from. */
 export function howIs(m: Member): How {
@@ -66,20 +64,20 @@ export function howIs(m: Member): How {
   if (state.problem)
     return {
       kind: "off",
-      word: m.expected ? "Not here yet" : "Not known now",
+      word: m.expected ? "Not joined yet" : "Unknown",
       more: "",
       at,
       rank: m.address === status().address ? 3e15 : up || m.online ? 2e15 : last,
     };
   if (m.address === status().address) return { kind: "good", word: HERE, more: "", at: "", rank: 3e15 };
-  if (m.notFollowed) return { kind: "wait", word: "Has not followed yet", more: "", at, rank: last };
-  if (m.authorized && m.cutOff) return { kind: "bad", word: "Its Vein is too old", more: "", at, rank: up || m.online ? 2e15 : last };
-  if (isTwice(m)) return { kind: "out", word: "Two machines have its key", more: "", at, rank: 2e15 };
-  if (up && p.paths.length) return { kind: "good", word: p.paths[0]!.tcp ? "Direct, over TCP" : "Direct", more: "", at, rank: 2e15 };
-  if (up && p.relayed) return { kind: "wait", word: "Through a heart", more: "", at, rank: 2e15 };
+  if (m.notFollowed) return { kind: "wait", word: "Handover pending", more: "", at, rank: last };
+  if (m.authorized && m.cutOff) return { kind: "bad", word: "Update required", more: "", at, rank: up || m.online ? 2e15 : last };
+  if (isTwice(m)) return { kind: "out", word: "Duplicate key", more: "", at, rank: 2e15 };
+  if (up && p.paths.length) return { kind: "good", word: p.paths[0]!.tcp ? "Direct (TCP)" : "Direct", more: latencyOf(p), at, rank: 2e15 };
+  if (up && p.relayed) return { kind: "wait", word: "Relayed", more: latencyOf(p), at, rank: 2e15 };
   if (m.online || up) return { kind: "good", word: "Online", more: "", at, rank: 2e15 };
-  if (m.expected) return { kind: "off", word: "Not here yet", more: "", at, rank: 0 };
-  return { kind: "out", word: "Offline", more: last > 0 ? since(last) : "never seen", at, rank: last };
+  if (m.expected) return { kind: "off", word: "Not joined yet", more: "", at, rank: 0 };
+  return { kind: "out", word: "Offline", more: last > 0 ? lapse(last) : "never seen", at, rank: last };
 }
 
 /** Another key for a member: a stolen or lost one, or a new computer. The new machine gets all that the old one has here. */
@@ -88,7 +86,7 @@ function replacePart(n: Network, m: Member): [press: ReactNode, form: ReactNode]
     to = `replace-by-${n.id}-${m.address}`,
     who = whoIs(m),
     on = open.has(id),
-    waits = (members.get(n.id)?.list || []).filter(isWaiting).slice(0, 100);
+    waits = (members.get(n.id)?.list || []).filter(isPending).slice(0, 100);
   const stop = () => {
     open.delete(id);
     drafts.delete(to);
@@ -101,13 +99,13 @@ function replacePart(n: Network, m: Member): [press: ReactNode, form: ReactNode]
       id,
       async () => {
         const want = tidy(typed(to));
-        if (!ADDRESS.test(want)) throw wrong("Type the address of the new machine, 16 letters and digits.", to);
-        if (want === m.address) throw wrong("This is its current address. A new key comes with a new address.", to);
+        if (!ADDRESS.test(want)) throw wrong("Enter the 16-character address of the new machine.", to);
+        if (want === m.address) throw wrong("This is the current address. A new key has a new address.", to);
         await ask("POST", memberPath(n.id, m.address), { replacedBy: want });
         open.delete(id);
         open.delete(`more-${n.id}-${m.address}`);
       },
-      `${who} has a new key. The old one is out.`,
+      `Replaced the key of ${who}`,
       [to],
       "members",
     );
@@ -125,7 +123,7 @@ function replacePart(n: Network, m: Member): [press: ReactNode, form: ReactNode]
         id={id}
         about={`of ${who}`}
         expanded={on}>
-        Replace the key
+        Replace key
       </Button>,
       on && (
         <div
@@ -137,18 +135,18 @@ function replacePart(n: Network, m: Member): [press: ReactNode, form: ReactNode]
             if (e.key === "Escape") stop();
           }}>
           <Form id={id} onSend={swap}>
-            <p>{`For a key that was stolen or lost, or a new computer. The old key loses the network now and stays out. The new machine gets the name, the IPv4 address, the rights, the groups, the owner, the last day and the note of ${who}. Its IPv6 address is a new one, since that comes from the key.`}</p>
+            <p>{`For a stolen or lost key, or a new computer. The old key loses access now. The new machine gets the name, IPv4 address, permissions, groups, owner, expiry date and note of ${who}. Its IPv6 address changes with the key.`}</p>
             <div className="fields">
               <Field
                 form={id}
                 id={to}
-                label="Address of the new machine"
+                label="New machine address"
                 mono
                 list={`${id}-list`}
                 hint={
                   waits.length
-                    ? "Pick one that waits for approval, or type what the Vein app or “vein id” shows there."
-                    : "The Vein app or “vein id” shows it there. If it has not asked to join yet, it gets in as soon as it does."
+                    ? "Select a pending machine, or enter the address shown in the Vein app or by “vein id”."
+                    : "Shown in the Vein app or by “vein id”. If the machine has not joined yet, it is approved when it does."
                 }
               />
             </div>
@@ -159,7 +157,7 @@ function replacePart(n: Network, m: Member): [press: ReactNode, form: ReactNode]
             </datalist>
             <div className="row">
               <button type="submit" className="danger" aria-disabled={busy.has(id) ? true : undefined}>
-                {busy.has(id) ? "Replacing it…" : "Replace it"}
+                {busy.has(id) ? "Replacing…" : "Replace key"}
               </button>
               <Button onPress={stop} id={`${id}-no`}>
                 Cancel
@@ -190,18 +188,18 @@ function SeesPart({ n, m }: { n: Network; m: Member }) {
     draw();
     if (!on) void refresh();
   };
-  const said = count ? plural(count, "machine", "machines") : "Nobody. No rule lets it reach another machine, or another one reach it";
+  const said = count ? plural(count, "machine", "machines") : "None. No rule connects it to another machine";
   // Whoever has it open keeps the button, also when the last one goes.
   if (!count && !on) return <>{said}</>;
   return (
     <div className="stack">
       <span className="row">
         {said}
-        <Button onPress={press} id={id} className="small" about={`${on ? "the list of " : ""}machines ${whoIs(m)} sees`} expanded={on}>
-          {on ? "Close" : "Show which"}
+        <Button onPress={press} id={id} className="small" about={`machines ${whoIs(m)} sees`} expanded={on}>
+          {on ? "Hide" : "Show"}
         </Button>
       </span>
-      {on && !got && <p className="soft">{state.problem ? "The list appears when the node answers again." : "Asking for the list…"}</p>}
+      {on && !got && <p className="soft">{state.problem ? "Unavailable until the node responds." : "Loading…"}</p>}
       {got && got.length > 0 && (
         <ul className="stack">
           {got.slice(0, SHOWN).map(x => (
@@ -210,18 +208,18 @@ function SeesPart({ n, m }: { n: Network; m: Member }) {
               <span className="soft">
                 {x.rule ? (
                   <>
-                    {x.sends ? ", because of " : ", which may reach it because of "}
+                    {x.sends ? " · Outbound: " : " · Inbound: "}
                     <Code>{x.rule}</Code>
                   </>
                 ) : (
-                  ", because no rule stops it"
+                  " · No rule blocks it"
                 )}
               </span>
             </li>
           ))}
         </ul>
       )}
-      {got && got.length > SHOWN && <span className="hint">{`And ${got.length - SHOWN} more`}</span>}
+      {got && got.length > SHOWN && <span className="hint">{`${got.length - SHOWN} more`}</span>}
     </div>
   );
 }
@@ -231,13 +229,13 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
   const id = `more-${n.id}-${m.address}`,
     note = `note-${n.id}-${m.address}`,
     noteForm = `notes-${n.id}-${m.address}`,
-    out = `out-${n.id}-${m.address}`,
-    forget = `forget-${n.id}-${m.address}`,
+    out = `revoke-${n.id}-${m.address}`,
+    gone = `remove-${n.id}-${m.address}`,
     who = whoIs(m),
     path = memberPath(n.id, m.address);
   const [swapButton, swapForm] = m.address !== status().address ? replacePart(n, m) : [];
   const p = state.peerAt.get(m.address),
-    fields: Watched<Member>[] = [{ id: note, label: "Private note", of: x => x.description }];
+    fields: Watched<Member>[] = [{ id: note, label: "Note", of: x => x.description }];
   const owner = `owner-${n.id}-${m.address}`,
     ownerForm = `owners-${n.id}-${m.address}`,
     owners: Watched<Member>[] = [{ id: owner, label: "Owner", of: x => x.owner }];
@@ -248,12 +246,12 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
       learnMember(n.id),
       owners,
       () => ask<Member>("POST", path, { owner: typed(owner, m.owner).trim() }),
-      x => (seen(x.owner) ? `${clean(x.owner)} answers for ${who} now.` : `Nobody answers for ${who} now.`),
+      x => (seen(x.owner) ? `Owner set to ${clean(x.owner)}` : "Owner removed"),
     );
   const known = [...new Set((members.get(n.id)?.list || []).map(x => x.owner).filter(seen))].slice(0, 100);
   const last = `until-${n.id}-${m.address}`,
     lastForm = `untils-${n.id}-${m.address}`,
-    days: Watched<Member>[] = [{ id: last, label: "Last day", of: x => dayOf(x.until) }];
+    days: Watched<Member>[] = [{ id: last, label: "Expires", of: x => dayOf(x.until) }];
   const saveLast = () =>
     saveOver(
       lastForm,
@@ -262,10 +260,10 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
       days,
       async () => {
         const day = typed(last, dayOf(m.until));
-        if (day && !/^\d{4}-\d\d-\d\d$/.test(day)) throw wrong("This is not a date.", last);
+        if (day && !/^\d{4}-\d\d-\d\d$/.test(day)) throw wrong("Invalid date.", last);
         return ask<Member>("POST", path, { until: day ? endOf(day) : 0 });
       },
-      x => (x.until ? `${who} is a member until ${untilWords(x.until)}.` : `${who} has no end date.`),
+      x => (x.until ? `Access expires ${untilWords(x.until)}` : "Expiry date removed"),
     );
   const saveNote = () =>
     saveOver(
@@ -274,16 +272,16 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
       learnMember(n.id),
       fields,
       () => ask<Member>("POST", path, { description: typed(note, m.description).trim() }),
-      "The note is saved.",
+      "Note saved",
     );
   const [outButton, outAsks] = m.expected
     ? []
     : careful({
         id: out,
-        label: "Put out",
-        why: `${who} loses the network now and stays out, also from an open network. It keeps its name and address for when you let it back in.`,
-        yes: "Put it out",
-        doing: "Putting it out…",
+        label: "Revoke access",
+        why: `Revoke access for ${who}? It cannot join again until you restore access. Its name and address are kept.`,
+        yes: "Revoke access",
+        doing: "Revoking…",
         act: () =>
           run(
             out,
@@ -291,26 +289,26 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
               await ask<Member>("POST", path, { authorized: false });
               open.delete(id);
             },
-            `${who} is off the network. You find it under “Put out and ignored”.`,
+            `Access revoked for ${who}`,
             [],
             "members",
           ),
-        about: who,
+        about: `for ${who}`,
       });
-  const [forgetButton, forgetAsks] = careful({
-    id: forget,
-    label: "Forget",
-    why: `${who} loses the network, its name and its address. ${asksFirst(n) ? "If it still wants in, it waits for approval again." : "This network is open, so it can come straight back. To keep it out, put it out instead."}`,
-    yes: "Forget it",
-    doing: "Forgetting it…",
+  const [goneButton, goneAsks] = careful({
+    id: gone,
+    label: "Remove",
+    why: `Remove ${who}? Its access, name and address are deleted. ${asksFirst(n) ? "To join again, it needs approval." : "This network is open, so it can join again right away. To keep it out, revoke access instead."}`,
+    yes: "Remove",
+    doing: "Removing…",
     act: () =>
       run(
-        forget,
+        gone,
         async () => {
           await ask("DELETE", path);
           open.delete(id);
         },
-        `${who} is forgotten.`,
+        `Removed ${who}`,
         [],
         "members",
       ),
@@ -323,19 +321,19 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
           <div className="notice bad">
             <p>
               <strong>{"Two machines use this key. "}</strong>
-              {"One is "}
+              {"One "}
               {m.usedTwice![0] && "at "}
               {twicePlace(m.usedTwice![0])}
               {" and one "}
               {m.usedTwice![1] && "at "}
-              {twicePlace(m.usedTwice![1])}. Connections to them break again and again.
+              {twicePlace(m.usedTwice![1])}. Their connections are unstable.
             </p>
             <p>
-              {"If one is a copy of the other, such as from a disk image or a container volume, stop it, remove the file "}
+              {"If one is a copy of the other, for example from a disk image or container volume, stop it, delete the file "}
               <code>identity</code>
-              {" from its state directory, and start it again. Then it has a key of its own and asks to join."}
+              {" in its state directory, and start it again. It then joins with its own key."}
             </p>
-            <p>If you know of only one, somebody may have stolen the key. Put it out, and give the machine a new key.</p>
+            <p>If you know only one of them, the key may be stolen. Revoke access and give the machine a new key.</p>
           </div>
         )}
         <dl className="facts">
@@ -353,23 +351,23 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
             </Fact>
           )}
           {m.dnsName && (
-            <Fact name="Name for programs">
-              <Copied text={m.dnsName} what="name for programs" />
+            <Fact name="DNS name">
+              <Copied text={m.dnsName} what="DNS name" />
             </Fact>
           )}
-          {m.dnsNameShared && <Fact name="Name for programs">None. Another member has the same name, so neither can be found by it. Rename one of them</Fact>}
+          {m.dnsNameShared && <Fact name="DNS name">None. Another member has the same name. Rename one of them</Fact>}
           {how.at && (
-            <Fact name={["off", "out"].includes(how.kind) ? "Was last at" : "Is at"}>
+            <Fact name={["off", "out"].includes(how.kind) ? "Last endpoint" : "Endpoint"}>
               <Code>{how.at}</Code>
             </Fact>
           )}
           {p && p.online && p.latency >= 0 && (
-            <Fact name="Round trip">
+            <Fact name="Latency">
               <span className="num">{`${delay(p)} from the controller`}</span>
             </Fact>
           )}
           {m.creationTime > 0 && (
-            <Fact name="First asked">
+            <Fact name="First requested">
               <When at={m.creationTime} />
             </Fact>
           )}
@@ -378,17 +376,17 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
               <SeesPart n={n} m={m} />
             </Fact>
           )}
-          {says(m) && <Fact name="Says about itself">{says(m)}</Fact>}
-          {oldFor(m) && <Fact name="Needs an update">{oldFor(m)}</Fact>}
+          {claims(m) && <Fact name="Self-reported">{claims(m)}</Fact>}
+          {oldFor(m) && <Fact name="Update required">{oldFor(m)}</Fact>}
           {m.invitedBy && (
-            <Fact name="Let in by">
-              {"An invite, made by "}
+            <Fact name="Approved by">
+              {"Invite by "}
               <Named>{m.invitedBy}</Named>
             </Fact>
           )}
-          {m.stranger && <Fact name="Let in by">Nobody. The network was open when it came</Fact>}
+          {m.stranger && <Fact name="Approved by">Not approved · Joined while the network was open</Fact>}
           {m.identity && (
-            <Fact name="Key">
+            <Fact name="Public key">
               <Code>{m.identity}</Code>
             </Fact>
           )}
@@ -398,9 +396,9 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
               <Named>{m.owner}</Named>
             </Fact>
           )}
-          {!!m.until && <Fact name="Member until">{untilWords(m.until)}</Fact>}
-          {!mayChange() && m.activeBridge && <Fact name="Bridge">It may bring in machines behind it</Fact>}
-          {!mayChange() && m.whole && <Fact name="Can take over">{m.canTakeOver ? "It has the whole list of members" : "Not yet. It gets the whole list of members as soon as it is there"}</Fact>}
+          {!!m.until && <Fact name="Expires">{untilWords(m.until)}</Fact>}
+          {!mayChange() && m.activeBridge && <Fact name="Bridge">Connects the LAN behind this machine to the network</Fact>}
+          {!mayChange() && m.whole && <Fact name="Can take over">{m.canTakeOver ? "Yes" : "Not yet. It has not received the whole member list"}</Fact>}
           {!mayChange() && m.description && (
             <Fact name="Note">
               <p className="lines">{clean(m.description, 500, true)}</p>
@@ -414,10 +412,10 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
                 <Field
                   form={ownerForm}
                   id={owner}
-                  label="Owner"
+                  label="Owner (optional)"
                   saved={m.owner}
                   list={`${owner}-known`}
-                  hint="Who answers for this machine. Only people who control the network see it."
+                  hint="Not visible to members."
                 />
               </div>
               <datalist id={`${owner}-known`}>
@@ -435,20 +433,20 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
                 <Field
                   form={lastForm}
                   id={last}
-                  label="Last day"
+                  label="Expires (optional)"
                   day
                   saved={dayOf(m.until)}
-                  hint="It loses the network at the end of this day by itself. Leave it empty for no end."
+                  hint="Access ends after this date."
                 />
               </div>
               <Meanwhile form={lastForm} now={m} fields={days} send={saveLast} />
               <Submit form={lastForm} busy="Saving…" ready={drafts.has(last)}>
-                Save last day
+                Save expiry date
               </Submit>
             </Form>
             <Form id={noteForm} onSend={saveNote}>
               <div className="fields">
-                <Field form={noteForm} id={note} label="Private note" saved={m.description} lines wide hint="Only people who control the network see it." />
+                <Field form={noteForm} id={note} label="Note (optional)" saved={m.description} lines wide hint="Not visible to members." />
               </div>
               <Meanwhile form={noteForm} now={m} fields={fields} send={saveNote} />
               <Submit form={noteForm} busy="Saving…" ready={drafts.has(note)}>
@@ -458,30 +456,30 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
             <Tick
               id={`bridge-${n.id}-${m.address}`}
               label="Bridge"
-              hint="It may bring in machines behind it that do not run Vein, such as a whole LAN."
+              hint="Connects the LAN behind this machine to the network."
               on={m.activeBridge}
               save={on => ask<Member>("POST", path, { activeBridge: on })}
-              done={on => (on ? `${who} is a bridge now.` : `${who} is no bridge any more.`)}
+              done={on => (on ? "Bridge turned on" : "Bridge turned off")}
             />
             {n.hides && m.address !== status().address && (
               <Tick
                 id={`whole-${n.id}-${m.address}`}
                 label="Can take over the network"
-                hint="It gets the whole list of members, also of those that it has nothing to do with. Whoever is to be the controller one day needs that before the day comes."
+                hint="Receives the whole member list. Required before a handover to this machine."
                 on={m.whole}
                 save={on => ask<Member>("POST", path, { whole: on })}
-                done={on => (on ? `${who} gets the whole list of members now.` : `${who} gets only its own part of the list now.`)}
+                done={on => (on ? "Takeover turned on" : "Takeover turned off")}
               />
             )}
             <GroupTicks n={n} m={m} />
             <div className="row">
               {swapButton}
               {outButton}
-              {forgetButton}
+              {goneButton}
             </div>
             {swapForm}
             {outAsks}
-            {forgetAsks}
+            {goneAsks}
           </>
         )}
       </td>
@@ -509,7 +507,7 @@ function GroupTicks({ n, m }: { n: Network; m: Member }) {
             const now = await ask<Member>("GET", path);
             return ask<Member>("POST", path, { groups: on ? [...now.groups, g.name] : now.groups.filter(x => x !== g.name) });
           }}
-          done={on => (on ? `${who} is in @${g.name} now.` : `${who} is not in @${g.name} any more.`)}
+          done={on => (on ? `Added ${who} to @${g.name}` : `Removed ${who} from @${g.name}`)}
         />
       ))}
     </fieldset>
@@ -526,7 +524,7 @@ const MemberRow = memo(function MemberRow({ m, net, subnet, edits, shown, kind, 
     state.asking = "";
     draw();
   };
-  const save = (change: object) => ask<Member>("POST", path, change);
+  const save = (change: object) => ask<Member>("POST", path, change), press = shown ? "Close" : edits ? "Edit" : "Details";
   const now = (of: (x: Member) => string) => async () => {
     const x = await ask<Member>("GET", path);
     learnMember(net)(x);
@@ -538,7 +536,7 @@ const MemberRow = memo(function MemberRow({ m, net, subnet, edits, shown, kind, 
       {edits ? (
         <InPlace
           id={`name-${net}-${m.address}`}
-          what={seen(m.name) ? "the name" : `the name of ${m.address}`}
+          what={seen(m.name) ? "name" : `name of ${m.address}`}
           saved={m.name}
           shown={seen(m.name) && clean(m.name)}
           none="No name"
@@ -563,8 +561,7 @@ const MemberRow = memo(function MemberRow({ m, net, subnet, edits, shown, kind, 
       <code>{m.address}</code>
       {seen(m.claimedName) && m.claimedName !== m.name && (
         <p className="note soft">
-          {"Says it is "}
-          <Named>{m.claimedName}</Named>
+          <Claim><Named>{m.claimedName}</Named></Claim>
         </p>
       )}
       {m.behind && !m.cutOff && <p className="note soft">{clean(agedText(m))}</p>}
@@ -573,14 +570,14 @@ const MemberRow = memo(function MemberRow({ m, net, subnet, edits, shown, kind, 
       {edits ? (
         <InPlace
           id={ip}
-          what={`the IPv4 address of ${who}`}
+          what={`IPv4 address of ${who}`}
           saved={v4}
           shown={v4}
           mono
           none="–"
           now={now(x => x.ipAssignments[0] || "")}
           save={x => {
-            if (!x) throw wrong(`Type an address in ${subnet}.`, ip);
+            if (!x) throw wrong(`Enter an address in ${subnet}.`, ip);
             return save({ ipAssignments: [x] });
           }}
         />
@@ -589,23 +586,17 @@ const MemberRow = memo(function MemberRow({ m, net, subnet, edits, shown, kind, 
       )}
     </td>
     <td role="cell" className="m-how">
-      <State kind={kind}>{word}</State>
-      {more && (
-        <span className="soft">
-          {", "}
-          {more}
-        </span>
-      )}
+      <State kind={kind}>{more ? `${word} · ${more}` : word}</State>
       {m.activeBridge && <p className="soft">Bridge</p>}
-      {m.whole && <p className="soft">{m.canTakeOver ? "Can take over" : "Gets the whole list"}</p>}
-      {!!m.until && <p className="soft m-until">{`Until ${untilWords(m.until)}`}</p>}
+      {m.whole && <p className="soft">{m.canTakeOver ? "Can take over" : "Cannot take over yet"}</p>}
+      {!!m.until && <p className="soft m-until">{`Expires ${untilWords(m.until)}`}</p>}
     </td>
     <td role="cell" className="m-at">
       {at ? <code className="soft">{clean(at)}</code> : <span className="soft">–</span>}
     </td>
     <td role="cell" className="act">
-      <button id={id} type="button" className="small" aria-expanded={shown} aria-label={`More about ${who}`} onClick={toggle}>
-        {shown ? "Less" : "More"}
+      <button id={id} type="button" className="small" aria-expanded={shown} aria-label={`${press} ${who}`} onClick={toggle}>
+        {press}
       </button>
     </td>
   </tr>

@@ -18,7 +18,7 @@ export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 
 export const tidy = (text: string) => text.trim().toLowerCase();
 export const names = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
-export const HERE = "The controller";
+export const HERE = "Controller";
 export const nameOf = (n: Network | Joined) => seen(n.name) ? clean(n.name) : n.id;
 export const whoIs = (m: Member) => seen(m.name) ? clean(m.name) : m.address;
 
@@ -26,15 +26,17 @@ export const NETWORK_ID = /^[0-9a-hjkmnp-tv-z]{20}$/, ADDRESS = /^[0-9a-hjkmnp-t
 
 // ---- Time ----
 
-export function since(ms: number) {
+/** How long it has been since then, such as "9 min". */
+export function lapse(ms: number) {
   const s = Math.max(0, Math.round(((state.status ? state.status.clock : Date.now()) - ms) / 1000));
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
-  return `${plural(Math.floor(s / 86400), "day", "days")} ago`;
+  if (s < 60) return "<1 min";
+  if (s < 3600) return `${Math.floor(s / 60)} min`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h`;
+  return plural(Math.floor(s / 86400), "day", "days");
 }
+export const since = (ms: number) => { const t = lapse(ms); return t === "<1 min" ? "just now" : `${t} ago`; };
 
-/** The day on which the time of somebody ends, as a date field has it. That whole day still counts, where the admin sits. */
+/** The last day before `ms`, as a date field has it. Access lasts for that whole day, where the admin sits. */
 export const dayOf = (ms: number | undefined) => {
   if (!ms) return "";
   const d = new Date(ms - 1);
@@ -42,7 +44,7 @@ export const dayOf = (ms: number | undefined) => {
 };
 export const endOf = (day: string) => { const [y, m, d] = day.split("-").map(Number) as [number, number, number]; return new Date(y, m - 1, d + 1).getTime(); };
 export const inWords = (ms: number) => new Date(ms - 1).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
-/** An end date in words, with the time if it is not the end of a day. */
+/** An expiry date in words, with the time if it is not the end of a day. */
 export const untilWords = (ms: number) => endOf(dayOf(ms)) === ms ? inWords(ms) : new Date(ms).toLocaleString(undefined, { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 // ---- Amounts ----

@@ -134,7 +134,7 @@ pub struct Desk {
     priv look: bool
     /// Who has changed what, and who asks for something now.
     pub log: ChangeLog = ChangeLog {}
-    pub copies: Copies = Copies {}
+    pub backups: Backups = Backups {}
     pub author: Author = .Program
     /// The line to the app that this node is part of, if it is.
     pub phone: PhoneLine = PhoneLine {}
@@ -215,7 +215,7 @@ priv fn look_around(mut d: Desk, mut n: vein.Node, mut mapper: Mapper, cards: Ca
 /// Runs until a signal asks it to stop. Returns the exit status.
 pub fn run(o: Options) -> u8 needs { Native } {
     try {
-        // Once more each time that a copy was put back, with all that is in it.
+        // Once more each time that a backup was restored, with all that is in it.
         let again = serve(o)?
         while again {
             let hearts = o.hearts.clone()
@@ -236,7 +236,7 @@ priv fn serve(o: Options) -> bool needs { Native }
     fails { StateError, UdpError, std.sys.IoError, std.os.Errno } {
     let claim = lock_dir(o.dir)?
     defer std.os.close_quiet(move claim)
-    if finish_restore(o.dir)? { log("a copy was put back. What was here before is in ${std.path.join(o.dir, "before-restore")}") }
+    if finish_restore(o.dir)? { log("a backup was restored. What was here before is in ${std.path.join(o.dir, "before-restore")}") }
     // What an earlier run left behind when it was killed. The lock says that run is gone.
     Tap.sweep()
     // A log reader that goes away must not take the network down with it.
@@ -303,7 +303,7 @@ priv fn serve(o: Options) -> bool needs { Native }
     let (changes, damage) = load_changes(o.dir)?
     d.log = move changes
     if !damage.is_empty() { log(damage) }
-    d.copies = load_copies(o.dir, o.conf.copy_directory, n.address())?
+    d.backups = load_backups(o.dir, o.conf.backup_directory, n.address())?
     d.remembered = move remembered
     d.grafts = move grafts
     d.heart_places = finder.places()
@@ -352,7 +352,7 @@ priv fn serve(o: Options) -> bool needs { Native }
     std.sync.Channel.close_drain(move jobs) { move j => drop_job(move j) }
     std.sync.Channel.close_drain(move done) { move a => drop_done(move a) }
     if ended is .Err(e) { fail e }
-    d.copies.restarts
+    d.backups.restarts
 }
 
 /// Does everything there is to do, until something asks the node to stop.
@@ -428,8 +428,8 @@ priv fn attend(
             d.problems.append_move(mapper.problems())
             for p in d.asked_problems { d.problems.push(p.clone()) }
             tell_state(mut d, n, now)
-            tick_copies(mut d, n, now)
-            if d.copies.restart_at != 0 && now.mono >= d.copies.restart_at { log("starting again with the copy that was put back"); d.copies.restarts = true; return }
+            tick_backups(mut d, n, now)
+            if d.backups.restart_at != 0 && now.mono >= d.backups.restart_at { log("starting again with the restored backup"); d.backups.restarts = true; return }
             act(mut d, mut n, mut udp, mut cards, mut streams, mut ports, mut poll, mut out)
             // Everything else in here can wait a second: it looks for changes, or tries again what did not work. The poller of Windows
             // has to be asked again and again: see above.
@@ -731,7 +731,7 @@ priv fn act(
                 if !why.is_empty() && may_log(mut d, std.sys.Clock.now()) { log("network $id: $why") }
             }
             .Ended(id, a) => {
-                log("network $id: the end date of $a has come, so it is out")
+                log("network $id: the expiry date of $a has come, so it is out")
                 log_end(mut d, n, id, a, read_clock().wall)
             }
             .VesselChanged(kind, id) => {

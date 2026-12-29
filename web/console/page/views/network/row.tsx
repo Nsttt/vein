@@ -5,7 +5,7 @@ import type { Network } from "../../api";
 import { Button } from "../../parts";
 import { drafts, draw, errors, labels, open, say, state } from "../../state";
 
-export type Setting = "name" | "who" | "rules" | "groups" | "hide" | "routes" | "names" | "range" | "broadcasts" | "connections" | "limit" | "lost" | "log";
+export type Setting = "name" | "access" | "rules" | "groups" | "visibility" | "routes" | "dns" | "range" | "broadcast" | "reports" | "limit" | "handover" | "log";
 
 /** What stands in `open` for a row whose form is open. */
 export const rowOf = (what: Setting, n: Network) => (what === "log" ? `log-${n.id}` : `set-${what}-${n.id}`);
@@ -43,7 +43,7 @@ export function Row({ n, what, name, now, change, about, fields = [], forms = []
     if (!shown) open.add(key);
     else if (unsaved !== undefined) {
       state.focusNext = unsaved;
-      say(`“${labels.get(unsaved) || name}” is not saved yet, so this stays open. Save it, or undo the change.`);
+      say(`Unsaved changes in “${labels.get(unsaved) || name}”. Save or undo them first.`);
     } else {
       open.delete(key);
       for (const f of forms) {

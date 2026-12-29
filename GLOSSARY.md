@@ -20,7 +20,7 @@ The public keys of a **node**, signed by itself. The hardware that leads to a ne
 Another **node** that this one has to do with: a **heart**, a **controller**, a **member** or a **stranger**.
 
 **Stranger**:
-A **node** that nobody here has said yes to. **Hearts** serve strangers, and an **open** network lets them in until its **operator** decides.
+A **node** that nobody here has **approved**. **Hearts** serve strangers, and an **open** network lets them in until its **operator** decides.
 
 **Lasting key**:
 A key that a quantum computer is not known to break. It stands beside one of today's kind, and then both have to hold.
@@ -51,7 +51,7 @@ A **heart** on the **common aorta**. It is a convenience, and nothing in Vein wo
 _Avoid_: public heart, default heart, official heart
 
 **Graft**, **sever**:
-To add an **artery** to a **node**, and to take it away again.
+To add an **artery** to a **node**, and to take it away again. These are the commands, and the **console** says *Add artery* and *Remove artery*.
 _Avoid_: orbit, deorbit
 
 ## Networks
@@ -63,7 +63,7 @@ One virtual Ethernet switch, with all of its **members**. What lies underneath i
 A **node** that is on a **network**, because the **head** that counts vouches for a **certificate** of it.
 
 **Guest**:
-A **member** with an end date. A program or an account with fewer rights is never called a guest.
+A **member** whose access has an expiry date. A program or an account with fewer rights is never called a guest.
 
 **Bridge**:
 A **member** that may speak for machines behind it, and so brings a whole LAN onto the **network**.
@@ -77,8 +77,24 @@ _Avoid_: exit node, subnet router
 _Avoid_: tag, role
 
 **Open**, **private**:
-Who gets into a **network**: everybody who asks, or only whom its **operator** lets in.
+Who gets into a **network**: everybody who asks, or only whom its **operator** **approves**. What people read says *approval required* for a private one.
 _Avoid_: public, closed
+
+**Pending**:
+A machine that has asked to join a **private** network, and has been neither **approved** nor **denied** yet.
+_Avoid_: waiting, unauthorized
+
+**Approve**, **deny**:
+To let a machine onto a **network**, and to turn one down that has asked. The API and the code call one that is approved `authorized`.
+_Avoid_: allow, let in, ignore
+
+**Revoke**, **restore**:
+To take away the access of a **member**, whose name and IP address are kept, and to give it back. **Pre-approved invites** are revoked too.
+_Avoid_: put out, ban
+
+**Remove**:
+To take a machine off a **network**, with all that the **controller** knows of it.
+_Avoid_: forget
 
 **Closed**:
 What passes in a **network**: only what a rule allows. It says nothing about who gets in, so a **network** can be **open** and closed.
@@ -92,12 +108,17 @@ _Avoid_: private, isolated, know of
 One line that a machine joins a **network** with. It says which **artery** to add, or which **aorta** the machine has to have already. Without a **ticket** it is no
 secret and no permission.
 
-**Secret invite**:
-An **invite** with a **ticket**. Whoever has it gets in, so it goes only to whom it is for.
+**Pre-approved invite**:
+An **invite** with a **ticket**. Whoever has it gets in, so it is a secret, and goes only to whom it is for. It starts with `vein1-secret/`.
+_Avoid_: secret invite
 
 **Ticket**:
-What lets a machine into a **network** without anybody's yes, once or for a time.
+What lets a machine into a **network** without approval, once or for a time.
 _Avoid_: token, code
+
+**Offline limit**:
+How long the **members** of a **network** go on without news from its **controller**, where the **operator** has set that. After that the network is off on them until they hear something.
+_Avoid_: out of touch
 
 ## Who decides
 
@@ -131,9 +152,9 @@ _Avoid_: migration
 The key that signs the next **handover** of a **network**. It is made beforehand, and kept away from the **controller**.
 _Avoid_: recovery key
 
-**Copy**:
-All that a **controller** has, with its key, encrypted. Whoever puts it back is that **controller**, so it helps when one broke, and not when its key was stolen.
-_Avoid_: backup, spare
+**Backup**:
+All that a **controller** has, with its key, encrypted. Whoever restores it is that **controller**, so it helps when one broke, and not when its key was stolen.
+_Avoid_: copy, spare
 
 ## People
 
@@ -146,8 +167,12 @@ Who has full rights on a machine, such as root.
 _Avoid_: owner
 
 **Admin**:
-An account of the **console** that may change **networks**, all of them or single ones.
+An account of the **console** that may change everything there: all **networks**, and the accounts of others.
 _Avoid_: administrator, for an account
+
+**Network admin**:
+An account of the **console** that may change single **networks**, and sees no others. The API and the file with the accounts call that role `networks`.
+_Avoid_: admin of single networks
 
 **Viewer**:
 An account of the **console** that may only look.

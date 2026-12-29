@@ -102,7 +102,7 @@ priv fn signed_config(n: Node, k: u64) -> Option<NetConfig> {
     .Some(part.under(news, n.addr, same))
 }
 
-/// Everybody whom we know to be on network `k`, for taking it over, and whose certificates among them count no more. Each of those was put out or has got other
+/// Everybody whom we know to be on network `k`, for taking it over, and whose certificates among them count no more. Each of those was revoked or has got other
 /// rights since then, and which of the two is nothing that we could know. If our own is among them that says nothing about the others: whoever holds the
 /// handover key wants us to go on with what we have.
 priv fn list_to_go_on_with(n: Node, k: u64) -> Option<(NetConfig, Vec<Addr>)> {

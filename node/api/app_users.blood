@@ -183,7 +183,7 @@ priv fn settled_port(dir: str) -> Option<u16> needs { Native } fails { StateErro
 
 priv fn ticket_path(app: str, file: str) -> str { std.path.join(app, "$file.json") }
 
-/// The start of the file of who is to be put out. Their account may be gone, and then `vein app list` has shown this in its place.
+/// The start of the file of who is to be forbidden. Their account may be gone, and then `vein app list` has shown this in its place.
 priv fn leaving_file(app: str, name: str) -> str needs { Native } fails { CommandError } {
     let plain = true
     for i in 0..name.len() { let c = small_letter(name.byte(i)); if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || c == '-') { plain = false } }

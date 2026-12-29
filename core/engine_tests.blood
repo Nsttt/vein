@@ -335,7 +335,7 @@ test "a controller remembers when and where it last heard a member ask" {
     assert seat_at(l, LAB_A).seen_at is .None
 }
 
-test "one that was let in before it asked joins a closed network by itself, and one that is ignored is told" {
+test "one that was let in before it asked joins a closed network by itself, and one that is denied is told" {
     let l = settled_lab(44, 2)
     let closed = l.w.hosts[LAB_CONTROLLER.to_u64()].node.host("closed", 0x0a4e_0000, 24, false, l.w.clock()) ?? l.net
     let (a, b) = (address_of(l.w, LAB_A), address_of(l.w, LAB_B))
@@ -347,8 +347,8 @@ test "one that was let in before it asked joins a closed network by itself, and 
     assert c is .Some(x) && x.members.len() == 1 && x.members[0].name == "early" && x.members[0].v4 == 0x0a4e_0009
     assert l.w.hosts[LAB_B.to_u64()].node.network_infos()[1].state == .Pending
     l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
-        let _ = try n.hosted[1].set_ignored(b, true, n.identity, now.wall)
-        let _ = try n.hosted[1].set_ignored(a, true, n.identity, now.wall)
+        let _ = try n.hosted[1].set_denied(b, true, n.identity, now.wall)
+        let _ = try n.hosted[1].set_denied(a, true, n.identity, now.wall)
         n.announce(1, now, mut out)
     }
     l.w.run(2 * SECOND)

@@ -208,7 +208,7 @@ priv fn walk(mut n: Node, i: u32, mut r: Reign, net: NetId, raw: [u8], first_wor
         if step is .Known { continue }
         if step is .Gap { gap = true; return moved }
         if step is .Refused || (step is .Other && r.split) { return moved }
-        // Ourselves, and we do not host it: whoever restored an old copy of this machine has to take over anew.
+        // Ourselves, and we do not host it: whoever restored an old backup of this machine has to take over anew.
         if step is .Next && read_handover(one) is .Some(h) && h.to == n.identity.public { return moved }
         if !n.peers[i.to_u64()].net.may_prove(now) || !handover_holds(one) { return moved }
         if step is .Other { r.split = true; continue }
@@ -344,7 +344,7 @@ pub fn Node.take_over(n: Node, signed: [u8], now: Now) -> Hosted fails { Handove
     let nobody: Vec<Addr> = []
     let (c, lost) = if w.over == 0 && !w.config[0].hides { (w.config[0].clone(), move nobody) } else { list_to_go_on_with(n, k) ?? fail .TooOld }
     if c.part_of is .Some(_) { fail .PartOnly }
-    // Whoever we cannot read would be put out.
+    // Whoever we cannot read would be revoked.
     if !c.barred.is_empty() { fail .TooOld }
     let .Some(heir) = w.reign.heir else { fail .NoKey }
     if h.number != heir.number { fail .OtherNumber }

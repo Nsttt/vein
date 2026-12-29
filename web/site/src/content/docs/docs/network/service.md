@@ -11,10 +11,10 @@ one more container and one setting.
 - A [network](/docs/start/first-network/) that you control.
 - Docker, with `docker compose`.
 
-## 1. Make a secret invite
+## 1. Create a pre-approved invite
 
-Nobody sits at a container, so give it an invite that lets it in by itself. On the page of the network, below *Or give it an invite that lets it in
-by itself*, or on the controller:
+Nobody sits at a container, so give it an invite that needs no approval. Create it on the page of the network, under *Add machine* and *Pre-approved invite*, or
+on the controller:
 
 ```sh
 vein net invite home once web
@@ -77,7 +77,7 @@ machine each time. With a copy of it, two containers push each other off the net
 
 ## Use an invite that is no secret
 
-With a plain invite, somebody has to let the container in. Do that ahead, or `docker compose up` gives up on `web` while it waits. This makes the
+With a plain invite, somebody has to approve the container. Do that before, or `docker compose up` gives up on `web` while it waits. This makes the
 identity and prints its address:
 
 ```sh
@@ -106,9 +106,9 @@ A network that you left stays left, though `VEIN_JOIN` still names it.
 | line | what to do |
 |---|---|
 | `network ID: looking for its controller` | nothing yet. The controller has not answered. It may be off, or the network may be gone |
-| `network ID: waiting for approval. Whoever runs it has to let ADDRESS in` | allow it on the page, or with `vein net allow` |
-| `network ID: refused. Whoever runs it does not take ADDRESS` | somebody ignores it on the page. `vein net allow` takes that back |
-| `network ID: the invite does not work any more` | the secret invite was used, is over, or was taken back. Make another one |
+| `network ID: waiting for approval. Whoever runs it has to approve ADDRESS` | approve it on the page, or with `vein net approve` |
+| `network ID: denied. Whoever runs it has denied ADDRESS` | somebody denied it on the page. `vein net approve` takes that back |
+| `network ID: the invite does not work any more` | the pre-approved invite was used, has expired or was revoked. Create another one |
 | `no heart answers: still trying` | look at the internet connection of this machine, and at that of the heart |
 | `VEIN_JOIN: a part of this invite is missing` | copy the invite again. The others in `VEIN_JOIN` are used all the same |
 

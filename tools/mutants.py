@@ -213,8 +213,8 @@ mutant('C08', 'controller', 'give away the address kept for someone who is expec
 mutant('C09', 'controller', 'let in a MAC that belongs to someone who is expected',
        '    if h.expected.any({ e => h.id.mac(e.addr) == h.id.mac(who) }) { fail .Clash }\n',
        '')
-mutant('C10', 'controller', 'let newcomers push out one that is ignored',
-       ' && !a.ignored && a.description',
+mutant('C10', 'controller', 'let newcomers push out one that is denied',
+       ' && !a.denied && a.description',
        ' && a.description')
 mutant('C11', 'controller', 'expect more than a network can hold',
        '    let count = h.expected.len()\n',
@@ -990,7 +990,7 @@ mutant('U02', 'node/api', 'let a user take away the artery of an administrator',
 mutant('U03', 'node/http', 'take the token of users from other machines',
        'access_of(h, Tokens { user: "", full',
        'access_of(h, Tokens { user: tokens.user.clone(), full')
-mutant('U04', 'node/app_users', 'keep the token when a user is put out',
+mutant('U04', 'node/app_users', 'keep the token when a user is forbidden',
        '    remove_file(std.path.join(dir, USER_TOKEN))?\n    let token',
        '    let token')
 mutant('U05', 'node/app_users', 'leave the token open to everybody',
@@ -1184,7 +1184,7 @@ mutant('LR10', 'links', 'count somebody twice who is named twice',
 mutant('LR11', 'links', 'believe an old report for ever',
        '        if t.at + REPORT_TTL <= now { continue }\n',
        '')
-mutant('LR12', 'controller', 'keep what somebody said who is put out',
+mutant('LR12', 'controller', 'keep what somebody said who is revoked',
        '    h.drop_told()\n',
        '')
 mutant('LR13', 'links', 'keep what was said when the network does not ask any more',
@@ -1417,7 +1417,7 @@ mutant('AL15', 'line', 'wait for the answer to a handshake that a heart has refu
        '    if l.pending_straight { l.pending_refused = true }\n', '')
 mutant('AL16', 'engine', 'let a heart refuse the same handshake again and again',
        ' && n.peers[j.to_u64()].line.pending_via == i && !n.peers[j.to_u64()].line.pending_refused', ' && n.peers[j.to_u64()].line.pending_via == i')
-mutant('AL08', 'node/remembered', 'keep whoever is put out until the next time the file is written',
+mutant('AL08', 'node/remembered', 'keep whoever is revoked until the next time the file is written',
        'let gone = d.remembered.any({ r => !n.knows(r.who) })', 'let gone = false')
 mutant('AL09', 'node/remembered', 'write the file whenever something is new',
        '!(moved && d.next_remember <= now)', '!moved')
@@ -1448,7 +1448,7 @@ mutant('B07', 'parts', 'take the place of the peer that sent last',
 mutant('B08', 'engine', 'keep pieces from who is not a member',
        '    if seat_by_tag(n, i, p.tag) is .None { return }\n',
        '')
-mutant('B10', 'engine', 'send waiting pieces to a member that was put out',
+mutant('B10', 'engine', 'send waiting pieces to a member that was revoked',
        '|| !is_frame(plain[0]) { return true }',
        '|| plain[0] != FRAME { return true }')
 mutant('B11', 'wire', 'take a piece of any length',
@@ -1669,7 +1669,7 @@ mutant('CV46', 'ledger', 'do not count the transfer that wants room',
        '0')
 mutant('CV47', 'engine', 'take it for no answer when the controller says that nothing is new',
        '    hear_controller(mut n, k, now)\n    // What we have', '    if !(status is .Ok) { hear_controller(mut n, k, now) }\n    // What we have')
-mutant('CV48', 'engine', 'remember a controller that has put us out',
+mutant('CV48', 'engine', 'remember a controller that has revoked us',
        'else if (was[i] || n.peers[i].path.last_direct is .Some(_)) &&', 'else if was[i] &&')
 mutant('CV49', 'engine', 'wait for a heart to say who the controller is that has the config we can read',
        '    if n.networks[k].state is .Outdated | .Over { on_whois_answer(mut n, controller) }\n',
@@ -1810,19 +1810,19 @@ mutant('ED09', 'node/console_rights', 'open what a later node adds below a netwo
 mutant('ED10', 'node/console_rights', 'show the names of all networks to the admin of one',
        'n.get_view("id") is .Some(id) && id.as_str() is .Some(text) && networks.contains(text)',
        'n.get_view("id") is .Some(id) && id.as_str() is .Some(_)')
-mutant('ED11', 'node/console_desk', 'show the whole status to an admin of single networks',
+mutant('ED11', 'node/console_desk', 'show the whole status to a network admin',
        '    if errand is .Part { how, networks } && a.0 == 200 {',
        '    if errand is .Part { how, networks } && how is .Own && a.0 == 200 {')
-mutant('ED12', 'node/console_desk', 'let a session go on after the end date',
+mutant('ED12', 'node/console_desk', 'let a session go on after the expiry date',
        'f.users[k].password.hash != s.stamp || f.users[k].is_over(f.wall)',
        'f.users[k].password.hash != s.stamp')
-mutant('ED13', 'node/console_desk', 'let somebody in after the end date',
+mutant('ED13', 'node/console_desk', 'let somebody in after the expiry date',
        '    if f.users[i].is_over(f.wall) { f.note(',
        '    if false { f.note(')
-mutant('ED14', 'node/console_desk', 'let users choose their own networks and end date',
+mutant('ED14', 'node/console_desk', 'let users choose their own networks and expiry date',
        '    if set.is_about_rights() && !admin { fail only_admin() }\n',
        '    if set.role is .Some(_) && !admin { fail only_admin() }\n')
-mutant('ED15', 'node/console_users', 'let the last admin have an end date',
+mutant('ED15', 'node/console_users', 'let the last admin have an expiry date',
        'u.role is .Admin && u.until == 0',
        'u.role is .Admin')
 mutant('ED16', 'node/console_users', 'give the networks back with the role',
@@ -1907,7 +1907,7 @@ mutant('HO37', 'twice', 'say nothing of where a machine is that comes through a 
 # ---- another key for a member: replace.blood. HO01 to HO16 are for handover.blood ----
 
 mutant('HO21', 'replace', 'let the old key back into an open network',
-       '        h.applicants[i].ignored = true\n', '')
+       '        h.applicants[i].denied = true\n', '')
 mutant('HO22', 'replace', 'leave routes to the old IPv6 address',
        '        if h.routes[i].via == .Some(from) { h.routes[i].via = .Some(to) }\n', '')
 mutant('HO23', 'replace', 'leave rules for the old IPv6 address',
@@ -1970,9 +1970,9 @@ mutant('HO18', 'engine', 'call an old controller without a pause',
 mutant('ED18', 'tickets', 'let a ticket for one machine work twice',
        '    if h.tickets[t].once { let _ = h.tickets.try_remove(t) } else { h.tickets[t].used += 1 }',
        '    h.tickets[t].used += 1')
-mutant('ED19', 'tickets', 'let a ticket undo that the operator put a machine out',
-       '        if a.ignored || was_put_out(a) { return .NotYou }',
-       '        if a.ignored { return .NotYou }')
+mutant('ED19', 'tickets', 'let a ticket undo that the operator revoked a machine',
+       '        if a.denied || was_revoked(a) { return .NotYou }',
+       '        if a.denied { return .NotYou }')
 mutant('ED20', 'tickets', 'take a ticket after its end',
        'std.crypto.ct_eq(t.mark, mark) && !t.is_over(wall)',
        'std.crypto.ct_eq(t.mark, mark)')
@@ -2006,8 +2006,8 @@ mutant('ED29', 'controller', 'forget the owner of a machine that was let in ahea
 mutant('ED30', 'controller', 'let a newcomer push out one that has only an owner',
        ' && a.owner.is_empty() && a.until == 0', ' && a.until == 0')
 
-# Issue 13: end dates of members.
-mutant('ED31', 'ends', 'put a member out a second after its end',
+# Issue 13: expiry dates of members.
+mutant('ED31', 'ends', 'revoke a member a second after its end',
        'until != 0 && until <= wall / SECOND', 'until != 0 && until < wall / SECOND')
 mutant('ED32', 'ends', 'go by the own clock while the controller answers',
        'w.ends.is_empty() || (w.answered != 0 && w.answered + END_TRUST > now.mono)', 'w.ends.is_empty()')
@@ -2026,16 +2026,16 @@ mutant('ED38', 'controller', 'let an open network take in one that waited with a
        ' && a.owner.is_empty() && a.until == 0', ' && a.owner.is_empty()')
 mutant('ED39', 'due', 'sleep past the end of a member', 'std.num.min(over_due(n, k, now), std.num.min(report_due(n, k, t), groups_due(n, k, t)))', 'std.num.min(report_due(n, k, t), groups_due(n, k, t))',
        equivalent='a member whose controller does not answer never rests: a question or a handshake is under way')
-mutant('ED40', 'netconf', 'take an end date of nothing',
+mutant('ED40', 'netconf', 'take an expiry date of nothing',
        '                if m.until == 0 { return false }\n', '')
 mutant('ED41', 'engine', 'stay off when the controller answers again',
        'w.state is .Outdated | .Over && w.controller == a', 'w.state is .Outdated && w.controller == a')
-mutant('ED42', 'node/state', 'forget end dates over a restart',
+mutant('ED42', 'node/state', 'forget expiry dates over a restart',
        '        until: a.until, stranger: a.stranger, heard: a.heard, origin: if', '        until: 0, stranger: a.stranger, heard: a.heard, origin: if')
-mutant('ED43', 'known', 'tell nobody that older members lose sight of one with an end date',
+mutant('ED43', 'known', 'tell nobody that older members lose sight of one with an expiry date',
        'MEMBER_GROUPS, MEMBER_UNTIL, MEMBER_LASTING, MEMBER_NUMBER]',
        'MEMBER_GROUPS, MEMBER_LASTING, MEMBER_LASTING, MEMBER_NUMBER]')
-mutant('ED44', 'spare', 'lose the end dates with a handover',
+mutant('ED44', 'spare', 'lose the expiry dates with a handover',
        'groups: m.groups.clone(), until: kept_end(m.until),', 'groups: m.groups.clone(),')
 mutant('ED45', 'spare', 'let in again whose time is over with a handover',
        'authorized: !has_ended(m.until, wall)', 'authorized: true')
@@ -2045,9 +2045,9 @@ mutant('ED47', 'news', 'take what the old controller signed for a config of the 
        'if w.part.is_empty() { try open_config_of(w.signed, .Some(w.id), w.signer?) }', 'if w.part.is_empty() { try open_config_of(w.signed, .Some(w.id), n.controller_key(w.id)?) }')
 mutant('ED48', 'replace', 'give a new key more time than the old one had',
        '    if has_ended(place.until, wall) { fail .Over }\n', '')
-mutant('ED49', 'replace', 'forget the end date with a new key',
+mutant('ED49', 'replace', 'forget the expiry date with a new key',
        '        h.applicants[i].until = place.until\n', '')
-mutant('ED50', 'replace', 'forget the end date of the old key',
+mutant('ED50', 'replace', 'forget the expiry date of the old key',
        'groups: a.groups, until: a.until, whole',
        'groups: a.groups, whole')
 
@@ -2142,7 +2142,7 @@ mutant('FZ02', 'node/upnp', 'believe that a port of a router fits a port',
        'port: if port > 65535 { 0 } else { port.to_u16() }', 'port: port.to_u16()')
 mutant('FZ03', 'node/api', 'let strangers stay for any number of hours',
        'if hours > vein.MAX_STRANGER_HOURS {', 'if false {')
-mutant('FZ04', 'node/console_users', 'take any number for an end date',
+mutant('FZ04', 'node/console_users', 'take any number for an expiry date',
        'if t > MAX_UNTIL {', 'if false {')
 mutant('FZ05', 'node/text', 'take any prefix of a range',
        'if prefix > 128 - base { fail', 'if false { fail')
@@ -2150,7 +2150,7 @@ mutant('FZ06', 'node/exits', 'read past the end of an answer of the kernel',
        'if size < 4 || at + size > len { break }', 'if size < 4 { break }')
 mutant('FZ07', 'node/console_rights', 'show somebody with one network the others too',
        'id.as_str() is .Some(text) && networks.contains(text)', 'id.as_str() is .Some(text)')
-mutant('FZ08', 'ends', 'keep any end date that a config says',
+mutant('FZ08', 'ends', 'keep any expiry date that a config says',
        '{ std.num.min(until, END_LATEST) }', '{ until }')
 mutant('FZ09', 'node/state', 'compute with any number of a saved network',
        '{ std.num.min(x, vein.END_LATEST * 1000) }', '{ x }')
@@ -2190,7 +2190,7 @@ mutant('PS16', 'engine', 'go on with a member when the controller has it too',
        '        n.networks[k].fetch.clear()\n    }\n    if !n.networks[k].fetch.is_empty() {\n', '    }\n    if !n.networks[k].fetch.is_empty() {\n')
 mutant('PS17', 'engine', 'forget over a restart which head a refused node had',
        '    if n.networks[k].kept.is_empty() { .None } else { .Some(n.networks[k].kept.clone()) }', '    .None')
-mutant('PS18', 'passing', 'look for nobody when we talk only to who was put out',
+mutant('PS18', 'passing', 'look for nobody when we talk only to who was revoked',
        '            else if !usable(n, n.peers[i.to_u64()].line.current, now.mono) { start_handshake(mut n, i, now, mut out) }\n', '')
 mutant('PS19', 'handover', 'do not lead other members to the new controller',
        '        if network_at(n, net) is .Some(k) && is_mate(n, k, i) && number < n.networks[k].reign.number() {', '        if network_at(n, net) is .Some(k) && is_mate(n, k, i) && false {')
@@ -2200,7 +2200,7 @@ mutant('PS21', 'engine', 'ask no member when a stranger knocks',
        '            ask_about_stranger(mut n, k, now, mut out)\n', '')
 mutant('PS22', 'passing', 'ask no member when a session begins',
        '        send_ask(mut n, k, i, .None, now, mut out)\n    }\n}\n\n/// A stranger has knocked.', '    }\n}\n\n/// A stranger has knocked.')
-mutant('PS63', 'spare', 'lose the end date of a member that this controller has as well',
+mutant('PS63', 'spare', 'lose the expiry date of a member that this controller has as well',
        '            h.applicants[i].until = kept_end(m.until)\n', '')
 mutant('PS64', 'spare', 'let in again whose time is over, with what the other controller signed',
        'h.applicants[i].authorized = !has_ended(m.until, wall)', 'h.applicants[i].authorized = true')
@@ -2213,9 +2213,9 @@ mutant('PS76', 'controller', 'go beyond the highest revision',
        '    if h.revision == std.u64.MAX { fail .Last }\n', '')
 mutant('PS79', 'node/state', 'forget over a restart which revision it signed, if that is far ahead',
        'h.revision = f.revision', 'h.revision = sane(f.revision)')
-mutant('PS77', 'node/copies', 'take any date from a copy',
+mutant('PS77', 'node/backups', 'take any date from a backup',
        '    if note.made > vein.END_LATEST * 1000 { fail move bad }\n', '')
-mutant('PS78', 'node/copies', 'show any number as the date of the other controller',
+mutant('PS78', 'node/backups', 'show any number as the date of the other controller',
        'vein.kept_end(h.rival[0].head.issued_at) * 1000', 'h.rival[0].head.issued_at.saturating_mul(1000)')
 mutant('PS65', 'spare', 'go on with a member whose time came while there were two controllers',
        '    for a in mut n.hosted[h].applicants { if has_ended(a.until, now.wall) { a.authorized = false } }\n', '')
@@ -2227,47 +2227,47 @@ mutant('PS26', 'spare', 'ask for proof again and again',
        ' && n.peers[at].net.ask_proof() {', ' {')
 mutant('PS27', 'spare', 'go on below the revision of the other controller',
        '    n.hosted[h].revision = std.num.max(n.hosted[h].revision, gone[0].head.revision)\n', '')
-mutant('PS29', 'spare', 'keep whom the other controller put out',
+mutant('PS29', 'spare', 'keep whom the other controller revoked',
        '        h.applicants[i].authorized = false\n', '')
 mutant('PS30', 'spare', 'take the pieces from anybody',
        'n.hosted[h].claims[0].fetch.giver != i || ', '')
-mutant('PS31', 'spare', 'never say that a copy is up to date',
-       '    n.hosted[h].copied_at = 0\n    note_change(', '    note_change(')
+mutant('PS31', 'spare', 'never say that a backup is up to date',
+       '    n.hosted[h].backed_up_at = 0\n    note_change(', '    note_change(')
 mutant('PS32', 'spare', 'sleep while the pieces of the other controller are on their way',
        'priv fn rival_due(h: Hosted, t: u64) -> u64 { if !h.claims.is_empty() { t }', 'priv fn rival_due(h: Hosted, t: u64) -> u64 { if !h.claims.is_empty() { std.u64.MAX }')
-mutant('PS33', 'node/copies', 'put any file of an archive on the disk',
-       '    if files.any({ f => !is_copied(f.name) }) { fail move bad }\n', '')
-mutant('PS34', 'node/copies', 'put a copy in the place of networks that are there',
+mutant('PS33', 'node/backups', 'put any file of an archive on the disk',
+       '    if files.any({ f => !is_packed(f.name) }) { fail move bad }\n', '')
+mutant('PS34', 'node/backups', 'restore a backup over networks that are there',
        '    if !n.hosted.is_empty() || !n.handed.is_empty() { fail Refusal { status: 409, message: "this node controls', '    if false { fail Refusal { status: 409, message: "this node controls')
-mutant('PS35', 'node/copies', 'keep every copy',
-       'for i in 0..old.len().saturating_sub(COPIES_KEPT) {', 'for i in 0..old.len().saturating_sub(10_000) {')
-mutant('PS36', 'node/copies', 'move a copy in that is not all there',
+mutant('PS35', 'node/backups', 'keep every backup',
+       'for i in 0..old.len().saturating_sub(BACKUPS_KEPT) {', 'for i in 0..old.len().saturating_sub(10_000) {')
+mutant('PS36', 'node/backups', 'restore a backup that is not all there',
        '        if !std.sys.Fs.exists(ready)? { return false }\n', '        if !std.sys.Fs.exists(from)? { return false }\n')
-mutant('PS37', 'node/copies', 'say nothing of how old a copy is',
-       '        h.copied_at = note.made\n', '')
-mutant('PS38', 'node/copies', 'take the secret key on the controller',
+mutant('PS37', 'node/backups', 'say nothing of how old a backup is',
+       '        h.backed_up_at = note.made\n', '')
+mutant('PS38', 'node/backups', 'take the secret key on the controller',
        '    if key.starts_with("AGE-SECRET") || key.starts_with("age-secret") {', '    if false {')
 mutant('PS40', 'node/age', 'do not check the header',
        '            if !std.crypto.hmac_sha256_verify(mac_key, file[..at + 3], mac) { fail .Damaged }\n', '            let _ = mac_key\n')
-mutant('PS43', 'node/console_desk', 'give a copy of the controller to somebody who may only look',
-       'if who.role is .Viewer && (path == "/controller/copy"', 'if false && (path == "/controller/copy"')
+mutant('PS43', 'node/console_desk', 'give a backup of the controller to somebody who may only look',
+       'if who.role is .Viewer && (path == "/controller/backup"', 'if false && (path == "/controller/backup"')
 mutant('PS54', 'spare', 'keep an invite that the other controller may have used',
        '    n.hosted[h].tickets.clear()\n', '')
-mutant('PS55', 'node/copies', 'put back an invite that may have been used since the copy',
+mutant('PS55', 'node/backups', 'restore an invite that may have been used since the backup',
        '        h.tickets.clear()\n', '')
 mutant('PS57', 'spare', 'keep a group by its number alone',
        'x.number == g.number && x.name == g.name', 'x.number == g.number')
 mutant('PS73', 'node/api', 'let the token of the controller name a handover key',
        '        if !is_owner(access, d) { fail', '        if false { fail')
-mutant('PS58', 'node/copies', 'let the token of the controller name the key for copies',
+mutant('PS58', 'node/backups', 'let the token of the controller name the key for backups',
        '    if b.key is .Some(_) && !owner { fail', '    if false { fail')
-mutant('PS59', 'node/copies', 'let an admin of a console with the full token name the key for copies',
+mutant('PS59', 'node/backups', 'let an admin of a console with the full token name the key for backups',
        'access is .Full && !(d.author is .User(_))', 'access is .Full')
-mutant('PS60', 'node/copies', 'let the token of the controller replace a machine that is on a network',
+mutant('PS60', 'node/backups', 'let the token of the controller replace a machine that is on a network',
        '    if !owner && !n.network_infos().is_empty() { fail', '    if false { fail')
-mutant('PS61', 'node/copies', 'join the networks in a copy for whoever has the token of the controller',
+mutant('PS61', 'node/backups', 'join the networks in a backup for whoever has the token of the controller',
        '        if !whole && f.name.starts_with("networks/") {', '        if false {')
-mutant('PS62', 'node/copies', 'take what networks may do here from a copy for whoever has the token of the controller',
+mutant('PS62', 'node/backups', 'take what networks may do here from a backup for whoever has the token of the controller',
        ' || (!whole && f.name == "local.json")', '')
 mutant('PS56', 'spare', 'lose the groups of a member that this controller has as well',
        '            h.applicants[i].groups = m.groups.clone()\n', '')
@@ -2426,7 +2426,7 @@ mutant('HD63', 'node/api', 'make a closed network in which all see all',
        'if rest.hides is .None && vein.l2.closes(n.hosted[last].rules) {', 'if false {')
 mutant('HD64', 'node/hiding', 'give somebody the whole list where nobody is hidden',
        'priv fn check_hides(h: vein.Hosted) fails { Refusal } { if !h.hides {', 'priv fn check_hides(h: vein.Hosted) fails { Refusal } { if false {')
-mutant('HD65', 'node/api', 'wait for members that never saw who was put out',
+mutant('HD65', 'node/api', 'wait for members that never saw who was revoked',
        'may_miss: h.may_miss(a),', 'may_miss: a.may_miss(h.revision),')
 mutant('HD66', 'hiding', 'forget the number of a machine that the controller was told to forget',
        '            else if seat is .None && v.addr != nobody() { t.gone.push(v) }\n', '')
@@ -2436,7 +2436,7 @@ mutant('HD68', 'hiding', 'have everybody carry the old numbers, also those whom 
        '    let first = h.wanted_from(a, by, now)\n', '    let first = std.num.max(h.wanted_from(a, by, now), 1)\n')
 mutant('HD69', 'hiding', 'give out old numbers at once and not once an hour',
        'let turn = now.saturating_add(shift) / SPREAD_EVERY', 'let turn = now.saturating_add(shift) / SPREAD_EVERY + 1')
-mutant('HD70', 'handover', 'let in whoever may have been put out, with a handover',
+mutant('HD70', 'handover', 'let in whoever may have been revoked, with a handover',
        '    for a in mut made.applicants { if a.addr != n.addr && lost.contains(a.addr) { a.authorized = false } }\n', '')
 mutant('HD71', 'news', 'lose all members with a handover because our own certificate is an old one',
        '.Some((part.with_settings_of(news), part.lost_to(news, same)))', '.Some((part.under(news, n.addr, same), []))')
@@ -2459,7 +2459,7 @@ mutant('HD78', 'hiding', 'forget the machine that was forgotten last when the li
 
 mutant('LM01', 'hiding', 'have all of a large network see all others',
        'count > MAX_MEMBERS && seen > count * MAX_MEMBERS && seen > before[0].seen_in_all()', 'false')
-mutant('LM02', 'hiding', 'refuse to put somebody out of a network where too many see each other',
+mutant('LM02', 'hiding', 'refuse to revoke somebody on a network where too many see each other',
        ' && seen > before[0].seen_in_all()', '')
 mutant('LM03', 'hiding', 'have thousands see each other again when hiding ends',
        '    if !on && seats_taken(h) > MAX_MEMBERS { h.take_back(back); fail .Full }\n', '')
@@ -2491,7 +2491,7 @@ mutant('LM16', 'controller', 'take somebody else for a member whose place has ch
        ' && h.applicants[h.seats[from].1].addr == who {', ' {')
 mutant('LM17', 'known', 'ask nobody again once one Vein knows all',
        '        if good.contains(known) { continue }\n', '        if !good.is_empty() { continue }\n')
-mutant('LM18', 'hiding', 'write down thousands who knew somebody that was put out',
+mutant('LM18', 'hiding', 'write down thousands who knew somebody that was revoked',
        'if list.len() > MAX_SEERS { .None } else { .Some(move list) }', '.Some(move list)')
 mutant('LM19', 'engine', 'think that somebody knows because it has begun to fetch',
        '{ begins_fetch(mut n, net, who, now.mono) }', '{ noticed(mut n, net, who) }')
@@ -2506,7 +2506,7 @@ mutant('LM23', 'joins', 'keep strangers that are gone for as long as others knoc
 mutant('LM24', 'joins', 'sign a new revision for strangers who cannot get in',
        'if gone.is_empty() { try h.sign_next(by, wall) } else { try h.publish(by, wall) }', 'try h.publish(by, wall)')
 mutant('LM25', 'controller', 'take somebody for no stranger any more when the operator could not let it in',
-       '        h.applicants[i].ignored = was_ignored\n        h.applicants[i].stranger = was_stranger\n', '        h.applicants[i].ignored = was_ignored\n')
+       '        h.applicants[i].denied = was_denied\n        h.applicants[i].stranger = was_stranger\n', '        h.applicants[i].denied = was_denied\n')
 mutant('LM26', 'member_groups', 'take somebody for no stranger any more when its groups could not be changed',
        'h.applicants[i].groups = move was; h.applicants[i].stranger = was_stranger; fail e', 'h.applicants[i].groups = move was; fail e')
 mutant('LM27', 'joins', 'sign again and again for a stranger who cannot get in',

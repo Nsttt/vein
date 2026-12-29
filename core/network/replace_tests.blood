@@ -71,7 +71,7 @@ test "a machine that has not asked yet is in as soon as it does, and the old one
     assert h.expected.len() == 1 && h.expected[0].addr == applicant(11).addr() && h.expected[0].v4 == v4 && h.expected[0].description == "in the cellar" && h.expected[0].groups == [2] && h.expected[0].owner == "ann" && h.expected[0].until == WALL / SECOND + 100
 }
 
-test "one that was put out first gives its place all the same, and so does one that an open network let the new key in beside" {
+test "one that was revoked first gives its place all the same, and so does one that an open network let the new key in beside" {
     let by = vector_identity()
     let h = with_nas(true)?
     let v4 = h.applicants[0].v4
@@ -85,7 +85,7 @@ test "one that was put out first gives its place all the same, and so does one t
 test "a new key gives nobody more time than the old one had" {
     let by = vector_identity()
     let end = WALL + 100 * SECOND
-    // The new machine has asked, or has not. The old one was put out by its date, or that has come and the next second has not looked yet.
+    // The new machine has asked, or has not. The old one was revoked by its date, or that has come and the next second has not looked yet.
     for (asked, looked) in [(false, false), (false, true), (true, false), (true, true)] {
         let h = with_nas(false)?
         if asked { let _ = h.admit(applicant(9), by, WALL) }

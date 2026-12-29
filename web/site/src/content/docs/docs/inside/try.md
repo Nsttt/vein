@@ -50,13 +50,13 @@ sleep 4
 vein alice net members lan
 ```
 
-Nobody is authorized yet. Let both in, and give Bob a name:
+Both are pending. Approve them, and give Bob a name:
 
 ```sh
 ALICE=$(vein alice id | awk '/^address/ {print $2}')
 BOB=$(vein bob id | awk '/^address/ {print $2}')
-vein alice net allow lan $ALICE
-vein alice net allow lan $BOB 10.77.0.50
+vein alice net approve lan $ALICE
+vein alice net approve lan $BOB 10.77.0.50
 vein alice net name lan $BOB bob
 sleep 3
 vein bob networks

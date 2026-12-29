@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
-import type { Member, Network, SecretInvite, Ticket } from "../../api";
+import type { Member, Network, Ticket, TicketInvite } from "../../api";
 import { ask, memberPath, run, wrong } from "../../ask";
 import { Button, Cell, Code, Command, ErrorLine, Field, Fold, Form, Input, Named, Pick, Submit, Table } from "../../parts";
-import { busy, drafts, draw, greeted, liking, mayChange, open, secrets, state, status, type System, typed } from "../../state";
-import { ADDRESS, clean, plural, seen, tidy } from "../../text";
+import { busy, drafts, draw, greeted, issued, liking, mayChange, open, state, status, type System, typed } from "../../state";
+import { ADDRESS, clean, seen, tidy, whoIs } from "../../text";
 import { asksFirst } from "./settings";
 import { isCrowded } from "./waiting";
 
@@ -12,17 +12,17 @@ const SYSTEMS = {
     name: "Linux",
     install: "sudo apt install ./vein*.deb",
     hint: [
-      "On Debian and Ubuntu. A server needs only the file that starts with vein_. Elsewhere unpack the .tar.gz and run ",
+      "For Debian and Ubuntu. Servers only need the file that starts with vein_. On other systems, unpack the .tar.gz and run ",
       <Code>sudo ./install.sh</Code>,
       ".",
     ],
     sudo: "sudo ",
   },
-  mac: { name: "macOS", install: "sudo installer -pkg vein-*.pkg -target /", hint: "In the Terminal.", sudo: "sudo " },
+  mac: { name: "macOS", install: "sudo installer -pkg vein-*.pkg -target /", hint: "Run this in Terminal.", sudo: "sudo " },
   windows: {
     name: "Windows",
     install: "powershell -ExecutionPolicy Bypass -File install.ps1",
-    hint: "Unpack the .zip first. All of this needs a PowerShell that you opened with “Run as administrator”.",
+    hint: "Unpack the .zip first. Open PowerShell with “Run as administrator” for all commands.",
     sudo: "",
   },
 };
@@ -33,7 +33,7 @@ const isInvite = (t: string) =>
     t,
   );
 
-const isSecret = (t: any) =>
+const hasTicket = (t: any) =>
   /^vein[12]-secret\/[0-9a-z]{20}\/[0-9a-z]{26}\//.test(t) && isInvite(t.replace(/^(vein[12])-secret(\/[0-9a-z]{20})\/[0-9a-z]{26}\//, "$1$2/"));
 
 /** What only an administrator of the machine may do: the page cannot know that it is the owner who clicks. */
@@ -41,9 +41,8 @@ export const OnNode = ({ id, line }: { id: string; line: string }) => (
   <>
     <Command id={id} text={`docker compose exec node vein ${line}`} />
     <p className="hint">
-      {"Without the container, run "}
+      {"Without the container: "}
       <code>{`${state.system === "windows" ? "" : "sudo "}vein ${line}`}</code>
-      {" there."}
     </p>
   </>
 );
@@ -52,8 +51,7 @@ export const OnNode = ({ id, line }: { id: string; line: string }) => (
 const NoInvite = () => (
   <div className="notice">
     <p>
-      <strong>{"There is no invite yet, because this controller has no list of hearts. "}</strong>A new machine has to know a heart that the controller knows
-      too. Without one the two never find each other.
+      <strong>{"No invite available. "}</strong>This controller has no hearts. New machines find it through a heart that both know.
     </p>
     <ArterySteps />
   </div>
@@ -75,55 +73,55 @@ export function ArterySteps() {
     </li>
   );
   return (
-    <Fold name="artery" className="how" title="How to get a heart">
-      <h3>This controller is a heart itself</h3>
+    <Fold name="artery" className="how" title="Set up a heart">
+      <h3>Use this controller as a heart</h3>
       <p>
-        {"If the machine it runs on has a public address, put that into the file "}
+        {"Requires a public address, with port 9797 open for UDP and TCP. Set the address in "}
         <code>.env</code>
-        {" beside "}
-        <code>compose.yaml</code>, and start the container again. Port 9797 has to be open there for UDP and TCP.
+        {" next to "}
+        <code>compose.yaml</code>.
       </p>
       <ol className="steps">
-        {step("The address, as other machines reach it.", "VEIN_HEART=PUBLIC-ADDRESS:9797")}
-        {step("Start again.", "docker compose up -d", "This page continues by itself after that.", "copy-artery-up")}
+        {step("Set the public address.", "VEIN_HEART=PUBLIC-ADDRESS:9797")}
+        {step("Restart the container.", "docker compose up -d", "This page updates automatically.", "copy-artery-up")}
       </ol>
-      <h3>A server of its own is the heart</h3>
+      <h3>Use a separate server</h3>
       <p>
-        Do this on a Linux server that has a public address and runs Vein, with the same port open. Then somebody who breaks into the heart cannot change your
-        networks.
+        Requires a Linux server with Vein and a public address, with port 9797 open for UDP and TCP. If that server is compromised, your networks cannot be
+        changed from there.
       </p>
       <ol className="steps">
-        {step("Make the artery. Put the public address of the server here.", "sudo vein artery init PUBLIC-ADDRESS:9797", <>
-          {"It writes "}<code>artery.json</code>{", your list of hearts, and "}<code>artery-next.json</code>
-          , the key that signs the next version of it. Copy the two to safe places, not the same one, and delete them here when you are done.
+        {step("On the server, create the artery with its public address.", "sudo vein artery init PUBLIC-ADDRESS:9797", <>
+          {"Writes "}<code>artery.json</code>{", your list of hearts, and "}<code>artery-next.json</code>
+          , the key that signs its next version. When you are done, move them to two separate safe places.
         </>)}
         {step(
-          "Sign it. This prints the ID of the artery, and the command for all other machines.",
+          "Sign it. This prints the ID of the artery and the command for other machines.",
           "sudo vein artery sign artery.json",
           null,
           "copy-artery-sign",
         )}
-        {step("Put the signed file where the server looks for it.", "sudo mv *.artery /var/lib/vein/arteries.d/", null, "copy-artery-move")}
-        {step("Let the server use it, with the ID that you got.", "sudo vein graft ID")}
+        {step("Install the signed file on the server.", "sudo mv *.artery /var/lib/vein/arteries.d/", null, "copy-artery-move")}
+        {step("Add the artery on the server, with the printed ID.", "sudo vein graft ID")}
         {step(
-          "Tell this controller, with the command that signing printed.",
+          "Add it on this controller, with the printed command.",
           "docker compose exec node vein graft ID KEY@PUBLIC-ADDRESS:9797",
-          "This page continues by itself after that.",
+          "This page updates automatically.",
         )}
       </ol>
     </Fold>
   );
 }
 
-/** Invites that let a machine in without anybody's click. What makes one good is said only once. */
-function SecretPart({ n, sudo }: { n: Network; sudo: string }) {
+/** Pre-approved invites, with which a machine joins without anybody's click. The ticket in one is said only once. */
+function TicketPart({ n, sudo }: { n: Network; sudo: string }) {
   if (!mayChange()) return null;
   const id = `ticket-${n.id}`,
     path = `/controller/network/${n.id}/ticket`,
     name = `ticket-name-${n.id}`,
     many = `ticket-many-${n.id}`,
     once = !drafts.get(many),
-    made = secrets.get(n.id);
+    made = issued.get(n.id);
   const pick = (value: boolean, label: string, hint: string) => (
     <Pick id={`${many}-${value}`} group={many} label={label} hint={hint} on={once !== value} onPick={() => { drafts.set(many, value); draw(); }} />
   );
@@ -132,79 +130,79 @@ function SecretPart({ n, sudo }: { n: Network; sudo: string }) {
       id,
       async () => {
         const called = typed(name).trim(),
-          t = await ask<SecretInvite>("POST", path, once ? { once, ...(called && { name: called }) } : { once });
-        if (!isSecret(t.invite)) throw wrong("The node gave an invite that makes no sense.", "");
-        secrets.set(n.id, t);
+          t = await ask<TicketInvite>("POST", path, once ? { once, ...(called && { name: called }) } : { once });
+        if (!hasTicket(t.invite)) throw wrong("The node returned an invalid invite.", "");
+        issued.set(n.id, t);
       },
-      "The invite is ready. Copy it now.",
+      "Invite created",
       [name, many],
-      `copy-secret-${n.id}`,
+      `copy-ticket-${n.id}`,
     );
   const gone = `ticket-gone-${n.id}`,
-    back = (t: Ticket) => run(gone, () => ask("DELETE", `${path}/${t.id}`), "Taken back. Nobody gets in with it any more.", [], `${id}-title`);
+    revoke = (t: Ticket) => run(gone, () => ask("DELETE", `${path}/${t.id}`), "Invite revoked", [], `${id}-title`);
   return (
-    <div className="stack secret-invites">
+    <div className="stack ticket-invites">
       <h3 id={`${id}-title`} tabIndex={-1}>
-        Or give it an invite that lets it in by itself
+        Pre-approved invite
       </h3>
-      <p className="soft">For a machine that nobody sits at. This one is a secret: whoever has it gets into the network, without asking anybody.</p>
+      <p className="soft">Joins without approval. Share it like a password.</p>
       {made ? (
-        <div className="notice" role="group" aria-label="The secret invite">
+        <div className="notice" role="group" aria-label="New pre-approved invite">
           <p role="status">
-            <strong>{"Keep this secret. "}</strong>
-            {`${made.once ? "The first machine that uses it" : "Every machine that uses it"} is in, until ${new Date(made.until).toLocaleString()}. It is not shown again.`}
+            <strong>{"Copy this invite now. "}</strong>
+            {`It is not shown again. ${made.once ? "Single use" : "Unlimited uses"} · Expires ${new Date(made.until).toLocaleString()}`}
           </p>
-          <Command id={`copy-secret-${n.id}`} text={made.invite} what="secret invite" />
-          <p>Paste it into the app, or run this on a server:</p>
-          <Command id={`copy-secret-join-${n.id}`} text={`${sudo}vein join ${made.invite}`} />
+          <Command id={`copy-ticket-${n.id}`} text={made.invite} what="pre-approved invite" />
+          <p>Paste it in the app, or run this on a server:</p>
+          <Command id={`copy-ticket-join-${n.id}`} text={`${sudo}vein join ${made.invite}`} />
           <div className="row">
             <Button
               onPress={() => {
-                secrets.delete(n.id);
+                issued.delete(n.id);
                 state.focusNext = `${id}-title`;
                 draw();
               }}
               id={`${id}-close`}
               about=", hide the invite">
-              I have it
+              Done
             </Button>
           </div>
         </div>
       ) : (
         <Form id={id} onSend={make}>
           <fieldset className="ticks">
-            <legend className="unseen">Who it is for</legend>
-            {pick(false, "One machine", "It works once, within 7 days.")}
-            {pick(true, "All that come within an hour", "For setting up many at once.")}
+            <legend className="unseen">Uses</legend>
+            {pick(false, "Single use", "Expires in 7 days.")}
+            {pick(true, "Unlimited uses", "Expires in 1 hour.")}
           </fieldset>
           {once && (
             <div className="fields">
-              <Field form={id} id={name} label="Name for the machine" hint="All members see it. You can leave it empty." />
+              <Field form={id} id={name} label="Machine name (optional)" hint="Visible to members." />
             </div>
           )}
           <div className="row">
-            <Submit form={id} busy="Making it…" ready={false}>Make a secret invite</Submit>
+            <Submit form={id} busy="Creating…" ready={false}>Create invite</Submit>
           </div>
         </Form>
       )}
       {n.tickets.length > 0 && (
-        <Table label="Secret invites that still work" head={["For", "Works until", "Made by", ""]}>
+        <Table label="Pre-approved invites" head={["Invite", "Expires", "Created by", ""]}>
           {n.tickets.map(t => (
             <tr key={t.id} role="row">
-              <Cell label="For">
-                {t.once ? seen(t.name) ? <Named>{t.name}</Named> : "One machine" : `All that come. ${plural(t.used, "machine", "machines")} so far`}
+              <Cell label="Invite">
+                {t.once ? seen(t.name) ? <Named>{t.name}</Named> : "Single use" : `Unlimited uses · ${t.used} joined`}
               </Cell>
-              <Cell label="Works until">{new Date(t.until).toLocaleString()}</Cell>
-              <Cell label="Made by">
+              <Cell label="Expires">{new Date(t.until).toLocaleString()}</Cell>
+              <Cell label="Created by">
                 <Named>{t.by}</Named>
               </Cell>
               <td className="act" role="cell">
                 <Button
-                  onPress={() => back(t)}
+                  onPress={() => revoke(t)}
                   className="small"
                   busy={busy.has(gone)}
-                  about={`the invite for ${t.once ? (seen(t.name) ? clean(t.name) : "one machine") : "all that come"}`}>
-                  Take back
+                  about={`the ${t.once ? (seen(t.name) ? `invite for ${clean(t.name)}` : "single-use invite") : "invite with unlimited uses"}`}>
+                  Revoke
                 </Button>
               </td>
             </tr>
@@ -233,10 +231,10 @@ export function AddPart({ n, list }: { n: Network; list: Member[] | null }) {
   return (
     <section id={id} className="add">
       <h2 id={`${id}-title`} tabIndex={-1}>
-        Add a machine
+        Add machine
       </h2>
       <fieldset className="row systems">
-        <legend className="unseen">System of the new machine</legend>
+        <legend className="unseen">Operating system</legend>
         {Object.entries(SYSTEMS).map(([key, x]) => (
           <span key={key} className="pick">
             <Input
@@ -256,7 +254,7 @@ export function AddPart({ n, list }: { n: Network; list: Member[] | null }) {
       </fieldset>
       <ol className="steps">
         <li>
-          <p>Install Vein on it, if it is not there yet.</p>
+          <p>Install Vein on the machine.</p>
           <Command id="copy-install" text={s.install} />
           <p className="hint">{s.hint}</p>
         </li>
@@ -264,12 +262,12 @@ export function AddPart({ n, list }: { n: Network; list: Member[] | null }) {
           {isInvite(n.invite) ? (
             <>
               <p>
-                {"Give it this invite. On that machine, click the Vein icon, then "}
-                <strong>Join a network</strong>, and paste it.
+                {"Open the Vein app there, choose "}
+                <strong>Join a network</strong> and paste this invite.
               </p>
               <Command id="copy-invite" text={n.invite} what="invite" />
-              <p className="hint">It is the same for every machine, and no secret.</p>
-              <Fold name="terminal" className="how" title="Without the icon, on a server">
+              <p className="hint">{asksFirst(n) ? "Requires approval. The same for all machines, and not a secret." : "Anyone with this invite can join. The same for all machines."}</p>
+              <Fold name="terminal" className="how" title="Command line">
                 <Command id="copy-join" text={`${s.sudo}vein join ${n.invite}`} />
               </Fold>
             </>
@@ -280,14 +278,14 @@ export function AddPart({ n, list }: { n: Network; list: Member[] | null }) {
         <li>
           <p>
             {!asksFirst(n)
-              ? "It gets in at once, and appears below."
+              ? "The machine joins at once and appears below."
               : mayChange()
-                ? "It appears on this page within a minute. Let it in."
-                : "It waits on this page until an admin lets it in."}
+                ? "Approve the machine on this page. It appears within a minute."
+                : "An admin approves the machine on this page."}
           </p>
         </li>
       </ol>
-      <SecretPart n={n} sudo={s.sudo} />
+      <TicketPart n={n} sudo={s.sudo} />
       {mayChange() && (asksFirst(n) || isCrowded(n)) && (
         <Form
           id={early}
@@ -300,40 +298,41 @@ export function AddPart({ n, list }: { n: Network; list: Member[] | null }) {
                 if (!ADDRESS.test(at))
                   throw wrong(
                     !at
-                      ? "Type the address of the machine."
+                      ? "Enter the address of the machine."
                       : at.length === 20
-                        ? "This is the ID of a network. The address of a machine has 16 characters."
+                        ? "This is a network ID. Machine addresses have 16 characters."
                         : at.length === 16
-                          ? "This is not an address. Those have digits and small letters, but no i, l, o or u."
-                          : `An address has 16 characters. This has ${at.length}.`,
+                          ? "Invalid address. The letters i, l, o and u are not used."
+                          : `Machine addresses have 16 characters. This has ${at.length}.`,
                     who,
                   );
-                if (list && list.some(m => m.address === at && m.authorized)) throw wrong("This machine is a member already.", who);
+                if (list && list.some(m => m.address === at && m.authorized)) throw wrong("This machine is already a member.", who);
                 return ask<Member>("POST", memberPath(n.id, at), { authorized: true, ...(called && { name: called }) });
               },
-              x => `${x.name ? clean(x.name) : x.address} can join now, and gets ${x.ipAssignments[0]}.`,
+              x => `Approved ${whoIs(x)} · ${x.ipAssignments[0]}`,
               [who, name],
               who,
             )
           }>
-          <h3>Or let it in before it asks</h3>
+          <h3>Approve by address</h3>
+          <p className="soft">For a machine that has not joined yet.</p>
           <div className="fields">
             <Field
               form={early}
               id={who}
-              label="Address of the machine"
+              label="Machine address"
               mono
               hint={
                 <>
-                  {"16 characters. The menu of its icon has it, and so does "}
+                  {"16 characters, shown in the app and by "}
                   <code>vein id</code>.
                 </>
               }
             />
-            <Field form={early} id={name} label="Name for it" hint="All members see it. You can leave it empty." />
+            <Field form={early} id={name} label="Machine name (optional)" hint="Visible to members." />
           </div>
-          <Submit form={early} busy="Letting it in…" ready={drafts.has(who)}>
-            Let it in
+          <Submit form={early} busy="Approving…" ready={drafts.has(who)}>
+            Approve
           </Submit>
         </Form>
       )}
@@ -357,7 +356,7 @@ export function AddButton({ n }: { n: Network }) {
       id={`${id}-button`}
       className={on ? undefined : "main"}
       expanded={on}>
-      Add a machine
+      Add machine
     </Button>
   );
 }

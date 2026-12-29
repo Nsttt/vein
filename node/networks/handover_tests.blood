@@ -62,8 +62,8 @@ test "a node takes a network over, and is its controller after a restart" {
         let v = view<HostedView>(mut b, "POST /controller/handover", "{\"handover\":\"$line\"}")?
         assert v.newest_version == VERSION && v.id == net.text() && v.handovers == 1 && v.not_followed == 1 && v.private && v.name == "lab" && v.authorized_members == 2
         assert not_in_text(v).is_empty() && not_in_text(HostedView { total_members: 3, ..v.clone() }).starts_with("One machine on its list is not in: ")
-        assert not_in_text(HostedView { total_members: 4, ..v.clone() }).starts_with("2 machines on its list are not in: ") && not_in_text(HostedView { total_members: 4, ..v.clone() }).ends_with("vein net allow ${v.nwid} MEMBER\n")
-        assert b.d.log.rows.len() == 1 && b.d.log.rows[0].network == v.id && change_text(b.d.log.rows[0]) == "Took the network over from ${identity(1).public.addr()}"
+        assert not_in_text(HostedView { total_members: 4, ..v.clone() }).starts_with("2 machines on its list are not in: ") && not_in_text(HostedView { total_members: 4, ..v.clone() }).ends_with("vein net approve ${v.nwid} MEMBER\n")
+        assert b.d.log.rows.len() == 1 && b.d.log.rows[0].network == v.id && change_text(b.d.log.rows[0]) == "Took over the network from ${identity(1).public.addr()}"
         assert status(mut b, "POST /controller/handover", "{\"handover\":\"$line\"}") == 409 && status(mut b, "GET /controller/handover/$net", "") == 409
         assert view<NetworkView>(mut b, "GET /network/$net", "")?.controller == identity(2).public.addr().text()
         // What the daemon does with the events.
@@ -135,7 +135,7 @@ test "a controller that cannot write down that its network was handed over says 
         std.sys.write_text(b.d.dir, "")?
         for _ in 0..2u64 {
             store_hosted(mut b.d, b.n, net)
-            assert b.d.unsaved == [net] && problems(b.n, b.d, [], 0, NOW).any({ p => p.contains(net.text()) && p.contains("not on the disk") })
+            assert b.d.unsaved == [net] && problems(b.n, b.d, [], 0, NOW).any({ p => p.contains(net.text()) && p.contains("could not be saved") })
         }
         // A restart now would have it control the network again, and the new controller calls it no more.
         let early = node(1)
@@ -164,8 +164,8 @@ test "the API names a handover key once, and an invite moves nobody who is on th
         let named = view<HostedView>(mut b, "$path/handover", "{\"key\":\"${key_line(OWNER)}\"}")?
         assert named.handover_key == vein.base32(vein.hand_public(OWNER)) && named.revision > v.revision
         assert status(mut b, "$path/handover", "{\"key\":\"${key_line(OWNER)}\"}") == 200 && status(mut b, "$path/handover", "{\"key\":\"${key_line([6u8; 32])}\"}") == 409
-        assert named.revision > 0 && std.text.join([r.what.clone() for r in b.d.log.rows], " ") == "made handoverKey" && change_text(b.d.log.rows[1]) == "Named the handover key ${named.handover_key}"
-        // It is no setting: the console lets admins of single networks change those.
+        assert named.revision > 0 && std.text.join([r.what.clone() for r in b.d.log.rows], " ") == "made handoverKey" && change_text(b.d.log.rows[1]) == "Set the handover key to ${named.handover_key}"
+        // It is no setting: the console lets network admins change those.
         assert status(mut b, path, "{\"handoverKey\":\"${key_line(OWNER)}\"}") == 400 && status(mut b, "GET /controller/network/${v.id}/handover", "") == 405
         // Another network, by somebody else.
         let net = vein.NetId { controller: identity(4).public.addr(), number: 7 }
@@ -176,7 +176,7 @@ test "the API names a handover key once, and an invite moves nobody who is on th
     }
 }
 
-test "an end date that nobody could show is kept as one that people can see" {
+test "an expiry date that nobody could show is kept as one that people can see" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)

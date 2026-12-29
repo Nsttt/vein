@@ -1,62 +1,62 @@
 import { Fragment } from "react";
 import type { Member, Network } from "../../api";
 import { ask, run, wrong } from "../../ask";
-import { Button, careful, Command, Copied, Field, Form, LabelOf, State, When } from "../../parts";
+import { Button, careful, Code, Command, Copied, Field, Form, LabelOf, State, When } from "../../parts";
 import { go } from "../../place";
 import { busy, drafts, draw, errors, isAdmin, mayChange, state, status, typed } from "../../state";
-import { clean, nameOf, plural, seen, tidy, whoIs } from "../../text";
+import { clean, plural, seen, tidy, whoIs } from "../../text";
 import { OnNode } from "./add";
 import { Line, Row, ToSetting } from "./row";
 
 /** Who may give the network another controller. Without a key for that, a stolen or lost controller is the end of it. */
-export function LostRow({ n, list }: { n: Network; list: Member[] }) {
+export function HandoverRow({ n, list }: { n: Network; list: Member[] }) {
   const sudo = state.system === "windows" ? "" : "sudo ",
     // Whoever takes over needs the whole list, and where members are hidden each has only a part.
     nobody = n.hides && !list.some(m => m.canTakeOver),
     chosen = list.find(m => m.whole);
   const now = n.handoverKey ? (
     <>
-      <span>There is a handover key</span>
+      <span>Set</span>
       <Copied text={n.handoverKey} what="handover key" />
       {!!n.handovers && <p className="hint">{`Handed over ${n.handovers === 1 ? "once" : `${n.handovers} times`}`}</p>}
       {nobody && (
         <p className="hint">
-          {chosen ? `${whoIs(chosen)} gets the whole list of members as soon as it is there. Until then none could take over.` : "No member has the whole list of members, so none could take over."}
+          {chosen ? `No member can take over until ${whoIs(chosen)} has received the whole member list.` : "No member can take over. None has the whole member list."}
         </p>
       )}
     </>
   ) : (
     <>
       <span>
-        <State kind="bad">No handover key</State>
+        <State kind="bad">Not set</State>
       </span>
       <p className="hint">
-        Every machine would have to join a new network.
-        {!isAdmin() && " Whoever runs the machine of the controller can make one."}
+        If this controller is lost, all machines have to join a new network.
+        {!isAdmin() && " An administrator of the controller can create a key."}
       </p>
     </>
   );
   return (
-    <Row n={n} what="lost" name="If the controller is lost" now={() => now} change={isAdmin() && (n.handoverKey ? "How to use it" : "Make one")} about={n.handoverKey ? "the handover key" : "handover key"}>
-      <p className="soft">A handover key gives the network another controller, also when this one is stolen. The ID of the network stays, and members follow by themselves.</p>
+    <Row n={n} what="handover" name="Handover key" now={() => now} change={isAdmin() && (n.handoverKey ? "How to use" : "Create")} about="handover key">
+      <p className="soft">Moves the network to a new controller if this one is lost or stolen. The network ID stays the same, and members switch automatically.</p>
       {n.handoverKey ? (
         <div className="stack">
           {nobody && !chosen && (
-            <p>A member of this network knows only of those that it sees, and whoever takes over has to know all. Choose one before you need it, under “More” in the list of members.</p>
+            <p>The next controller needs the whole member list. Under “Edit” in the member list, turn on “Can take over the network” for one machine before you need it.</p>
           )}
-          <p>{`To use it, pick a member that ${n.hides ? "has the whole list" : "is to be the controller"}, and run this there. It says how to go on:`}</p>
+          <p>{`Run this on the member that takes over${n.hides ? ". It needs the whole member list" : ""}. It prints the next steps.`}</p>
           <Command id={`copy-take-${n.id}`} text={`${sudo}vein net take ${n.id}`} />
         </div>
       ) : (
         <div className="stack">
           <p>
-            Make one on another machine, never on this controller. This writes the file handover.json, which you keep secret and safe, and prints a line with
-            the public key:
+            Create a key on another machine, not on this controller. This prints a public key and writes the secret one to <Code>handover.json</Code>. Keep
+            that file safe.
           </p>
           <Command id={`copy-heir-${n.id}`} text="vein handover init" />
           <p>
-            Then name it where this controller runs, with that line in place of vein-key1/… The page cannot do it, because whoever has the key can take the
-            network for good. It cannot be changed later, because members keep to the first one:
+            Then set the public key on this controller. This needs the command line, because the key can take over the network for good. It cannot be changed
+            later.
           </p>
           <OnNode id={`copy-name-heir-${n.id}`} line={`net handover ${n.id} vein-key1/…`} />
         </div>
@@ -73,21 +73,20 @@ export function RivalPart({ n }: { n: Network }) {
       id: `rival-${with_}`,
       label,
       why,
-      yes: "Yes, go on",
-      doing: "Going on…",
+      yes: label,
+      doing: "Saving…",
       act: () => run(`rival-${with_}`, () => ask("POST", `/controller/network/${n.id}/rival`, { with: with_ }), done, [], "title"),
     });
   return (
     <div className="notice stack">
       <p>
-        <strong>Another controller has the same key as this one, and has signed something newer.</strong>
-        {" That was "}
-        <When at={n.rival.signed} />. Nothing can be changed here until you say how to go on. Members stay on the network meanwhile, with what the other one
-        signed.
+        <strong>Another controller uses the same key and has newer changes.</strong>
+        {" Last change: "}
+        <When at={n.rival.signed} />. Editing is locked until you choose which version to keep. Members stay connected and use the other version meanwhile.
       </p>
       {n.rival.known && n.rival.changes.length > 0 && (
         <>
-          <p>With that, this would be different here:</p>
+          <p>Changes in the other version:</p>
           <ul>
             {n.rival.changes.map((c, i) => (
               <li key={String(i)}>{clean(c, 1000, true)}</li>
@@ -95,31 +94,31 @@ export function RivalPart({ n }: { n: Network }) {
           </ul>
         </>
       )}
-      {n.rival.known && !n.rival.changes.length && <p>It says the same as this one has.</p>}
+      {n.rival.known && !n.rival.changes.length && <p>Both versions are the same.</p>}
       {!n.rival.known && (
-        <p>{n.hides ? "Only a member that has the whole list can say what is in it, and none has done so yet." : "No member has said yet what is in it. That takes a minute after one of them is on."}</p>
+        <p>{n.hides ? "Only a member with the whole member list can report the other version. None has yet." : "No member has reported the other version yet. This takes about a minute once one is online."}</p>
       )}
       {!isAdmin() ? (
-        <p>Only an admin of all networks can go on here.</p>
+        <p>Only admins can resolve this.</p>
       ) : (
         <>
-          <p>Stop the other controller first. Only one of the two may run.</p>
+          <p>Stop the other controller first. Only one of them may run.</p>
           {n.rival.known && (
             <div>
               {answer(
                 "theirs",
-                "Go on with what the other one has",
-                "This controller takes over all of it. Notes and expected machines that only this one knows stay.",
-                "This controller goes on, with all that the other one had.",
+                "Use other version",
+                "Use the version of the other controller? Notes and machines approved by address on this controller are kept.",
+                "Other version in use",
               )}
             </div>
           )}
           <div>
             {answer(
               "ours",
-              "Go on with what this one has",
-              "Members go back to what this controller has. Whoever the other one let in has to be let in again, and whom it put out comes back.",
-              "This controller goes on with what it had.",
+              "Keep this version",
+              "Keep the version of this controller? Machines approved by the other one need approval again, and those it revoked regain access.",
+              "This version kept",
             )}
           </div>
         </>
@@ -128,29 +127,30 @@ export function RivalPart({ n }: { n: Network }) {
   );
 }
 
-/** A copy says when it was made, as long as nobody knows whether something is missing. */
-export const CopiedPart = ({ n }: { n: Network }) =>
-  !!n.copiedAt &&
+/** A restored network says when its backup was made, as long as nobody knows whether something is missing. */
+export const RestoredPart = ({ n }: { n: Network }) =>
+  !!n.backedUpAt &&
   !n.rival && (
     <div className="notice">
       <p>
         <strong>
-          {"This network comes from a copy that was made "}
-          <When at={n.copiedAt} />
+          {"Restored from a backup made "}
+          <When at={n.backedUpAt} />
           {". "}
         </strong>
-        No member has said yet that it knows nothing newer. What was changed after the copy may be missing here.
+        Later changes may be missing, until a member confirms that there are none.
       </p>
     </div>
   );
 
-/** After a handover: who still goes by the controller before. */
+/** After a handover: how many still go by the controller before. */
 export const FollowPart = ({ n }: { n: Network }) =>
   !!n.notFollowed && (
     <div className="notice">
       <p>
-        <strong>{`${plural(n.notFollowed, "member has", "members have")} not followed yet. `}</strong>
-        {`This controller took the network over. ${n.notFollowed === 1 ? "It goes" : "They go"} on with the one before until this one reaches ${n.notFollowed === 1 ? "it" : "them"}, which it tries again and again. A machine that is off follows when it is back. One with an older Vein has to be updated.`}
+        <strong>{`${plural(n.notFollowed, "member has", "members have")} not switched to this controller yet. `}</strong>
+        This controller took over the network and keeps trying to reach them. Offline machines switch when they are back online. Machines with an older Vein need
+        an update.
       </p>
     </div>
   );
@@ -158,12 +158,12 @@ export const FollowPart = ({ n }: { n: Network }) =>
 /** A machine that is there hears of it within seconds, and nobody has to know that it has not yet. */
 const SOON = 15000;
 
-/** Who was put out, and the machines that may still talk to it: they have not said that they know. Only the last three, since whoever missed an earlier one has
+/** Who was revoked, and the machines that may still talk to it: they have not said that they know. Only the last three, since whoever missed an earlier one has
  * missed those as well. While members were hidden that was not so, and the node names them itself. Those all stay. */
-export function PutOutPart({ n, list }: { n: Network; list: Member[] | null }) {
+export function RevokedPart({ n, list }: { n: Network; list: Member[] | null }) {
   const late = (o: { revision: number; time: number; missedBy?: string[] }) =>
     (list || []).filter(m => (o.missedBy ? o.missedBy.includes(m.address) : m.mayMiss && m.mayMiss <= o.revision) && (!m.online || status().clock - o.time > SOON));
-  const all = n.putOut.map(o => ({ o, by: late(o) })).filter(r => r.by.length), last = all.filter(r => !r.o.missedBy).slice(-3);
+  const all = n.revoked.map(o => ({ o, by: late(o) })).filter(r => r.by.length), last = all.filter(r => !r.o.missedBy).slice(-3);
   const rows = all.filter(r => r.o.missedBy || last.includes(r)).reverse();
   if (!rows.length) return null;
   // One whose key was replaced has the name of the machine that has its place now.
@@ -172,7 +172,7 @@ export function PutOutPart({ n, list }: { n: Network; list: Member[] | null }) {
     <div className="notice">
       {rows.map(({ o, by }) => (
         <p key={o.address}>
-          <strong>{`${called(o)} is out, but ${by.length === 1 ? "one machine" : `${by.length} machines`} may still talk to it: `}</strong>
+          <strong>{`Access revoked for ${called(o)}, but ${plural(by.length, "machine", "machines")} may still connect to it: `}</strong>
           {by.slice(0, 5).map((m, i) => (
             <Fragment key={m.address}>
               {i > 0 && ", "}
@@ -184,11 +184,11 @@ export function PutOutPart({ n, list }: { n: Network; list: Member[] | null }) {
         </p>
       ))}
       <p>
-        {"It hears of it once it reaches this controller, or another member that knows. "}
+        {"This ends once they reach this controller or an up-to-date member. "}
         {!n.limitHours && mayChange() && (
           <>
-            {"A machine that hears nothing for long can leave the network by itself: that is in the "}
-            <ToSetting n={n} what="limit">settings</ToSetting>.
+            {"To disconnect machines that reach neither, set an "}
+            <ToSetting n={n} what="limit">offline limit</ToSetting>.
           </>
         )}
       </p>
@@ -217,12 +217,12 @@ export function DeleteRow({ n }: { n: Network }) {
       draw();
     };
   return (
-    <Line id="delete" name="Delete the network" press={<Button onPress={asks ? stop : start} id={id} className="small" about="the network" expanded={asks}>{asks ? "Close" : "Delete…"}</Button>}>
+    <Line id="delete" name="Delete network" press={<Button onPress={asks ? stop : start} id={id} className="small" about="network" expanded={asks}>{asks ? "Close" : "Delete…"}</Button>}>
       {asks && (
         <div
           className="ask"
           role="group"
-          aria-label="Delete this network"
+          aria-label="Delete network"
           onKeyDown={e => {
             if (e.key === "Escape") stop();
           }}>
@@ -234,38 +234,37 @@ export function DeleteRow({ n }: { n: Network }) {
                 async () => {
                   const said = typed(sure).trim();
                   if (byName ? said !== n.name.trim() && said !== clean(n.name).trim() : tidy(said) !== n.id)
-                    throw wrong(`${said ? "That is not" : "Type"} the ${byName ? "name" : "ID"} of this network${said ? "" : " first"}.`, sure);
+                    throw wrong(`${said ? "This is not" : "Enter"} the ${byName ? "name" : "ID"} of this network.`, sure);
                   await ask("DELETE", `/controller/network/${n.id}`);
                   await go("/hosted");
                 },
-                `${nameOf(n)} is deleted.`,
+                "Network deleted",
                 [sure],
                 "title",
               )
             }>
             <p>
-              Nobody can be let into it or put out of it any more, and it does not come back. Members lose it at once. One that is off now loses it when it
-              comes back, if this controller still answers it then.
+              All members lose access. This cannot be undone. Machines that are offline now lose access when they reconnect, as long as this controller runs.
             </p>
             <div className="fields">
               <Field
                 form={id}
                 id={sure}
-                label={`${byName ? "Name" : "ID"} of the network to delete`}
+                label={byName ? "Network name" : "Network ID"}
                 hint={
                   <>
-                    {"Type "}
+                    {"Enter "}
                     <strong>
                       <LabelOf n={n} />
                     </strong>
-                    {" to go on."}
+                    {" to confirm."}
                   </>
                 }
               />
             </div>
             <div className="row">
               <button type="submit" className="danger" aria-disabled={busy.has(id) ? true : undefined}>
-                {busy.has(id) ? "Deleting…" : "Delete it for good"}
+                {busy.has(id) ? "Deleting…" : "Delete network"}
               </button>
               <Button onPress={stop} id={`${id}-no`}>
                 Cancel

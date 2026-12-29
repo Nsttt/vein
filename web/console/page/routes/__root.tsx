@@ -62,9 +62,9 @@ function Page() {
     <>
       <title>{waiting && inside ? `(${waiting}) Vein` : "Vein"}</title>
       {/* Its target is a place in the page, and not a view with an address. */}
-      <a className="skip" href="#content" onClick={e => { e.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to the content</a>
+      <a className="skip" href="#content" onClick={e => { e.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to content</a>
       <div id="app">
-        <noscript><p className="blank">This page needs JavaScript.</p></noscript>
+        <noscript><p className="blank">JavaScript is required.</p></noscript>
         {state.problem === "login" ? <LoginView /> : state.session ? <Frame view={view} first={<HostedView />}><Outlet /></Frame> : <Door />}
       </div>
       <Note />
@@ -78,6 +78,6 @@ const Note = () => <p id="note" role="status">{useNote()}</p>;
 const Door = () => (
   <div className="door">
     <Brand />
-    <p role="status">{state.problem ? `The ${state.problem === "gone" ? "console" : "node"} does not answer. This page continues by itself when it is back.` : "Asking the console…"}</p>
+    <p role="status">{state.problem ? `${state.problem === "gone" ? "Console" : "Node"} not responding. Reconnecting…` : "Loading…"}</p>
   </div>
 );

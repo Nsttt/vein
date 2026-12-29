@@ -105,7 +105,7 @@ test "health wants every network that VEIN_JOIN names, and a heart" {
     // Networks that somebody joined by hand are not named.
     assert health_problems("", s, [a_network("ACCESS_DENIED", "", "")]).is_empty()
     assert health_problems("$one $two", s, [up.clone()]) == ["this machine is not on network ${asked_net(2)}, which VEIN_JOIN names"]
-    for c in [("AUTHORIZATION_PENDING", "let 0123456789abcdef in"), ("ACCESS_DENIED", "refused"), ("REQUESTING_CONFIGURATION", "looking for its controller"), ("PORT_STARTING", "coming up"), ("PORT_ERROR", "no interface: it was deleted")] {
+    for c in [("AUTHORIZATION_PENDING", "has to approve 0123456789abcdef"), ("ACCESS_DENIED", "has denied 0123456789abcdef"), ("REQUESTING_CONFIGURATION", "looking for its controller"), ("PORT_STARTING", "coming up"), ("PORT_ERROR", "no interface: it was deleted")] {
         let list = health_problems(one, s, [NetworkView { id: asked_net(1), ..a_network(c.0, "", "it was deleted") }])
         assert list.len() == 1 && list[0].starts_with("network ${asked_net(1)}: ") && list[0].contains(c.1)
     }

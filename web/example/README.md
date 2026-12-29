@@ -1,6 +1,6 @@
 # A UI of one's own
 
-A page in plain JavaScript that lists the networks of a controller and lets machines in or puts them out. Copy it and
+A page in plain JavaScript that lists the networks of a controller, approves machines and revokes their access. Copy it and
 change it. [A page of your own](https://vein.nstlopez.com/docs/network/own-page/) has the rules for such a page and [The local API](https://vein.nstlopez.com/docs/reference/api/)
 has every call.
 

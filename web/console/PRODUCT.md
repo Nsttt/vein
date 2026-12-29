@@ -9,7 +9,7 @@ web
 ## Users
 
 People who run their own virtual network: at home, in a small office, or for a few rented servers. They come to the
-page to do one thing and leave: let a machine in, find out why one is offline, change a setting. Some are viewers only, who can look
+page to do one thing and leave: approve a machine, find out why one is offline, change a setting. Some are viewers only, who can look
 and change nothing. Their machines join with the app in the tray, which is another thing.
 
 ## Product Purpose
@@ -37,7 +37,7 @@ program, runs in a container of their own, and loads nothing from anywhere else.
 - To work on it: `node test/mock_console.mjs`, and beside it `pnpm dev`, which shows each change at once at `/console/`.
 - The content security policy allows only files from the page's own origin, and no inline styles or scripts.
 - Names and messages come from other machines. They are shown as text, never as HTML.
-- The words are Vein's own: heart, artery, aorta, graft, controller, member.
+- Vein's own words stay where there is no common one: heart, artery, controller, member. All others are the common ones, and `DESIGN.md` says how to put them together.
 - `web/console/test/page_test.mjs` clicks through every view, in light and dark, on a wide screen and a phone. It checks labels and contrast.
 
 ## Brand Commitments
@@ -55,7 +55,7 @@ Vein is at version 0.1 and has not been audited. The page shows no customers, te
 
 - Reading comes first. Text is large enough, in sentence case, and dark. Typewriter letters are for addresses and commands, never for
   whole sentences, and help text is not grey.
-- Say what is happening in words. Colour and shape only support them.
+- Say what is happening in few words. Colour and shape only support them.
 - What needs somebody comes before what does not.
 - Nothing typed is lost or replaced without a word.
 

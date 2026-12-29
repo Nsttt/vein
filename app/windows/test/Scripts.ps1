@@ -160,7 +160,7 @@ Check 'purge works also when the program is gone already' {
     Invoke-It "$root/pack/uninstall.ps1" -Purge
     Hasnt 'THROWS' $said; if ((Test-Path "$root/pd/Vein") -or (Test-Path "$root/pd/Vein App")) { throw 'it is still there' }
 }
-Check 'whom an administrator has put out stays out when the program comes back' {
+Check 'whom an administrator has forbidden stays out when the program comes back' {
     Invoke-It "$root/pack/install.ps1"
     Has 'vein app allow PC' $native
     # As vein app forbid leaves it: the directory is there, and nobody is in it.

@@ -162,7 +162,7 @@ priv fn tick_wakes(mut n: Node, now: Now, mut out: Outbox) {
 }
 
 priv fn step_wake(mut n: Node, a: u64, now: Now, mut out: Outbox) -> Woken {
-    // It may have been put out, or we may have left, since.
+    // It may have been revoked, or we may have left, since.
     let .Some(k) = network_at(n, n.asks[a].nets[0]) else { return .Away }
     let .Some(i) = n.by_addr.get_cloned(n.asks[a].who) else { return .Away }
     let .Some(m) = n.networks[k].seats.get_cloned(i) else { return .Away }

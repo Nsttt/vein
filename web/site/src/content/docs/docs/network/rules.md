@@ -6,8 +6,8 @@ description: Decide who may reach what, and who sees whom.
 At first, everybody on a network reaches everybody. **Rules** change that for the whole network. They run at the sender and again at the
 receiver, so no member can get around them on its own.
 
-Run the commands on the controller. In the container, put `docker compose exec node` before them. The page has all of this too, under
-*Settings*, *Groups* and *Rules*.
+Run the commands on the controller. In the container, put `docker compose exec node` before them. The page has all of this too, in the settings of a
+network under *Groups*, *Rules* and *Visibility*.
 
 ## Example: laptops reach servers, and nothing else
 
@@ -35,7 +35,7 @@ drop
 vein net rules home rules.txt
 ```
 
-**4. Try it out.** This says whether the laptop may open port 443 of the NAS, and which rule decides:
+**4. Test it.** This says whether the laptop may open port 443 of the NAS, and which rule decides:
 
 ```sh
 vein net test home anna-laptop nas tcp 443
@@ -56,7 +56,7 @@ A single rule can also just forbid something. This stops Telnet and lets all els
 drop tcp dport 23
 ```
 
-To make a network that is closed from the start:
+On the page this choice is *Unmatched traffic*, *Allow* or *Block*. To create a network that is closed from the start:
 
 ```sh
 vein net new home 10.77.0.0/24 closed
@@ -100,14 +100,14 @@ vein net sees home anna-laptop
 This lists whom the laptop sees, and by which rule.
 
 :::caution[Warning]
-A rule that names nobody, such as `accept icmp`, lets everybody reach everybody. Then everybody also sees everybody.
+A rule that names nobody, such as `accept icmp`, connects all members. Then all of them also see each other.
 :::
 
 What else is different on such a network:
 
 - **Everybody can still read the rules,** with the names of groups and every IP address in them. So name groups in rules, not single machines.
-- **New machines need the controller.** While it is off, members still tell each other of new settings and rules, and of who was put out. Only
+- **New machines need the controller.** While it is off, members still tell each other of new settings and rules, and of who was revoked. Only
   the controller can introduce a new machine, or one that got other rights.
 - **Not every member can take the network over.** That takes the whole list of members. Give it to one before you need it, with
-  `vein net whole home MEMBER on`, or keep [copies](/docs/network/lost-controller/#keep-copies).
+  `vein net whole home MEMBER on`, or turn on [backups](/docs/network/lost-controller/#turn-on-backups).
 - **It can be larger:** 16,384 members and not 1024, as long as each sees 1024 others on average.

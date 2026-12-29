@@ -30,7 +30,7 @@ test "a user who is allowed finds the port and the token, and loses both" {
         assert std.sys.stat_mode(std.os.lstat(app_dir(dir))?) & 0o777 == 0o755
         withdraw_app_port(dir)
         assert find_ticket(dir) is .Some(k) && k.port == 0
-        // Whoever is put out leaves with a token that is no longer good.
+        // Whoever is forbidden leaves with a token that is no longer good.
         assert run_app(dir, ["app", "forbid", me()])?.contains("can no longer")
         assert find_ticket(dir) is .None && read_token(std.path.join(dir, USER_TOKEN))? != token
         assert (try run_app(dir, ["app", "forbid", me()])) is .Err(e) && e.message.contains("was not allowed")
@@ -112,7 +112,7 @@ test "a user cannot keep their copy by locking it, nor by opening it to others" 
     }
 }
 
-test "putting somebody out can be done again after it broke off" {
+test "forbidding somebody can be done again after it broke off" {
     provide { Native } {
         if std.os.target() is .Windows { return }
         let t = std.test.TempDir.with_prefix("vein")?

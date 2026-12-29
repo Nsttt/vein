@@ -1,7 +1,7 @@
 /// DIR/places.json: where this machine last reached each member of its networks directly, so that it finds them again when no heart answers, also after
 /// a restart. core/paths/alone.blood says what it does with that.
 ///
-/// These are IP addresses of other people's machines. So a member that is put out, or a network that is left, goes from the file within seconds.
+/// These are IP addresses of other people's machines. So a member that is revoked, or a network that is left, goes from the file within seconds.
 namespace veind
 
 /// How often the file is written because somebody was reached at another place, and because the times in it are old.

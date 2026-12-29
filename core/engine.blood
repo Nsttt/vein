@@ -148,7 +148,7 @@ pub enum Event {
     Invited(NetId, Addr)
     /// The controller of a network has said what came of our ticket. Save [[Node.ticket_of]].
     TicketHeard(NetId, TicketSays)
-    /// The end date of this machine has come, and it is off the network that we host. It is saved with the network.
+    /// The expiry date of this machine has come, and it is off the network that we host. It is saved with the network.
     Ended(NetId, Addr)
     /// A member may have us wake a machine: send the magic packet on the LANs of this one, and call `Node.wake_done` with the number.
     Wake(Addr, u64, Mac)

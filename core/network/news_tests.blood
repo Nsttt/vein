@@ -230,7 +230,7 @@ test "only one with the whole list can take over, and then everybody gets a part
         assert net_of(l, l.members[m]).controller == who && works_in(l, m) == others.to_vec()
         if m != 2 { assert net_of(l, l.members[m]).signer == .Some(key_of(l, heir)) && net_of(l, l.members[m]).config[0].part_of == .Some(address_of(l.w, l.members[m])) }
     }
-    // It puts somebody out, and that counts.
+    // It revokes somebody, and that counts.
     let gone = address_of(l.w, l.members[0])
     l.w.with_node(heir) { mut n, now, mut out => let _ = try n.hosted[0].deauthorize(gone, n.identity, now.wall); n.announce(0, now, mut out) }
     l.w.run(3 * SECOND)
@@ -275,7 +275,7 @@ test "a list that is known to be old is good enough to take over, and no part of
     assert works_in(l, 3) == [1] && net_of(l, server).part.is_empty()
 }
 
-test "an old copy of the controller cannot know what members got since, so with its own settings everybody needs a part anew" {
+test "an old backup of the controller cannot know what members got since, so with its own settings everybody needs a part anew" {
     for whole in [false, true] {
         let l = hiding_lab(1008, 2, 2)
         let (gone, server) = (address_of(l.w, l.members[0]), address_of(l.w, l.members[2]))
@@ -301,7 +301,7 @@ test "an old copy of the controller cannot know what members got since, so with 
         l.w.run(5 * SECOND)
         let now = boss_node(l).hosted[0].clone()
         assert now.oldest == now.revision && now.void.is_empty() && !now.has_rival()
-        // The laptop is in again, as the copy has it.
+        // The laptop is in again, as the backup has it.
         l.w.run(75 * SECOND)
         for (m, others) in [(0u64, [2u64, 3]), (1, [2, 3]), (2, [0, 1]), (3, [0, 1])] { assert works_in(l, m) == others.to_vec() }
     }
@@ -334,13 +334,13 @@ test "a server that sees thousands of laptops has all of its part in a moment, a
     assert h.length_for(laptop, by) == 0 && h.length_for(numbered_key(4), by) == 0
 }
 
-test "a member gets its part also from a controller that comes from a copy and does not know what the last revisions were" {
+test "a member gets its part also from a controller that comes from a backup and does not know what the last revisions were" {
     let l = hiding_lab(1021, 2, 1)
     let server = address_of(l.w, l.members[2])
-    let copy = l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].clone()
+    let backup = l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].clone()
     runs_it(mut l, { mut h, by, wall => (try h.set_member(server, false, "files", by, wall)) is .Ok })
-    // It goes back to the copy, and signs something else before it hears from anybody that there was more.
-    l.w.with_node(LAB_CONTROLLER) { mut n, _now, mut _out => n.hosted[0] = copy.clone(); n.hosted[0].past = Ledger {} }
+    // It goes back to the backup, and signs something else before it hears from anybody that there was more.
+    l.w.with_node(LAB_CONTROLLER) { mut n, _now, mut _out => n.hosted[0] = backup.clone(); n.hosted[0].past = Ledger {} }
     runs_it(mut l, { mut h, by, wall => (try h.set_name("other", by, wall)) is .Ok })
     for m in 0..3u64 {
         let c = l.w.hosts[l.members[m].to_u64()].node.config(0) ?? bare_config()
@@ -441,7 +441,7 @@ test "a member asks the controller for another one now and then, and the control
     assert hear(mut l.w, LAB_CONTROLLER, laptop, ask_message(l.net, 0, have)).datagrams.is_empty()
 }
 
-test "one that has been cut off for a while hears within a minute or so of somebody who is put out then" {
+test "one that has been cut off for a while hears within a minute or so of somebody who is revoked then" {
     let l = hiding_lab(1013, 3, 1)
     share_heart(mut l)
     let server = l.members[3]
@@ -501,7 +501,7 @@ test "a thief who signs the highest revision there is cannot keep a member from 
     assert h.revision < std.u64.MAX / 2 && h.void.is_empty() && h.oldest == 0
     l.w.run(30 * SECOND)
     assert works_in(l, 0) == [2, 3] && works_in(l, 1) == [2, 3] && works_in(l, 2) == [0, 1]
-    // The operator puts the thief's friend out. Whoever has only heard of the new controller trusts nobody, since all that it has is from the old one.
+    // The operator revokes the thief's friend. Whoever has only heard of the new controller trusts nobody, since all that it has is from the old one.
     l.w.with_node(heir) { mut n, now, mut out => let _ = try n.hosted[0].deauthorize(friend, n.identity, now.wall); n.announce(0, now, mut out) }
     l.w.run(75 * SECOND)
     assert net_of(l, server).controller == who && net_of(l, server).part.len() == 1 && works_in(l, 3).is_empty() && !reaches(mut l, 1, 3, 1)
@@ -521,7 +521,7 @@ test "one with the whole list can take over also when it has heard that its own 
     runs_it(mut l, { mut h, by, wall => (try h.set_heir(ed_of(OWNER), by, wall)) is .Ok && (try h.set_whole(who, true, by, wall)) is .Ok })
     strand(mut l, heir, true)
     l.w.run(75 * SECOND)
-    // It gets other rights, and a laptop is put out. It hears of both from the other laptop, as numbers that count no more.
+    // It gets other rights, and a laptop is revoked. It hears of both from the other laptop, as numbers that count no more.
     runs_it(mut l, { mut h, by, wall =>
         (try h.set_groups(["laptops", "servers", "heirs"], by, wall)) is .Ok && (try h.set_groups_of(who, ["servers", "heirs"], by, wall)) is .Ok && (try h.deauthorize(gone, by, wall)) is .Ok && (try h.set_name("another day", by, wall)) is .Ok
     })
@@ -555,13 +555,13 @@ test "whom the other controller let in is news for everybody who has the list fr
     assert works_in(l, 3) == [0, 1] && works_in(l, 1) == [2, 3] && reaches(mut l, 1, 3, 1)
 }
 
-test "an old copy of the controller hears that it is one also from a member that has only heard of what came later" {
+test "an old backup of the controller hears that it is one also from a member that has only heard of what came later" {
     let l = hiding_lab(1018, 2, 2)
     share_heart(mut l)
     let (server, gone, laptop) = (l.members[2], address_of(l.w, l.members[0]), address_of(l.w, l.members[1]))
     strand(mut l, server, true)
     l.w.run(75 * SECOND)
-    // The copy is newer than what the server has from the controller itself, and older than what it hears from the other laptop.
+    // The backup is newer than what the server has from the controller itself, and older than what it hears from the other laptop.
     let part = own_revision(net_of(l, server))
     runs_it(mut l, { mut h, by, wall => (try h.set_member(laptop, false, "ben", by, wall)) is .Ok })
     let old = copy_of(l)
@@ -575,7 +575,7 @@ test "an old copy of the controller hears that it is one also from a member that
     strand(mut l, server, false)
     l.w.run(75 * SECOND)
     let h = boss_node(l).hosted[0].clone()
-    assert h.has_rival() && h.rival[0].head.revision == newest && h.copied_at == 5
+    assert h.has_rival() && h.rival[0].head.revision == newest && h.backed_up_at == 5
 }
 
 test "a member that got the whole list from the other controller can say what that one signed" {
@@ -583,7 +583,7 @@ test "a member that got the whole list from the other controller can say what th
     let whole = address_of(l.w, l.members[2])
     let old = copy_of(l)
     runs_it(mut l, { mut h, by, wall => (try h.set_whole(whole, true, by, wall)) is .Ok })
-    // First come those that have only a part. The copy does not know that there is one with more than that.
+    // First come those that have only a part. The backup does not know that there is one with more than that.
     l.w.hosts[l.members[2].to_u64()].online = false
     start_from(mut l, old, 0)
     l.w.run(75 * SECOND)
@@ -606,7 +606,7 @@ test "whether somebody could take over is what that one says of its own list" {
     l.w.hosts[heir.to_u64()].online = true
     l.w.run(75 * SECOND)
     assert boss_node(l).hosted[0].could_follow(boss_node(l).hosted[0].applicants[i])
-    // Nor could it once the operator has taken that back, or put it out.
+    // Nor could it once the operator has taken that back, or revoked it.
     runs_it(mut l, { mut h, by, wall => (try h.set_whole(who, false, by, wall)) is .Ok })
     assert !boss_node(l).hosted[0].could_follow(boss_node(l).hosted[0].applicants[i])
 }

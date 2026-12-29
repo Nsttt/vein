@@ -58,7 +58,7 @@ crash ctl; rm -rf "$STATE/ctl"; mv "$STATE/loot" "$STATE/ctl"
 node ctl --heart "$HEART"
 wait_for 5 vein_in ctl status
 check "the thief has the network" eval 'vein_in ctl net list | grep "$NET"'
-check "puts bob out, and names the network anew" eval 'vein_in ctl net deny "$NET" "$(address_of bob)" && vein_in ctl net broadcast "$NET" off'
+check "revokes bob, and names the network anew" eval 'vein_in ctl net revoke "$NET" "$(address_of bob)" && vein_in ctl net broadcast "$NET" off'
 crash bob; node bob --heart "$HEART"
 wait_for 5 vein_in bob status
 sleep 8
@@ -79,10 +79,10 @@ wait_for 5 vein_in dave status
 check "dave joins with it" vein_in dave join "$INVITE"
 asks() { vein_in alice net members "$NET" | grep -q "$(address_of dave)"; }
 check "and asks alice" wait_for 15 asks
-vein_in alice net allow "$NET" "$(address_of dave)" 10.77.0.4 >/dev/null
+vein_in alice net approve "$NET" "$(address_of dave)" 10.77.0.4 >/dev/null
 check "he reaches bob" wait_for 15 in_ns dave ping -c1 -W1 10.77.0.2
 SECRET=$(vein_in alice net invite "$NET" once 2>/dev/null)
-check "a secret invite of hers says it too" eval '[[ $SECRET == vein2-secret/$NET/*/aorta/*/"$(key_of alice)"/ ]]'
+check "a pre-approved invite of hers says it too" eval '[[ $SECRET == vein2-secret/$NET/*/aorta/*/"$(key_of alice)"/ ]]'
 node erin; wait_for 5 vein_in erin status
 check "erin is in with it, without a click" vein_in erin join "$SECRET"
 check "and reaches bob" wait_for 15 in_ns erin ping -c1 -W1 10.77.0.2

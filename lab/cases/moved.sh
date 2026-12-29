@@ -15,7 +15,7 @@ check "everybody uses the one heart there is" wait_for 10 eval 'online ctl && on
 NET=$(vein_in ctl net new lab "$RANGE")
 for m in "alice 1" "bob 2"; do
   set -- $m; vein_in "$1" join "$NET" >/dev/null; wait_for 10 has_asked "$1"
-  vein_in ctl net allow "$NET" "$(address_of "$1")" "10.77.0.$2" >/dev/null; wait_for 10 has_addresses "$1" "$2"
+  vein_in ctl net approve "$NET" "$(address_of "$1")" "10.77.0.$2" >/dev/null; wait_for 10 has_addresses "$1" "$2"
 done
 check "alice and bob are direct" wait_for 15 pings_to alice 10.77.0.2 direct bob
 stop alice

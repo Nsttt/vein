@@ -218,7 +218,7 @@ test "a node that restarts is told again what the others listen to" {
 
 test "what members said goes with them when the list of members changes" {
     let r = listeners()
-    // Node 2 is put out, so 3 and 4 move up.
+    // Node 2 is revoked, so 3 and 4 move up.
     admit_only(mut r, 2, [1, 3, 4])
     cast(mut r, 1, MDNS, 5)
     assert heard_by(r, 5) == [4]

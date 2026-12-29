@@ -91,7 +91,7 @@ pub enum NetState {
     Unknown
     /// Not from a controller: our own word for a config with something that this Vein is too old for.
     Outdated
-    /// Nor is this: our end date has come, and the controller does not answer. See ends.blood.
+    /// Nor is this: our expiry date has come, and the controller does not answer. See ends.blood.
     Over
     /// The same for a network that is off because we have heard from nobody for too long. See limit.blood.
     Stale

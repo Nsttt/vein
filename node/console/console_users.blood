@@ -19,7 +19,7 @@ pub enum UserRole {
 pub fn UserRole.text(r: UserRole) -> str { match r { .Admin => "admin", .Viewer => "viewer", .Networks => "networks" } }
 
 /// The same for people.
-pub fn UserRole.words(r: UserRole) -> str { if r is .Networks { "admin of single networks" } else { r.text() } }
+pub fn UserRole.words(r: UserRole) -> str { if r is .Networks { "network admin" } else { r.text() } }
 
 pub fn UserRole.parse(text: str) -> Option<UserRole> { match text { "admin" => .Some(.Admin), "viewer" => .Some(.Viewer), "networks" => .Some(.Networks), _ => .None } }
 
@@ -183,12 +183,12 @@ pub fn put_user(mut users: Vec<ConsoleUser>, name: str, set: UserSet) fails { Ba
     u.role = set.role ?? u.role
     if set.password is .Some(p) { u.password = p.clone() }
     if set.until is .Some(t) {
-        if t > MAX_UNTIL { fail BadText { message: "that is no time: it takes Unix milliseconds, or 0 for no end" } }
+        if t > MAX_UNTIL { fail BadText { message: "until takes Unix milliseconds, or 0 for no expiry date" } }
         u.until = t
     }
     if set.networks is .Some(list) {
         check_networks(list)?
-        if !(u.role is .Networks) && !list.is_empty() { fail BadText { message: "only an admin of single networks has a list of them: set the role to networks" } }
+        if !(u.role is .Networks) && !list.is_empty() { fail BadText { message: "only a network admin has a list of networks: set the role to networks" } }
         u.networks = list.clone()
     }
     // Or they would be back with the role.
@@ -212,7 +212,7 @@ pub fn drop_user(mut users: Vec<ConsoleUser>, name: str) fails { BadText } {
 
 priv fn no_user(name: str) -> BadText { BadText { message: "there is no user \"${shown(name)}\"" } }
 
-priv fn last_admin(name: str) -> BadText { BadText { message: "$name is the only admin who has no end date: make another one first" } }
+priv fn last_admin(name: str) -> BadText { BadText { message: "$name is the only admin without an expiry date: add another one first" } }
 
 // ---- The file ----
 
@@ -244,7 +244,7 @@ priv fn read_users(text: str) -> Vec<ConsoleUser> fails { BadText } {
         if !sizes || !costs { fail BadText { message: "${r.name}: this is no password hash of ours: set the password again with vein console user password ${r.name}" } }
         let networks: Vec<str> = if r.networks is .Some(list) { list.clone() } else { [] }
         check_networks(networks)?
-        if !(role is .Networks) && !networks.is_empty() { fail BadText { message: "${r.name}: only somebody with the role networks has any" } }
+        if !(role is .Networks) && !networks.is_empty() { fail BadText { message: "${r.name}: only a network admin has a list of networks" } }
         if (r.until ?? 0) > MAX_UNTIL { fail BadText { message: "${r.name}: until is no time that we take" } }
         out.push(ConsoleUser { name: r.name.clone(), role, networks: move networks, until: r.until ?? 0, password: PasswordHash {
             memory: r.memory.to_u32(), passes: r.passes.to_u32(), lanes: r.lanes.to_u32(), salt: r.salt.clone(), hash: r.hash.clone(),

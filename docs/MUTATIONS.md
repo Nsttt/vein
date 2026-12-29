@@ -46,7 +46,7 @@ on Windows and macOS.
 The run after that added 16: K01 to K11 for TCP, A08 and A09 for the control page, and Q01 to Q03 for the queue behind the
 Windows driver. Q02 survived at first, so there is a new test that keeps the pieces of one packet together.
 
-The API for other UIs added 10: C08 to C12 for people who are expected or ignored, and A10 to A14 for the two tokens and the second
+The API for other UIs added 10: C08 to C12 for people who are expected or denied, and A10 to A14 for the two tokens and the second
 listener. Only these, and the three whose text had changed (E40, A03, A09), were run then. All are caught.
 
 The token of users and invites added 12: U01 to U12. A08 went away with the page that every node had, and its name is now one for
@@ -79,9 +79,9 @@ now there is one. CV43 to CV49 came with the merge, for a network that is off wi
 still has version 2. Only these, and E06, AL04, CV01, CV24, CV34, CV36 and CV37 beside them, were run then.
 All are caught. CV48 survived at first, and the test goes on until the controller refuses us now.
 
-ED01 to ED50 are for who may do what in a network, and until when: the log of changes, admins of single networks, secret invites, owners and end dates. Only these, and A08, DU10
+ED01 to ED50 are for who may do what in a network, and until when: the log of changes, network admins, pre-approved invites, owners and expiry dates. Only these, and A08, DU10
 and CV49, whose text had changed, were run then. ED29 and ED41 survived at first and have tests now. ED39 survives, since another line covers the same moment. ED44 to ED50
-came with handovers and new keys, which have to keep an end date. ED45 survived at first and has a test now.
+came with handovers and new keys, which have to keep an expiry date. ED45 survived at first and has a test now.
 
 C09 had survived since open networks let people in by a way of their own: its test went only there. It tries the operator's way too now, and J22 is
 the same fault in the other way. Only these two were run then, and both are caught.
@@ -104,7 +104,7 @@ A full run took seven minutes on ten cores once. With Blood 0.0.24 a single muta
 name the ones that you want with `--only`. The slow tests run only for mutants the others miss.
 
 FZ01 to FZ10 each take away a check that bytes from others would get past. FZ03 was caught, but not by the random input that it is about, and FZ06 survived. Both
-tests have better input now. All are caught. FZ08 is the end date of a config that stopped whoever took the network over: [THREATS.md](THREATS.md#whoever-runs-a-controller).
+tests have better input now. All are caught. FZ08 is the expiry date of a config that stopped whoever took the network over: [THREATS.md](THREATS.md#whoever-runs-a-controller).
 FZ09 and FZ10 are numbers in files that only the node itself writes.
 
 ## What the new tests turned up in the engine
@@ -139,7 +139,7 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | E04 | engine.blood | answer handshakes from strangers | survived | caught | a member ignores handshakes from strangers, and a heart answers them (+1) |
 | E05 | engine.blood | accept a card for another session key | survived | caught | a card must vouch for the key of the session it comes in |
 | E06 | engine.blood | let any peer send NET_STATUS | survived | caught | only the controller says who is in a network |
-| E07 | engine.blood | let any peer send NET_CHUNK | survived | caught | nobody but the controller can feed a config download |
+| E07 | engine.blood | let any peer send what we fetch from the controller | survived | caught | nobody but the controller can feed a config download |
 | E08 | engine.blood | put a lower revision in force | survived | caught | a config that needs a newer Vein takes the network down, and no restart brings the older one back (+2) |
 | E09 | engine.blood | fetch the revision in force again | survived | caught | a head with another date and nothing else that is new is nothing to fetch |
 | E10 | engine.blood | let any peer send NET_HEAD | survived | caught | nobody but the controller can feed a config download |
@@ -192,7 +192,7 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | E57 | engine.blood | look for a heart inside our own network | - | caught | a heart is not looked for inside our own network |
 | E58 | engine.blood | keep cards only while we are a heart | - | caught | a node is a heart while a vessel lists its own key, and no longer |
 | E59 | engine.blood | take a cookie to the next endpoint of the heart | - | caught | a cookie is used at the endpoint that asked for it |
-| E60 | engine.blood | let a vessel name its hearts for good | - | caught | a vessel cannot rename a heart |
+| E60 | engine.blood | take whoever has the X25519 key of a listed heart for that heart | - | caught | a vessel cannot rename a heart |
 | E61 | engine.blood | check every signature a heart sends | - | caught | a heart that sends bad signatures is soon not worth checking |
 | E62 | engine.blood | never notice that a seed has restarted | - | caught | sim.a seed that serves another artery is asked again after it restarts |
 | E63 | engine.blood | let another aorta replace the one we have | - | caught | there is one aorta, and at most fifteen arteries |
@@ -267,7 +267,7 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | G10 | state.blood | believe an identity in a directory that everybody can write in | - | caught | a state directory that others could write in is not trusted |
 | G11 | tap_linux.blood | run what the user's PATH calls ip | - | caught | tools of the system are found without the PATH and the settings of whoever started us |
 | A01 | http.blood | answer a page whose name was made to point here | - | caught | admit wants the token, a local Host and no foreign Origin (+1) |
-| A02 | http.blood | answer a page of another origin | - | caught | admit wants the token, a local Host and no foreign Origin (+1) |
+| A02 | http.blood | answer a web page on this machine | - | caught | admit wants the token, a local Host and no foreign Origin (+1) |
 | A03 | http.blood | let in everybody when there is no token | - | caught | admit wants the token, a local Host and no foreign Origin |
 | A04 | http.blood | take the last of two headers with one name | - | caught | read_head refuses what is unusual |
 | A05 | http.blood | ignore Transfer-Encoding | - | caught | read_head refuses what is unusual |
@@ -290,14 +290,14 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | K09 | engine.blood | count all connections as one address | - | caught | a stream keeps the address that limits are counted by |
 | K10 | engine.blood | send to an interface the user wants left alone | - | caught | sim.an interface the user wants left alone carries nothing either way |
 | K11 | engine.blood | listen to an interface the user wants left alone | - | caught | sim.an interface the user wants left alone carries nothing either way |
-| A08 | invite.blood | prove nothing about the port in the proof of the token | - | caught | an answer with the page allows nothing from outside, and proves the token without saying it |
-| A09 | http.blood | let any host name ask for the page | - | caught | admit wants the token, a local Host and no foreign Origin |
+| A08 | invite.blood | take an invite that was cut off | - | caught | an answer with the page allows nothing from outside, and proves the token without saying it |
+| A09 | http.blood | let any host name ask | - | caught | admit wants the token, a local Host and no foreign Origin |
 | Q01 | fair_queue.blood | drop from the first lane instead of the fattest | - | caught | a warm queue allocates nothing (+1) |
 | Q02 | fair_queue.blood | put fragments in lanes by bytes that are not ports | - | caught | the pieces of one packet stay together, whatever they carry where ports would be |
 | Q03 | fair_queue.blood | forget the lane of the ports | - | caught | a few small frames do not wait behind many large ones of another conversation (+5) |
 | C08 | controller.blood | give away the address kept for someone who is expected | - | caught | someone who was let in before asking is a member at once (+1) |
 | C09 | controller.blood | let in a MAC that belongs to someone who is expected | - | caught | nobody gets in under the MAC of someone we expect |
-| C10 | controller.blood | let newcomers push out one that is ignored | - | caught | one that is ignored is turned away, keeps its place and does not wait |
+| C10 | controller.blood | let newcomers push out one that is denied | - | caught | one that is denied is told so, keeps its place and does not wait |
 | C11 | controller.blood | expect more than a network can hold | - | caught | whom we expect has limits, and one that breaks them changes nothing |
 | C12 | controller.blood | forget whom we expect when the config cannot be signed | - | caught | nobody gets in under the MAC of someone we expect |
 | A10 | http.blood | let web pages ask at the listener for other machines | - | caught | other machines may use any name, and no web page may ask there |
@@ -364,7 +364,7 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | DU02 | due.blood | forget an artery that is gone | - | caught | random vessels come and go, and the tables stay whole |
 | DU03 | due.blood | forget probes that are out | - | caught | a heart follows a client that moves (+93) |
 | DU04 | due.blood | forget whom we look for | - | caught | random vessels come and go, and the tables stay whole (+5) |
-| DU05 | due.blood | forget announcements | - | caught | one that was let in before it asked joins a closed network by itself, and one that is ignored is told (+4) |
+| DU05 | due.blood | forget announcements | - | caught | one that was let in before it asked joins a closed network by itself, and one that is denied is told (+4) |
 | DU06 | due.blood | forget to say how others see us | - | caught | random vessels come and go, and the tables stay whole (+12) |
 | DU07 | due.blood | forget to ask a heart again where a stranger is | - | caught | sim.a node that rests does the same at the same moments as one that does not (+1) |
 | DU08 | due.blood | forget the strangers of our networks | - | caught | a broadcast from the wire goes to the TAP and nowhere else (+152) |
@@ -420,7 +420,7 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | B06 | parts.blood | never give the memory back | - | caught | a member that sends half of every frame does not hold up the frames of others (+1) |
 | B07 | parts.blood | take the place of the peer that sent last | - | caught | any number of peers that send only half of each frame fill three megabytes and stop nobody |
 | B08 | engine.blood | keep pieces from who is not a member | - | caught | pieces from who is not a member are not kept |
-| B10 | engine.blood | send waiting pieces to a member that was put out | - | caught | a long frame waits for a session as others do, but not for one that is put out meanwhile |
+| B10 | engine.blood | send waiting pieces to a member that was revoked | - | caught | a long frame waits for a session as others do, but not for one that is revoked meanwhile |
 | B11 | wire.blood | take a piece of any length | - | caught | a piece has exactly its half of the frame (+2) |
 | B12 | engine.blood | say nothing of frames that were too long | - | caught | a member with an older Vein gets no pieces, the others do, and the sender knows |
 | B13 | settings.blood | leave the interface of a bridge at the MTU of the network | - | caught | the interface of a machine that bridges takes the frames of a LAN, and that of others has the MTU of the network |
@@ -457,7 +457,7 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | CV07 | netconf.blood | take entries in any order | - | caught | one fault anywhere in the pieces of a config is enough to refuse it |
 | CV08 | engine.blood | wait for the pieces of a config as if nobody had to answer | - | caught | a member that asks for pieces notices within seconds that nobody answers |
 | CV09 | netconf.blood | forget the addresses of members we cannot read | - | caught | a member with a certificate that we do not understand is kept apart, with its addresses |
-| CV10 | netconf.blood | sign every piece anew | - | caught | a new name for one of 1000 members costs each of them less than 1 KB (+3) |
+| CV10 | netconf.blood | give every piece a new date | - | caught | a new name for one of 1000 members costs each of them less than 1 KB (+3) |
 | CV11 | netconf.blood | keep an old piece that says something else | - | caught | a chosen address must be a free host of the subnet (+8) |
 | CV12 | ledger.blood | forget that the charter changed | - | caught | after any changes, whoever fetches what is new ends where whoever fetches everything does (+2) |
 | CV13 | ledger.blood | claim to know what came before when we do not | - | caught | a controller remembers the last 1024 changes, and whole revisions of them (+1) |
@@ -493,8 +493,8 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | CV44 | alone.blood | do not save where the controller is that has the config we can read | - | caught | a network that is off until Vein is updated comes back without a heart, also after a restart |
 | CV45 | alone.blood | do not take back where the controller is that has the config we can read | - | caught | a network that is off until Vein is updated comes back without a heart, also after a restart |
 | CV46 | ledger.blood | do not count the transfer that wants room | - | caught | whoever asks for one more makes room for it, and not another one who fetches as much |
-| CV47 | engine.blood | take the answer of a controller of version 2 for none | - | caught | a controller that still has version 2 is asked once a minute, and not all the time |
-| CV48 | engine.blood | remember a controller that has put us out | survived | caught | a network that is off until Vein is updated comes back without a heart, also after a restart |
+| CV47 | engine.blood | take it for no answer when the controller says that nothing is new | - | caught | a controller that still has version 2 is asked once a minute, and not all the time |
+| CV48 | engine.blood | remember a controller that has revoked us | survived | caught | a network that is off until Vein is updated comes back without a heart, also after a restart |
 | CV49 | engine.blood | wait for a heart to say who the controller is that has the config we can read | - | caught | a network that is off until Vein is updated comes back without a heart, also after a restart |
 | LR01 | links.blood | report although the network does not ask | - | caught | nobody says anything unless the config asks, and one that refuses says nothing then either |
 | LR02 | links.blood | report although the owner refuses | - | caught | a pair sends no more because of it: one packet a minute goes to the controller, and none to each other (+2) |
@@ -505,8 +505,8 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | LR08 | links.blood | keep each report beside the one before | - | caught | a member speaks only for itself, about members, once about each, and only so often (+6) |
 | LR09 | links.blood | keep what is said about somebody who is no member | - | caught | a member speaks only for itself, about members, once about each, and only so often |
 | LR10 | links.blood | count somebody twice who is named twice | - | caught | a member speaks only for itself, about members, once about each, and only so often |
-| LR11 | links.blood | believe an old report for ever | - | caught | the two ends may disagree, an old answer goes, and so does one of whoever is put out |
-| LR12 | controller.blood | keep what somebody said who is put out | - | caught | the two ends may disagree, an old answer goes, and so does one of whoever is put out |
+| LR11 | links.blood | believe an old report for ever | - | caught | the two ends may disagree, an old answer goes, and so does one of whoever is revoked |
+| LR12 | controller.blood | keep what somebody said who is revoked | - | caught | the two ends may disagree, an old answer goes, and so does one of whoever is revoked |
 | LR13 | links.blood | keep what was said when the network does not ask any more | - | caught | a member speaks only for itself, about members, once about each, and only so often (+1) |
 | LR14 | links.blood | read more links than one report may have | - | caught | every reason comes out as it went in, and what a later version may say is read for what we know |
 | LR15 | links.blood | believe that more was lost than was sent | - | caught | every reason comes out as it went in, and what a later version may say is read for what we know |
@@ -523,25 +523,25 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | RW02 | udp.blood | take 7.1.4 for a good one | - | caught | versions of Linux that damage rows get none |
 | RW03 | udp.blood | send rows to a system that nobody knows | - | caught | versions of Linux that damage rows get none |
 | RW04 | conf.blood | send rows although the file says no | - | caught | the file decides about rows of datagrams, and without it the version of Linux |
-| ED01 | console_desk.blood | do not tell the node who is signed in | - | caught | an admin of single networks changes those, and hears nothing of others (+2) |
+| ED01 | console_desk.blood | do not tell the node who is signed in | - | caught | a network admin changes the networks assigned to them, and hears nothing of others (+2) |
 | ED02 | changes.blood | take a header for a name, whatever is in it | - | caught | the header that says who asks is one of three things, or refused |
 | ED03 | changes.blood | let who changes one network a lot push out the changes of others | - | caught | the log is limited, and who changes one network a lot pushes out nothing about others |
 | ED04 | changes.blood | show the changes of other networks | - | caught | the log is limited, and who changes one network a lot pushes out nothing about others |
 | ED05 | changes.blood | show what a deleted network with the same ID had | - | caught | an ID that is given out again starts with an empty log |
-| ED06 | console_desk.blood | show the log of users to viewers | - | caught | an admin of single networks changes those, and hears nothing of others (+1) |
+| ED06 | console_desk.blood | show the log of users to viewers | - | caught | a network admin changes the networks assigned to them, and hears nothing of others (+1) |
 | ED07 | console_rights.blood | let an admin of one network ask about all | - | caught | an admin of one network asks about that one, and everything else is refused (+1) |
 | ED08 | console_rights.blood | let an admin of one network delete it | - | caught | an admin of one network asks about that one, and everything else is refused (+1) |
 | ED09 | console_rights.blood | open what a later node adds below a network | - | caught | an admin of one network asks about that one, and everything else is refused |
-| ED10 | console_rights.blood | show the names of all networks to the admin of one | - | caught | an admin of single networks changes those, and hears nothing of others (+1) |
-| ED11 | console_desk.blood | show the whole status to an admin of single networks | - | caught | an admin of single networks changes those, and hears nothing of others |
-| ED12 | console_desk.blood | let a session go on after the end date | - | caught | after an end date nobody gets in, and a session ends at that moment |
-| ED13 | console_desk.blood | let somebody in after the end date | - | caught | after an end date nobody gets in, and a session ends at that moment |
-| ED14 | console_desk.blood | let users choose their own networks and end date | - | caught | an admin of single networks changes those, and hears nothing of others |
-| ED15 | console_users.blood | let the last admin have an end date | - | caught | after an end date nobody gets in, and a session ends at that moment |
-| ED16 | console_users.blood | give the networks back with the role | - | caught | an admin of single networks changes those, and hears nothing of others |
+| ED10 | console_rights.blood | show the names of all networks to the admin of one | - | caught | a network admin changes the networks assigned to them, and hears nothing of others (+1) |
+| ED11 | console_desk.blood | show the whole status to a network admin | - | caught | a network admin changes the networks assigned to them, and hears nothing of others |
+| ED12 | console_desk.blood | let a session go on after the expiry date | - | caught | after an expiry date nobody gets in, and a session ends at that moment |
+| ED13 | console_desk.blood | let somebody in after the expiry date | - | caught | after an expiry date nobody gets in, and a session ends at that moment |
+| ED14 | console_desk.blood | let users choose their own networks and expiry date | - | caught | a network admin changes the networks assigned to them, and hears nothing of others |
+| ED15 | console_users.blood | let the last admin have an expiry date | - | caught | after an expiry date nobody gets in, and a session ends at that moment |
+| ED16 | console_users.blood | give the networks back with the role | - | caught | a network admin changes the networks assigned to them, and hears nothing of others |
 | ED17 | api.blood | give out the ID of a deleted network again | - | caught | the ID of a deleted network is not given out again, also after a restart |
 | ED18 | tickets.blood | let a ticket for one machine work twice | - | caught | a machine with a ticket is in by itself, and of two that come at the same moment only one (+2) |
-| ED19 | tickets.blood | let a ticket undo that the operator put a machine out | - | caught | a ticket undoes no decision of the operator, and none is lost on who does not need it (+1) |
+| ED19 | tickets.blood | let a ticket undo that the operator revoked a machine | - | caught | a ticket undoes no decision of the operator, and none is lost on who does not need it (+1) |
 | ED20 | tickets.blood | take a ticket after its end | - | caught | a ticket for an hour lets in all who come until then, and nobody after |
 | ED21 | tickets.blood | take a ticket of another network | - | caught | a ticket for an hour lets in all who come until then, and nobody after (+1) |
 | ED22 | tickets.blood | show the ticket to whoever is asked | - | caught | a ticket is for the controller of its network, and nobody else is shown it |
@@ -552,9 +552,9 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | ED27 | tickets.blood | keep a ticket that is of no use any more | - | caught | a machine with a ticket is in by itself, and of two that come at the same moment only one (+3) |
 | ED28 | tickets.blood | believe anybody who says that the ticket is gone | - | caught | a ticket is for the controller of its network, and nobody else is shown it |
 | ED29 | controller.blood | forget the owner of a machine that was let in ahead | - | caught | someone who was let in before asking is a member at once |
-| ED30 | controller.blood | let a newcomer push out one that has only an owner | - | caught | one that is ignored is turned away, keeps its place and does not wait |
-| ED31 | ends.blood | put a member out a second after its end | - | caught | a date has to be ahead, and one that cannot be signed changes nothing (+2) |
-| ED32 | ends.blood | go by the own clock while the controller answers | - | caught | a wrong clock puts nobody out while the controller answers |
+| ED30 | controller.blood | let a newcomer push out one that has only an owner | - | caught | one that is denied is told so, keeps its place and does not wait |
+| ED31 | ends.blood | revoke a member a second after its end | - | caught | a date has to be ahead, and one that cannot be signed changes nothing (+2) |
+| ED32 | ends.blood | go by the own clock while the controller answers | - | caught | a wrong clock revokes nobody while the controller answers |
 | ED33 | ends.blood | stop with a member at its end, whatever the clock is worth | - | caught | without the controller all stop with a member an hour after its end, and it stops with them |
 | ED34 | ends.blood | give away the addresses of a member whose time is over | - | caught | without the controller all stop with a member an hour after its end, and it stops with them |
 | ED35 | controller.blood | let somebody in again whose end has come | - | caught | nobody comes back by itself after its end, by an open network or with an invite (+1) |
@@ -562,16 +562,16 @@ K: TCP connections, Q: the queue behind the Windows driver.
 | ED37 | controller.blood | forget the end of a machine that was let in ahead | - | caught | a machine that is only expected can have an end too, and never comes in after it |
 | ED38 | controller.blood | let an open network take in one that waited with an end | - | caught | nobody comes back by itself after its end, by an open network or with an invite |
 | ED39 | due.blood | sleep past the end of a member | - | survived | a member whose controller does not answer never rests: a question or a handshake is under way |
-| ED40 | netconf.blood | take an end date of nothing | - | caught | an end date is written as another program writes it, and one of another form or of nothing is refused |
+| ED40 | netconf.blood | take an expiry date of nothing | - | caught | an expiry date is written as another program writes it, and one of another form or of nothing is refused |
 | ED41 | engine.blood | stay off when the controller answers again | - | caught | a member whose time was over finds its controller again without a heart, also after a restart |
-| ED42 | state.blood | forget end dates over a restart | - | caught | a member gets an end date, which the log names, and is out when it comes |
-| ED43 | known.blood | tell nobody that older members lose sight of one with an end date | - | caught | members with a Vein from before end dates lose the one who has it, and that is said before (+2) |
-| ED44 | spare.blood | lose the end dates with a handover | - | caught | a new controller signs all that the config said, whatever a charter or a certificate can say (+1) |
+| ED42 | state.blood | forget expiry dates over a restart | - | caught | a member gets an expiry date, which the log names, and is out when it comes |
+| ED43 | known.blood | tell nobody that older members lose sight of one with an expiry date | - | caught | members with a Vein from before expiry dates lose the one who has it, and that is said before (+2) |
+| ED44 | spare.blood | lose the expiry dates with a handover | - | caught | a new controller signs all that the config said, whatever a charter or a certificate can say (+1) |
 | ED45 | spare.blood | let in again whose time is over with a handover | - | caught | a new controller signs all that the config said, whatever a charter or a certificate can say |
-| ED46 | handover.blood | refuse to take over once the time of a member has come | - | caught | whoever takes over a network has its end dates, and those whose time came meanwhile are out with their address |
-| ED47 | ends.blood | take what the old controller signed for a config of the new one | - | caught | an end date counts also while the new controller has not said anything yet |
+| ED46 | handover.blood | refuse to take over once the time of a member has come | - | caught | whoever takes over a network has its expiry dates, and those whose time came meanwhile are out with their address |
+| ED47 | ends.blood | take what the old controller signed for a config of the new one | - | caught | an expiry date counts also while the new controller has not said anything yet |
 | ED48 | replace.blood | give a new key more time than the old one had | - | caught | a new key gives nobody more time than the old one had |
-| ED49 | replace.blood | forget the end date with a new key | - | caught | a machine that asks gets all that the old key had, and the old one is out, in one revision |
-| ED50 | replace.blood | forget the end date with a new key that has not asked yet | - | caught | a machine that has not asked yet is in as soon as it does, and the old one is out before that (+1) |
+| ED49 | replace.blood | forget the expiry date with a new key | - | caught | a machine that asks gets all that the old key had, and the old one is out, in one revision |
+| ED50 | replace.blood | forget the expiry date of the old key | - | caught | a machine that has not asked yet is in as soon as it does, and the old one is out before that (+1) |
 | OV01 | passing.blood | tell and ask members that speak another version | - | caught | a member that speaks another version is not among those that are told or asked |
 | OV02 | reports.blood | stay awake for a controller that speaks another version | - | caught | whoever has a route to report rests while its controller speaks another version |

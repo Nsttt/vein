@@ -171,7 +171,7 @@ test "a packet of a LAN goes in two pieces that fit any path, also through a hea
     }
 }
 
-test "a long frame waits for a session as others do, but not for one that is put out meanwhile" {
+test "a long frame waits for a session as others do, but not for one that is revoked meanwhile" {
     let r = rig(2)
     pass(mut r, 2 * SECOND, [0, 1, 2])
     send_from(mut r, 1, long_frame(r, 1, mac_in(r, 2), 5, 1500))

@@ -3,7 +3,7 @@
 namespace veind
 
 /// See `StatusView.api_version`.
-pub const API_VERSION: u32 = 1
+pub const API_VERSION: u32 = 2
 
 /// GET /status.
 @derive(std.Json)
@@ -357,18 +357,18 @@ pub struct HostedView {
     pub not_followed: u64 = 0
     /// Invites that let machines in by themselves and are still good. See tickets.blood.
     pub tickets: Vec<TicketView> = []
-    /// What another controller with the same key has signed, if that is newer. Then nothing can be changed here. See copies.blood.
+    /// What another controller with the same key has signed, if that is newer. Then nothing can be changed here. See backups.blood.
     pub rival: Option<RivalView> = .None
-    /// When the copy was made that the network comes from, in Unix milliseconds, as long as no member has said that it knows nothing newer. Or 0.
-    pub copied_at: u64 = 0
-    /// Who was put out, as long as a member has not said that it knows.
-    pub put_out: Vec<PutOutView> = []
+    /// When the backup was made that the network comes from, in Unix milliseconds, as long as no member has said that it knows nothing newer. Or 0.
+    pub backed_up_at: u64 = 0
+    /// Who was revoked, as long as a member has not said that it knows.
+    pub revoked: Vec<RevokedView> = []
 }
 
-/// One who was put out, and how many members may still talk to it.
+/// One who was revoked, and how many members may still talk to it.
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
-pub struct PutOutView {
+pub struct RevokedView {
     pub address: str
     pub name: str
     /// The first revision of the network without it, and when that was, in Unix milliseconds.
@@ -463,12 +463,12 @@ pub struct MemberView {
     pub description: str = ""
     pub owner: str = ""
     /// Nobody wants to hear of it. It is told that it may not join.
-    pub ignored: bool = false
+    pub denied: bool = false
     /// It was let in before it asked, and has not come yet. Its key is not known then.
     pub expected: bool = false
     /// The network was open and let it in by itself, and nobody has done anything about it since.
     pub stranger: bool = false
-    /// When it is put out by itself, in Unix milliseconds, or 0. It is a member until then.
+    /// When it is revoked by itself, in Unix milliseconds, or 0. It is a member until then.
     pub until: u64 = 0
     /// Its fixed address in the network.
     pub ipv6: str = ""
@@ -498,7 +498,7 @@ pub struct MemberView {
     pub used_twice: Vec<str> = []
     /// It has not heard yet that the network was handed over to this node.
     pub not_followed: bool = false
-    /// The first revision of the network that it may not know, or 0. It may still talk to whoever was put out in that one or later.
+    /// The first revision of the network that it may not know, or 0. It may still talk to whoever was revoked in that one or later.
     pub may_miss: u64 = 0
     /// It gets the whole list of members whatever it sees, so that it can take the network over one day, and has said that it has it, so it could now.
     pub whole: bool = false
@@ -628,7 +628,7 @@ pub struct MemberBody {
     /// One IPv4 address, or none to have one picked.
     pub ip_assignments: Option<Vec<str>>
     pub description: Option<str> = .None
-    pub ignored: Option<bool> = .None
+    pub denied: Option<bool> = .None
     /// All groups that it should be in.
     pub groups: Option<Vec<str>> = .None
     pub until: Option<u64> = .None

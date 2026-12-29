@@ -31,7 +31,7 @@ test "groups are made, given to members, named in rules, renamed and saved" {
         assert say(mut b, "POST $path/member/$nas", "{\"groups\":[\"other\"]}").status == 404
         // One that a rule names stays, unless the rule goes with it.
         let r = say(mut b, "POST $path", "{\"groups\":[\"laptops\"]}")
-        assert r.status == 409 && r.body.contains("a rule names this group")
+        assert r.status == 409 && r.body.contains("a rule uses this group")
         assert view<HostedView>(mut b, "POST $path", "{\"renameGroup\":{\"name\":\"servers\",\"to\":\"machines\"}}")?.rules[0] == "accept tcp from @laptops to @machines dport 22"
         for bad in ["{\"groups\":[\"No\"]}", "{\"groups\":[\"none\"]}", "{\"renameGroup\":{\"name\":\"machines\",\"to\":\"laptops\"}}"] { assert status(mut b, "POST $path", bad) == 400 }
         // Somebody who has not come yet can have groups too.

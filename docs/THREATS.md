@@ -21,13 +21,13 @@ Knows the address of a heart, a controller or a member, and no key.
 | Have a controller write, send or keep more by reporting something, or report in the name of another member | `core/network/reports_tests.blood` |
 | Fill the memory of a controller with what it says it knows, or lose anybody else a network with that | `core/network/known_tests.blood` |
 | Upset the terminal or the page with a name that has control characters, or marks that turn text around | `node/text_tests.blood`, `node/command_tests.blood`, `web/console/test/page_test.mjs` |
-| Guess an invite that lets in, or use one twice, also with two machines at the same moment | `core/network/tickets_tests.blood`, `lab/cases/tickets.sh` |
+| Guess a pre-approved invite, or use one twice, also with two machines at the same moment | `core/network/tickets_tests.blood`, `lab/cases/tickets.sh` |
 | Use up a heart from one address, whatever the number of keys, or keep others from their key exchanges by filling it with long packets | `core/hearts/tolls_tests.blood`, `core/sim/sim_tests.blood`, `lab/cases/tolls.sh` |
 | Go on once an administrator of the heart has blocked their address | `core/hearts/blocked_tests.blood`, `lab/cases/tolls.sh`, `lab/cases/tcp.sh` |
 | Fill an open network from one address, whatever the number of keys, or keep its members busy with that | `core/network/joins_tests.blood`, `lab/cases/crowd.sh` |
 | Keep a controller busy by asking about a network again and again: one that is no member is heard 20 times at once and then twice a second | `core/network/joins_tests.blood`: "a stranger who asks all the time is heard now and then, and a member as often as it likes" |
-| Keep the operator of an open network from a change by coming in all the time, above all from putting somebody out | `core/network/hiding_tests.blood`: "strangers who come to a crowded network keep the operator from nothing" |
-| Fill an open network from many addresses within a day, where its operator has it [ask for approval in a rush](SPEC.md#strangers-in-an-open-network) | `core/network/rush_tests.blood`, `lab/cases/crowd.sh` |
+| Keep the operator of an open network from a change by coming in all the time, above all from revoking somebody | `core/network/hiding_tests.blood`: "strangers who come to a crowded network keep the operator from nothing" |
+| Fill an open network from many addresses within a day, where its operator has it [turn on approval in a rush](SPEC.md#strangers-in-an-open-network) | `core/network/rush_tests.blood`, `lab/cases/crowd.sh` |
 | Have a node flood somebody else | `core/sim/attack_tests.blood`: "a list of endpoints does not turn a member into a flood", "asking for a config from a false address does not flood that address" |
 | Keep a heart or a controller busy with key exchanges: each session has to be opened first, and gets four answers at once and then one a second | `core/session/exchange_tests.blood`: "a stranger at a heart gets four answers at once and then one a second, and none to a bad key" |
 
@@ -41,15 +41,15 @@ They **can**:
 - ask to join a network whose ID they know. In an open network they are members at once. One IPv4 address or IPv6
   /56 gets a quarter of the places, so with five of them they can fill it. The
   places are free again when they have been silent for as long as the operator says. The page and `vein net members` say how many were
-  turned away and that a share is full. The operator can have the network ask for approval by itself when strangers take half of the
+  turned away and that a share is full. The operator can have the network turn on approval when strangers take half of the
   free places within a day. That is off unless they turn it on: `vein net rush`. `core/network/joins_tests.blood`, `core/network/rush_tests.blood` and
   `node/api/api_tests.blood` test all of this;
-- where that is on, set it off with enough addresses. Then all newcomers wait until the operator has looked, also honest ones. Members and
+- where that is on, set it off with enough addresses. Then all new machines wait until the operator has looked, also honest ones. Members and
   those who are expected do not notice. Whoever takes a little less than half of the free places each day does not set it off, and the
   last eight places may go without it: `core/network/rush_tests.blood`;
 - say that their machine is called anything, such as the name of yours. The page and `vein net members` show that as what the machine
-  says, beside the address, which nobody can make up. Compare that one before you click *Allow*;
-- come in with a **secret invite** that they got hold of, in a chat or in the history of a shell. It is good once or for a short time, the log says that somebody came with it, and *Take back* ends it;
+  says, beside the address, which nobody can make up. Compare that one before you click *Approve*;
+- come in with a **pre-approved invite** that they got hold of, in a chat or in the history of a shell. It is good once or for a short time, the log says that somebody came with it, and *Revoke* ends it;
 - learn whether two machines are at the same place, if both write to them through one heart. The heart gives them a number for the
   place of each, the same number for the same place, and nothing else (`core/network/joins_tests.blood`). Over a direct path they would see the address itself.
 
@@ -82,7 +82,7 @@ SLH-DSA, which such a computer is not known to break.
 They **can** keep a machine from talking, for as long as they do it: with its X25519 key they open sessions that lead nowhere, and those end the ones that are there. They **can** forge a head that makes
 members fetch, or a controller look whether somebody else has its key, and both then find that the other signature is false (`core/network/spare_tests.blood`).
 
-**What is not protected against them:** [encrypted copies](CERTIFICATES.md#replace-a-controller) of a controller, whose format has only X25519: whoever gets one can open it on that day, and has the controller. The
+**What is not protected against them:** [encrypted backups](CERTIFICATES.md#replace-a-controller) of a controller, whose format has only X25519: whoever gets one can open it on that day, and has the controller. The
 connection of a browser to the console, which is TLS as the browser has it. The apt repository, whose signatures are OpenPGP with Ed25519. And an address has 80 bits, which was chosen against the computers of
 today: finding another set of keys with the same one takes about 2^80 tries, and a quantum computer needs fewer, though nobody knows how to build one that could do that many one after the other.
 
@@ -110,10 +110,10 @@ Ed25519 protect as they do elsewhere: an attacker has to break both kinds.
 | Keep multicast from others, or have others get more of it: each speaks only for itself | `core/switch/groups_tests.blood` |
 | Fill the memory of another node with halves of long frames, or hold up the long frames of others | `core/switch/parts_tests.blood` |
 | Say how two others reach each other, make its controller hold more than one report with 64 names, or keep it busy with reports | `core/network/links_tests.blood` |
-| Get frames once they are put out | `lab/cases/revoke.sh`, `core/sim/attack_tests.blood` |
+| Get frames once they are revoked | `lab/cases/revoke.sh`, `core/sim/attack_tests.blood` |
 | Learn that a machine is there which they may not talk to, or its name, keys, IP addresses, or where it is, if the network [hides its members](CERTIFICATES.md#networks-that-hide-their-members): not from the controller, not from another member, and not from their own disk | `lab/cases/hidden.sh`, `core/network/news_tests.blood`: "a laptop knows the servers, and nothing at all of the other laptops", "a member gives nobody a certificate, also when it has the whole list, and the controller gets what there is" |
 | There, leave somebody out of the list of another member, put somebody in, or pass off their own part as that of another one | `core/network/hidden_tests.blood`: "a part with somebody missing, added or changed does not fit, and nor does one with another proof", `core/network/news_tests.blood`: "a member that hands out its own part in place of the news is refused, and one that changes the news as well" |
-| Stay after their end date, or change it: it is in what the controller signs. Whoever keeps them from the controller too gains an hour | `core/network/ends_tests.blood`, `lab/cases/ends.sh` |
+| Stay after their expiry date, or change it: it is in what the controller signs. Whoever keeps them from the controller too gains an hour | `core/network/ends_tests.blood`, `lab/cases/ends.sh` |
 
 They **can** say that they pass on what a route leads through them, and not do it, and say anything about how they reach others themselves. The page then shows what they say. They can also say that they have
 another version of Vein than they do, and so hide that theirs is old. One of them alone cannot make the others look old: `node/networks/behind_tests.blood`.
@@ -126,9 +126,9 @@ whole list on its disk. They can also see which multicast groups each of the oth
 **A network without rules lets everything pass.** In one that closes, ARP and neighbour discovery still pass between all members, so two that work together can
 send each other a little that way. And whoever is asked something can say what it wants to the port that asked, for as long as that goes on. A member that was given the right to bridge can speak for any
 address that no member has, and for no other: `core/switch/l2_tests.blood`. Through a bridge every member can wake the machines behind it, unless a rule or the network stops broadcasts:
-that is what a bridge is for. A member that is cut off from the controller hears from another member that somebody was put out. One that is cut off from all of them as well
+that is what a bridge is for. A member that is cut off from the controller hears from another member that somebody was revoked. One that is cut off from all of them as well
 does not, until it reaches one again,
-and then it does: `core/sim/liveness_tests.blood`, "a member that was away while the network changed catches up". The controller names those that have not said yet that they know (`core/network/put_out_tests.blood`), but a member can say that it knows and go on. Only an end date works without that, by the clock of each member. A network can have a [limit](CERTIFICATES.md#should-a-member-stop-when-it-hears-from-nobody) for that, after which such a machine stops: `core/network/limit_tests.blood`. That goes by the clock of the machine, so whoever can
+and then it does: `core/sim/liveness_tests.blood`, "a member that was away while the network changed catches up". The controller names those that have not said yet that they know (`core/network/revoked_tests.blood`), but a member can say that it knows and go on. Only an expiry date works without that, by the clock of each member. A network can have a [limit](CERTIFICATES.md#should-a-member-stop-when-it-hears-from-nobody) for that, after which such a machine stops: `core/network/limit_tests.blood`. That goes by the clock of the machine, so whoever can
 set that back can put it off. When the controller signed with a clock that was ahead, the machine counts from when it heard that, also over a restart. A member can also keep to itself what it has heard, and it learns which others cannot reach the controller, since those ask it.
 
 ## Whoever runs a heart
@@ -136,7 +136,7 @@ set that back can put it off. When the controller signed with a clock that was a
 | cannot | shown by |
 |---|---|
 | Read or change what it passes on, and so also which multicast groups its clients listen to | `lab/cases/secrecy.sh`, which also searches its memory, `core/switch/groups_tests.blood` |
-| Read an invite that lets in, while a machine shows it to the controller | `core/network/tickets_tests.blood` |
+| Read a pre-approved invite, while a machine shows it to the controller | `core/network/tickets_tests.blood` |
 | Add anybody to a network | `core/network/netconf_tests.blood`: a config counts only with the signature of the controller |
 | Cut a pair that has a direct path, or keep a node from its other hearts | `core/sim/attack_tests.blood`: "a heart cannot cut a path that does not run through it", "a heart cannot stop a node from using its other hearts" |
 | Learn from the program's log or disk who its clients were. Nothing is written about those that it only serves as a heart | `lab/cases/quiet.sh`, `core/hearts/heart_tests.blood` |
@@ -179,15 +179,15 @@ operator ends that by giving it another controller:
 | Change anything for a member that has followed, also with the highest revision there is, or after a restart | `core/network/handover_tests.blood`, `lab/cases/handover.sh` |
 | Name a handover key of their own to members that know the operator's, or hand the network over themselves | `core/network/handover_tests.blood` |
 | Stop a handover by making up others: a node checks a bounded number from each peer | `core/network/handover_tests.blood` |
-| Stop the node that takes the network over, with what they signed before | `core/network/ends_tests.blood`: "an end date beyond all clocks does no harm to whoever takes the network over", `node/networks/handover_tests.blood`, `node/random_tests.blood`: "whatever a controller signs, a member shows it, takes the network over with it, and starts again" |
+| Stop the node that takes the network over, with what they signed before | `core/network/ends_tests.blood`: "an expiry date beyond all clocks does no harm to whoever takes the network over", `node/networks/handover_tests.blood`, `node/random_tests.blood`: "whatever a controller signs, a member shows it, takes the network over with it, and starts again" |
 
-The new controller takes the members over from the last config, and that may be from the thief. An end date in it can be any number. One beyond all clocks used to
+The new controller takes the members over from the last config, and that may be from the thief. An expiry date in it can be any number. One beyond all clocks used to
 stop the new controller as soon as somebody looked at its members, and again after each start. Now it counts as the end of the year 2200. No member could do that
 without the key of the controller.
 
-They **can**, until a member has heard of the handover, tell it whatever they want. They can put out everybody else, and then it does not answer the new
+They **can**, until a member has heard of the handover, tell it whatever they want. They can revoke everybody else, and then it does not answer the new
 controller. Somebody has to leave the network there and join again with a new invite. A machine that joins with an old invite, or has never heard of the
-handover key, believes the old controller too. So hand over soon after a theft, put the old controller out if it was a member, and give out no old invites.
+handover key, believes the old controller too. So hand over soon after a theft, revoke the old controller if it was a member, and give out no old invites.
 
 **Without a handover key the only way out is a new network.** No network has one by itself, and the page says so.
 
@@ -197,7 +197,7 @@ Whoever has the **token of the controller**, or is an admin of its console, can 
 |---|---|
 | Name a handover key, and with that take the network for good after somebody has thrown them out. Only an administrator of the machine names it, also on a network that has none | `node/networks/handover_tests.blood`: "only an administrator of the machine names a handover key…", `tools/console_test.mjs` |
 | Make their machine the controller of a network, unless the owner of the handover key has signed that for this machine | `node/networks/handover_tests.blood`: "with the token of the controller nobody takes over more than the owner of the handover key has signed" |
-| Get the key of the controller out | [Whoever gets a copy of a controller](#whoever-gets-a-copy-of-a-controller) |
+| Get the key of the controller out | [Whoever gets a backup of a controller](#whoever-gets-a-backup-of-a-controller) |
 
 A signed handover that was not used stays good for the machine that it names, until the network is handed over in another way. It is no secret, and whoever has it and a token of that machine can use it. So sign one only when
 that machine is to take over.
@@ -205,27 +205,27 @@ that machine is to take over.
 Whoever steals **the handover key** can take the network, and nobody can take it back. The operator cannot name another one either. It is needed for minutes in years, so
 keep it on no machine that is on. A member that sees two handovers with one number says so in `problems`.
 
-## Whoever gets a copy of a controller
+## Whoever gets a backup of a controller
 
 | cannot | shown by |
 |---|---|
-| Read any of it without the secret key, also not from the controller itself, which has the public one only | `node/networks/copies_tests.blood`, `lab/cases/spare.sh` |
-| Change it without it being noticed | `node/networks/age_tests.blood`: "no changed, cut or longer copy opens, or stops a node" |
-| Have a node write anywhere but into its own state, with an archive that they made | `node/networks/copies_tests.blood`: "somebody else's archive is not put back, whatever is in it" |
-| Have copies made that they can read, with the token of the controller or as an admin of the console: only an administrator of the machine names the key | `node/networks/copies_tests.blood`: "only an administrator of the machine names the key for copies…", `tools/console_test.mjs` |
-| Put a machine onto a network with a made-up copy and the token of the controller, or replace one that is on a network | `node/networks/copies_tests.blood`: "with the token of the controller a copy brings no network that the machine is on…" |
-| Get one through the page as an admin of single networks, or as somebody who may only look | `node/console/console_rights_tests.blood`, `node/console/console_desk_tests.blood` |
+| Read any of it without the secret key, also not from the controller itself, which has the public one only | `node/networks/backups_tests.blood`, `lab/cases/spare.sh` |
+| Change it without it being noticed | `node/networks/age_tests.blood`: "no changed, cut or longer backup opens, or stops a node" |
+| Have a node write anywhere but into its own state, with an archive that they made | `node/networks/backups_tests.blood`: "somebody else's archive is not restored, whatever is in it" |
+| Have backups made that they can read, with the token of the controller or as an admin of the console: only an administrator of the machine names the key | `node/networks/backups_tests.blood`: "only an administrator of the machine names the key for backups…", `tools/console_test.mjs` |
+| Put a machine onto a network with a made-up backup and the token of the controller, or replace one that is on a network | `node/networks/backups_tests.blood`: "with the token of the controller a backup brings no network that the machine is on…" |
+| Get one through the page as a network admin, or as somebody who may only look | `node/console/console_rights_tests.blood`, `node/console/console_desk_tests.blood` |
 
-They **can** see the address of the controller in its name, when it was made, and how long it is. They can also make a new copy of another controller for the same key, since that is public, and hand it to you. Whoever puts it back
-then runs that one. So take copies only from a place that you trust.
+They **can** see the address of the controller in its name, when it was made, and how long it is. They can also make a new backup of another controller for the same key, since that is public, and hand it to you. Whoever restores it
+then runs that one. So take backups only from a place that you trust.
 
-**Whoever has the secret key as well** can be the controller, and nothing but a [handover](CERTIFICATES.md#another-controller-for-a-network) ends that. When a copy is put back over the page, that key goes through the browser and the console.
+**Whoever has the secret key as well** can be the controller, and nothing but a [handover](CERTIFICATES.md#another-controller-for-a-network) ends that. When a backup is restored over the page, that key goes through the browser and the console.
 
-An admin of all networks, or a program with the token of the controller, can put a copy back on a node that controls no network and is on none. That node then has the identity, the hearts and the key for copies that are in it, and its own are kept beside it. One
+An admin, or a program with the token of the controller, can restore a backup on a node that controls no network and is on none. That node then has the identity, the hearts and the key for backups that are in it, and its own are kept beside it. One
 that controls a network refuses. So whoever gets into the console of a **new** controller can make it one whose key they know, and every network that is made there later is theirs too. Set the password of the console before others can reach it,
 and compare the address of the controller with the one that you know.
 
-They **can** also ask for a copy at any time, and say how often one is made. Seven are kept, so they can push out the older ones within seconds. Take copies elsewhere, and keep some from before.
+They **can** also ask for a backup at any time, and say how often one is made. Seven are kept, so they can push out the older ones within seconds. Take backups elsewhere, and keep some from before.
 
 Two controllers with one key cannot undo each other's changes without a word: `core/network/spare_tests.blood`, `lab/cases/spare.sh`. A member can have a controller ask it for proof five times in each session, and stop it only with something that this
 controller's key has signed.
@@ -247,11 +247,11 @@ The state directory can be read by the system and by administrators only (`node/
 - the key of the machine, with which one can be that machine;
 - the networks it is on, with the names, keys and addresses in the network of all members, or of those that it sees if the network hides them;
 - **where it last reached other members directly:** `places.json` has the public or LAN IP address of up to 256 of them, and when that was. The machine needs this to find them when no heart
-  answers. A member that is put out goes from it within seconds, and so do all of a network that you leave;
+  answers. A member that is revoked goes from it within seconds, and so do all of a network that you leave;
 - on a controller, its networks, with where each member was last heard from, and who changed what in them. Whoever can write there, or has a token, can write anything
   into that log. It helps people who trust each other, and it proves nothing;
-- hashes of the invites that let in and are still good. Nobody gets in with those: `node/networks/tickets_tests.blood`, `lab/cases/tickets.sh`. The machine that joins with such an invite has it on its own disk until it is in;
-- on a controller that makes copies, those too, encrypted. The key that opens them is not there;
+- hashes of the pre-approved invites that are still good. Nobody gets in with those: `node/networks/tickets_tests.blood`, `lab/cases/tickets.sh`. The machine that joins with such an invite has it on its own disk until it is in;
+- on a controller that makes backups, those too, encrypted. The key that opens them is not there;
 - on a heart, [nothing about its clients](https://vein.nstlopez.com/docs/hearts/what-a-heart-learns/#what-it-keeps-and-for-how-long).
 
 `node/hearts/remembered_tests.blood` and `lab/cases/alone.sh` test the third, and `lab/cases/quiet.sh` the last. Nothing is encrypted there, so encrypt the disk of a laptop.
@@ -289,15 +289,15 @@ everything.
 |---|---|
 | Use the console or the API through your browser from another site | `node/console/console_gate_tests.blood`, `node/console/console_desk_tests.blood`, `tools/console_test.mjs` |
 | Write somebody else's name into the log of changes: the console says who is signed in, and passes on no header of a browser | `node/console/console_desk_tests.blood`, `tools/console_test.mjs` |
-| As an admin of single networks, see or change another network, or come back after the end date | `node/console/console_rights_tests.blood`, `node/console/console_desk_tests.blood`, `tools/console_test.mjs` |
+| As a network admin, see or change another network, or come back after the expiry date | `node/console/console_rights_tests.blood`, `node/console/console_desk_tests.blood`, `tools/console_test.mjs` |
 | Guess a password quickly, or lock you out by trying | `node/console/console_sessions_tests.blood` |
 | Put a script into the page through the name of a machine | `web/console/test/page_test.mjs`: "a hostile name from another machine stays text" |
 
-An admin of a single network **can** do in it what any controller can, such as giving it the range of another network, or a route that members take. The limits are kept by the console: whoever has the token of the
+A network admin **can** do in their networks what any controller can, such as giving it the range of another network, or a route that members take. The limits are kept by the console: whoever has the token of the
 node, or can run `vein` there, has all networks.
 
-An admin of all networks **can** change every network. They cannot stay the controller after you have thrown them out:
-`node/networks/copies_tests.blood`, `node/networks/handover_tests.blood`, `tools/console_test.mjs`. For that they would have to name the key for [copies](#whoever-gets-a-copy-of-a-controller) or the
+An admin **can** change every network. They cannot stay the controller after you have thrown them out:
+`node/networks/backups_tests.blood`, `node/networks/handover_tests.blood`, `tools/console_test.mjs`. For that they would have to name the key for [backups](#whoever-gets-a-backup-of-a-controller) or the
 [handover key](#whoever-runs-a-controller), and the console passes on neither.
 
 Without HTTPS, whoever is on the way to the console can read your password. So it answers to its own machine only until you
@@ -388,9 +388,9 @@ how much got past the first check, and fail when it is too little.
 | openings that a router tells of, before one is removed | the LAN | `node/random_tests.blood`: "whatever a router says of an opening, only what leads where ours did is taken for ours". `lab/cases/map.sh` has openings of others, a port that changed hands and another router with the same address |
 | addresses of a name | whoever answers DNS. The system reads the packets, in a process of ours that only prints what it found | that text: `node/random_tests.blood`: "no text that people pass on makes its reader trap, and an invite means the same when it is written again" |
 | the head of a request, to the API or the console | programs here, those you allow, and whoever reaches the console | `node/random_tests.blood`: "whatever a head says, nothing that looks at it traps, and nobody gets in without a token" |
-| the path and the body of a request to the API, with rules, routes, names, groups, invites, handovers, copies and the list of the newest release | whoever has a token, or an account at the console | `node/random_tests.blood`: "no request makes a node trap, and whatever it took, it starts again with that", `core/switch/rules_tests.blood`: "any text parses or is refused, and never traps" |
-| a copy of a controller, which is an age file | whoever hands you one | `node/networks/age_tests.blood`: "no changed, cut or longer copy opens, or stops a node" |
-| the tar archive in it, and the files in that | whoever knows the public key that copies are for, since they can make one. The test seals what it damaged | `node/networks/copies_tests.blood`: "a tar archive holds what went in, and nothing that is bent gets out of one", `node/random_tests.blood`: "whatever is in a copy, a node refuses it or starts with it" |
+| the path and the body of a request to the API, with rules, routes, names, groups, invites, handovers, backups and the list of the newest release | whoever has a token, or an account at the console | `node/random_tests.blood`: "no request makes a node trap, and whatever it took, it starts again with that", `core/switch/rules_tests.blood`: "any text parses or is refused, and never traps" |
+| a backup of a controller, which is an age file | whoever hands you one | `node/networks/age_tests.blood`: "no changed, cut or longer backup opens, or stops a node" |
+| the tar archive in it, and the files in that | whoever knows the public key that backups are for, since they can make one. The test seals what it damaged | `node/networks/backups_tests.blood`: "a tar archive holds what went in, and nothing that is bent gets out of one", `node/random_tests.blood`: "whatever is in a backup, a node refuses it or starts with it" |
 | the rest of a request to the console | whoever reaches it: a login takes a body from anybody, everything else a session | `node/random_tests.blood`: "no request makes the console trap, and each user gets only as far as their role", and real connections in `tools/console_test.mjs` |
 | TLS of the console | whoever reaches it, before anything else | `node/random_tests.blood`: "no bytes make the HTTPS of the console trap, before its handshake is over or after", "a certificate or a key that is damaged is refused or works, and never traps" |
 | answers of a node, to the console and to `vein` | whatever has the port of a node that is off. It has to prove that it knows the token before it gets that | `node/random_tests.blood`: "no answer in the place of a node makes a program trap, and none proves what it does not know" |

@@ -46,8 +46,8 @@ SECONDS=0; at mac net name "$net" "$bob" "Bob's Büro" >/dev/null
 need "a new name is there" wait_for 60 is_at bobs-buro.lab.internal "$(member)"
 need "and the old one gone, within a minute" wait_for $((60 - SECONDS)) nowhere bob.lab.internal
 echo "      after $SECONDS s"
-SECONDS=0; at mac net deny "$net" "$bob" >/dev/null
-need "one that is put out is gone within a minute" wait_for 60 nowhere bobs-buro.lab.internal
+SECONDS=0; at mac net revoke "$net" "$bob" >/dev/null
+need "one that is revoked is gone within a minute" wait_for 60 nowhere bobs-buro.lab.internal
 echo "      after $SECONDS s"
 at mac leave "$net"
 left() { ! scutil --dns | grep -q lab.internal; }

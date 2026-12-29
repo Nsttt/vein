@@ -29,7 +29,7 @@ check "with two hearts, vein path says that both routers change ports" wait_for 
 check "on both sides" wait_for 20 pings_and bob 10.77.0.1 why_is bob alice "Both routers change ports"
 nat gw3 13; behind carol gw3 2
 node carol --heart "$HEART" --heart "$HEART2"; wait_for 5 vein_in carol status; vein_in carol join "$NET" >/dev/null; wait_for 10 has_asked carol
-vein_in ctl net allow "$NET" "$(address_of carol)" 10.77.0.3 >/dev/null; vein_in ctl net name "$NET" "$(address_of carol)" carol >/dev/null
+vein_in ctl net approve "$NET" "$(address_of carol)" 10.77.0.3 >/dev/null; vein_in ctl net name "$NET" "$(address_of carol)" carol >/dev/null
 wait_for 10 has_addresses carol 3
 check "carol's router keeps its ports, and alice hears that it is her own that does not" wait_for 40 pings_and alice 10.77.0.3 why_is alice carol "The router here changes ports: every place sees another one, so carol cannot know where to send."
 check "and carol that it is alice's" wait_for 20 pings_and carol 10.77.0.1 why_is carol alice "The router of alice changes ports"
@@ -38,7 +38,7 @@ check "and carol that it is alice's" wait_for 20 pings_and carol 10.77.0.1 why_i
 nat gw4 14; behind dave gw4 2
 mkdir -p "$STATE/dave"; echo '{"reportLinks": false}' >"$STATE/dave/vein.conf"
 node dave --heart "$HEART" --heart "$HEART2"; wait_for 5 vein_in dave status; vein_in dave join "$NET" >/dev/null; wait_for 10 has_asked dave
-vein_in ctl net allow "$NET" "$(address_of dave)" 10.77.0.4 >/dev/null; vein_in ctl net name "$NET" "$(address_of dave)" dave >/dev/null
+vein_in ctl net approve "$NET" "$(address_of dave)" 10.77.0.4 >/dev/null; vein_in ctl net name "$NET" "$(address_of dave)" dave >/dev/null
 wait_for 10 has_addresses dave 4
 check "carol and dave are direct" wait_for 15 pings_to carol 10.77.0.4 direct dave
 of_network() { vein_in ctl net list --json | jq -e ".[] | select(.id == \"$NET\") | $1"; }

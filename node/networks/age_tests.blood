@@ -43,7 +43,7 @@ test "a key with a wrong letter is none, and a file for somebody else is not ope
 }
 
 @tag("random")
-test "no changed, cut or longer copy opens, or stops a node" (seed: u64) {
+test "no changed, cut or longer backup opens, or stops a node" (seed: u64) {
     let secret = age_secret()
     let t = std.rand.seeded(seed)
     let sizes: [u64; 5] = [0, 1, 100, 65_536, 65_537]

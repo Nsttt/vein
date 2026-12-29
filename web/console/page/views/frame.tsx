@@ -18,13 +18,13 @@ interface Place { id: View; label: string; count?: ReactNode; /** It has somethi
 function places(): Place[] {
   const count = (n: number) => n > 0 && <span className="count">{n}</span>, waiting = waitingNow();
   const all: (Place | false)[] = [
-    { id: "hosted", label: "Networks", count: waiting ? <span className="count new">{`${waiting} waiting`}</span> : count(state.hosted.length) },
+    { id: "hosted", label: "Networks", count: waiting ? <span className="count new">{`${waiting} pending`}</span> : count(state.hosted.length) },
     full() && { id: "networks", label: "Joined networks", count: count(state.networks.length) },
     !ofSome() && { id: "peers", label: "Peers", count: count(state.peers.filter(p => p.online).length) },
     full() && { id: "arteries", label: "Arteries", count: count(state.arteries.length) },
     !ofSome() && { id: "machine", label: HERE },
     isAdmin() && { id: "users", label: "Users", alone: true },
-    { id: "account", label: "Your account", alone: true },
+    { id: "account", label: "Account", alone: true },
   ];
   return all.filter(p => p !== false);
 }
@@ -45,7 +45,7 @@ function Places({ all, at }: { all: Place[]; at: Place }) {
     addEventListener("resize", show);
     return () => removeEventListener("resize", show);
   }, [at.id]);
-  return <nav ref={nav} aria-label="Parts of this page"><ul>
+  return <nav ref={nav} aria-label="Main"><ul>
     {all.map(p => <li key={p.id}><Link to={`/${p.id}`} activeProps={{}} aria-current={p === at ? "page" : undefined}>{p.label}{p.count}</Link></li>)}
   </ul></nav>;
 }
@@ -57,7 +57,7 @@ export function Frame({ view, first, children }: { view: string; first: ReactNod
   const [out, outAsks] = losing()
     ? careful({
         id: "sign-out", label: "Sign out", className: "small", yes: "Sign out anyway", doing: "Signing out…", act: signOut,
-        why: `You have typed something that is not saved. It is lost when you sign out: ${[...new Set([...unsaved().map(fullLabel), ...(state.demoted || []).map(d => d.what)])].join("; ")}.`,
+        why: `Unsaved changes will be lost: ${[...new Set([...unsaved().map(fullLabel), ...(state.demoted || []).map(d => d.what)])].join("; ")}.`,
       })
     : [<Button key="sign-out" onPress={signOut} id="sign-out" className="small">Sign out</Button>];
   return (
@@ -66,11 +66,11 @@ export function Frame({ view, first, children }: { view: string; first: ReactNod
         <div>
           <div className="me">
             <Brand />
-            {state.status ? <Online /> : <State kind="off">No answer yet</State>}
-            {state.status && <span className="own"><span className="unseen">{"Address of the controller "}</span><code className="soft">{state.status.address}</code></span>}
+            {state.status ? <Online /> : <State kind="off">Connecting…</State>}
+            {state.status && <span className="own"><span className="unseen">{"Controller address "}</span><code className="soft">{state.status.address}</code></span>}
           </div>
           <Places all={all} at={at} />
-          <div className="user"><span><span className="soft">{"Signed in as "}</span><Named>{state.session!.user}</Named></span>{out}</div>
+          <div className="user"><span><span className="unseen">{"Signed in as "}</span><Named>{state.session!.user}</Named></span>{out}</div>
           {outAsks}
         </div>
       </header>
@@ -78,7 +78,7 @@ export function Frame({ view, first, children }: { view: string; first: ReactNod
         <Troubles />
         <Demotion />
         {state.status || at.alone ? named ? children : first
-          : <><h1 id="title" tabIndex={-1}>{at.label}</h1><p className="soft">{state.problem ? "There is nothing to show until it answers." : "Asking the node…"}</p></>}
+          : <><h1 id="title" tabIndex={-1}>{at.label}</h1><p className="soft">{state.problem ? "Nothing to show until the node responds." : "Loading…"}</p></>}
       </main>
     </div>
   );
@@ -89,17 +89,17 @@ function Troubles() {
     return (
       <div className="notice bad" role="alert">
         <p>
-          <strong>{"The console does not answer. "}</strong>What you see is out of date. This page continues by itself when it is back.
+          <strong>{"Console not responding. "}</strong>Data may be out of date. Reconnecting…
         </p>
       </div>
     );
   // It may name the address where it looked for the node.
-  const says = /does not answer/.test(state.lostSays) ? sentence(clean(state.lostSays)) : "The node does not answer.";
-  if (state.problem === "lost" && state.lostSays && !/does not answer/.test(state.lostSays))
+  const silent = /not responding/.test(state.lostSays);
+  if (state.problem === "lost" && state.lostSays && !silent)
     return (
       <div className="notice bad" role="alert">
         <p>
-          <strong>{"Nothing comes from the node. "}</strong>
+          <strong>{"No data from the node. "}</strong>
           {sentence(clean(state.lostSays))}
         </p>
       </div>
@@ -108,21 +108,23 @@ function Troubles() {
     return (
       <div className="notice bad" role="alert">
         <p>
-          <strong>{says} </strong>
-          {state.status ? "What you see is out of date. " : ""}
-          {"Where the container runs, "}
+          <strong>{silent ? sentence(clean(state.lostSays)) : "Node not responding."} </strong>
+          {state.status ? "Data may be out of date. " : ""}Reconnecting…
+        </p>
+        <p>
+          {"With the container, check "}
           <code>docker compose logs node</code>
-          {" says why. If the node is not in the container, start it with "}
+          {". Without it, run "}
           <code>sudo vein service start</code>
-          {", and "}
+          {" and check "}
           <code>node</code>
-          {" in console.conf has to name its address and port. This page continues by itself when it is back."}
+          {" in console.conf."}
         </p>
       </div>
     );
   // The page of its members says this itself, with a button.
   const here = !onSettings() && state.hosted.find(n => n.id === shownNetwork() && isHolding(n)),
-    list = state.status ? status().problems.filter(t => !here || !t.includes(`(${here.id}) has asked for approval by itself`)) : [];
+    list = state.status ? status().problems.filter(t => !here || !t.includes(`(${here.id}) filled up quickly and has required approval`)) : [];
   return (
     list.length > 0 && (
       <div className="notice">
@@ -131,7 +133,7 @@ function Troubles() {
             <li>{clean(t)}</li>
           ))}
         </ul>
-        {full() && !status().hearts && !status().isHeart && viewName() !== "arteries" && <Link to="/arteries">Go to arteries</Link>}
+        {full() && !status().hearts && !status().isHeart && viewName() !== "arteries" && <Link to="/arteries">Open arteries</Link>}
       </div>
     )
   );
@@ -140,11 +142,11 @@ function Troubles() {
 /** For somebody who may do less than before: that it is so, and what they were typing. */
 const Demotion = () =>
   state.demoted && (
-    <div className="notice" role="group" aria-label="Your role has changed">
+    <div className="notice" role="group" aria-label="Role changed">
       <p role="status">
-        <strong>{ofSome() ? "You manage single networks now. " : "You are a viewer now. "}</strong>
-        {ofSome() ? "An admin has changed your role, so you see only those." : "An admin has changed your role, so you cannot save anything here."}
-        {state.demoted.length > 0 && " This is what you were typing. It is not saved, so copy what you need:"}
+        <strong>{ofSome() ? "Role changed to network admin. " : "Role changed to viewer. "}</strong>
+        {ofSome() ? "You can only access the networks assigned to you." : "You can no longer make changes."}
+        {state.demoted.length > 0 && " Copy your unsaved changes:"}
       </p>
       {state.demoted.map((d, i) => (
         <div key={`${i}`} className="stack">

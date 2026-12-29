@@ -31,14 +31,14 @@ test "the log says who changed what, and only what is different" {
         assert act_as(mut o, .Program, "POST $net", "{\"rules\":[\"drop tcp dport 23\",\"accept\"],\"private\":false,\"mtu\":1400}").status == 200
         assert act_as(mut o, .Command, "POST $net", "{\"rules\":[\"accept\"]}").status == 200
         for on in [true, false] { assert act_as(mut o, .User("bob"), "POST $net", "{\"askLinks\":$on}").status == 200 }
-        assert act_as(mut o, .User("bob"), "POST $member", "{\"ignored\":true}").status == 200
+        assert act_as(mut o, .User("bob"), "POST $member", "{\"denied\":true}").status == 200
         assert act_as(mut o, .User("bob"), "DELETE $member", "").status == 200
         assert told_at(mut o, "$net/change")? == [
-            "user bob: Forgot box", "user bob: Ignored box", "user bob: Put box out",
-            "user bob: Stopped asking members how they reach each other", "user bob: Had members say how they reach each other",
-            "command: Rules taken away:\ndrop tcp dport 23", "program: Rules added:\ndrop tcp dport 23\naccept", "program: MTU changed from 1320 to 1400", "program: Opened the network to anyone with its ID",
-            "command: Made box a bridge", "command: Note of box set to cellar", "command: Address of box changed from 10.77.0.1 to 10.77.0.9", "command: Renamed nas to box",
-            "user ann: Let nas in, as 10.77.0.1", "user ann: Made the network, with the range 10.77.0.0/24",
+            "user bob: Removed box", "user bob: Denied box", "user bob: Revoked access for box",
+            "user bob: Turned connection reports off", "user bob: Turned connection reports on",
+            "command: Rules removed:\ndrop tcp dport 23", "program: Rules added:\ndrop tcp dport 23\naccept", "program: MTU changed from 1320 to 1400", "program: Changed access to open",
+            "command: Turned bridging on for box", "command: Note of box set to cellar", "command: IP address of box changed from 10.77.0.1 to 10.77.0.9", "command: Renamed nas to box",
+            "user ann: Approved nas (10.77.0.1)", "user ann: Created the network (10.77.0.0/24)",
         ]
         assert act_as(mut o, .Program, "POST $net/change", "{}").status == 405 && act_as(mut o, .Program, "DELETE /controller/change", "").status == 405
         // It is on the disk, and outlives the network.
@@ -65,8 +65,8 @@ test "the end of a rush is in the log, once and with who ended it" {
         o.n.hosted[0].held_since = 1_800_000_000_000
         assert act_as(mut o, .User("ann"), "POST $net", "{\"approvalInRush\":false}").status == 200
         assert told_at(mut o, "$net/change")? == [
-            "user ann: Had the network not ask for approval when it fills up quickly", "user bob: Let newcomers in again after a rush",
-            "user ann: Had the network ask for approval when it fills up quickly", "command: Made the network, with the range 10.77.0.0/24, open to anyone with its ID",
+            "user ann: Turned off approval when the network fills up quickly", "user bob: Opened the network again after it had filled up quickly",
+            "user ann: Turned on approval when the network fills up quickly", "command: Created the network (10.77.0.0/24, open)",
         ]
     }
 }
@@ -85,12 +85,12 @@ test "the log has groups by name, and a group that is renamed changes no rule" {
         for (path, body) in [(net.clone(), "{\"groups\":[\"servers\",\"laptops\"],\"rules\":[\"drop from @servers\"]}"), (member.clone(), "{\"groups\":[\"servers\"]}"), (net.clone(), "{\"renameGroup\":{\"name\":\"servers\",\"to\":\"machines\"}}"), (member.clone(), "{\"groups\":[]}")] {
             assert act_as(mut o, .User("ann"), "POST $path", body).status == 200
         }
-        assert told_at(mut o, "$net/change")?[0..5] == ["user ann: Groups of nas taken away. It was machines", "user ann: Groups added:\nmachines\ntaken away:\nservers", "user ann: Groups of nas set to servers",
+        assert told_at(mut o, "$net/change")?[0..5] == ["user ann: Groups of nas removed (was machines)", "user ann: Groups added:\nmachines\nremoved:\nservers", "user ann: Groups of nas set to servers",
             "user ann: Rules added:\ndrop from @servers", "user ann: Groups added:\nservers\nlaptops"]
     }
 }
 
-test "who is let in ahead, and a range that moves everybody, are one change each" {
+test "who is approved ahead, and a range that moves everybody, are one change each" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
@@ -101,8 +101,8 @@ test "who is let in ahead, and a range that moves everybody, are one change each
         let plan = std.json.decode<SubnetView>(act_as(mut o, .Command, "POST /controller/network/$id/subnet", "{\"subnet\":\"10.9.0.0/24\"}").body)?.plan
         assert act_as(mut o, .Command, "POST /controller/network/$id", "{\"subnet\":\"10.9.0.0/24\",\"plan\":\"$plan\"}").status == 200
         assert act_as(mut o, .Command, "DELETE /controller/network/$id/member/$who", "").status == 200
-        assert told_at(mut o, "/controller/network/$id/change")? == ["command: Took back that web may come in", "command: Range changed from 10.77.0.0/24 to 10.9.0.0/24", "command: Let web in before it asked, as 10.77.0.1",
-            "command: Made the network, with the range 10.77.0.0/24, open to anyone with its ID"]
+        assert told_at(mut o, "/controller/network/$id/change")? == ["command: Took back the approval of web", "command: IPv4 range changed from 10.77.0.0/24 to 10.9.0.0/24", "command: Approved web by address (10.77.0.1)",
+            "command: Created the network (10.77.0.0/24, open)"]
     }
 }
 
@@ -170,7 +170,7 @@ test "a log that is damaged or cannot be written stops nothing, and the owner he
         assert (try load_changes(t.path())) is .Err(_) && std.sys.Fs.read_text(t.join("changes.json.damaged")?)? == "{\"changes\":[{"
         let o = bench(t.path())
         assert act_as(mut o, .User("ann"), "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}").status == 200
-        assert o.d.log.unsaved && act_as(mut o, .Program, "GET /status", "").body.contains("The log of changes is not on the disk yet")
+        assert o.d.log.unsaved && act_as(mut o, .Program, "GET /status", "").body.contains("The log of changes could not be saved")
         std.os.rmdir(t.join("changes.json/x")?)?
         std.os.rmdir(t.join("changes.json")?)?
         store_changes(mut o.d)
@@ -200,7 +200,7 @@ test "a machine has an owner, whom the log names and members do not see" {
         assert again.hosted[0].applicants[0].owner == "Ada" && again.hosted[0].expected[0].owner == "Bob"
         assert again.hosted[0].admit(later, again.identity, NOW.wall) == .Ok && again.hosted[0].applicants[1].owner == "Bob"
         assert std.json.decode<MemberView>(act_as(mut o, .User("bob"), "POST $path", "{\"owner\":\"\"}").body)?.owner == ""
-        assert told_at(mut o, "/controller/network/$id/change")?[..3].to_vec() == ["user bob: Owner of nas taken away. It was Ada", "user ann: Owner of ${later.addr()} set to Bob", "user ann: Let ${later.addr()} in before it asked, as 10.77.0.2"]
+        assert told_at(mut o, "/controller/network/$id/change")?[..3].to_vec() == ["user bob: Owner of nas removed (was Ada)", "user ann: Owner of ${later.addr()} set to Bob", "user ann: Approved ${later.addr()} by address (10.77.0.2)"]
         let rows = std.json.decode<Vec<MemberView>>(act_as(mut o, .Program, "GET /controller/network/$id/member", "").body)?
         assert members_text(rows, 0).contains("LAST SEEN  OWNER") && !members_text([rows[0].clone()], 0).contains("OWNER")
     }

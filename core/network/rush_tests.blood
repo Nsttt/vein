@@ -65,7 +65,7 @@ test "what counts is what is left, and fewer than eight are never a rush" {
         let h = rushed(prefix)?
         assert flood(mut h, 1, 300, by) == most && h.is_holding() == (prefix != 29)
     }
-    // Members that the operator let in, one that was put out and one that is expected leave 100 of 254.
+    // Members that the operator let in, one that was revoked and one that is expected leave 100 of 254.
     let h = rushed(24)?
     for n in 1..=152u64 { let _ = h.ask(key_no(n), .None, by, DAWN); h.applicants[n - 1].stranger = false }
     h.deauthorize(key_no(1).addr(), by, DAWN)?
@@ -96,7 +96,7 @@ test "when the operator says that it is over, those who wait get in, and it take
     let by = vector_identity()
     let h = rushed(16)?
     let _ = flood(mut h, 1, 700, by)
-    h.set_ignored(key_no(600).addr(), true, by, DAWN)?
+    h.set_denied(key_no(600).addr(), true, by, DAWN)?
     h.end_hold()
     // Whom the operator has turned away stays so. The others are asked for anew.
     assert !h.is_holding() && h.applicants.len() == 513 && h.is_member(key_no(512))

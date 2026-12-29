@@ -18,7 +18,7 @@ check "a new open network keeps a silent stranger for 30 days" [ "$(vein_in ctl 
 for m in alice bob dave eve mallory; do guest $m; done
 for m in alice bob dave eve mallory; do check "$m gets in by asking" wait_for 10 is_up $m; done
 vein_in ctl net name "$NET" "$(address_of dave)" dave >/dev/null
-vein_in ctl net deny "$NET" "$(address_of mallory)" >/dev/null
+vein_in ctl net revoke "$NET" "$(address_of mallory)" >/dev/null
 BOB=$(v4_of bob); EVE=$(v4_of eve)
 check "alice reaches bob" wait_for 10 in_ns alice ping -c1 -W1 "$BOB"
 background pings alice ping -D -i0.2 "$BOB"
@@ -81,8 +81,8 @@ node eve --heart "$HEART"
 check "eve comes back by itself" wait_for 20 in_since eve
 check "with another address" wait_for 10 in_ns eve ping -c1 -W1 "$BOB"
 refute "not the one it had" [ "$(v4_of eve)" = "$EVE" ]
-refute "mallory was put out, and still is" in_since mallory
-check "nor is it forgotten" [ "$(members "map(select(.address == \"$(address_of mallory)\")) | length")" = 1 ]
+refute "mallory was revoked, and still is" in_since mallory
+check "nor is it removed" [ "$(members "map(select(.address == \"$(address_of mallory)\")) | length")" = 1 ]
 check "alice still reaches bob" in_ns alice ping -c2 -i0.2 -W2 "$BOB"
 
 echo "--- From five addresses"
@@ -99,7 +99,7 @@ public grace 50; public henry 51
 node grace --heart "$HEART"; node henry --heart "$HEART"
 wait_for 5 vein_in grace status; wait_for 5 vein_in henry status
 check "it is off unless the operator wants it" [ "$(vein_in ctl net rush "$RUSH")" = off ]
-says_price() { vein_in ctl net rush "$RUSH" on | grep -F "Honest newcomers wait too."; }
+says_price() { vein_in ctl net rush "$RUSH" on | grep -F "Honest ones wait too."; }
 check "and says what it costs when it is turned on" says_price
 vein_in grace join "$RUSH" >/dev/null
 rush_up() { in_ns "$1" ip -4 addr show 2>/dev/null | grep -q 'inet 10.81.'; }
@@ -108,10 +108,10 @@ flood 160 16 rush
 check "five addresses have asked 800 times" [ "$(cat "$STATE"/rush? | grep -c '^160 asked')" = 5 ]
 IN=$(rush .authorizedMembers)
 check "the network has kept half of its places: $IN are taken" [ "$IN" -ge 505 -a "$IN" -le 515 ]
-check "and has begun to ask for approval within the last two minutes" [ "$(rush 'now - .approvalSince / 1000 | . >= -1 and . < 120')" = true ]
-says_rush() { vein_in ctl net members "$RUSH" | grep -F "began to ask for approval by itself"; }
+check "and has turned on approval within the last two minutes" [ "$(rush 'now - .approvalSince / 1000 | . >= -1 and . < 120')" = true ]
+says_rush() { vein_in ctl net members "$RUSH" | grep -F "filled up quickly and turned on approval"; }
 check "vein net members says it" says_rush
-says_problem() { vein_in ctl status | grep -F "($RUSH) has asked for approval by itself since"; }
+says_problem() { vein_in ctl status | grep -F "($RUSH) filled up quickly and has required approval since"; }
 check "and vein status too" says_problem
 vein_in ctl net expect "$RUSH" "$(address_of henry)" henry >/dev/null
 vein_in henry join "$RUSH" >/dev/null

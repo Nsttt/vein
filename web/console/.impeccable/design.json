@@ -401,7 +401,7 @@
       "name": "States and the flag",
       "kind": "custom",
       "description": "The four levels: normal, borderline, out of range, not measured.",
-      "html": "<p class=\"ds-states\"><span>Direct</span><span class=\"ds-state-wait\">Through a heart</span><span class=\"ds-state-out\">Offline, 9 min ago</span><span class=\"ds-state-off\">Not known now</span></p>",
+      "html": "<p class=\"ds-states\"><span>Direct</span><span class=\"ds-state-wait\">Relayed</span><span class=\"ds-state-out\">Offline · 9 min</span><span class=\"ds-state-off\">Unknown</span></p>",
       "css": ".ds-states { display: grid; gap: 0.5rem; margin: 0; justify-items: start; background: var(--sheet); color: var(--ink); font: 1rem/1.5 var(--text); } .ds-state-wait { font-weight: 700; } .ds-state-out { color: var(--alarm); font-weight: 700; } .ds-state-out::after { content: \"\"; display: inline-block; margin-left: 0.4375rem; border: 0.3125rem solid transparent; border-left: 0; border-right: 0.5rem solid currentColor; } .ds-state-off { color: var(--soft); }"
     },
     {
@@ -409,7 +409,7 @@
       "kind": "button",
       "refersTo": "button-main",
       "description": "The step that somebody came for.",
-      "html": "<button class=\"ds-main\">Add a machine</button>",
+      "html": "<button class=\"ds-main\">Add machine</button>",
       "css": ".ds-main { font: 600 1rem/1.4 var(--text); min-height: 2.5rem; padding: 0.375rem 1rem; border-radius: var(--round); cursor: pointer; transition: background-color 0.15s, border-color 0.15s, color 0.15s; background: var(--red); border: 1px solid var(--red); color: var(--on-red); } .ds-main:hover { background: var(--red-deep); border-color: var(--red-deep); } .ds-main:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }"
     },
     {
@@ -417,14 +417,14 @@
       "kind": "button",
       "refersTo": "button",
       "description": "All other steps.",
-      "html": "<button class=\"ds-button\">Ignore</button>",
+      "html": "<button class=\"ds-button\">Deny</button>",
       "css": ".ds-button { font: 600 1rem/1.4 var(--text); min-height: 2.5rem; padding: 0.375rem 1rem; border-radius: var(--round); cursor: pointer; transition: background-color 0.15s, border-color 0.15s, color 0.15s; background: var(--sheet); border: 1px solid var(--edge); color: var(--ink); } .ds-button:hover { background: var(--side); border-color: var(--ink); } .ds-button:active { background: var(--line); } .ds-button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }"
     },
     {
       "name": "Small button",
       "kind": "button",
       "refersTo": "button-small",
-      "description": "Copy, More and Sign out, next to a value or in a row.",
+      "description": "Copy, Edit and Sign out, next to a value or in a row.",
       "html": "<button class=\"ds-small\">Copy</button>",
       "css": ".ds-small { font: 400 1rem/1.4 var(--text); min-height: 2rem; padding: 0 0.375rem; border: 1px solid transparent; border-radius: var(--round); background: none; color: var(--ink); cursor: pointer; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; transition: background-color 0.15s; } .ds-small:hover, .ds-small[aria-expanded=\"true\"] { background: var(--line); } .ds-small:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }"
     },
@@ -441,7 +441,7 @@
       "kind": "input",
       "refersTo": "input",
       "description": "A label above, a hint below.",
-      "html": "<div class=\"ds-field\"><label for=\"ds-name\">Name of the network</label><input id=\"ds-name\" value=\"office\" aria-describedby=\"ds-hint\"><p id=\"ds-hint\">Members see it.</p></div>",
+      "html": "<div class=\"ds-field\"><label for=\"ds-name\">Name</label><input id=\"ds-name\" value=\"office\" aria-describedby=\"ds-hint\"><p id=\"ds-hint\">Visible to members.</p></div>",
       "css": ".ds-field { display: grid; gap: 0.3125rem; max-width: 16.5rem; color: var(--ink); font: 1.0625rem/1.55 var(--text); } .ds-field label { font-weight: 600; } .ds-field input { font: inherit; box-sizing: border-box; width: 100%; min-height: 2.625rem; padding: 0.375rem 0.6875rem; border: 1px solid var(--edge); border-radius: var(--round); background: var(--sheet); color: var(--ink); } .ds-field input:hover { border-color: var(--ink); } .ds-field input[aria-invalid=\"true\"] { border-color: var(--alarm); box-shadow: inset 0 0 0 1px var(--alarm); } .ds-field p { margin: 0; color: var(--soft); font-size: 1rem; line-height: 1.5; } .ds-field input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }"
     },
     {
@@ -456,14 +456,14 @@
       "name": "Head of a report",
       "kind": "custom",
       "description": "What to know at a glance, under the heavy line.",
-      "html": "<dl class=\"ds-glance\"><div><dt>Range</dt><dd><code>10.77.0.0/22</code></dd></div><div><dt>Who gets in</dt><dd>By approval</dd></div><div><dt>Members</dt><dd>12 in, 8 online</dd></div></dl>",
+      "html": "<dl class=\"ds-glance\"><div><dt>IPv4 range</dt><dd><code>10.77.0.0/22</code></dd></div><div><dt>Access</dt><dd>Approval required</dd></div><div><dt>Members</dt><dd>8 of 12 online</dd></div></dl>",
       "css": ".ds-glance { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), auto)); gap: 0.875rem 1.5rem; margin: 0; border-top: 2px solid var(--ink); border-bottom: 1px solid var(--line); padding: 0.75rem 0 0.875rem; background: var(--sheet); color: var(--ink); font: 1.0625rem/1.55 var(--text); } .ds-glance dt { color: var(--soft); font-size: 1rem; } .ds-glance dd { margin: 0; min-height: 1.75rem; display: flex; align-items: center; font-weight: 600; } .ds-glance code { font-family: var(--code); font-size: 0.9375em; font-weight: 400; white-space: nowrap; }"
     },
     {
       "name": "Table",
       "kind": "custom",
       "description": "Rows between hairlines. Only a value out of range has a colour.",
-      "html": "<table class=\"ds-table\"><thead><tr><th scope=\"col\">Name</th><th scope=\"col\">IPv4 address</th><th scope=\"col\">Status</th></tr></thead><tbody><tr><td class=\"ds-name\">backup</td><td><code>10.77.0.10</code></td><td>Direct</td></tr><tr><td class=\"ds-name\">desk 4</td><td><code>10.77.0.11</code></td><td><span class=\"ds-out\">Offline, 2 days ago</span></td></tr></tbody></table>",
+      "html": "<table class=\"ds-table\"><thead><tr><th scope=\"col\">Name</th><th scope=\"col\">IPv4 address</th><th scope=\"col\">Status</th></tr></thead><tbody><tr><td class=\"ds-name\">backup</td><td><code>10.77.0.10</code></td><td>Direct</td></tr><tr><td class=\"ds-name\">desk 4</td><td><code>10.77.0.11</code></td><td><span class=\"ds-out\">Offline · 2 days</span></td></tr></tbody></table>",
       "css": ".ds-table { width: 100%; border-collapse: collapse; background: var(--sheet); color: var(--ink); font: 1rem/1.5 var(--text); } .ds-table th { text-align: left; font-weight: 400; color: var(--soft); padding: 0 1rem 0.5rem 0; border-bottom: 1px solid var(--edge); white-space: nowrap; } .ds-table td { padding: 0.75rem 1rem 0.75rem 0; border-bottom: 1px solid var(--line); vertical-align: baseline; } .ds-table tbody tr:hover { background: var(--side); } .ds-table code { font-family: var(--code); font-size: 0.9375em; } .ds-name { font-weight: 600; } .ds-out { color: var(--alarm); font-weight: 700; white-space: nowrap; } .ds-out::after { content: \"\"; display: inline-block; margin-left: 0.4375rem; border: 0.3125rem solid transparent; border-left: 0; border-right: 0.5rem solid currentColor; }"
     },
     {

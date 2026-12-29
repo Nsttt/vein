@@ -24,14 +24,14 @@ Each says what is wrong, as far as Vein knows. Then find what you see:
 
 ## A machine cannot join
 
-**It says that it waits for approval.** Whoever runs the network has to let it in: [Let a machine in](/docs/network/members/#let-a-machine-in).
+**It says that it waits for approval.** Whoever runs the network has to approve it: [Approve a machine](/docs/network/members/#approve-a-machine).
 
 **It looks for the controller.** The controller has not answered. See whether that machine is on, and what `vein status` says there.
 
 **No heart answers.** The machine cannot find anybody. Check that it is on the internet, and that a firewall lets out UDP on port 9797, or TCP on
 port 443.
 
-**The invite does not work any more.** A secret invite works once, or for an hour. Ask for a new one.
+**The invite does not work any more.** A pre-approved invite works once, or for an hour. Ask for a new one.
 
 **The invite names another aorta.** The two machines know different hearts. [Invites name a heart](/docs/hearts/#invites-name-a-heart) says what is wrong then.
 
@@ -109,7 +109,7 @@ docker compose up -d
 
 **The page is gone after a change in `console.conf`.** There is a mistake in the file. `docker compose logs console` names it.
 
-**Nobody knows the password.** [Set a new one](/docs/network/console/#if-nobody-can-log-in-any-more) from the machine that runs the container.
+**Nobody knows the password.** [Set a new one](/docs/network/console/#if-nobody-can-sign-in-any-more) from the machine that runs the container.
 
 **A service in a container does not join.** Its log says why: [What the log says](/docs/network/service/#what-the-log-says).
 

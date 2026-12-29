@@ -26,7 +26,7 @@ The container can serve a page that you made, behind its own login. Your page ne
 const list = document.getElementById("list");
 for (const net of await (await fetch("/api/controller/network")).json()) {
   const li = document.createElement("li");
-  li.textContent = `${net.name}: ${net.authorizedMembers} in, ${net.waitingMembers} waiting`;
+  li.textContent = `${net.name}: ${net.authorizedMembers} members, ${net.waitingMembers} pending`;
   list.append(li);
 }
 ```
@@ -54,12 +54,12 @@ Names come from other machines. Put them into a page as text, as `textContent` d
 | answer | what it means |
 |---|---|
 | 401 | the login is over. Go to `/console/login?to=PLACE`, where `PLACE` is `encodeURIComponent(location.pathname + location.search + location.hash)`. After the login people are back there |
-| 403 | this user may not do that. A viewer gets it for every change, and an admin of single networks for all that is not about one of theirs |
+| 403 | this user may not do that. A viewer gets it for every change, and a network admin for all that is not about one of their networks |
 | 502, 503 | the console could not ask the node. The answer says why |
 
-Nobody can name the key for copies or a handover key through the console, not even an admin.
+Nobody can name the key for backups or a handover key through the console, not even an admin.
 
-For an admin of single networks, `GET /api/controller/network` has only theirs, and `GET /api/status` only what is about the controller itself.
+For a network admin, `GET /api/controller/network` has only theirs, and `GET /api/status` only what is about the controller itself.
 
 ## Know who is logged in
 
@@ -71,10 +71,10 @@ For an admin of single networks, `GET /api/controller/network` has only theirs, 
 
 | field | |
 |---|---|
-| `role` | `admin`, `viewer`, or `networks` for an admin of single networks. These have the IDs in `networks` |
+| `role` | `admin`, `viewer`, or `networks` for a network admin. These have the IDs in `networks` |
 | `node` | whether the node answers |
 | `version` | the version of the console |
-| `until` | the end date, for a user who has one |
+| `until` | the expiry date, for a user who has one |
 
 `POST /console/logout` ends the session.
 
@@ -85,7 +85,7 @@ Only an admin can call these:
 | | |
 |---|---|
 | GET `/console/user` | all users |
-| POST `/console/user/NAME` | adds or changes one. It takes `password`, `role` (`admin`, `networks` or `viewer`), `networks` (up to 64 IDs) and `until`, a time in Unix milliseconds or 0 for no end |
+| POST `/console/user/NAME` | adds or changes one. It takes `password`, `role` (`admin`, `networks` or `viewer`), `networks` (up to 64 IDs) and `until`, a time in Unix milliseconds or 0 for no expiry date |
 | DELETE `/console/user/NAME` | removes one |
 | GET `/console/change` | who changed which user, in the form of [the log of the node](/docs/reference/api/#the-log-of-changes) with the name in `user` |
 

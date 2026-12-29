@@ -174,13 +174,13 @@ test "a node says what it heard, takes nothing older, and remembers it" {
         // The other key is as good.
         let next = list_of("90.2.0", "2027-01-10T08:00:00Z")
         v = view<NewerView>(mut b, "POST /newer", body_of(next, sign_as(8, next)))?
-        assert v.state == "newer" && v.newest == "90.2.0" && v.released == "2027-01-02" && v.line == "Vein 90.2.0 is out since 2027-01-02, and this machine has $VERSION. Its README says how to update"
+        assert v.state == "newer" && v.newest == "90.2.0" && v.released == "2027-01-02" && v.line == "Vein 90.2.0 is available (2027-01-02). This machine runs $VERSION. The README says how to update"
         let s = view<StatusView>(mut b, "GET /status", "")?
         assert s.newer.state == "newer" && s.problems.contains("${v.line}.")
         // What was signed before that, and something else with the same date.
         for older in [same.clone(), list_of("90.3.0", "2027-01-10T07:59:59Z"), list_of("90.3.0", "2027-01-10T08:00:00Z")] {
             let r = say(mut b, "POST /newer", body_of(older, sign_as(7, older)))
-            assert r.status == 409 && r.body.contains("older than one that this machine has seen")
+            assert r.status == 409 && r.body.contains("older than one that this machine already has")
         }
         assert view<NewerView>(mut b, "GET /newer", "")?.newest == "90.2.0"
         // The same again is a good answer.
@@ -215,7 +215,7 @@ test "a list from the future is refused, and one that has grown old says nothing
         for (at, want) in [("2027-01-16T08:00:01Z", 409u16), ("2027-01-16T08:00:00Z", 200)] { let l = list_of(VERSION, at); assert status(mut b, "POST /newer", body_of(l, sign_as(7, l))) == want }
         let signed = BENCH_NOW + DAY
         assert newer_view(b.d.newer, signed + 90 * DAY).state == "current" && newer_view(b.d.newer, signed + 90 * DAY + 1).state == "old"
-        assert newer_view(b.d.newer, signed + 91 * DAY).line.contains("is from 2027-01-16, so it does not say")
+        assert newer_view(b.d.newer, signed + 91 * DAY).line.contains("is from 2027-01-16, so there may be a newer Vein")
         // Nobody is told of it who has not asked to be.
         assert newer_problems(b.d.newer, signed + 91 * DAY).is_empty()
         b.d.newer.file.on = true
@@ -243,7 +243,7 @@ test "it is off until an administrator turns it on, and then says when nobody as
         assert posted(mut b, .User, body_of(same, sign_as(7, same))) == 200
         let v = newer_view(b.d.newer, BENCH_NOW)
         assert !newer_due(v, BENCH_NOW + DAY - 1) && newer_due(v, BENCH_NOW + DAY) && newer_due(v, BENCH_NOW - 2 * DAY)
-        assert newer_problems(b.d.newer, BENCH_NOW + 7 * DAY).is_empty() && newer_problems(b.d.newer, BENCH_NOW + 7 * DAY + 1)[0].contains("Nobody has asked for a week")
+        assert newer_problems(b.d.newer, BENCH_NOW + 7 * DAY).is_empty() && newer_problems(b.d.newer, BENCH_NOW + 7 * DAY + 1)[0].starts_with("No check for a newer Vein in the last week.")
         // Somebody who shows us older ones is worth a word, until a good one comes.
         let older = list_of(VERSION, "2027-01-09T08:00:00Z")
         assert posted(mut b, .User, body_of(older, sign_as(7, older))) == 409 && newer_problems(b.d.newer, BENCH_NOW)[0].contains("older than one")

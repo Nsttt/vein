@@ -22,7 +22,7 @@ description: Install Vein, make a network, and look up what a command or a setti
 | | |
 |---|---|
 | [Install](/docs/start/install/) | Put Vein on Linux, macOS or Windows, update it, and take it off again. |
-| [Your first network](/docs/start/first-network/) | From nothing to the first ping: start the container, make a network, and let your machines in. |
+| [Your first network](/docs/start/first-network/) | From nothing to the first ping: start the container, create a network, and approve your machines. |
 | [From your laptop to your server](/docs/start/laptop-to-server/) | Reach a server by its name with SSH, and close its port 22 to the internet. |
 | [When something does not work](/docs/start/troubleshooting/) | From what you see to what helps. |
 
@@ -50,9 +50,9 @@ description: Install Vein, make a network, and look up what a command or a setti
 | | |
 |---|---|
 | [The container and its page](/docs/network/console/) | Set it up, reach it from other machines, and give others a login. |
-| [Manage members](/docs/network/members/) | Invites, guests, end dates, and machines with a new key. |
+| [Manage members](/docs/network/members/) | Invites, approval, expiry dates, and machines with a new key. |
 | [Rules and groups](/docs/network/rules/) | Decide who may reach what, and who sees whom. |
-| [If the controller is lost](/docs/network/lost-controller/) | Copies and handover keys: what to prepare, and what to do when it happens. |
+| [If the controller is lost](/docs/network/lost-controller/) | Backups and handover keys: what to prepare, and what to do when it happens. |
 | [Put a service on a network](/docs/network/service/) | A container that joins with one setting. |
 | [A page of your own](/docs/network/own-page/) | Serve a page that you made, behind the login of the container. |
 

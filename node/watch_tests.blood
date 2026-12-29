@@ -38,13 +38,13 @@ test "watch names the members that are reached through a heart, and why" {
 
 test "watch knows every state a network can have" {
     let s = a_status(true, 1)
-    for c in [("OK", "too big", "wait", "Too big."), ("AUTHORIZATION_PENDING", "", "wait", "Its address is 0123456789abcdef."), ("ACCESS_DENIED", "", "bad", "refused"), ("REQUESTING_CONFIGURATION", "", "wait", "controller"), ("PORT_STARTING", "", "wait", ""),
+    for c in [("OK", "too big", "wait", "Too big."), ("AUTHORIZATION_PENDING", "", "wait", "Its address is 0123456789abcdef."), ("ACCESS_DENIED", "", "bad", "denied"), ("REQUESTING_CONFIGURATION", "", "wait", "controller"), ("PORT_STARTING", "", "wait", ""),
         ("PORT_ERROR", "it was deleted", "bad", "It was deleted."), ("OFF", "", "off", "Nothing is sent or received, and nobody on the network sees this machine. Its settings are kept."), ("NEW_THING", "", "wait", "")] {
         let v = watch_network(a_network(c.0, "home", c.1), s)
         assert v.state == c.2 && v.help.contains(c.3) && !v.line.is_empty()
     }
     // A network that is down because of its settings or of time. The word of the API is not for people.
-    for c in [("VEIN_TOO_OLD", "Update Vein"), ("ENDED", "end date"), ("OUT_OF_TOUCH", "date and time")] {
+    for c in [("VEIN_TOO_OLD", "Update Vein"), ("ENDED", "expiry date"), ("OUT_OF_TOUCH", "date and time")] {
         let v = watch_network(a_network(c.0, "home", ""), s)
         assert v.state == "bad" && v.line != c.0 && v.help.contains(c.1)
     }

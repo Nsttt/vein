@@ -9,21 +9,21 @@ import { clean, nameOf, sentence } from "../text";
 function NetworkState({ n }: { n: Joined }) {
   switch (n.status) {
     case "OK":
-      return n.portError ? <Live kind="wait">Connected, with a problem</Live> : <Live kind="good">Connected</Live>;
+      return n.portError ? <Live kind="wait">Connected with a problem</Live> : <Live kind="good">Connected</Live>;
     case "AUTHORIZATION_PENDING":
       return <Live kind="wait">Waiting for approval</Live>;
     case "ACCESS_DENIED":
-      return <Live kind="bad">Refused</Live>;
+      return <Live kind="bad">Denied</Live>;
     case "REQUESTING_CONFIGURATION":
-      return <Live kind="wait">Looking for the network</Live>;
+      return <Live kind="wait">Looking for the controller</Live>;
     case "ENDED":
-      return <Live kind="bad">Access has ended</Live>;
+      return <Live kind="bad">Access expired</Live>;
     case "VEIN_TOO_OLD":
-      return <Live kind="bad">Needs a newer Vein</Live>;
+      return <Live kind="bad">Update required</Live>;
     case "OUT_OF_TOUCH":
-      return <Live kind="bad">Off, out of touch</Live>;
+      return <Live kind="bad">Offline limit reached</Live>;
     case "PORT_STARTING":
-      return <Live kind="wait">Setting up the interface</Live>;
+      return <Live kind="wait">Setting up interface</Live>;
     case "PORT_ERROR":
       return <Live kind="bad">No interface</Live>;
     default:
@@ -36,13 +36,13 @@ function NetworkHelp({ n }: { n: Joined }) {
   if (n.status === "AUTHORIZATION_PENDING" && own && mayChange())
     return (
       <div className="notice">
-        <p>You run this network from this machine, so you can let it in.</p>
+        <p>This network is managed by this controller, so you can approve it here.</p>
         <div className="row">
           <Button
-            onPress={() => run(`own-${n.id}`, () => ask("POST", memberPath(n.id, status().address), { authorized: true }), "This machine is on the network.")}
+            onPress={() => run(`own-${n.id}`, () => ask("POST", memberPath(n.id, status().address), { authorized: true }), "Machine approved")}
             className="main"
             busy={busy.has(`own-${n.id}`)}>
-            Let this machine in
+            Approve this machine
           </Button>
         </div>
         <ErrorLine form={`own-${n.id}`} />
@@ -51,14 +51,14 @@ function NetworkHelp({ n }: { n: Joined }) {
   if (n.status === "AUTHORIZATION_PENDING")
     return (
       <div className="notice">
-        <p>Whoever runs this network has to let this machine in. Send them its address:</p>
-        <Copied text={status().address} what="address of this machine" />
+        <p>This machine needs approval. Send its address to the operator of the network:</p>
+        <Copied text={status().address} what="machine address" />
       </div>
     );
   if (n.status === "ACCESS_DENIED")
     return (
       <p className="notice bad">
-        The network refused this machine. Ask whoever runs it to check that the network is not full, and that no other machine has a copy of this one's
+        Ask the operator of the network to approve this machine, and to check that the network is not full and that no other machine has a copy of its
         identity file.
       </p>
     );
@@ -66,23 +66,23 @@ function NetworkHelp({ n }: { n: Joined }) {
     return (
       <p className="notice">
         {status().online
-          ? "The machine that runs this network has not answered yet. Check the ID, and that this machine is on and connected. The page changes by itself when it answers."
-          : "This machine has no connection to a heart, so it cannot find the network. See the problem at the top."}
+          ? "The controller has not responded yet. Check the network ID, and that the controller is online. This page updates automatically."
+          : "This machine cannot reach a heart, so it cannot find the network. See the problem at the top."}
       </p>
     );
   if (n.status === "ENDED")
-    return <p className="notice bad">Whoever runs this network gave this machine an end date, and it has passed. Ask them for a later one.</p>;
+    return <p className="notice bad">Access for this machine has expired. Ask the operator of the network for a later expiry date.</p>;
   if (n.status === "VEIN_TOO_OLD")
     return (
       <p className="notice bad">
-        This network has a setting that the Vein on this machine is too old for, so it is off here. Update Vein, and it comes back by itself.
+        This network uses a setting that needs a newer Vein, so it is off on this machine. Update Vein to reconnect.
       </p>
     );
   if (n.status === "OUT_OF_TOUCH")
     return (
       <p className="notice bad">
-        This machine has heard from nobody on this network for longer than the network allows, so it is off here. It comes back by itself when the controller
-        answers, or another member that has news. If it does not, check the date and time of this machine.
+        This machine has had no contact to the network for longer than its offline limit, so the network is off here. It reconnects when the controller or an
+        up-to-date member responds. If it does not, check the date and time of this machine.
       </p>
     );
   if (n.portError) return <p className={n.status === "PORT_ERROR" ? "notice bad" : "notice"}>{clean(sentence(n.portError))}</p>;
@@ -97,10 +97,10 @@ function Permissions({ n }: { n: Joined }) {
       hint={hint}
       on={n[setting]}
       save={on => ask("POST", `/network/${n.id}`, { [setting]: on })}
-      done={on => (on ? "Allowed." : "No longer allowed.")}
+      done={on => (on ? "Permission granted" : "Permission removed")}
     />
   );
-  const now = [n.allowManaged && "addresses", n.allowGlobal && "public ranges", n.allowDefault && "all internet traffic", n.allowDNS && "names"].filter(
+  const now = [n.allowManaged && "addresses", n.allowGlobal && "public ranges", n.allowDefault && "all internet traffic", n.allowDNS && "DNS"].filter(
     Boolean,
   );
   const id = `may-${n.id}`;
@@ -110,23 +110,23 @@ function Permissions({ n }: { n: Joined }) {
       title={
         <>
           {"Permissions on this machine: "}
-          {now.length ? now.join(", ") : "nothing"}
+          {now.length ? now.join(", ") : "none"}
         </>
       }>
       <fieldset className="ticks">
         <legend className="unseen">Permissions on this machine</legend>
-        {allow("allowManaged", "Assign an address and private routes", "Without this permission, this machine has no IPv4 address on the network.")}
+        {allow("allowManaged", "Assign an address and private routes", "Without this, the machine has no IPv4 address on the network.")}
         {allow(
           "allowGlobal",
           "Use public IP ranges",
-          "Whoever runs the network can then pick public addresses, and your traffic to them goes through the network. Allow it only if you trust them with that.",
+          "The network can use public addresses, and traffic to them goes through it. Allow this only if you trust the operator.",
         )}
         {allow(
           "allowDefault",
           "Send all internet traffic through the network",
           n.routes.some(r => r.target.endsWith("/0")) || !n.allowDefault
-            ? "Works if the network has a way out. The machine there sees where your traffic goes."
-            : "The network has no way out now, so your traffic goes where it went before.",
+            ? "Requires a gateway to the internet on the network. That machine can see where the traffic goes."
+            : "The network has no gateway to the internet, so the traffic is not routed through it.",
         )}
         {allow(
           "allowDNS",
@@ -134,11 +134,11 @@ function Permissions({ n }: { n: Joined }) {
           n.dns.domain
             ? (
                 <>
-                  {"Names that end in "}<Named>{n.dns.domain}</Named>
-                  {n.dns.builtIn ? " then lead to the machines on the network. This machine answers for them itself." : ` are then looked up at ${n.dns.servers.join(", ")}.`}
+                  {"Names ending in "}<Named>{n.dns.domain}</Named>
+                  {n.dns.builtIn ? " lead to machines on the network. Resolved on this machine." : ` are resolved by ${n.dns.servers.join(", ")}.`}
                 </>
               )
-            : "The network has no names now.",
+            : "The network has no DNS domain.",
         )}
       </fieldset>
     </Fold>
@@ -150,10 +150,10 @@ function JoinedItem({ n }: { n: Joined }) {
     [press, asks] = careful({
       id: leave,
       label: "Leave",
-      why: `This machine loses its connection to ${nameOf(n)}. To come back you need the network ID.`,
-      yes: "Leave the network",
+      why: `Leave ${nameOf(n)}? This machine loses access to the network. To join again, you need the network ID.`,
+      yes: "Leave network",
       doing: "Leaving…",
-      act: () => run(leave, () => ask("DELETE", `/network/${n.id}`), `Left ${nameOf(n)}.`, [], "join-id"),
+      act: () => run(leave, () => ask("DELETE", `/network/${n.id}`), `Left ${nameOf(n)}`, [], "join-id"),
       about: nameOf(n),
     });
   return (
@@ -185,20 +185,20 @@ function JoinedItem({ n }: { n: Joined }) {
             <Code>{n.portDeviceName}</Code>
           </Fact>
         )}
-        {n.members > 0 && <Fact name="Members">{n.hides ? `${n.members}, with this machine. It sees only those that it may reach, or that may reach it` : String(n.members)}</Fact>}
+        {n.members > 0 && <Fact name="Members">{n.hides ? `${n.members}, including this machine. Unreachable members are hidden` : String(n.members)}</Fact>}
         {n.routes.length > 0 && (
-          <Fact name="Routes used">
+          <Fact name="Routes">
             <div className="stack">
               {n.routes.map(r => (
                 <span key={r.target}>
                   <Code>{r.target}</Code>
                   {r.via ? (
                     <>
-                      {" through "}
+                      {" via "}
                       <Code>{r.via}</Code>
                     </>
                   ) : (
-                    " on the network"
+                    " on this network"
                   )}
                 </span>
               ))}
@@ -206,7 +206,7 @@ function JoinedItem({ n }: { n: Joined }) {
           </Fact>
         )}
         {n.askLinks && (
-          <Fact name="Connections">{`The network asks its members whom they talk to and how. This machine ${n.tellsLinks ? "tells it" : "does not tell it"}`}</Fact>
+          <Fact name="Connection reports">{n.tellsLinks ? "Sent to the network" : "Requested by the network, but turned off on this machine"}</Fact>
         )}
       </dl>
       {mayChange() && <Permissions n={n} />}
@@ -227,7 +227,7 @@ export function NetworksView() {
         <h1 id="title" tabIndex={-1}>
           Joined networks
         </h1>
-        <p className="soft">Networks the controller has joined itself. Machines on the same network reach each other wherever they are.</p>
+        <p className="soft">Networks that this controller is a member of.</p>
       </div>
       {mayChange() && (
         <Form
@@ -240,29 +240,29 @@ export function NetworksView() {
                 await ask("POST", `/network/${id}`, {});
                 return id;
               },
-              () => "Joined. The network appears below.",
+              "Network joined",
               ["join-id"],
               "join-id",
             )
           }>
           <div className="fields">
-            <Field form="join" id="join-id" label="Join a network by its ID" mono wide hint="20 characters. You get it from whoever runs the network." />
+            <Field form="join" id="join-id" label="Network ID" mono wide hint="20 characters. Ask the operator of the network for it." />
           </div>
           <Submit form="join" busy="Joining…">
-            Join
+            Join network
           </Submit>
         </Form>
       )}
       {state.networks.length ? (
         <section>
-          <h2 className="unseen">List of networks</h2>
+          <h2 className="unseen">Networks</h2>
           <ul className="items">{state.networks.map(n => <JoinedItem key={n.id} n={n} />)}</ul>
         </section>
       ) : (
         <div className="blank">
-          <h2>This machine is not on a network yet</h2>
-          <p>If somebody gave you a network ID, type it above. To connect machines of your own, make a network first, then join it from each of them.</p>
-          <Link to="/hosted">Make a network</Link>
+          <h2>No joined networks</h2>
+          <p>Enter a network ID above to join, or create a network first.</p>
+          <Link to="/hosted">Create network</Link>
         </div>
       )}
     </>

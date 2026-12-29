@@ -3,15 +3,15 @@ import type { ReactNode } from "react";
 import type { Peer } from "../api";
 import { Cell, Code, Live, Named, Table } from "../parts";
 import { full, state, status } from "../state";
-import { amount, delay, HERE, seen } from "../text";
+import { amount, delay, seen } from "../text";
 
 function PathOf({ p, more }: { p: Peer; more?: ReactNode }) {
-  if (!p.online) return <Live kind="out">Not reachable now</Live>;
+  if (!p.online) return <Live kind="out">Unreachable</Live>;
   if (p.paths.length)
     return (
       <div className="stack">
         <span>
-          <Live kind="good">{p.paths[0].tcp ? "Direct, over TCP" : "Direct"}</Live>
+          <Live kind="good">{p.paths[0].tcp ? "Direct (TCP)" : "Direct"}</Live>
           {more}
         </span>
         <code className="soft">{p.paths[0].address}</code>
@@ -19,15 +19,15 @@ function PathOf({ p, more }: { p: Peer; more?: ReactNode }) {
     );
   return p.relayed ? (
     <span>
-      <Live kind="wait">Through a heart</Live>
+      <Live kind="wait">Relayed</Live>
       {more}
     </span>
   ) : (
-    <Live kind="off">No path yet</Live>
+    <Live kind="off">Connecting</Live>
   );
 }
 
-const ROLES = { AORTA: "Heart of the aorta", ARTERY: "Heart of an artery", HEART: "Heart set by hand", NODE: "Not on a network with us" };
+const ROLES = { AORTA: "Heart of the aorta", ARTERY: "Heart of an artery", HEART: "Heart added by hand", NODE: "No shared network" };
 
 export function PeersView() {
   const hearts = state.peers.filter(p => p.role !== "NODE"),
@@ -42,7 +42,7 @@ export function PeersView() {
           <div className="stack">
             {seen(p.name) && <Named>{p.name}</Named>}
             {asHeart || !p.member ? <span>{ROLES[p.role]}</span> : !seen(p.name) && <span className="soft">No name</span>}
-            <code className="soft">{p.address || "Address not known yet"}</code>
+            <code className="soft">{p.address || "Address unknown"}</code>
           </div>
         </Cell>
         <Cell label="IPv4 address">
@@ -59,25 +59,22 @@ export function PeersView() {
             <PathOf p={p} />
           </div>
         </Cell>
-        <Cell label="Round trip">
+        <Cell label="Latency">
           <span className="num">{p.online ? delay(p) : "–"}</span>
         </Cell>
         <Cell label="Traffic">
-          <span className="num">{`${amount(p.rxBytes)} in, ${amount(p.txBytes)} out`}</span>
+          <span className="num">{`${amount(p.rxBytes)} in · ${amount(p.txBytes)} out`}</span>
         </Cell>
       </tr>
     ));
-  const head = ["Name", "IPv4 address", "Path", "Round trip", "Traffic"];
+  const head = ["Name", "IPv4 address", "Path", "Latency", "Traffic"];
   return (
     <>
       <div className="head">
         <h1 id="title" tabIndex={-1}>
           Peers
         </h1>
-        <p className="soft">
-          Machines the controller talks to. A direct path is the fastest. When routers in between do not allow one, traffic goes through a heart, which cannot
-          read it.
-        </p>
+        <p className="soft">Machines connected to this controller. Relayed traffic stays encrypted.</p>
       </div>
       <section>
         <h2>Machines</h2>
@@ -89,12 +86,12 @@ export function PeersView() {
           <div className="blank">
             <p>
               {!full()
-                ? "The controller talks to no other machine now."
+                ? "No peers connected"
                 : state.networks.some(n => n.status === "OK")
-                  ? "Nobody else is on your networks yet. Send a network ID to another machine and join there."
-                  : "Other machines appear here once this one is on a network with them."}
+                  ? "No other machines on your networks yet. Join one of them on another machine."
+                  : "Machines appear here once this controller shares a network with them."}
             </p>
-            {full() && !state.networks.length && <Link to="/networks">Join a network</Link>}
+            {full() && !state.networks.length && <Link to="/networks">Join network</Link>}
           </div>
         )}
       </section>
@@ -108,10 +105,10 @@ export function PeersView() {
           <div className="blank">
             <p>
               {status().isHeart
-                ? `${HERE} is a heart itself, and knows no other.`
-                : `${HERE} knows no heart. Hearts are servers that introduce machines to each other, so it needs at least one.`}
+                ? "This controller is a heart and uses no others."
+                : "No hearts configured. Hearts introduce machines to each other, so at least one is required."}
             </p>
-            {!status().isHeart && full() && <Link to="/arteries">Add hearts with an artery</Link>}
+            {!status().isHeart && full() && <Link to="/arteries">Add artery</Link>}
           </div>
         )}
       </section>

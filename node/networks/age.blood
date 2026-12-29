@@ -1,5 +1,5 @@
-/// Files in the format of age, https://age-encryption.org/v1, for the copies of a controller. We need one kind of key of that format, X25519, and
-/// everybody has programs that read it: `age -d -i copy.key FILE`.
+/// Files in the format of age, https://age-encryption.org/v1, for the backups of a controller. We need one kind of key of that format, X25519, and
+/// everybody has programs that read it: `age -d -i backup.key FILE`.
 ///
 ///     age-encryption.org/v1
 ///     -> X25519 SHARE            who may read it: a key made for this file alone

@@ -16,7 +16,7 @@ priv fn is_rush(h: Hosted) -> bool {
     let held: u64 = h.expected.len()
     for a in h.applicants {
         if a.stranger && a.authorized && a.came is .Some(at) && h.awake.saturating_sub(at) < RUSH_TIME { came += 1 }
-        // Who was put out keeps its address.
+        // Who was revoked keeps its address.
         if a.v4 != 0 { held += 1 }
     }
     if came < RUSH_LEAST { return false }

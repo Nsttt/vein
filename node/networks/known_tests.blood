@@ -44,7 +44,7 @@ test "a change that some members are too old for is refused with their names, an
         let list = view<Vec<MemberView>>(mut b, "GET $path/member", "")?
         assert list[0].cut_off && list[0].too_old_for == ["rules", "rules of this kind"] && !list[1].cut_off && list[1].too_old_for.is_empty()
         assert members_text(list, 0).contains("yes, too old for rules and rules of this kind")
-        // It has lost the network, so nothing more can be taken from it, and putting it out takes no leave.
+        // It has lost the network, so nothing more can be taken from it, and revoking it takes no leave.
         assert status(mut b, "POST $path", "{\"enableBroadcast\":false}") == 200 && status(mut b, "DELETE $path/member/$who", "") == 200
     }
 }

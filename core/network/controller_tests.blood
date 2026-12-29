@@ -156,7 +156,7 @@ test "nobody is given an address that a route or DNS counts on" {
     assert signed_members(h)?.contains((applicant(4).addr(), 0x0a4d_0002))
 }
 
-test "a gateway can be put out of the network" {
+test "a gateway can be revoked" {
     let by = vector_identity()
     let h = hosted(true)?
     let who = applicant(1)
@@ -216,7 +216,7 @@ test "name, MTU and broadcast changes are signed or undone" {
     assert !h.broadcast
 }
 
-test "opening a network lets in those who wait, but not those put out" {
+test "opening a network lets in those who wait, but not those who were revoked" {
     let by = vector_identity()
     let h = hosted(false)?
     for n in 1..=3u64 { assert h.admit(applicant(n), by, WALL) == .Pending }
@@ -315,14 +315,14 @@ test "nobody gets in under the MAC of someone we expect" {
     assert g.admit(applicant(one), by, WALL) == .Denied && g.expected.len() == 1 && g.applicants.len() == 1 && signed_members(g)?.len() == 1
 }
 
-test "one that is ignored is turned away, keeps its place and does not wait" {
+test "one that is denied is told so, keeps its place and does not wait" {
     let by = vector_identity()
     let h = hosted(false)?
     h.publish(by, WALL)?
     let who = applicant(1)
     assert h.admit(who, by, WALL) == .Pending && h.standing(who) == .Pending
     let revision = h.revision
-    h.set_ignored(who.addr(), true, by, WALL)?
+    h.set_denied(who.addr(), true, by, WALL)?
     assert h.revision == revision && h.admit(who, by, WALL) == .Denied && h.standing(who) == .Denied
     // Not even an open network lets it in.
     h.set_open(true)
@@ -335,16 +335,16 @@ test "one that is ignored is turned away, keeps its place and does not wait" {
     for n in 10..10 + MAX_APPLICANTS + 5 { assert h.admit(applicant(n), by, WALL + n * SECOND) == .Pending }
     assert h.applicants.len() == MAX_APPLICANTS && h.standing(who) == .Denied && h.find(applicant(10).addr()) is .None && h.find(owned.addr()) is .Some(_)
     h.authorize(who.addr(), 0, by, WALL)?
-    assert h.is_member(who) && !h.applicants[0].ignored && h.admit(who, by, WALL) == .Ok
-    // A member is put out, and keeps its address.
+    assert h.is_member(who) && !h.applicants[0].denied && h.admit(who, by, WALL) == .Ok
+    // A member is revoked, and keeps its address.
     let before = h.revision
-    h.set_ignored(who.addr(), true, by, WALL)?
+    h.set_denied(who.addr(), true, by, WALL)?
     assert h.revision > before && !h.is_member(who) && h.standing(who) == .Denied && h.applicants[0].v4 != 0
-    h.set_ignored(who.addr(), false, by, WALL)?
+    h.set_denied(who.addr(), false, by, WALL)?
     assert h.standing(who) == .Pending
-    assert (try h.set_ignored(applicant(9000).addr(), true, by, WALL)) is .Err(.NoMember) && h.standing(applicant(9000)) == .Pending
+    assert (try h.set_denied(applicant(9000).addr(), true, by, WALL)) is .Err(.NoMember) && h.standing(applicant(9000)) == .Pending
     // When it cannot be signed, it stays what it was.
-    h.set_ignored(who.addr(), true, by, WALL)?
+    h.set_denied(who.addr(), true, by, WALL)?
     h.mtu = 1
     assert (try h.authorize(who.addr(), 0, by, WALL)) is .Err(_) && h.standing(who) == .Denied
 }

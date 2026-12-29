@@ -3,7 +3,7 @@ import { Button, Cell, Code, Field, type Kind, Live, Named, ShowAll, State, Tabl
 import { draw, links, open, state, typed } from "../../state";
 import { clean, delay, plural, tidy } from "../../text";
 
-const REACHED: Record<Reach, [Kind, string]> = { DIRECT: ["good", "Direct"], RELAYED: ["wait", "Through a heart"], NONE: ["out", "Not connected"], MIXED: ["wait", "The two do not agree"] };
+const REACHED: Record<Reach, [Kind, string]> = { DIRECT: ["good", "Direct"], RELAYED: ["wait", "Relayed"], NONE: ["out", "Not connected"], MIXED: ["wait", "Conflicting reports"] };
 /** How two members reach each other. A newer node may know ways that this page does not. */
 const reached = (path: Reach): [Kind, string] => REACHED[path] || ["off", clean(path)];
 
@@ -21,16 +21,14 @@ export function LinksPart({ n }: { n: Network }) {
       <h2 id="links" tabIndex={-1}>
         Connections
       </h2>
-      <p className="soft">
-        Once a minute the members say whom they have just talked to, and how. Each speaks for itself, so the two ends of a pair can say different things.
-      </p>
+      <p className="soft">Reported by the members once a minute. Both ends report separately, so their reports can differ.</p>
     </div>
   );
   if (!v)
     return (
       <section>
         {about}
-        <p className="soft">{state.problem ? "Not known now." : "Asking…"}</p>
+        <p className="soft">{state.problem ? "Unavailable until the node responds." : "Loading…"}</p>
       </section>
     );
   const who = (p: Pair, i: number) => (p.names[i] === p.members[i] ? <Code>{p.members[i]}</Code> : <Named>{p.names[i]}</Named>);
@@ -38,10 +36,10 @@ export function LinksPart({ n }: { n: Network }) {
   const found = word ? v.pairs.filter(p => `${p.names.join(" ")} ${p.members.join(" ")}`.toLowerCase().includes(word)) : v.pairs,
     shown = open.has(whole) ? found : found.slice(0, SOME_PAIRS);
   const counts = [
-    [v.direct, "directly"],
-    [v.relayed, "through a heart"],
-    [v.unconnected, "without a connection"],
-    [v.mixed, "where the two do not agree"],
+    [v.direct, "direct"],
+    [v.relayed, "relayed"],
+    [v.unconnected, "not connected"],
+    [v.mixed, "conflicting"],
   ]
     .filter(([k]) => k)
     .map(([k, how]) => `${k} ${how}`);
@@ -60,7 +58,7 @@ export function LinksPart({ n }: { n: Network }) {
       ],
       asked = told.reduce((k, s) => k + s.asked, 0),
       lost = told.reduce((k, s) => k + s.lost, 0);
-    const from = (s: { i: number }) => <>{who(p, s.i)}{" says: "}</>;
+    const from = (s: { i: number }) => <>{who(p, s.i)}{": "}</>;
     return (
       <tr key={p.members.join()} role="row">
         <Cell>
@@ -99,22 +97,22 @@ export function LinksPart({ n }: { n: Network }) {
                   ))}
             {alone !== false && (
               <p className="soft">
-                {"Only "}
+                {"Reported by "}
                 {who(p, alone)}
-                {" says so. What the other sees is not known."}
+                {" only."}
               </p>
             )}
           </div>
         </Cell>
-        <Cell label="Round trip">
-          {times.length ? <span className="num">{times.length > 1 ? `${times[0]} to ${times.at(-1)}` : times[0]}</span> : <State kind="off">Not known</State>}
+        <Cell label="Latency">
+          {times.length ? <span className="num">{times.length > 1 ? `${times[0]} to ${times.at(-1)}` : times[0]}</span> : <State kind="off">Unknown</State>}
         </Cell>
         {/* Below that it can be chance: one of 64 questions is more than 1 %. */}
-        <Cell label="Lost">
+        <Cell label="Packet loss">
           {asked ? (
             <span className="num">{asked >= 20 && lost * 20 >= asked ? <Live kind="wait">{`${lost} of ${asked}`}</Live> : `${lost} of ${asked}`}</span>
           ) : (
-            <State kind="off">Not known</State>
+            <State kind="off">Unknown</State>
           )}
         </Cell>
       </tr>
@@ -125,31 +123,31 @@ export function LinksPart({ n }: { n: Network }) {
       {about}
       <p>
         {total
-          ? `${plural(total, "pair talks", "pairs talk")} now: ${counts.join(", ")}.`
+          ? `${plural(total, "pair", "pairs")}: ${counts.join(" · ")}`
           : v.telling
-            ? "No two members talk to each other now, as far as they say."
-            : "No member has said anything yet. It can take a minute."}
+            ? "No members are connected to each other."
+            : "No reports yet. This can take a minute."}
       </p>
       {v.pairs.length > 10 && (
         <div className="fields">
-          <Field form="find" id={filter} label="Find a connection" hint={`By the name or address of a member. ${found.length} of ${v.pairs.length} match.`} />
+          <Field form="find" id={filter} label="Search connections" hint={`${found.length} of ${v.pairs.length}`} />
         </div>
       )}
       {shown.length > 0 && (
-        <Table label="Connections" head={["Between", "Path", "Round trip", "Lost"]} className="pairs">
+        <Table label="Connections" head={["Members", "Path", "Latency", "Packet loss"]} className="pairs">
           {shown.map(row)}
         </Table>
       )}
       {found.length > shown.length && (
-        <ShowAll id={whole}>{`These are the first ${SOME_PAIRS} of ${found.length}${word ? "" : ". Those with a problem come first"}.`}</ShowAll>
+        <ShowAll id={whole}>{`Showing the first ${SOME_PAIRS} of ${found.length}${word ? "" : ", problems first"}`}</ShowAll>
       )}
-      {total > v.pairs.length && <p className="soft">{`${total - v.pairs.length} more pairs are only counted.`}</p>}
-      {v.unnamed > 0 && <p className="soft">{`Members have left out ${v.unnamed} others, because each names at most 64.`}</p>}
+      {total > v.pairs.length && <p className="soft">{`${total - v.pairs.length} more pairs are not listed.`}</p>}
+      {v.unnamed > 0 && <p className="soft">{`${v.unnamed} connections are not listed, because each member reports at most 64.`}</p>}
       {v.silent > 0 && (
         <p
-          className="soft">{`Nothing is known from ${plural(v.silent, "member that is online", "members that are online")}. A machine can refuse to say, or it has only just come online.`}</p>
+          className="soft">{`No reports from ${plural(v.silent, "online member", "online members")}. A machine can opt out, or it has just connected.`}</p>
       )}
-      <AsLost v={v} />
+      <LossHint v={v} />
     </section>
   );
 }
@@ -165,7 +163,7 @@ export function LinksGlance({ n }: { n: Network }) {
       <dt>Connections</dt>
       <dd>
         {!total ? (
-          "None now"
+          "None"
         ) : (
           <Button
             onPress={() => {
@@ -183,10 +181,10 @@ export function LinksGlance({ n }: { n: Network }) {
   );
 }
 
-/** What "Lost" means, once there is a number. */
-const AsLost = ({ v }: { v: Links }) =>
+/** What packet loss means, once there is a number. */
+const LossHint = ({ v }: { v: Links }) =>
   v.pairs.some(p => p.says.some(s => s?.asked)) && (
     <p className="soft">
-      “Lost” counts small questions along the direct path, one every five seconds while the two talk, that got no answer. One or two mean little.
+      Packet loss counts unanswered probes on the direct path, sent every five seconds while two machines are connected. One or two are normal.
     </p>
   );

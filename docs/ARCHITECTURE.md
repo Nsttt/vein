@@ -54,7 +54,7 @@ Here the heart introduces the laptop to the other members, and passes on what th
 |---|---|---|
 | a **member** | a certificate of it counts on a network | its program sets up an interface for that network, and it exchanges frames with the other members |
 | a **heart** | its own keys are on a list of hearts that it holds, or it was started with `--serve-heart` | it answers strangers, introduces nodes to each other, and passes on what it cannot read |
-| the **controller** of a network | the network was made there, [handed over](CERTIFICATES.md#another-controller-for-a-network) to it, or put back there from a [copy](CERTIFICATES.md#a-copy) | it signs each change of the network |
+| the **controller** of a network | the network was made there, [handed over](CERTIFICATES.md#another-controller-for-a-network) to it, or restored there from a [backup](CERTIFICATES.md#a-backup) | it signs each change of the network |
 
 One node can be all three. That saves a machine, and it has a price: a heart is open to the whole internet, and whoever steals its key then has the networks too.
 
@@ -211,7 +211,7 @@ flowchart TB
 
 **The order in `act` matters.** It saves the networks that this node controls first, and sends after that. Otherwise a crash could take back a revision that members have already, and
 they would ignore the next one. When the disk is full, a change that somebody asked for is as a rule taken back, and no member hears of it. One that the engine makes by itself, such
-as an end date that has come, goes out all the same. The node then tries to save it again every few seconds, and `vein status` says so.
+as an expiry date that has come, goes out all the same. The node then tries to save it again every few seconds, and `vein status` says so.
 
 **One thread does all of it,** and waits for nothing but the disk. So the engine needs no locks, and a node uses one processor for its packets. What can take longer is done elsewhere:
 
@@ -238,7 +238,7 @@ Whoever wants something from a node asks its local API. That is HTTP on 127.0.0.
 | token | what it opens | who has it |
 |---|---|---|
 | full | everything | administrators |
-| of the controller | the networks that this node controls, but not naming a handover key or the key for copies. Also how the node is, its peers with their addresses, and putting a copy back on a node that has no networks yet | the console, and programs that manage networks |
+| of the controller | the networks that this node controls, but not naming a handover key or the key for backups. Also how the node is, its peers with their addresses, and restoring a backup on a node that has no networks yet | the console, and programs that manage networks |
 | of users | joining and leaving networks, what each of them may do on this machine, arteries that users have added, and waking machines that an administrator has saved | whom an administrator lets use the app |
 
 - **The apps in the tray** never see a token. They run `vein`, as a person would. `vein watch` prints a line of JSON whenever something changes, with whole sentences in it. So
@@ -271,12 +271,12 @@ Each line here is a border, and whoever is on the other side may lie. [THREATS.m
 - **No bytes from others may stop a node.** Blood ends a program that reads past the end of something. So whatever reads bytes from others checks the lengths before it looks at
   anything, and has a test that throws random input at it.
 - **One kind of key is not enough.** Frames, and all that is said about networks, wait until two kinds of keys protect them: one of today's, and one that a quantum computer is not known to
-  break. Configs, lists of hearts and handovers are signed with both, and both have to hold. What opens a path has only the kind of today. So have some things around the nodes, such as copies
+  break. Configs, lists of hearts and handovers are signed with both, and both have to hold. What opens a path has only the kind of today. So have some things around the nodes, such as backups
   of a controller, the HTTPS of the console and the apt repository: [THREATS.md](THREATS.md#somebody-with-a-quantum-computer) names them.
 - **Whatever others can fill has an end.** Peers, requests, connections and reports all have a limit, and it is settled who makes room. [SPEC.md](SPEC.md#3-paths) has the list.
 - **A new path of the API is open to more people than one thinks.** `node/api/api.blood` goes by the first word of a path alone. So one below `/controller/` is open to the token of the controller at
-  once, and with that to the console, and one below `/network/` to the token of users. In the console viewers may send every GET, but for copies: `node/console/console_desk.blood`. Only
-  for admins of single networks there is a list of whole paths, and all else is refused: `node/console/console_rights.blood`. What is not for all of these has to look at who asks, as naming a
+  once, and with that to the console, and one below `/network/` to the token of users. In the console viewers may send every GET, but for backups: `node/console/console_desk.blood`. Only
+  for network admins there is a list of whole paths, and all else is refused: `node/console/console_rights.blood`. What is not for all of these has to look at who asks, as naming a
   handover key does.
 - **Nobody goes on with half of the rules.** A node that finds something in a config that it must know, and does not, turns the network off or leaves that one member alone.
 - **Versions.** Until 1.0.0 a new one may leave all older ones behind. From then on each understands [the one before it](adr/0004-one-version-back.md).
@@ -293,7 +293,7 @@ Some things belong together and are far apart. The compiler or a test finds a fe
 | a format, so that older nodes cannot follow | both versions in `core/types.blood`, and the common hearts before the next release: [RELEASING.md](RELEASING.md#before-the-first-one) |
 | what an operator can set for a member | `Given` in `core/network/replace.blood`, or it is lost when the member gets another key |
 | what reads bytes from others | a row in [THREATS.md](THREATS.md#everything-that-reads-bytes-from-others), and a test with the tag `random` |
-| what is in the state directory | the lists in `node/state.blood` and [Settings and files](https://vein.nstlopez.com/docs/reference/settings/#files), and `COPIED` in `node/networks/copies.blood` if a controller cannot go on without it |
+| what is in the state directory | the lists in `node/state.blood` and [Settings and files](https://vein.nstlopez.com/docs/reference/settings/#files), and `PACKED` in `node/networks/backups.blood` if a controller cannot go on without it |
 | the local API | [The local API](https://vein.nstlopez.com/docs/reference/api/), and [who may ask for a new path](#rules-that-hold-everywhere) |
 | the page | `tools/page.sh`, and `is_view` in `node/console/page.blood` if a view has a new address |
 | the way of a packet | `tools/compare.sh` before and after, which says whether it got slower |
@@ -301,7 +301,7 @@ Some things belong together and are far apart. The compiler or a test finds a fe
 
 ## What this costs
 
-- **One controller for each network.** While it is off nobody can be let in or put out, but for guests whose time is over. And a network without a copy or a handover key can be lost with it.
+- **One controller for each network.** While it is off nobody can be approved or revoked, but for guests whose time is over. And a network without a backup or a handover key can be lost with it.
   [ADR 1](adr/0001-one-controller-for-each-network.md) says why there are not several.
 - **One thread for packets.** More processors do not make a node faster. Most of its time goes to the system and to encryption: [SPEED.md](SPEED.md#where-the-time-goes).
 - **One process for packets and interfaces.** What reads the packets of strangers may also set up the machine's networks, and on macOS and Windows it has full rights. So a hole there would

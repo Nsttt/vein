@@ -16,10 +16,10 @@ pub struct Applicant {
     pub description: str = ""
     /// Who answers for this machine, in the words of the operator. Nobody else gets this either.
     pub owner: str = ""
-    /// When it is put out, in Unix seconds, or 0. See ends.blood.
+    /// When it is revoked, in Unix seconds, or 0. See ends.blood.
     pub until: u64 = 0
     /// The operator does not want to hear of it. It is told that it may not join.
-    pub ignored: bool = false
+    pub denied: bool = false
     /// When it last asked us something, in Unix milliseconds, or 0. And where from, unless that was through a heart.
     pub last_seen: u64 = 0
     pub seen_at: Option<Endpoint> = .None
@@ -45,7 +45,7 @@ pub struct Applicant {
     /// The network was handed over to us, and this member has not asked us anything yet. See handover.blood.
     pub behind: bool = false
     /// The revision that it last said it has, 0 for none, and nothing if it has not said. And the first one that it got pieces of since then, or 0. See
-    /// put_out.blood.
+    /// revoked.blood.
     pub has: Option<u64> = .None
     pub given: u64 = 0
     /// On a network that hides its members: it gets the whole list whatever it sees, it has said that what it has is only its part, and the last revision that changed
@@ -139,14 +139,14 @@ pub struct Hosted {
     pub rival: Vec<Rival> = []
     /// What a member says that there is, until we have seen that we signed it.
     pub claims: Vec<RivalClaim> = []
-    /// When the copy was made that this was started from, in Unix milliseconds, as long as no member has said that it knows nothing newer. Or 0.
-    pub copied_at: u64 = 0
+    /// When the backup was made that this was started from, in Unix milliseconds, as long as no member has said that it knows nothing newer. Or 0.
+    pub backed_up_at: u64 = 0
     priv calls_at: u64 = 0
     priv calls: u64 = 0
     /// What lets machines in by themselves. See tickets.blood.
     pub tickets: Vec<Ticket> = []
-    /// Whom the operator put out last. See put_out.blood.
-    pub put_out: Vec<PutOut> = []
+    /// Whom the operator revoked last. See revoked.blood.
+    pub revoked: Vec<Revoked> = []
     /// Something is new that is not urgent enough to save at once.
     priv unsaved: bool = false
     /// Members get only those that they see. Then there are the numbers of all certificates, by address, those that count no more, the parts of the present
@@ -201,7 +201,7 @@ pub enum HostError {
     GroupInUse
     /// More groups than one member can be in.
     ManyGroups
-    /// The end date has come already.
+    /// The expiry date has come already.
     Over
     /// Another controller with our key is ahead of us. See spare.blood.
     Behind
@@ -403,7 +403,7 @@ pub fn Hosted.publish(mut h: Hosted, by: Identity, wall: u64) fails { HostError 
 fn Hosted.sign_next(mut h: Hosted, by: Identity, wall: u64) fails { HostError } {
     if h.has_rival() { fail .Behind }
     if h.revision == std.u64.MAX { fail .Last }
-    // The clock keeps revisions rising even if the saved state is lost or restored from an old copy. Members
+    // The clock keeps revisions rising even if the saved state is lost or restored from an old backup. Members
     // ignore a revision below the one they have.
     let next = std.num.max(h.revision + 1, wall / MILLI)
     let c = h.draft(next, wall)
@@ -445,7 +445,7 @@ pub fn Hosted.authorize(mut h: Hosted, who: Addr, v4: u32, by: Identity, wall: u
     if !h.applicants[i].authorized && name_taken(h, who, h.applicants[i].name) { fail .NameTaken }
     let old_v4 = h.applicants[i].v4
     let was = h.applicants[i].authorized
-    let was_ignored = h.applicants[i].ignored
+    let was_denied = h.applicants[i].denied
     let was_stranger = h.applicants[i].stranger
     if v4 != 0 && v4 != h.applicants[i].v4 {
         check_v4(h, v4)?
@@ -454,7 +454,7 @@ pub fn Hosted.authorize(mut h: Hosted, who: Addr, v4: u32, by: Identity, wall: u
         h.applicants[i].v4 = next_v4(h)?
     }
     h.applicants[i].authorized = true
-    h.applicants[i].ignored = false
+    h.applicants[i].denied = false
     h.applicants[i].stranger = false
     // It was out while the others followed a handover, so nobody is being called any more.
     if h.applicants[i].behind { h.calls_at = 0 }
@@ -462,7 +462,7 @@ pub fn Hosted.authorize(mut h: Hosted, who: Addr, v4: u32, by: Identity, wall: u
     h.publish(by, wall) catch { e => {
         h.applicants[i].v4 = old_v4
         h.applicants[i].authorized = was
-        h.applicants[i].ignored = was_ignored
+        h.applicants[i].denied = was_denied
         h.applicants[i].stranger = was_stranger
         fail if speaks_for_itself(e) { e } else if v6_routed_away(h.id, h.routes, who) { HostError.BadRoute } else { HostError.Clash }
     } }
@@ -494,11 +494,11 @@ pub fn Hosted.unexpect(mut h: Hosted, who: Addr) -> bool {
     h.expected.try_remove(i).is_some()
 }
 
-/// Turns someone away for good, or lets them wait for a decision again. A member is put out.
-pub fn Hosted.set_ignored(mut h: Hosted, who: Addr, on: bool, by: Identity, wall: u64) fails { HostError } {
+/// Denies someone for good, or lets them wait for a decision again. A member is revoked with that.
+pub fn Hosted.set_denied(mut h: Hosted, who: Addr, on: bool, by: Identity, wall: u64) fails { HostError } {
     let .Some(i) = h.find(who) else { fail .NoMember }
     if on && h.applicants[i].authorized { h.deauthorize(who, by, wall)? }
-    h.applicants[i].ignored = on
+    h.applicants[i].denied = on
 }
 
 pub fn Hosted.deauthorize(mut h: Hosted, who: Addr, by: Identity, wall: u64) fails { HostError } {
@@ -510,7 +510,7 @@ pub fn Hosted.deauthorize(mut h: Hosted, who: Addr, by: Identity, wall: u64) fai
     h.applicants[i].authorized = false
     h.applicants[i].stranger = false
     h.publish(by, wall) catch { e => { h.applicants[i].authorized = was; h.applicants[i].stranger = was_stranger; fail e } }
-    if known { h.note_out(who, h.applicants[i].name.clone(), move seers, wall) }
+    if known { h.note_revoked(who, h.applicants[i].name.clone(), move seers, wall) }
 }
 
 /// Forgets someone and frees their address. In an open network they can come straight back: deauthorize them instead.
@@ -522,7 +522,7 @@ pub fn Hosted.remove_applicant(mut h: Hosted, who: Addr, by: Identity, wall: u64
     let name = gone.name.clone()
     let seers = h.seers_of(who, by)
     h.publish(by, wall) catch { e => { h.applicants.insert(i, move gone) ?? {}; h.sort_seats(); fail e } }
-    if known { h.note_out(who, name, move seers, wall) }
+    if known { h.note_revoked(who, name, move seers, wall) }
 }
 
 /// Changes what a member may do or is called.
@@ -605,7 +605,7 @@ pub fn Hosted.set_open(mut h: Hosted, open: bool) {
 
 /// Whether the operator never did anything about an applicant. An address means it was a member once.
 priv fn untouched(a: Applicant) -> bool {
-    !a.authorized && a.v4 == 0 && a.name.is_empty() && !a.bridge && !a.ignored && a.description.is_empty() && a.groups.is_empty() && a.owner.is_empty() && a.until == 0
+    !a.authorized && a.v4 == 0 && a.name.is_empty() && !a.bridge && !a.denied && a.description.is_empty() && a.groups.is_empty() && a.owner.is_empty() && a.until == 0
 }
 
 /// Drops all of these.
@@ -675,7 +675,7 @@ priv fn Hosted.welcome(mut h: Hosted, who: Public, e: u64, by: Identity, wall: u
 }
 
 priv fn standing_at(h: Hosted, i: u64) -> NetState {
-    if h.applicants[i].unsigned { .Pending } else if h.applicants[i].authorized { .Ok } else if h.applicants[i].ignored { .Denied } else { .Pending }
+    if h.applicants[i].unsigned { .Pending } else if h.applicants[i].authorized { .Ok } else if h.applicants[i].denied { .Denied } else { .Pending }
 }
 
 /// What to tell `who` about itself. Someone we forgot may ask again.

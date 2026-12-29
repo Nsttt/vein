@@ -4,17 +4,17 @@ import type { Network } from "../../api";
 import { refresh } from "../../ask";
 import { Code, Copied, LabelOf, Listed } from "../../parts";
 import { isAdmin, mayChange, members, ofSome, state } from "../../state";
-import { clean, HERE, sharing } from "../../text";
+import { clean, sharing } from "../../text";
 import { LogList } from "../log";
 import { AddButton, AddPart } from "./add";
-import { CopiedPart, DeleteRow, FollowPart, LostRow, PutOutPart, RivalPart } from "./controller";
+import { DeleteRow, FollowPart, HandoverRow, RestoredPart, RevokedPart, RivalPart } from "./controller";
 import { LinksGlance, LinksPart } from "./links";
 import { howIs } from "./member";
 import { AwayPart, MembersPart, SilentPart } from "./members";
 import { Row, ToSetting } from "./row";
 import { GroupsRow, RulesRow } from "./rules";
-import { BroadcastsRow, ConnectionsRow, getsIn, HideRow, LimitRow, NameRow, NamesRow, RangeRow, RoutesRow, WhoRow } from "./settings";
-import { CrowdPart, RushPart, WaitingPart } from "./waiting";
+import { accessOf, AccessRow, BroadcastRow, DnsRow, LimitRow, NameRow, RangeRow, ReportsRow, RoutesRow, VisibilityRow } from "./settings";
+import { CrowdPart, PendingPart, RushPart } from "./waiting";
 
 const Back = () => (
   <p>
@@ -27,19 +27,19 @@ const NotHere = () => (
     <Back />
     <div className="blank">
       <h1 id="title" tabIndex={-1}>
-        This network is not here
+        Network not found
       </h1>
-      <p>{ofSome() ? "It is not one that you manage, or it has been deleted." : `${HERE} does not run a network with this ID. It may have been deleted.`}</p>
+      <p>{ofSome() ? "It was deleted or is not assigned to you." : "It was deleted or has another controller."}</p>
     </div>
   </>
 );
 
 /** The two pages of a network. The router says which of them is the current one. */
 const Pages = ({ n }: { n: Network }) => (
-  <nav className="pages" aria-label="Pages of this network">
+  <nav className="pages" aria-label="Network">
     <Link to="/hosted/$id" params={{ id: n.id }} activeOptions={{ exact: true }}>
       Members
-      {n.waitingMembers > 0 && <span className="count new">{`${n.waitingMembers} waiting`}</span>}
+      {n.waitingMembers > 0 && <span className="count new">{`${n.waitingMembers} pending`}</span>}
     </Link>
     <Link to="/hosted/$id/settings" params={{ id: n.id }}>
       Settings
@@ -47,7 +47,7 @@ const Pages = ({ n }: { n: Network }) => (
   </nav>
 );
 
-/** Who is on a network, and who wants to be. */
+/** The members of a network, and the machines that are pending. */
 export function NetworkView({ id }: { id: string }) {
   const n = state.hosted.find(x => x.id === id),
     m = members.get(id);
@@ -76,40 +76,40 @@ export function NetworkView({ id }: { id: string }) {
       <Pages n={n} />
       <dl className="glance">
         {glance("Network ID", <Copied text={n.id} what="network ID" />)}
-        {glance("Range", <Code>{n.subnet}</Code>)}
-        {glance("Who gets in", getsIn(n))}
-        {glance("Members", <span className="num">{`${n.authorizedMembers} in${list && !state.problem ? `, ${on} online` : ""}`}</span>)}
+        {glance("IPv4 range", <Code>{n.subnet}</Code>)}
+        {glance("Access", accessOf(n))}
+        {glance("Members", <span className="num">{list && !state.problem ? `${on} of ${n.authorizedMembers} online` : n.authorizedMembers}</span>)}
         <LinksGlance n={n} />
       </dl>
       {clash.length > 0 && (
         <p className="notice">
-          {"The range overlaps with that of "}
-          <Listed nets={clash} />. A machine that is on both can reach only one of them there.
+          {"The IPv4 range overlaps with "}
+          <Listed nets={clash} />. A machine on both networks can reach only one of them.
           {mayChange() && (
             <>
-              {" You can change it in the "}
+              {" Change the range in the "}
               <ToSetting n={n} what="range">settings</ToSetting>.
             </>
           )}
         </p>
       )}
       <RivalPart n={n} />
-      <CopiedPart n={n} />
+      <RestoredPart n={n} />
       <FollowPart n={n} />
-      <PutOutPart n={n} list={list} />
+      <RevokedPart n={n} list={list} />
       <AddPart n={n} list={list} />
       <RushPart n={n} list={list} />
       <CrowdPart n={n} />
       {list ? (
         <>
-          <WaitingPart n={n} list={list} />
+          <PendingPart n={n} list={list} />
           <MembersPart n={n} list={list} />
           <SilentPart n={n} list={list} />
           <AwayPart n={n} list={list} />
           <LinksPart n={n} />
         </>
       ) : (
-        <p className="soft">{state.problem ? "The members appear when the node answers again." : "Asking for the members…"}</p>
+        <p className="soft">{state.problem ? "Unavailable until the node responds." : "Loading members…"}</p>
       )}
     </>
   );
@@ -132,29 +132,29 @@ export function SettingsView({ id }: { id: string }) {
       <Pages n={n} />
       {n.rival && (
         <p className="notice">
-          <strong>Another controller has the same key as this one, and has signed something newer.</strong>
-          {" Nothing can be changed here until an admin of all networks says how to go on, on the page of the "}
+          <strong>Another controller uses the same key and has newer changes.</strong>
+          {" Editing is locked until an admin resolves this under "}
           <Link to="/hosted/$id" params={{ id: n.id }}>
-            members
+            Members
           </Link>
           .
         </p>
       )}
       <ul className="settings">
         <NameRow n={n} />
-        <WhoRow n={n} />
+        <AccessRow n={n} />
         <RulesRow n={n} list={list} />
         <GroupsRow n={n} list={list} />
-        <HideRow n={n} list={list} />
+        <VisibilityRow n={n} list={list} />
         <RoutesRow n={n} list={list} />
-        <NamesRow n={n} list={list} />
+        <DnsRow n={n} list={list} />
         <RangeRow n={n} />
-        <BroadcastsRow n={n} />
-        <ConnectionsRow n={n} />
+        <BroadcastRow n={n} />
+        <ReportsRow n={n} />
         <LimitRow n={n} />
-        <LostRow n={n} list={list} />
-        <Row n={n} what="log" name="Changes" now={() => <span>Who let machines in, put them out, or changed something here</span>} change="Show" about="changes" onOpen={refresh}>
-          <LogList id={n.id} title="Changes" />
+        <HandoverRow n={n} list={list} />
+        <Row n={n} what="log" name="Activity" now={() => <span>Changes to this network</span>} change="Show" about="activity" onOpen={refresh}>
+          <LogList id={n.id} />
         </Row>
         {isAdmin() && <DeleteRow n={n} />}
       </ul>

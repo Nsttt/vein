@@ -5,7 +5,7 @@ namespace veind
 /// How long one for a single machine is good unless somebody says otherwise, and one for many.
 priv const ONCE_HOURS: u64 = 168
 priv const MANY_HOURS: u64 = 1
-/// How long `vein join` waits to say what came of a secret invite, and of any other, where the first answer is all that there is to hear.
+/// How long `vein join` waits to say what came of a pre-approved invite, and of any other, where the first answer is all that there is to hear.
 priv const TICKET_PATIENCE: u64 = 15 * vein.SECOND
 priv const JOIN_PATIENCE: u64 = 5 * vein.SECOND
 
@@ -51,7 +51,7 @@ pub fn ticket_views(h: vein.Hosted, now: vein.Now) -> Vec<TicketView> {
 }
 
 /// Who asks, as it stands beside a ticket and the machines that came with it.
-priv fn maker_of(a: Author) -> str { match a { .User(name) => name.clone(), .Command => "the command line", _ => "a program" } }
+priv fn maker_of(a: Author) -> str { match a { .User(name) => name.clone(), .Command => "command line", _ => "program" } }
 
 /// What the log says of a ticket.
 priv fn ticket_row(what: str, t: vein.Ticket) -> ChangeRow {
@@ -73,7 +73,7 @@ priv fn route_ticket(method: str, parts: Vec<str>, body: [u8], h: u64, mut d: De
         if hours == 0 || hours > vein.MAX_TICKET_HOURS { fail Refusal { status: 400, message: "hours has to be 1 to ${vein.MAX_TICKET_HOURS}" } }
         let .Some(way) = invite_way(n, now) else { fail Refusal { status: 409, message: "there is no invite yet: this node is on no artery and has no aorta, so a new machine could not find it" } }
         let secret = n.make_ticket(h, once, hours, maker_of(d.author), name, now) catch {
-            vein.HostError.Full => fail Refusal { status: 409, message: "this network has ${vein.MAX_TICKETS} such invites already: take one back first" }
+            vein.HostError.Full => fail Refusal { status: 409, message: "this network has ${vein.MAX_TICKETS} pre-approved invites already: revoke one first" }
             e => fail host_refusal(e)
         }
         keep_tickets(before, h, mut d, mut n, now)?
@@ -85,7 +85,7 @@ priv fn route_ticket(method: str, parts: Vec<str>, body: [u8], h: u64, mut d: De
         return std.json.encode(made)
     }
     if parts.len() == 1 && method == "DELETE" {
-        let .Some(t) = n.hosted[h].tickets.find_index({ t => ticket_id(t) == parts[0] }) else { fail Refusal { status: 404, message: "there is no such invite: it was used, is over or was taken back" } }
+        let .Some(t) = n.hosted[h].tickets.find_index({ t => ticket_id(t) == parts[0] }) else { fail Refusal { status: 404, message: "there is no such invite: it was used, has expired or was revoked" } }
         let row = ticket_row("ticketGone", n.hosted[h].tickets[t])
         let _ = n.hosted[h].tickets.try_remove(t)
         keep_tickets(before, h, mut d, mut n, now)?
@@ -106,7 +106,7 @@ pub fn log_arrival(mut d: Desk, n: vein.Node, id: vein.NetId, who: vein.Addr, wa
     let .Some(h) = n.hosted.find_index({ h => h.id == id }) else { return }
     let .Some(a) = n.hosted[h].applicants.find_index({ a => a.addr == who }) else { return }
     let asks = std.mem.replace(mut d.author, .Invite(n.hosted[h].applicants[a].invited.clone()))
-    log_changes(mut d, n.hosted[h], [ChangeRow { what: "allowed", member: who.text(), member_name: n.hosted[h].applicants[a].name.clone(), now: v4_text(n.hosted[h].applicants[a].v4) }], wall)
+    log_changes(mut d, n.hosted[h], [ChangeRow { what: "approved", member: who.text(), member_name: n.hosted[h].applicants[a].name.clone(), now: v4_text(n.hosted[h].applicants[a].v4) }], wall)
     d.author = move asks
 }
 
@@ -125,8 +125,8 @@ pub fn pass_word(n: vein.Node, id: vein.NetId) -> str {
 /// Why an invite has not let this machine in, or nothing. `word` is one of [[pass_word]].
 pub fn pass_text(word: str) -> str {
     match word {
-        "GONE" => "the invite does not work any more: it was used, is over, or was taken back. This machine waits for approval now, so ask for another invite, or to be let in"
-        "NOT_FOR_THIS_MACHINE" => "whoever runs the network has put this machine out, and an invite does not change that"
+        "GONE" => "the invite does not work any more: it was used, has expired or was revoked. This machine waits for approval now, so ask for that, or for another invite"
+        "NOT_FOR_THIS_MACHINE" => "the network has denied or revoked this machine, and an invite does not change that"
         "NO_ROOM" => "the network has no room for this machine now. It goes on trying with the invite"
         _ => ""
     }
@@ -144,11 +144,11 @@ priv fn await_join(dir: str, id: vein.NetId, secret: bool) -> str needs { Native
         let why = pass_text(v.invite)
         // Without one this may still be about an earlier one.
         if secret && !why.is_empty() { fail CommandError { message: why } }
-        if !secret && v.status == "AUTHORIZATION_PENDING" { return "joined $id on ${v.port_device_name}. Whoever runs it has to let ${id_of_node(dir)?} in\n" }
-        // Whatever else it is has been decided, such as that the machine was put out.
+        if !secret && v.status == "AUTHORIZATION_PENDING" { return "joined $id on ${v.port_device_name}. Whoever runs it has to approve ${id_of_node(dir)?}\n" }
+        // Whatever else it is has been decided, such as that the machine was revoked.
         if !secret && v.status != "REQUESTING_CONFIGURATION" && v.status != "PORT_STARTING" { return "joined $id on ${v.port_device_name}: ${status_words(v)}\n" }
         if std.sys.Clock.now() >= end {
-            return "joined $id on ${v.port_device_name}. ${if v.status == "AUTHORIZATION_PENDING" { "Its controller says nothing about the invite, so its Vein may be too old for that. Then somebody has to let ${id_of_node(dir)?} in" } else { "Its controller has not answered yet. This machine goes on asking by itself" }}\n"
+            return "joined $id on ${v.port_device_name}. ${if v.status == "AUTHORIZATION_PENDING" { "Its controller says nothing about the invite, so its Vein may be too old for that. Then somebody has to approve ${id_of_node(dir)?}" } else { "Its controller has not answered yet. This machine goes on asking by itself" }}\n"
         }
         std.sys.Clock.sleep(std.time.millis(200))
     }
@@ -156,16 +156,16 @@ priv fn await_join(dir: str, id: vein.NetId, secret: bool) -> str needs { Native
 
 priv fn id_of_node(dir: str) -> str needs { Native } fails { CommandError } { read_view<StatusView>(fetch(dir, "GET", "/status", "")?)?.address }
 
-/// `vein net invite NETWORK once [NAME] | hour`, and with `list` and `take-back ID` the ones that are there.
+/// `vein net invite NETWORK once [NAME] | hour`, and with `list` and `revoke ID` the ones that are there.
 priv fn run_tickets(dir: str, path: str, words: Vec<str>) -> str needs { Native } fails { CommandError } {
     if words[3] == "list" {
         let now = std.sys.Clock.wall().ns.to_u64() / vein.MILLI
         let rows = read_view<Vec<TicketView>>(fetch(dir, "GET", "$path/ticket", "")?)?
         return table(["ID", "FOR", "GOOD FOR", "MADE BY", "USED"], [[t.id.clone(), if !t.once { "any number" } else if t.name.is_empty() { "one machine" } else { shown(t.name) }, "${std.num.max(t.until.saturating_sub(now) / 3_600_000, 1)} h", shown_line(t.by), "${t.used}"] for t in rows])
     }
-    if words[3] == "take-back" {
+    if words[3] == "revoke" {
         let _ = fetch(dir, "DELETE", "$path/ticket/${words[4]}", "")?
-        return "taken back\n"
+        return "revoked\n"
     }
     let b = TicketBody { once: .Some(words[3] == "once") }
     if words.len() > 4 { b.name = .Some(words[4].clone()) }

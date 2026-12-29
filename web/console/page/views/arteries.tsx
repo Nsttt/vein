@@ -13,8 +13,7 @@ export function ArteriesView() {
           Arteries
         </h1>
         <p className="soft">
-          An artery is a list of hearts that somebody runs, perhaps you. Hearts are servers that introduce machines to each other. A machine grafted to an
-          artery uses its hearts beside those it has.
+          An artery is a list of hearts (relay servers) that you or someone else runs.
         </p>
       </div>
       {mayChange() && (
@@ -29,13 +28,15 @@ export function ArteriesView() {
                 if (!ADDRESS.test(id))
                   throw wrong(
                     id
-                      ? `The ID of an artery has 16 characters. This ${id.length === 16 ? "has one that no ID has" : `has ${id.length}`}.`
-                      : "Type the ID of the artery.",
+                      ? id.length === 16
+                        ? "Invalid artery ID. The letters i, l, o and u are not used."
+                        : `Artery IDs have 16 characters. This has ${id.length}.`
+                      : "Enter an artery ID.",
                     "graft-id",
                   );
                 return ask<Artery>("POST", `/artery/${id}`, seed ? { seed } : {});
               },
-              m => (m.waiting ? "Asking for the artery. It appears below when it arrives." : "This machine is grafted to the artery now."),
+              m => (m.waiting ? "Fetching the artery…" : "Artery added"),
               ["graft-id", "graft-seed"],
               "graft-id",
             )
@@ -45,38 +46,38 @@ export function ArteriesView() {
             <Field
               form="graft"
               id="graft-seed"
-              label="Where to get it"
+              label="Source (optional)"
               mono
               wide
               example="KEY@HOST:PORT"
               hint={
                 <>
                   {"One of its hearts, as "}
-                  <Code>KEY@HOST:PORT</Code>. If this machine has a heart already, the address of the artery's heart is enough. Leave it empty if you put the
-                  file into arteries.d.
+                  <Code>KEY@HOST:PORT</Code>. If this controller already has a heart, the address of that heart is enough. Leave empty if the file is in
+                  arteries.d.
                 </>
               }
             />
           </div>
-          <Submit form="graft" busy="Asking…">
-            Graft
+          <Submit form="graft" busy="Adding…">
+            Add artery
           </Submit>
         </Form>
       )}
       {state.arteries.length ? (
         <section>
-          <h2 className="unseen">Arteries of this machine</h2>
+          <h2 className="unseen">All arteries</h2>
           <ul className="items">
             {state.arteries.map(m => {
               const id = `sever-${m.id}`,
                 [press, asks] = careful({
                   id: id,
-                  label: "Stop using it",
-                  why: "This machine forgets the artery and its hearts. Without another heart it cannot find other machines.",
-                  yes: "Stop using it",
-                  doing: "Stopping…",
-                  act: () => run(id, () => ask("DELETE", `/artery/${m.id}`), "This machine is no longer grafted to the artery.", [], "graft-id"),
-                  about: `artery ${m.id}`,
+                  label: "Remove artery",
+                  why: "Remove this artery and its hearts? Without another heart, this controller cannot find other machines.",
+                  yes: "Remove artery",
+                  doing: "Removing…",
+                  act: () => run(id, () => ask("DELETE", `/artery/${m.id}`), "Artery removed", [], "graft-id"),
+                  about: m.id,
                 });
               return (
                 <li key={m.id}>
@@ -85,23 +86,23 @@ export function ArteriesView() {
                       {"Artery "}
                       <Code>{m.id}</Code>
                     </h2>
-                    {m.waiting ? <Live kind="wait">Has not arrived yet</Live> : <Live kind="good">In use</Live>}
+                    {m.waiting ? <Live kind="wait">Waiting</Live> : <Live kind="good">Active</Live>}
                   </div>
                   {m.waiting && (
                     <p className="notice">
                       {m.seed ? (
                         <>
-                          {"Asking "}
+                          {"Fetching from "}
                           <Code>{m.seed}</Code>
-                          {" for it. Check that this machine is on, that UDP reaches it, and that it is grafted to the artery itself."}
+                          {". Check that this heart is online, reachable over UDP, and uses the artery itself."}
                         </>
                       ) : (
-                        "Nobody has been named to get it from. Name one of its hearts above."
+                        "No source set. Enter one of its hearts as the source above."
                       )}
                     </p>
                   )}
                   {m.hearts.length > 0 && (
-                    <Table label={`Hearts of artery ${m.id}`} head={["Heart", "Where", "Answers"]}>
+                    <Table label={`Hearts of artery ${m.id}`} head={["Heart", "Endpoint", "Status"]}>
                       {m.hearts.map(r => {
                         const p = state.peers.find(x => x.address === r.address);
                         return (
@@ -109,22 +110,22 @@ export function ArteriesView() {
                             <Cell>
                               <Code>{r.address}</Code>
                             </Cell>
-                            <Cell label="Where">
+                            <Cell label="Endpoint">
                               {r.stableEndpoints.map(e => (
                                 <div>
                                   <Code>{e}</Code>
                                 </div>
                               ))}
                             </Cell>
-                            <Cell label="Answers">
+                            <Cell label="Status">
                               {state.problem ? (
-                                "Not known now"
+                                "Unknown"
                               ) : r.address === status().address ? (
                                 HERE
                               ) : p && p.online ? (
-                                <span className="num">{`Yes, in ${delay(p)}`}</span>
+                                <span className="num">{`Online · ${delay(p)}`}</span>
                               ) : (
-                                "Not now"
+                                "Offline"
                               )}
                             </Cell>
                           </tr>
@@ -146,7 +147,7 @@ export function ArteriesView() {
       ) : (
         <div className="blank">
           <h2>No arteries</h2>
-          <p>If somebody runs hearts for you, they give you an ID and a place to get the artery from. You can also make one of your own.</p>
+          <p>To use the hearts of someone else, ask them for the artery ID and a source. You can also run your own.</p>
           <ArterySteps />
         </div>
       )}

@@ -77,7 +77,7 @@ test "nobody is called while a heart answers" {
     assert l.w.hosts[node_at(l, 0)].node.alone_since == 0
 }
 
-test "whoever is put out is not remembered, and what was saved for them does not count" {
+test "whoever is revoked is not remembered, and what was saved for them does not count" {
     let l = lab(313, [.PortRestricted, .PortRestricted])
     l.w.run(5 * vein.SECOND)
     chatter(mut l, 0, 1, 50, 1)

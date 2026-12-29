@@ -93,7 +93,7 @@ async function main() {
   const now = release(mine, stamp(-3));
   await check("vein newer says that this is the newest, and tells nobody who asked", async () => {
     served = now;
-    assert.match(await vein("m", "newer"), new RegExp(`^Vein ${mine.replaceAll(".", "\\.")} is the newest one`));
+    assert.match(await vein("m", "newer"), new RegExp(`^Vein ${mine.replaceAll(".", "\\.")} is up to date`));
     assert.deepEqual(asked.map(q => q.url), ["/latest/vein-release.txt", "/files/vein-release.txt", "/latest/vein-release.txt.sig", "/files/vein-release.txt.sig"]);
     // All of it. A new header here has to be thought about.
     for (const q of asked) assert.deepEqual([q.method, ...q.headers], ["GET", "Host", `localhost:${server.address().port}`, "Accept", "*/*"]);
@@ -102,17 +102,17 @@ async function main() {
   const later = release(next, stamp(-1), "k2");
   await check("and of a newer one, signed with the second key, also in the status", async () => {
     served = later;
-    assert.match(await vein("m", "newer"), new RegExp(`^Vein ${next} is out since .*, and this machine has ${mine}\\.`));
-    assert.match(await vein("m", "status"), new RegExp(`\nproblem: Vein ${next} is out since`));
+    assert.match(await vein("m", "newer"), new RegExp(`^Vein ${next} is available \\(.*\\)\\. This machine runs ${mine}\\.`));
+    assert.match(await vein("m", "status"), new RegExp(`\nproblem: Vein ${next} is available`));
     assert.equal(JSON.parse(await vein("m", "newer", "--json")).newest, next);
   });
 
   await check("an older list is refused, also after a restart", async () => {
     served = now;
-    assert.match(await fails("m", "newer"), /older than one that this machine has seen/);
+    assert.match(await fails("m", "newer"), /older than one that this machine already has/);
     node.kill(); await new Promise(r => node.once("exit", r));
     node = await start("m");
-    assert.match(await fails("m", "newer"), /older than one that this machine has seen/);
+    assert.match(await fails("m", "newer"), /older than one that this machine already has/);
     assert.equal(JSON.parse(await vein("m", "status", "--json")).newer.newest, next);
   });
 
@@ -135,7 +135,7 @@ async function main() {
 
   await check("a machine without internet takes a list from a file", async () => {
     const last = release(next, stamp());
-    assert.match(await vein("m", "newer", "read", join(last, "vein-release.txt")), new RegExp(`^Vein ${next} is out`));
+    assert.match(await vein("m", "newer", "read", join(last, "vein-release.txt")), new RegExp(`^Vein ${next} is available`));
     assert.match(await vein("m", "check", join(last, `vein-${next}.pkg`)), new RegExp(`^vein-${next}\\.pkg is good: Vein ${next} for macos-arm64`));
     writeFileSync(join(last, `vein-${next}.pkg`), "evil");
     assert.match(await fails("m", "check", join(last, `vein-${next}.pkg`)), /not the file that was signed/);
@@ -163,7 +163,7 @@ async function main() {
     w.stdout.on("data", d => { said += d; });
     await until("it asks", () => asked.length === 4);
     await until("the node has it", async () => JSON.parse(await vein("m", "status", "--json")).newer.asked > Date.now() - 60000);
-    await until("the app shows it", () => said.trim().split("\n").some(l => JSON.parse(l).problems.some(p => p.startsWith(`Vein ${next} is out`))));
+    await until("the app shows it", () => said.trim().split("\n").some(l => JSON.parse(l).problems.some(p => p.startsWith(`Vein ${next} is available`))));
     await sleep(5000);
     assert.equal(asked.length, 4);
     assert.match(await vein("m", "newer", "off"), /^off: /);

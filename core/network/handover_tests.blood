@@ -499,8 +499,8 @@ test "after a handover members tell the new controller how they reach each other
     assert l.w.hosts[LAB_CONTROLLER.to_u64()].node.networks[0].links_due > now.mono
 }
 
-test "a member that missed the handover is called, also when it was put out meanwhile and is let in again late" {
-    for put_out in [false, true] {
+test "a member that missed the handover is called, also when it was revoked meanwhile and is let in again late" {
+    for revoked in [false, true] {
         let l = lab_with_key(673, 3)
         let c = address_of(l.w, LAB_C)
         l.w.hosts[LAB_C.to_u64()].online = false
@@ -508,11 +508,11 @@ test "a member that missed the handover is called, also when it was put out mean
         takes_over(mut l, LAB_A, 1)
         l.w.run(10 * SECOND)
         assert l.w.hosts[LAB_A.to_u64()].node.hosted[0].behind() == 1
-        if put_out { l.w.with_node(LAB_A) { mut n, now, mut out => let _ = try n.hosted[0].deauthorize(c, n.identity, now.wall); n.announce(0, now, mut out) } }
+        if revoked { l.w.with_node(LAB_A) { mut n, now, mut out => let _ = try n.hosted[0].deauthorize(c, n.identity, now.wall); n.announce(0, now, mut out) } }
         // The old controller cannot lead it on.
         l.w.hosts[LAB_CONTROLLER.to_u64()].online = false
         l.w.run(200 * SECOND)
-        if put_out { l.w.with_node(LAB_A) { mut n, now, mut out => let _ = try n.hosted[0].authorize(c, 0, n.identity, now.wall); n.announce(0, now, mut out) } }
+        if revoked { l.w.with_node(LAB_A) { mut n, now, mut out => let _ = try n.hosted[0].authorize(c, 0, n.identity, now.wall); n.announce(0, now, mut out) } }
         assert boss_of(l, LAB_C) == address_of(l.w, LAB_CONTROLLER)
         l.w.hosts[LAB_C.to_u64()].online = true
         l.w.reboot(LAB_C)

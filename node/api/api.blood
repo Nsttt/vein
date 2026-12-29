@@ -98,7 +98,7 @@ priv fn route(method: str, parts: Vec<str>, body: [u8], access: Access, mut d: D
         "controller" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(controller_view(n, now)) }
         "controller" if parts.len() == 2 && parts[1] == "change" => { if !get { fail move wrong }; std.json.encode(d.log.views(.None)) }
         "controller" if parts.len() >= 2 && parts[1] == "handover" => route_handover(method, parts, body, mut d, mut n, now, mut out)?
-        "controller" if parts.len() >= 2 && (parts[1] == "copy" || parts[1] == "restore") => route_copies(method, parts, body, access, mut d, mut n, now)?
+        "controller" if parts.len() >= 2 && (parts[1] == "backup" || parts[1] == "restore") => route_backups(method, parts, body, access, mut d, mut n, now)?
         "controller" if parts.len() >= 2 && parts[1] == "network" => route_controller(method, parts, body, access, mut d, mut n, now, mut out)?
         _ => fail no_such("path")
     }
@@ -146,21 +146,21 @@ pub fn aorta_id(n: vein.Node) -> str {
 priv fn knows_hearts(n: vein.Node, d: Desk) -> bool { d.hearts_unfound > 0 || !d.heart_places.is_empty() || !n.vessel_infos().is_empty() }
 
 /// How the first of [[problems]] starts.
-pub const NO_HEART: str = "This node knows no heart"
+pub const NO_HEART: str = "No hearts configured"
 
 /// What the operator should know, and what to do about it. What is wrong with one joined network is in its own view.
 priv fn problems(n: vein.Node, d: Desk, peers: Vec<vein.PeerInfo>, online: u64, now: vein.Now) -> Vec<str> {
     let list = d.problems.clone()
     let has_hearts = knows_hearts(n, d)
     if !n.is_heart() && !has_hearts {
-        list.push("$NO_HEART, so it cannot find other machines. Join with an invite, graft an artery, or put a line in the file hearts and restart.${if d.own_hearts_only { " Because of ownHeartsOnly in vein.conf it does not use the hearts of the aorta." } else { "" }}")
+        list.push("$NO_HEART. This node cannot find other machines without one. Join with an invite, add an artery, or add a line to the file hearts and restart.${if d.own_hearts_only { " The hearts of the aorta are off because of ownHeartsOnly in vein.conf." } else { "" }}")
     } else if !n.is_heart() && online == 0 {
-        list.push("No heart answers. Check that this machine is on the internet and that a firewall lets it out.")
+        list.push("No heart reachable. Check the internet connection and the firewall of this machine.")
     }
     let too_old = peers.filter({ p => p.needed && p.fit == .PeerTooOld }).len()
-    if peers.any({ p => p.needed && p.fit == .WeAreTooOld }) { list.push("Vein on this machine is too old for others, who take nothing from it any more. Update it.") }
-    if too_old > 0 { list.push("${if too_old == 1 { "One other machine has a Vein" } else { "$too_old other machines have a Vein" }} too old for this one, and cannot be reached until it is updated. vein peers says which.") }
-    if d.hearts_unfound > 0 { list.push("The name of ${if d.hearts_unfound == 1 { "a heart" } else { "${d.hearts_unfound} hearts" }} does not resolve yet. Check the name server of this machine.") }
+    if peers.any({ p => p.needed && p.fit == .WeAreTooOld }) { list.push("Vein on this machine is too old, so other machines no longer accept it. Update Vein.") }
+    if too_old > 0 { list.push("${if too_old == 1 { "1 machine runs" } else { "$too_old machines run" }} a version of Vein that is too old for this one, and cannot be reached until it is updated. vein peers lists them.") }
+    if d.hearts_unfound > 0 { list.push("The name of ${if d.hearts_unfound == 1 { "a heart" } else { "${d.hearts_unfound} hearts" }} does not resolve. Check the DNS settings of this machine.") }
     for w in n.network_infos() {
         if w.long_at == 0 || w.long_at + LONG_NEWS < now.mono { continue }
         if n.config(w.number) is .Some(c) { list.push(too_long_text(w.id, c.mtu, w.drops.of(.Oversize))) }
@@ -170,16 +170,16 @@ priv fn problems(n: vein.Node, d: Desk, peers: Vec<vein.PeerInfo>, online: u64, 
     list.append_cloned(d.unforwarded)
     let twice = n.used_twice(now)
     for k in 0..std.num.min(twice.len(), TWICE_TOLD) { list.push(twice_text(twice[k], d, n)) }
-    if twice.len() > TWICE_TOLD { list.push("The same is so for ${twice.len() - TWICE_TOLD} more.") }
-    if d.log.unsaved { list.push("The log of changes is not on the disk yet. Check that the disk is not full.") }
+    if twice.len() > TWICE_TOLD { list.push("${twice.len() - TWICE_TOLD} more keys are used by two machines.") }
+    if d.log.unsaved { list.push("The log of changes could not be saved. Check that the disk is not full.") }
     list.append_move(newer_problems(d.newer, now.wall / vein.SECOND))
     for w in n.network_infos() {
         let text = reign_problem(w)
         if !text.is_empty() { list.push(text) }
     }
-    for h in n.hosted { if h.reign.split && !n.network_infos().any({ w => w.id == h.id }) { list.push("Two different handovers of network ${h.id} were signed with one number. If you did not sign both, somebody else has the handover key.") } }
-    list.append_move(copy_problems(d, n))
-    for id in d.unsaved { list.push("The last change of network $id is not on the disk yet. Check that the disk is not full.") }
+    for h in n.hosted { if h.reign.split && !n.network_infos().any({ w => w.id == h.id }) { list.push("Network ${h.id} has two different handovers with the same number. If you did not sign both, the handover key was stolen.") } }
+    list.append_move(backup_problems(d, n))
+    for id in d.unsaved { list.push("The last change to network $id could not be saved. Check that the disk is not full.") }
     list
 }
 
@@ -193,8 +193,8 @@ pub fn twice_text(t: vein.Twice, d: Desk, n: vein.Node) -> str {
     let name = ""
     for w in n.network_infos() { if name.is_empty() && n.config(w.number) is .Some(c) { for m in c.members { if m.key.addr() == t.who { name = m.name.clone() } } } }
     for h in n.hosted { if name.is_empty() { for a in h.applicants { if a.addr == t.who { name = a.name.clone() } } } }
-    let at = [if p.is_empty() { "behind a heart" } else { "at $p" } for p in twice_places(t, d)]
-    "Two machines use the key of ${if name.is_empty() { "" } else { "$name, " }}${t.who}: one ${at[0]} and one ${at[1]}. Connections to it break again and again. If one is a copy of the other, stop it, remove the file identity from its state directory and start it again: it gets a key of its own. If you know of only one, somebody may have stolen the key: put it out, and give the machine a new one."
+    let at = [if p.is_empty() { "through a heart" } else { "at $p" } for p in twice_places(t, d)]
+    "Two machines use the key of ${if name.is_empty() { "" } else { "$name, " }}${t.who}: one ${at[0]} and one ${at[1]}. Their connections are unstable. If one is a clone of the other, stop it, delete the file identity from its state directory and restart it, which gives it a key of its own. If you know only one of them, the key may be stolen: revoke it, and give the machine a new one."
 }
 
 /// How long people hear of a frame that was too long.
@@ -202,20 +202,20 @@ priv const LONG_NEWS: u64 = 600 * vein.SECOND
 
 /// Why long frames get lost on network `id`, of which `count` were. Without this only pings work, and nobody knows why.
 priv fn too_long_text(id: vein.NetId, mtu: u16, count: u64) -> str {
-    "Network $id dropped $count frame${if count == 1 { " that was" } else { "s that were" }} longer than ${longest_text(mtu)}. Lower the MTU of the machine that sends them."
+    "Network $id dropped $count frame${if count == 1 { "" } else { "s" }} longer than ${longest_text(mtu)}. Lower the MTU of the machine that sends them."
 }
 
 /// Whether hosted network `id` still waits for `who`.
 priv fn still_expected(n: vein.Node, id: vein.NetId, who: vein.Addr) -> bool { n.hosted.any({ h => h.id == id && h.expected.any({ e => e.addr == who }) }) }
 
 priv fn unwelcome_text(id: vein.NetId, who: vein.Addr) -> str {
-    "$who asked to join network $id, where it is expected, and cannot get in: a route leads to its address, or another member has its key. Change that, or delete it there."
+    "$who was approved by address for network $id, but cannot join: a route leads to its IP address, or another member has its key. Change that, or remove it there."
 }
 
 /// The time is that of the clock and not how long ago, so the sentence stays the same.
 priv fn rush_text(h: vein.Hosted) -> str {
     let since = log_time(std.time.Timestamp { ns: h.held_since.to_i64() * vein.MILLI.to_i64() })
-    "Network ${h.name} (${h.id}) has asked for approval by itself since ${since[0..10]} ${since[11..16]} UTC, because strangers took half of its free places within a day. Look at who came, on its page or with vein net members ${h.id}. When it is over: vein net rush ${h.id} over"
+    "Network ${h.name} (${h.id}) filled up quickly and has required approval since ${since[0..10]} ${since[11..16]} UTC. Review the new members on its page or with vein net members ${h.id}. To open it again: vein net rush ${h.id} over"
 }
 
 /// Where `e` really is. The endpoint of a TCP connection is made up, and means nothing once that is closed.
@@ -500,14 +500,14 @@ priv fn gateway_views(h: vein.Hosted, now: vein.Now) -> Vec<GatewayView> {
     list
 }
 
-/// Who was put out, without those of whom all members know.
-priv fn put_out_views(h: vein.Hosted) -> Vec<PutOutView> {
-    let list: Vec<PutOutView> = []
-    for o in h.put_out {
+/// Who was revoked, without those of whom all members know.
+priv fn revoked_views(h: vein.Hosted) -> Vec<RevokedView> {
+    let list: Vec<RevokedView> = []
+    for o in h.revoked {
         let late = h.unaware(o)
         if late.is_empty() { continue }
         let missed_by: Option<Vec<str>> = if o.seers is .Some(_) { .Some([a.text() for a in late]) } else { .None }
-        list.push(PutOutView { address: o.addr.text(), name: o.name.clone(), revision: o.revision, time: o.at, not_heard: late.len(), missed_by })
+        list.push(RevokedView { address: o.addr.text(), name: o.name.clone(), revision: o.revision, time: o.at, not_heard: late.len(), missed_by })
     }
     list
 }
@@ -519,12 +519,12 @@ priv fn hosted_view(h: vein.Hosted, way: Option<InviteWay>, now: vein.Now) -> Ho
         groups: group_views(h), closed: vein.l2.closes(h.rules),
         dns: dns_view(h.id, h.dns), enable_broadcast: h.broadcast, ask_links: h.ask_links, limit_hours: h.limit.to_u64(), hides: h.hides,
         authorized_members: h.applicants.filter({ a => a.authorized }).len() + h.expected.len(),
-        waiting_members: h.applicants.filter({ a => !a.authorized && a.v4 == 0 && !a.ignored }).len(), total_members: h.applicants.len() + h.expected.len(),
+        waiting_members: h.applicants.filter({ a => !a.authorized && a.v4 == 0 && !a.denied }).len(), total_members: h.applicants.len() + h.expected.len(),
         description: h.description.clone(), creation_time: h.created_at.saturating_mul(1000), changes: h.changes,
         stranger_hours: h.stranger_hours, turned_away: h.turned_away, last_turned_away: h.turned_away_at, full_shares: h.full_shares(),
         approval_in_rush: h.approval_in_rush, approval_since: h.held_since, invite: invite_text(h.id, h.reign.controller, way), tickets: ticket_views(h, now),
-        handover_key: if h.reign.heir is .Some(x) { vein.base32(x.key) } else { "" }, handovers: h.reign.number(), not_followed: h.behind(), rival: rival_view(h, now.wall), copied_at: h.copied_at,
-        put_out: put_out_views(h),
+        handover_key: if h.reign.heir is .Some(x) { vein.base32(x.key) } else { "" }, handovers: h.reign.number(), not_followed: h.behind(), rival: rival_view(h, now.wall), backed_up_at: h.backed_up_at,
+        revoked: revoked_views(h),
     }
 }
 
@@ -540,7 +540,7 @@ priv fn member_view(h: vein.Hosted, a: vein.Applicant, d: Desk, n: vein.Node, no
     MemberView {
         id: a.addr.text(), address: a.addr.text(), nwid: id.text(), identity: a.key.text(), name: a.name.clone(), authorized: a.authorized,
         active_bridge: a.bridge, ip_assignments: if a.v4 == 0 { [] } else { [v4_text(a.v4)] }, creation_time: a.asked_at.saturating_mul(1000),
-        description: a.description.clone(), until: a.until * 1000, ignored: a.ignored, stranger: a.stranger, ipv6: ip_text(id.v6(a.addr)), last_seen: seen,
+        description: a.description.clone(), until: a.until * 1000, denied: a.denied, stranger: a.stranger, ipv6: ip_text(id.v6(a.addr)), last_seen: seen,
         // The clock may have been set back since.
         online: seen != 0 && ms.saturating_sub(seen) < ONLINE_MS && seen.saturating_sub(ms) < ONLINE_MS,
         physical_address: if place is .Some(e) { endpoint_text(e) } else { "" },
@@ -587,7 +587,7 @@ priv fn route_controller(method: str, parts: Vec<str>, body: [u8], access: Acces
         }
         if !post { fail move wrong }
         let h = create_network(read_host_body(body)?, d, mut n, now)?
-        log_changes(mut d, n.hosted[h], [ChangeRow { what: "made", now: "${v4_text(n.hosted[h].v4_net)}/${n.hosted[h].v4_prefix}${if n.hosted[h].open { ", open to anyone with its ID" } else { "" }}" }], now.wall)
+        log_changes(mut d, n.hosted[h], [ChangeRow { what: "made", now: "${v4_text(n.hosted[h].v4_net)}/${n.hosted[h].v4_prefix}${if n.hosted[h].open { ", open" } else { "" }}" }], now.wall)
         return std.json.encode(compared(hosted_view(n.hosted[h], invite_way(n, now), now), n.hosted[h], d))
     }
     let id = parse_network(parts[2])?
@@ -669,12 +669,12 @@ priv fn host_refusal(e: vein.HostError) -> Refusal {
     let (status, message): (u16, str) = match e {
         .NoNetwork => (404, "no such network")
         .NoMember => (404, "no such member: it has to ask to join first")
-        .IsMember => (409, "that machine is a member with a name and an address of its own: put it out first, or take one that is not on the network")
+        .IsMember => (409, "that machine is a member with a name and an address of its own: revoke it first, or take one that is not on the network")
         .Full => (409, "a network has at most ${vein.MAX_MEMBERS} members, or ${vein.MAX_HIDDEN} if it hides them from each other")
         .Crowded => (409, "with this a machine would see more than ${vein.MAX_MEMBERS} others on average, which is too much for a network with more than ${vein.MAX_MEMBERS} members. Rules that name a group on both sides show fewer: vein net sees tells whom a machine sees and why")
         .NoAddress => (409, "no IPv4 address of the subnet is free: members and routes inside it have them all")
         .BadAddress => (400, "that address is outside the subnet, reserved or taken")
-        .Over => (409, "the end date of this machine has come already: give it a later one, or none, and let it in with that")
+        .Over => (409, "access for this machine has expired: set a later expiry date, or none, and approve it with that")
         .BadSettings => (400, "the network would break a limit")
         .TooManyRules => (400, "at most ${vein.MAX_RULES} rules")
         .Clash => (409, "it has the same key or MAC address as another member")
@@ -682,13 +682,13 @@ priv fn host_refusal(e: vein.HostError) -> Refusal {
         .OwnSubnet => (400, "leave out the route to the subnet of the network itself: that is always there")
         .HasKey => (409, "the network has a handover key already. Members go on with that one, so it cannot be changed")
         .BadDns => (400, "name a domain, and up to 4 name servers that can exist")
-        .Behind => (409, "another controller with the same key has signed something newer, so this one changes nothing. The page and vein net rival show what differs, and let you go on with one of the two")
-        .NotYet => (409, "no member has said yet what the other controller signed. Try again in a minute, or go on with what this one has")
-        .Last => (409, "somebody has signed the highest revision there is with the key of this controller, so members take nothing later from it. Whoever that was has the key: hand the network over to another controller, or make a new one")
-        .NameTaken => (409, "another member has that name, or one that is the same in DNS. Give one of the two another name first")
-        .NoGroup => (404, "there is no such group: make it first")
-        .BadGroup => (400, "a group has a name of its own, of up to ${vein.MAX_GROUP_NAME} small letters, digits, - and _, and is not called none. A network has at most ${vein.MAX_NAMED_GROUPS}")
-        .GroupInUse => (409, "a rule names this group: change the rule first")
+        .Behind => (409, "another controller uses the same key and has newer changes, so editing is locked. The page of the network and vein net rival show the differences, and let you keep one of the two")
+        .NotYet => (409, "no member has reported the changes of the other controller yet. Try again in a minute, or keep the version of this one")
+        .Last => (409, "the highest revision there is was signed with the key of this controller, so members take nothing later from it. The key was stolen: hand the network over to another controller, or create a new one")
+        .NameTaken => (409, "another member already has this name, or one that is the same in DNS. Rename one of the two first")
+        .NoGroup => (404, "no such group: add it first")
+        .BadGroup => (400, "a group has a name of its own, of up to ${vein.MAX_GROUP_NAME} lowercase letters, digits, - and _, and is not called none. A network has at most ${vein.MAX_NAMED_GROUPS} groups")
+        .GroupInUse => (409, "a rule uses this group: change the rule first")
         .ManyGroups => (400, "a member is in at most ${vein.MAX_GROUPS_OF} groups")
     }
     Refusal { status, message }
@@ -749,8 +749,8 @@ priv enum Change {
 priv fn change_hosted(h: u64, change: Change, mut d: Desk, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox)
     needs { std.sys.Fs, std.os.Libc } fails { Refusal, BadText, StateError } {
     let before = n.hosted[h].clone()
-    // One that is ignored hears of it now, though the config is the same.
-    let news = change is .Member { body, .. } && body.ignored is .Some(_)
+    // One that is denied hears of it now, though the config is the same.
+    let news = change is .Member { body, .. } && body.denied is .Some(_)
     let leaves = match change { .Settings { body } => body.leave_behind == .Some(true), .Member { body, .. } => body.leave_behind == .Some(true), .Dismiss { .. } => true, .Heir { .. } => false }
     try {
         match change {
@@ -808,7 +808,7 @@ priv fn change_settings(mut h: vein.Hosted, b: HostBody, me: vein.Identity, wall
     }
     if b.approval_in_rush is .Some(on) { h.set_approval_in_rush(on) }
     if b.approval_since is .Some(at) {
-        if at != 0 { fail Refusal { status: 400, message: "approvalSince can only be set to 0, which lets newcomers in again" } }
+        if at != 0 { fail Refusal { status: 400, message: "approvalSince can only be set to 0, which opens the network again" } }
         h.end_hold()
     }
     if b.mtu is .Some(mtu) {
@@ -836,7 +836,7 @@ priv fn change_settings(mut h: vein.Hosted, b: HostBody, me: vein.Identity, wall
 /// Applies POST /controller/network/ID/member/ADDRESS.
 priv fn change_member(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, me: vein.Identity, wall: u64) fails { Refusal, BadText } {
     if b.replaced_by is .Some(text) {
-        if b.name is .Some(_) || b.authorized is .Some(_) || b.active_bridge is .Some(_) || b.ip_assignments is .Some(_) || b.description is .Some(_) || b.ignored is .Some(_)
+        if b.name is .Some(_) || b.authorized is .Some(_) || b.active_bridge is .Some(_) || b.ip_assignments is .Some(_) || b.description is .Some(_) || b.denied is .Some(_)
             || b.until is .Some(_) || b.groups is .Some(_) || b.owner is .Some(_) || b.whole is .Some(_) {
             fail Refusal { status: 400, message: "replacedBy goes with nothing else: the new machine gets what the old one has. Change it after that" }
         }
@@ -845,15 +845,15 @@ priv fn change_member(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, me: vei
         h.replace(who, new, me, wall) catch { e => fail host_refusal(e) }
         return
     }
-    let ignores = b.ignored == .Some(true)
-    if ignores && b.authorized == .Some(true) { fail Refusal { status: 400, message: "a member that is ignored cannot be authorized" } }
+    let denies = b.denied == .Some(true)
+    if denies && b.authorized == .Some(true) { fail Refusal { status: 400, message: "a machine that is denied cannot be authorized" } }
     // An empty one means that it has none.
     if b.name is .Some(name) && !name.is_empty() { check_label(name)? }
     if b.description is .Some(text) { check_note(text)? }
     if b.owner is .Some(name) && !name.is_empty() { check_label(name)? }
     let ip = wanted_ip(b)?
     let .Some(a) = h.applicants.find_index({ a => a.addr == who }) else { return change_expected(mut h, who, b, ip, wall)? }
-    let wanted = (b.authorized ?? h.applicants[a].authorized) && !ignores
+    let wanted = (b.authorized ?? h.applicants[a].authorized) && !denies
     // First, so that one who comes in is signed with it, once.
     if b.until is .Some(ms) {
         let until = end_from(ms, wall)?
@@ -864,7 +864,7 @@ priv fn change_member(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, me: vei
     if ip != 0 && !wanted { fail Refusal { status: 400, message: "only an authorized member has an address" } }
     if wanted && (b.authorized is .Some(_) || ip != 0) { h.authorize(who, ip, me, wall) catch { e => fail host_refusal(e) } }
     if !wanted && h.applicants[a].authorized { h.deauthorize(who, me, wall) catch { e => fail host_refusal(e) } }
-    if b.ignored is .Some(on) { h.set_ignored(who, on, me, wall) catch { e => fail host_refusal(e) } }
+    if b.denied is .Some(on) { h.set_denied(who, on, me, wall) catch { e => fail host_refusal(e) } }
     if b.description is .Some(text) { h.applicants[a].description = text.clone(); h.applicants[a].stranger = false }
     if b.groups is .Some(names) { h.set_groups_of(who, names, me, wall) catch { e => fail host_refusal(e) } }
     if b.owner is .Some(name) { h.applicants[a].owner = name.clone(); h.applicants[a].stranger = false }
@@ -877,14 +877,14 @@ priv fn change_member(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, me: vei
     h.set_member(who, b.active_bridge ?? h.applicants[a].bridge, name, me, wall) catch { e => fail host_refusal(e) }
 }
 
-/// The latest end date: the end of the year 2200.
+/// The latest expiry date: the end of the year 2200.
 priv const END_MOST: u64 = vein.END_LATEST * 1000
 
-/// An end date of the API, in Unix milliseconds, as the core has it. A second that has begun counts as a whole one.
+/// An expiry date of the API, in Unix milliseconds, as the core has it. A second that has begun counts as a whole one.
 priv fn end_from(ms: u64, wall: u64) -> u64 fails { Refusal } {
     if ms == 0 { return 0 }
-    if ms <= wall / vein.MILLI { fail Refusal { status: 400, message: "that end date has come already" } }
-    if ms > END_MOST { fail Refusal { status: 400, message: "that end date is too far away: 0 is for none" } }
+    if ms <= wall / vein.MILLI { fail Refusal { status: 400, message: "the expiry date is in the past" } }
+    if ms > END_MOST { fail Refusal { status: 400, message: "the expiry date is too far away: 0 is for none" } }
     (ms + 999) / 1000
 }
 
@@ -902,7 +902,7 @@ priv fn wanted_ip(b: MemberBody) -> u32 fails { Refusal, BadText } {
 priv fn change_expected(mut h: vein.Hosted, who: vein.Addr, b: MemberBody, ip: u32, wall: u64) fails { Refusal } {
     let at = h.expected.find_index({ e => e.addr == who })
     if at is .None && b.authorized != .Some(true) { fail host_refusal(.NoMember) }
-    if b.ignored == .Some(true) { fail Refusal { status: 400, message: "it has not asked to join, so there is nothing to ignore: delete it, and it is not expected any more" } }
+    if b.denied == .Some(true) { fail Refusal { status: 400, message: "it has not asked to join, so there is nothing to deny: delete it, and it is not expected any more" } }
     if b.authorized == .Some(false) {
         if ip != 0 { fail Refusal { status: 400, message: "only an authorized member has an address" } }
         let _ = h.unexpect(who)

@@ -14,7 +14,7 @@
 ///     DIR/blocked.json      addresses that it takes nothing from: see blocked.blood
 ///     DIR/places.json       where members of our networks were last reached: see remembered.blood
 ///     DIR/invites.json      the invites of VEIN_JOIN that were used: see asked.blood
-///     DIR/copies.json       who can read copies of this controller, and how often one is made: see copies.blood
+///     DIR/backups.json      who can read backups of this controller, and how often one is made: see backups.blood
 ///     DIR/changes.json      who changed what in the networks this node controls: see changes.blood
 ///
 /// See vessels.blood for the aorta and arteries, and settings.blood for local.json.
@@ -57,7 +57,7 @@ priv struct ApplicantFile {
     authorized: bool
     asked_at: u64
     description: str = ""
-    ignored: bool = false
+    denied: bool = false
     last_seen: u64 = 0
     /// IP:PORT, or empty.
     seen_at: str = ""
@@ -90,9 +90,9 @@ priv struct ApplicantFile {
     part_at: u64 = 0
 }
 
-/// One of the last who were put out.
+/// One of the last who were revoked.
 @derive(std.Json)
-priv struct PutOutFile {
+priv struct RevokedFile {
     address: str
     name: str
     revision: u64
@@ -167,10 +167,10 @@ priv struct HostedFile {
     held_since: u64 = 0
     groups: Vec<GroupFile> = []
     tickets: Vec<InviteFile> = []
-    /// The head that another controller with our key has signed, in hex, or empty, and when the copy was made that this came from.
+    /// The head that another controller with our key has signed, in hex, or empty, and when the backup was made that this came from.
     rival: str = ""
-    copied_at: u64 = 0
-    put_out: Vec<PutOutFile> = []
+    backed_up_at: u64 = 0
+    revoked: Vec<RevokedFile> = []
     /// The numbers of old certificates that somebody may still have.
     void: Vec<VoidFile> = []
     /// The same of machines that this controller was told to forget.
@@ -506,7 +506,7 @@ priv fn unpack_numbers(list: Vec<VoidFile>) -> Option<Vec<vein.Void>> {
 pub fn save_hosted(dir: str, h: vein.Hosted) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
     let applicants = [ApplicantFile {
         key: a.key.text(), name: a.name.clone(), v4: a.v4, bridge: a.bridge, authorized: a.authorized, asked_at: a.asked_at,
-        description: a.description.clone(), ignored: a.ignored, last_seen: a.last_seen,
+        description: a.description.clone(), denied: a.denied, last_seen: a.last_seen,
         // The endpoint of a TCP connection means nothing after a restart.
         seen_at: if a.seen_at is .Some(e) && !e.is_stream() { endpoint_text(e) } else { "" },
         claimed_name: claimed(a.claim.name), claimed_system: claimed(a.claim.system), claimed_version: claimed(a.claim.version),
@@ -526,8 +526,8 @@ pub fn save_hosted(dir: str, h: vein.Hosted) needs { std.sys.Fs, std.os.Libc } f
         stranger_hours: h.stranger_hours, awake: h.awake, approval_in_rush: h.approval_in_rush, held_since: h.held_since, groups: [GroupFile { number: g.number, name: g.name.clone() } for g in h.groups],
         reign: pack_reign(h.reign), owed: if h.owed is .Some(k) { k.text() } else { "" },
         tickets: [InviteFile { mark: std.enc.hex_str(t.mark), once: t.once, until: t.until, made: t.made, by: t.by.clone(), name: t.name.clone(), used: t.used } for t in h.tickets],
-        rival: if h.has_rival() { std.enc.hex_str(h.rival[0].proof) } else { "" }, copied_at: h.copied_at,
-        put_out: [PutOutFile { address: o.addr.text(), name: o.name.clone(), revision: o.revision, at: o.at, seers: if o.seers is .Some(list) { .Some([a.text() for a in list]) } else { .None } } for o in h.put_out],
+        rival: if h.has_rival() { std.enc.hex_str(h.rival[0].proof) } else { "" }, backed_up_at: h.backed_up_at,
+        revoked: [RevokedFile { address: o.addr.text(), name: o.name.clone(), revision: o.revision, at: o.at, seers: if o.seers is .Some(list) { .Some([a.text() for a in list]) } else { .None } } for o in h.revoked],
         void: pack_numbers(h.void), gone: pack_numbers(h.gone),
     }
     save(dir, "hosted", h.id, std.json.encode(file))?
@@ -597,7 +597,7 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
             h.applicants.push(vein.Applicant {
                 key, addr: key.addr(), name: a.name.clone(), v4: a.v4, bridge: a.bridge,
                 authorized: a.authorized, asked_at: a.asked_at,
-                description: a.description.clone(), ignored: a.ignored, last_seen: a.last_seen, seen_at: parse_endpoint(a.seen_at),
+                description: a.description.clone(), denied: a.denied, last_seen: a.last_seen, seen_at: parse_endpoint(a.seen_at),
                 claim: vein.Claim { name: a.claimed_name.clone(), system: a.claimed_system.clone(), version: a.claimed_version.clone() },
                 known: vein.read_known(std.enc.hex_decode_vec(a.known) ?? []),
                 until: vein.kept_end(a.until), stranger: a.stranger, heard: a.heard, origin: parse_origin(a.origin), came: a.came, groups: a.groups.clone(), behind: a.behind, invited: a.invited.clone(), owner: a.owner.clone(), has: a.has, given: a.given,
@@ -625,11 +625,11 @@ priv fn read_hosted(path: str, me: vein.Public) -> vein.Hosted needs { std.sys.F
         h.kept = h.awake
         h.approval_in_rush = f.approval_in_rush
         h.held_since = sane(f.held_since)
-        h.copied_at = f.copied_at
-        for o in f.put_out {
-            if h.put_out.len() >= vein.MAX_PUT_OUT { break }
+        h.backed_up_at = f.backed_up_at
+        for o in f.revoked {
+            if h.revoked.len() >= vein.MAX_REVOKED { break }
             let seers: Option<Vec<vein.Addr>> = if o.seers is .Some(list) { .Some([vein.Addr.parse(a)? for a in list]) } else { .None }
-            h.put_out.push(vein.PutOut { addr: vein.Addr.parse(o.address)?, name: o.name.clone(), revision: o.revision, at: sane(o.at), seers })
+            h.revoked.push(vein.Revoked { addr: vein.Addr.parse(o.address)?, name: o.name.clone(), revision: o.revision, at: sane(o.at), seers })
         }
         if !f.rival.is_empty() && vein.Rival.read(std.enc.hex_decode_vec(f.rival) ?? [], id, me) is .Some(r) && r.head.revision > h.revision { h.rival.push(r.clone()) }
         for e in f.expected {

@@ -48,7 +48,7 @@ test "the secret is said once, and neither the disk nor the API has it after tha
         assert one.once && one.until == ms + WEEK && !many.once && many.until == ms + 3_600_000
         let (a, b) = (read_invite(one.invite)?.ticket.clone(), read_invite(many.invite)?.ticket.clone())
         assert a.len() == 26 && a != b && o.n.hosted[0].revision == revision
-        let views = [TicketView { id: one.id.clone(), once: true, until: one.until, made: ms, by: "ann", name: "web", used: 0 }, TicketView { id: many.id.clone(), once: false, until: many.until, made: ms, by: "the command line", name: "", used: 0 }]
+        let views = [TicketView { id: one.id.clone(), once: true, until: one.until, made: ms, by: "ann", name: "web", used: 0 }, TicketView { id: many.id.clone(), once: false, until: many.until, made: ms, by: "command line", name: "", used: 0 }]
         assert std.json.decode<Vec<TicketView>>(act_as(mut o, .Program, "GET $path/ticket", "").body)? == views && std.json.decode<HostedView>(act_as(mut o, .Program, "GET $path", "").body)?.tickets == views
         // Everything that is on the disk, and everything that anybody can ask.
         let seen: str = act_as(mut o, .Program, "GET $path", "").body.clone()
@@ -66,10 +66,10 @@ test "the secret is said once, and neither the disk nor the API has it after tha
         let again = node(1)
         let _ = load_networks(t.path(), mut again, NOW, mut o.out)?
         assert ticket_views(again.hosted[0], NOW) == views && ticket_views(again.hosted[0], vein.Now { mono: 1, wall: NOW.wall + 3600 * vein.SECOND }).len() == 1
-        // Taken back, by whoever may.
+        // Revoked, by whoever may.
         assert act_as(mut o, .User("bob"), "DELETE $path/ticket/${many.id}", "").status == 200 && act_as(mut o, .User("bob"), "DELETE $path/ticket/${many.id}", "").status == 404
         assert act_as(mut o, .User("bob"), "PATCH $path/ticket", "").status == 405 && act_as(mut o, .User("bob"), "GET $path/ticket/${one.id}", "").status == 405 && act_as(mut o, .User("bob"), "DELETE $path/ticket/${one.id}/x", "").status == 404
-        assert told_at(mut o, "$path/change")?[..3].to_vec() == ["user bob: Took back the invite for any number of machines, until 2027-01-15 09:00 UTC", "command: Made an invite that lets in by itself, for any number of machines, until 2027-01-15 09:00 UTC", "user ann: Made an invite that lets in by itself, for web, until 2027-01-22 08:00 UTC"]
+        assert told_at(mut o, "$path/change")?[..3].to_vec() == ["user bob: Revoked the pre-approved invite for any number of machines, until 2027-01-15 09:00 UTC", "command: Created a pre-approved invite for any number of machines, until 2027-01-15 09:00 UTC", "user ann: Created a pre-approved invite for web, until 2027-01-22 08:00 UTC"]
         // One that cannot be saved is not made.
         o.d.dir = t.join("blocked")?
         std.sys.write_text(o.d.dir, "")?
@@ -137,7 +137,7 @@ test "the log says with whose invite a machine came, and the one who works on so
         assert o.out.events.contains(vein.Event.Invited(id, me)) && o.out.events.contains(vein.Event.TicketHeard(id, .Taken))
         o.d.author = .Command
         log_arrival(mut o.d, o.n, id, me, NOW.wall)
-        assert o.d.author == .Command && told_at(mut o, "/controller/network/$id/change")?[0] == "invite ann: Let web in, as 10.77.0.1"
+        assert o.d.author == .Command && told_at(mut o, "/controller/network/$id/change")?[0] == "invite ann: Approved web (10.77.0.1)"
         assert std.json.decode<Vec<MemberView>>(act_as(mut o, .Program, "GET /controller/network/$id/member", "").body)?[0].invited_by == "ann" && o.n.hosted[0].tickets.is_empty()
         save_hosted(t.path(), o.n.hosted[0])?
         let again = node(1)

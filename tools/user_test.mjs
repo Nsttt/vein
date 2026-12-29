@@ -80,13 +80,13 @@ async function main() {
     for (const [bad, why] of [["vein1/x", /missing/], [invite().slice(0, -1), /missing/], ["home", /not a network id/]]) assert.match(fails("guest", "join", bad), why);
     assert.equal((await w.is("still new", v => v.state === "new")), true);
     // As a mail program may have left it.
-    assert.match(vein("guest", "join", ` "${invite().slice(0, 50)}\n  ${invite().slice(50)}"\n`), new RegExp(`^joined ${net} on vein0\\. Whoever runs it has to let ${address} in\n$`));
+    assert.match(vein("guest", "join", ` "${invite().slice(0, 50)}\n  ${invite().slice(50)}"\n`), new RegExp(`^joined ${net} on vein0\\. Whoever runs it has to approve ${address}\n$`));
     await w.is("waiting", v => v.state === "on" && v.networks[0]?.state === "wait" && v.networks[0].help.includes(address));
-    vein("ctl", "net", "allow", "home", address);
+    vein("ctl", "net", "approve", "home", address);
     // Without rights the node cannot make an interface, which is as good as it gets here.
     await w.is("in", v => v.networks[0].name === "home" && v.networks[0].addresses[0] === "10.77.0.1");
     assert.match(vein("guest", "join", invite()), new RegExp(`^joined ${net} on vein0`));
-    assert.doesNotMatch(vein("guest", "join", invite()), /has to let/);
+    assert.doesNotMatch(vein("guest", "join", invite()), /has to approve/);
     assert.equal(JSON.parse(vein("guest", "arteries", "--json")).length, 1);
   });
 
@@ -161,7 +161,7 @@ async function main() {
     await w.is("connected", v => v.state === "on" && v.networks[0].addresses[0] === "10.77.0.1");
   });
 
-  await check("who is put out is out at once, also with the token they had", async () => {
+  await check("who is forbidden the app is out at once, also with the token they had", async () => {
     const old = JSON.parse(readFileSync(join(`${at("alice")}-app`, `${process.getuid()}.json`), "utf8")).token;
     const status = token => fetch(`http://127.0.0.1:${portOf("alice")}/status`, { headers: { "X-Vein-Auth": token } }).then(r => r.status);
     assert.equal(await status(old), 200);

@@ -3,7 +3,7 @@ namespace veind
 test "check_words knows every command, its length and its choices" {
     for good in ["up", "id", "status", "info", "peers", "path bob", "listpeers", "networks", "listnetworks", "arteries", "listmoons", "orbit I", "deorbit I", "join N", "leave N",
         "set N allowDefault=1", "set N allowDNS=false", "set N preferForGames=1", "get N preferForGames", "set N allowWake=1", "get N allowWake", "wake M", "wake M via B", "wake save N M", "wake save N M via B", "wake list", "wake forget N", "take-back", "start-with F", "get N allowManaged", "graft I", "graft I S", "sever I", "artery init", "artery init a:1 b:2",
-        "artery sign artery.json", "watch", "health", "app allow", "app allow ann", "app forbid ann", "app list", "net broadcast N on", "net broadcast N off", "net links N", "net links N on", "net links N off", "net strangers N", "net strangers N 30d", "net strangers N 12h", "net strangers N forever", "net rush N", "net rush N on", "net rush N off", "net rush N over", "net new N S", "net new N S open", "net new N S closed", "net new N S open closed", "net new N S closed open", "net list", "net invite N", "net members N", "net allow N M", "net allow N M I", "net expect N M", "net expect N M X", "net ignore N M", "net about N T", "net deny N M",
+        "artery sign artery.json", "watch", "health", "app allow", "app allow ann", "app forbid ann", "app list", "net broadcast N on", "net broadcast N off", "net links N", "net links N on", "net links N off", "net strangers N", "net strangers N 30d", "net strangers N 12h", "net strangers N forever", "net rush N", "net rush N on", "net rush N off", "net rush N over", "net new N S", "net new N S open", "net new N S closed", "net new N S open closed", "net new N S closed open", "net list", "net invite N", "net invite N once", "net invite N hour", "net invite N list", "net invite N revoke I", "net members N", "net approve N M", "net approve N M I", "net expect N M", "net expect N M X", "net deny N M", "net about N T", "net revoke N M",
         "net name N M X", "net bridge N M on", "net bridge N M off", "net subnet N S", "net subnet N S P", "net rules N", "net rules N FILE", "net route N add T", "net route N add T via I",
         "net route N del T", "net dns N D", "net dns N D I", "net dns N D I I I I", "net dns N off", "service install", "service status",
         "console", "console user list", "console user add ann", "console user add ann viewer", "console user password ann", "console user remove ann"] {
@@ -11,7 +11,7 @@ test "check_words knows every command, its length and its choices" {
     }
     for bad in ["", "frob", "up now", "status x", "path", "path a b", "join", "join a b", "set N", "set N allowDefault", "set N allowDefault=2", "set N allowEverything=1", "set N allowDefault=1 x",
         "get N", "get N name", "graft", "graft a b c", "sever", "artery", "artery frob", "artery sign", "artery sign a b", "net", "net frob", "net new N", "net new N S opne", "net new N S open open", "net new N S closed closed", "net new N S open drop", "net new N S open closed x",
-        "net list x", "net members", "net allow N", "net deny N M x", "net expect N", "net expect N M X Y", "net ignore N", "net ignore N M X", "net about N", "net about N two words", "net name N M", "net bridge N M", "net bridge N M yes", "net subnet N", "net subnet N S P x", "net rules", "net rules N a b",
+        "net list x", "net invite N take-back I", "net invite N revoke", "net members", "net allow N M", "net ignore N M", "net approve N", "net deny N", "net deny N M x", "net expect N", "net expect N M X Y", "net revoke N", "net revoke N M X", "net about N", "net about N two words", "net name N M", "net bridge N M", "net bridge N M yes", "net subnet N", "net subnet N S P x", "net rules", "net rules N a b",
         "net route N add", "net route N", "net route N add T via", "net route N add T by I", "net route N del T via I", "net route N drop T", "net dns N",
         "net dns N D 1 2 3 4 5", "watch x", "health x", "wake", "wake M by B", "wake M via", "wake M via B x", "wake save N", "wake save N M x", "wake save N M via", "wake save N M by B", "wake save N M via B x", "wake list x", "wake forget", "start-with", "start-with F x", "app", "app frob", "app allow a b", "app forbid", "app list x", "net broadcast N", "net broadcast N yes", "net rush", "net rush N yes", "net rush N on x", "net broadcast N on x", "net links", "net links N yes", "net links N on x", "net strangers", "net strangers N 30", "net strangers N 0d", "net strangers N d", "net strangers N 5m", "net strangers N 4000d", "net strangers N 30d x", "service", "service frob", "service install x", "resolve x", "help", "ui",
         "console x", "console install", "console service", "console user", "console user frob", "console user list x", "console user add", "console user add ann admin", "console user add ann viewer x", "console user password", "console user remove ann x"] {
@@ -63,9 +63,9 @@ test "the list of peers says which Vein is too old" {
 test "the list of members says who is in and when they were heard" {
     let m = MemberView { id: "a", address: "a", nwid: "n", identity: "", name: "nas", authorized: true, active_bridge: false, ip_assignments: ["10.0.0.1"], creation_time: 0 }
     let ms: u64 = 1_800_000_000_000
-    let text = members_text([MemberView { online: true, last_seen: ms - 5, ..m.clone() }, MemberView { expected: true, ..m.clone() }, MemberView { authorized: false, ignored: true, last_seen: ms - 7_200_000, ..m.clone() },
+    let text = members_text([MemberView { online: true, last_seen: ms - 5, ..m.clone() }, MemberView { expected: true, ..m.clone() }, MemberView { authorized: false, denied: true, last_seen: ms - 7_200_000, ..m.clone() },
         MemberView { authorized: false, last_seen: 1, ..m.clone() }], ms)
-    assert text == "ADDRESS  NAME  SAYS IT IS  IP        AUTHORIZED  BRIDGE  LAST SEEN\na        nas   -           10.0.0.1  yes         no      now\na        nas   -           10.0.0.1  expected    no      never\na        nas   -           10.0.0.1  ignored     no      2 hours ago\na        nas   -           10.0.0.1  no          no      20833 days ago\n"
+    assert text == "ADDRESS  NAME  SAYS IT IS  IP        AUTHORIZED  BRIDGE  LAST SEEN\na        nas   -           10.0.0.1  yes         no      now\na        nas   -           10.0.0.1  expected    no      never\na        nas   -           10.0.0.1  denied      no      2 hours ago\na        nas   -           10.0.0.1  no          no      20833 days ago\n"
     assert since_text(ms - 119 * 60_000, ms) == "119 min ago" && since_text(ms - 47 * 3_600_000, ms) == "47 hours ago" && since_text(ms + 5, ms) == "0 min ago" && since_text(18446744073709551615, ms) == "0 min ago"
 }
 
@@ -77,28 +77,28 @@ test "the list of members says what a machine calls itself, and a claim does no 
     assert members_text([MemberView { claimed_name: "anna", ..m.clone() }], 0).lines()[1].starts_with("a              anna        -   no")
 }
 
-test "it says who may still talk to somebody that was put out, and what helps against that" {
+test "it says who may still talk to somebody that was revoked, and what helps against that" {
     let h = HostedView { id: "n", nwid: "n", name: "lab", private: true, subnet: "", mtu: 1320, revision: 9, rules: [], routes: [], dns: DnsView {}, enable_broadcast: true, authorized_members: 0, waiting_members: 0, total_members: 0 }
     let ms: u64 = 1_800_000_000_000
     let m = MemberView { id: "a", address: "a", nwid: "n", identity: "", name: "", authorized: true, active_bridge: false, ip_assignments: [], creation_time: 0, may_miss: 8 }
-    let out = PutOutView { address: "x", name: "laptop", revision: 8, time: ms - 300_000, not_heard: 1 }
+    let out = RevokedView { address: "x", name: "laptop", revision: 8, time: ms - 300_000, not_heard: 1 }
     let nas = MemberView { name: "nas", last_seen: ms - 3 * 86_400_000, ..m.clone() }
-    let one = HostedView { put_out: [out.clone()], ..h.clone() }
+    let one = HostedView { revoked: [out.clone()], ..h.clone() }
     assert unheard_note(h, [nas.clone()], ms) == ""
     assert unheard_note(one, [nas.clone()], ms) ==
-        "\nlaptop (x) was put out 5 min ago. One member has not said yet that it knows, and may still talk to it: nas (last seen 3 days ago).\nMachines that hear nothing for long can stop by themselves: vein net limit n 7d\n"
+        "\nlaptop (x) was revoked 5 min ago. One member has not said yet that it knows, and may still talk to it: nas (last seen 3 days ago).\nMachines that hear nothing for long can stop by themselves: vein net limit n 7d\n"
     // With a limit they do already.
     assert unheard_note(HostedView { limit_hours: 168, ..one.clone() }, [nas.clone()], ms).ends_with("ago).\n")
     // Not whoever knows, or knows of this one and not of what came later.
     let others: Vec<MemberView> = [MemberView { may_miss: 0, ..m.clone() }, MemberView { may_miss: 9, ..m.clone() }]
     assert unheard_note(one, others, ms) == "" && unheard_note(one, [m.clone()], ms).contains(": a (last seen never).")
-    assert unheard_text(one, one.put_out, [MemberView { may_miss: 1, online: true, last_seen: ms - 9000, ..m.clone() }, nas.clone()], ms).contains("2 members have not said yet that they know, and may still talk to it: a (last seen 0 min ago), nas (last seen 3 days ago).\n")
+    assert unheard_text(one, one.revoked, [MemberView { may_miss: 1, online: true, last_seen: ms - 9000, ..m.clone() }, nas.clone()], ms).contains("2 members have not said yet that they know, and may still talk to it: a (last seen 0 min ago), nas (last seen 3 days ago).\n")
     let many: Vec<MemberView> = [MemberView { address: "m$k", ..m.clone() } for k in 0..7u64]
-    assert unheard_text(one, one.put_out, many, ms).contains("m4 (last seen never), 2 more.\n")
+    assert unheard_text(one, one.revoked, many, ms).contains("m4 (last seen never), 2 more.\n")
     // Two who are out, one of them without a name, and a name that would do something to the terminal.
-    let two = HostedView { put_out: [PutOutView { name: "a\x1b[2Jb", ..out.clone() }, PutOutView { address: "y", name: "", ..out.clone() }], ..h.clone() }
+    let two = HostedView { revoked: [RevokedView { name: "a\x1b[2Jb", ..out.clone() }, RevokedView { address: "y", name: "", ..out.clone() }], ..h.clone() }
     let text = unheard_note(two, [nas.clone()], ms)
-    assert text.lines().len() == 4 && text.contains("\na?[2Jb (x) was") && text.contains("\ny was put out")
+    assert text.lines().len() == 4 && text.contains("\na?[2Jb (x) was") && text.contains("\ny was revoked")
 }
 
 test "below the members it says who was turned away from an open network" {
@@ -113,17 +113,17 @@ test "below the members it says who was turned away from an open network" {
     assert turned_away_text(HostedView { turned_away: 5, full_shares: 0, private: true, ..h.clone() }, ms) == ""
 }
 
-test "a network that asks for approval by itself says since when, and how to end it" {
+test "a network that has turned on approval by itself says since when, and how to end it" {
     let h = HostedView { id: "n", nwid: "n", name: "lab", private: false, subnet: "s", mtu: 1320, revision: 1, rules: [], routes: [], dns: DnsView {}, enable_broadcast: true, authorized_members: 5, waiting_members: 0, total_members: 0 }
     let ms: u64 = 1_800_000_000_000
     assert rush_note(h, ms) == "" && rush_state(h, ms) == "off\n" && hosted_text([h.clone()]).ends_with("  open\n")
     // Whoever turns it on reads what it means for others.
     let on = HostedView { approval_in_rush: true, ..h.clone() }
-    assert rush_note(on, ms) == "" && rush_state(on, ms).starts_with("on: when strangers") && rush_state(on, ms).contains("Honest newcomers wait too.") && !rush_state(on, ms).contains("private")
-    assert rush_state(HostedView { private: true, ..on.clone() }, ms).ends_with("everybody waits for approval anyway.\n")
+    assert rush_note(on, ms) == "" && rush_state(on, ms).starts_with("on: when strangers") && rush_state(on, ms).contains("Honest ones wait too.") && !rush_state(on, ms).contains("private")
+    assert rush_state(HostedView { private: true, ..on.clone() }, ms).ends_with("all new machines wait for approval anyway.\n")
     let held = HostedView { approval_since: ms - 180_000, ..on.clone() }
-    assert rush_state(held, ms) == "on. Newcomers wait for approval now: that began 3 min ago\n" && hosted_text([held.clone()]).ends_with("  open, by approval for now\n")
-    assert rush_note(held, ms).starts_with("\nThis network began to ask for approval by itself 3 min ago, because ") && rush_note(held, ms).ends_with("vein net rush n over\n")
+    assert rush_state(held, ms) == "on. New machines wait for approval now: that began 3 min ago\n" && hosted_text([held.clone()]).ends_with("  open, approval required for now\n")
+    assert rush_note(held, ms).starts_with("\nThis network filled up quickly and turned on approval 3 min ago: ") && rush_note(held, ms).ends_with("vein net rush n over\n")
 }
 
 test "the help starts with the name of the program" { assert HELP.starts_with("vein: ") && HELP.ends_with("secrets.") }

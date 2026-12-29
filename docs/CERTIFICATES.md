@@ -36,7 +36,7 @@ when it restarts, and keeps the last 1024 changes.
 ## Why not ZeroTier's certificates as they are
 
 A ZeroTier certificate says that a node is on a network, and when that was signed. Two members accept each other if the times of their
-certificates are close enough. So a member is put out by giving it no new certificate, with a revocation to make it faster, and everybody
+certificates are close enough. So a member is revoked by giving it no new certificate, with a revocation to make it faster, and everybody
 else has to fetch new ones all the time.
 
 It does not say who has which IP address. That takes a second kind of certificate. And nobody knows all members, so finding the owner of an
@@ -68,8 +68,8 @@ goes into two more places: the lists in `core/network/known.blood`, and its word
 Why the member lists every kind, and not only a number for its version: a feature can be taken back or come to one branch first, and then a number
 says something wrong. The list has 50 bytes today.
 
-**End dates** (#13) have the bit as well: whoever skips one would go on talking to somebody whose time is over. The controller puts a member out on time, and members go by the date in the certificate only while they cannot ask it, an hour later.
-[SPEC.md](SPEC.md#end-dates) says why.
+**Expiry dates** (#13) have the bit as well: whoever skips one would go on talking to somebody whose time is over. The controller revokes a member on time, and members go by the date in the certificate only while they cannot ask it, an hour later.
+[SPEC.md](SPEC.md#expiry-dates) says why.
 
 ## Another controller for a network
 
@@ -125,8 +125,8 @@ revision. From then on, a head or a word of the old one is a stranger's.
 It has to be on the network before. Members answer only machines that they know, and what it needs is in the config that every member has: the settings, rules, routes,
 members, their names, addresses and rights. It makes a network out of that, signs all of it with its own key, and saves it before anybody hears of it.
 
-What only the old controller knew is not in there: notes, machines that were expected or ignored, those that were put out, and
-whether the network was open. So it starts private, and nobody who was put out gets back in by asking.
+What only the old controller knew is not in there: notes, machines that were expected or denied, those that were revoked, and
+whether the network was open. So it starts private, and nobody who was revoked gets back in by asking.
 
 Then it calls every member and sends the handover. A member that follows asks it for the config, and that is how it knows. It goes on calling the
 others, each once a minute at most and two a second in all, and after an hour every five minutes. So a member that was off hears it soon after it comes back.
@@ -139,9 +139,9 @@ others, each once a minute at most and two a second in all, and after an hour ev
   in a file. To whoever still asks it, it answers with the handover. That also leads there who has only the ID of the network.
 - **The old one, if it is a thief's,** goes on. It can still tell those who have not heard of the handover whatever it wants. It can put the new controller and all others
   out of their list, and then such a member does not answer when the new one calls. There somebody has to leave the network and join it again
-  with a new invite. The same is so for members that the thief has put out before the handover. So hand over soon.
+  with a new invite. The same is so for members that the thief has revoked before the handover. So hand over soon.
 
-If the old controller is on the network itself, it stays a member after the handover. If its key was stolen, put it out.
+If the old controller is on the network itself, it stays a member after the handover. If its key was stolen, revoke it.
 
 ### A new machine
 
@@ -149,7 +149,7 @@ It knows nothing but its invite. For a network that was never handed over the ID
 invite also has the key of the present controller, and is marked `vein2`. An old invite then leads to the old
 controller, which leads on to the new one if it is on and honest. Give out no old invites after a theft.
 
-An invite that lets in by itself has the key too, and is marked `vein2-secret`. The machine shows its ticket to that controller and to nobody else. The ones that the old
+A pre-approved invite has the key too, and is marked `vein2-secret`. The machine shows its ticket to that controller and to nobody else. The ones that the old
 controller made are good for nothing after a handover, since the new one never had them.
 
 An invite never changes the controller of a network that a machine is on already. Otherwise a false invite could take over what works.
@@ -168,8 +168,8 @@ the thief reached first.
 
 ## Members pass it on
 
-A member hands what it has to other members of the network, and to nobody else. So one that cannot reach the controller still hears that somebody was put out
-or let in, from a third one that can. The code is in `core/network/passing.blood`, and the bytes are in [SPEC.md](SPEC.md#members-pass-it-on).
+A member hands what it has to other members of the network, and to nobody else. So one that cannot reach the controller still hears that somebody was revoked
+or approved, from a third one that can. The code is in `core/network/passing.blood`, and the bytes are in [SPEC.md](SPEC.md#members-pass-it-on).
 
 It takes two small messages. NET_NEWS says "this is the head that I have", and NET_ASK "I have revision N: have you a newer one?". The pieces travel as they do
 from the controller. Nothing new is signed: a head proves by itself that the controller said it.
@@ -178,7 +178,7 @@ from the controller. Nothing new is signed: a head proves by itself that the con
 
 ### What stays with the controller
 
-- **The first head.** An old one has a good signature too, and could still list somebody who was put out. A node with nothing in force cannot tell. So it takes no
+- **The first head.** An old one has a good signature too, and could still list somebody who was revoked. A node with nothing in force cannot tell. So it takes no
   head from a member, and has nobody to take one from: who is a member is in the config in force.
 - **"Denied" and "no such network".** From a member they mean nothing.
 - **It only goes forward.** A lower revision changes nothing, wherever it comes from. A node that was turned away saves the head that it had, so a restart does not make it
@@ -196,7 +196,7 @@ one says.
 2. **When the controller does not answer.** After 3 seconds a member asks up to 8 others that it has a session with. It asks another one whenever a session with it begins,
    which is every two minutes for a pair that talks. Whoever is asked remembers it, and tells that one first.
 3. **When a stranger knocks** and the controller does not answer, it asks 4 members, at most every 10 seconds. The stranger may have been let in.
-4. **When it talks to somebody and has asked nobody for 5 minutes,** it opens a session with 2 members at random. Otherwise one that talks only to a machine that was put out would never
+4. **When it talks to somebody and has asked nobody for 5 minutes,** it opens a session with 2 members at random. Otherwise one that talks only to a machine that was revoked would never
    hear of it.
 
 Nothing of this happens while the controller answers and nothing changes. A machine that talks to nobody has no session with a member, so also without a controller it sends
@@ -238,9 +238,9 @@ A member learns from another one no more than before: all of them have the whole
 ### Should a member stop when it hears from nobody?
 
 **No, unless the network wants it.** A machine that is cut off from the controller and from all members with news goes on with the list that it has, for as long as that takes. Usually that is right: a network has to work while
-its controller is off. But whoever has just put out a stolen laptop may want to be sure that every other machine stops talking to it some time.
+its controller is off. But whoever has just revoked a stolen laptop may want to be sure that every other machine stops talking to it some time.
 
-The controller can at least say which machines those are, since a member says with every question which revision it has. `vein net deny` names the ones that are not there, and `vein net members` and the page do so
+The controller can at least say which machines those are, since a member says with every question which revision it has. `vein net revoke` names the ones that are not there, and `vein net members` and the page do so
 until all have said that they know. That is all that the controller can tell: one that cannot reach it may have heard of it from another member.
 
 So a network can have a **limit**, in hours: `vein net limit NETWORK 7d`, or on its page. Then the controller signs the head of the present revision anew ten times in each limit, with nothing new in it but the date. That says: *revision N was
@@ -273,40 +273,40 @@ one packet of 272 bytes for one certificate, and about 210 KB for everything, wi
 
 There are two ways to replace a controller, for two different accidents:
 
-| | a copy | a [handover](#another-controller-for-a-network) |
+| | a backup | a [handover](#another-controller-for-a-network) |
 |---|---|---|
-| for | a controller that broke, or a machine that is to be replaced | a key that was stolen, or a controller without a copy |
+| for | a controller that broke, or a machine that is to be replaced | a key that was stolen, or a controller without a backup |
 | the new one has | the same key, so it *is* the old one | a key of its own |
-| it needs | an encrypted copy, and the secret key for it | to be on the network already, and the handover key |
-| what comes along | everything: all networks, notes, whom you expected and turned away, the log | what members know: settings, members, their names and addresses |
+| it needs | an encrypted backup, and the secret key for it | to be on the network already, and the handover key |
+| what comes along | everything: all networks, notes, whom you expected and denied, the log | what members know: settings, members, their names and addresses |
 | members | do nothing, and notice nothing | follow by themselves |
 | the old key | still counts, so this helps nothing against a thief | counts no more |
 
-### A copy
+### A backup
 
-It is a **tar archive in an [age](https://age-encryption.org/v1) file**, version 1 with an X25519 key. Both formats are common, so other programs open it: `age -d -i copy.key FILE | tar -xf -`.
-We invented nothing here, and `std.crypto` has all that it takes: X25519, HKDF and HMAC with SHA-256, and ChaCha20-Poly1305. The code is in `node/networks/age.blood` and `node/networks/copies.blood`.
+It is a **tar archive in an [age](https://age-encryption.org/v1) file**, version 1 with an X25519 key. Both formats are common, so other programs open it: `age -d -i backup.key FILE | tar -xf -`.
+We invented nothing here, and `std.crypto` has all that it takes: X25519, HKDF and HMAC with SHA-256, and ChaCha20-Poly1305. The code is in `node/networks/age.blood` and `node/networks/backups.blood`.
 
-**The key.** `vein copy init` makes it on another machine and writes `copy.key`. The controller gets the public half only. So it can make copies on a schedule while nobody is there, and yet neither
-the controller nor whoever breaks into it can read an old copy. A password would have to lie on the controller for that.
+**The key.** `vein backup init` makes it on another machine and writes `backup.key`. The controller gets the public half only. So it can make backups on a schedule while nobody is there, and yet neither
+the controller nor whoever breaks into it can read an old backup. A password would have to lie on the controller for that.
 
 **What is in it:** the identity, the networks that it controls or handed over, those that it is on, hearts and arteries, the log of changes, blocked addresses and the names of machines to wake. Not in it are
 `vein.conf`, which describes the machine and not the controller, tokens, and what belongs to the router of the old machine.
 
-**Whoever has a copy and not the key** sees the address of the controller in the name of the file, when it was made and how long it is, which says roughly how many members there are. Nothing else. They cannot
-change it without it being noticed. They could make a new one from things of their own, since the key is public. So a copy proves nothing about who made it: put back only copies from a place that
+**Whoever has a backup and not the key** sees the address of the controller in the name of the file, when it was made and how long it is, which says roughly how many members there are. Nothing else. They cannot
+change it without it being noticed. They could make a new one from things of their own, since the key is public. So a backup proves nothing about who made it: restore only backups from a place that
 you trust. **Whoever has both** is the controller.
 
 ### Two controllers with one key
 
-After a copy was put back, somebody may switch the old one on again. Members take whatever has the higher revision, so each of the two could undo what the other one did, and nobody would know. Therefore:
+After a backup was restored, somebody may switch the old one on again. Members take whatever has the higher revision, so each of the two could undo what the other one did, and nobody would know. Therefore:
 
 - A member says with each question which revision it has. If that is higher than the controller's own, the controller asks for proof with NET_ASK, and gets the head. Only its own key can have signed that.
 - Then it **stops**: it changes nothing, not even for strangers in an open network, and answers members nothing about the network. That matters, since "you are not on it" would take somebody down whom only the other one
   let in. Members go on with what they have.
 - It fetches from that member what the other one signed, and shows its operator what is different.
 - The operator says how to go on: **with what the other one signed**, which keeps every change, or **with what this one has**. Either way the next revision is above that of the other one. Notes and expected machines
-  that only this one knows stay. **Secret invites end** either way: one that is good once may have let somebody in at the other one already.
+  that only this one knows stay. **Pre-approved invites end** either way: one that is good once may have let somebody in at the other one already.
 
 If the old one changes something before any member has asked it, its revision is the higher one for a moment. Then the new one stops and says so. So a change can lose, but not without a word.
 
@@ -334,7 +334,7 @@ stays good until the controller says otherwise. Asked for news, the controller a
 **Who says which member has an IP address while the controller is off?** The member itself, as on any network. An address from the range of the network that is on nobody it sees is refused, since it may belong to
 somebody who is hidden.
 
-**How does a member learn that somebody was put out?** The controller tells those who saw that one. Other members tell it as well: each certificate has a random number, and the numbers of those that count no
+**How does a member learn that somebody was revoked?** The controller tells those who saw that one. Other members tell it as well: each certificate has a random number, and the numbers of those that count no
 more are on a short list in the charter, which everybody may have and passes on. A number says nothing to whoever never saw that certificate. Those who did not see it get that list
 as well, once an hour and each at a moment of its own, if somebody sees them who may still need it.
 
@@ -345,11 +345,11 @@ it beside its own part, and works with what is left of that: under the new rules
 with that once a minute for a while. That way a server that cannot reach the controller hears within a minute or so that a laptop was stolen, from another laptop that never knew of that one.
 
 **What a list of numbers cannot say.** It cannot grow for ever, and there are moments when the controller does not know which certificates are out there: when the network has just begun to hide its members, or when
-the controller comes from an old copy. For these the charter names the first revision whose parts still count. A member with an older part that hears of this from another one works with nobody until it has reached the
+the controller was restored from an old backup. For these the charter names the first revision whose parts still count. A member with an older part that hears of this from another one works with nobody until it has reached the
 controller. The same goes for one that finds the number of its own certificate on the list, which may have been out for a while, and after a [handover](#another-controller-for-a-network) for all that have heard what the
 new controller says and have not reached it.
 
-**A machine that was forgotten** and comes back with its old disk is the reason for one more thing. Its part may name others who are out by now, and it has missed that. So the controller keeps the number of its last certificate, and puts it on the
+**A machine that was removed** and comes back with its old disk is the reason for one more thing. Its part may name others who are out by now, and it has missed that. So the controller keeps the number of its last certificate, and puts it on the
 list again when it lets the machine in. Until the machine has a new part it then works with nobody.
 
 **Do nodes have to answer the handshakes of strangers?** No. Whoever is not on the list of a member gets no answer from it. So nobody learns where a machine is on the internet that is hidden from them.
@@ -363,17 +363,17 @@ may talk to servers only:
 | who has to hear when a laptop changes | 10,000 | 101 |
 | what the controller sends for that | 175 MB | 1.8 MB |
 | what it sends when a server changes | 175 MB | 179 MB |
-| what it sends to the others within the next hour, if a laptop was put out | nothing more | nothing, if all servers have heard of it. If one is away, 171 MB for one signed head each, however much changes in that hour, and 0.16 MB for each number on the list |
+| what it sends to the others within the next hour, if a laptop was revoked | nothing more | nothing, if all servers have heard of it. If one is away, 171 MB for one signed head each, however much changes in that hour, and 0.16 MB for each number on the list |
 
 So such a network can have more than 1024 members: 16,384, as long as each of them sees 1024 others on average. [SPEED.md](SPEED.md#thousands-of-members) has what 10,000 cost with the real program.
 
 **What gets worse:**
 
-- While the controller is out of reach, members can pass on the settings, the rules and who was put out. A new member, or one with new rights, has to wait until the controller can be reached.
+- While the controller is out of reach, members can pass on the settings, the rules and who was revoked. A new member, or one with new rights, has to wait until the controller can be reached.
 - Whoever takes over with a [handover](#another-controller-for-a-network) makes the network out of what it has, so that has to be a member with the whole list. To have it is a right which the operator gives, and which the
   page shows. It is there for a takeover and for nothing else: such a member talks to those that the rules allow, and answers no handshake of anybody else on its list. If there is neither such a member nor a
-  [copy](#replace-a-controller), nobody can take over. The page says so, and also when that member has not said yet that it has the list.
-- What the one that takes over missed it can only guess at. Whoever's certificate counts no more by the last charter that it knows was put out or has got other rights. Those are on its list and not in, and the operator lets
+  [backup](#replace-a-controller), nobody can take over. The page says so, and also when that member has not said yet that it has the list.
+- What the one that takes over missed it can only guess at. Whoever's certificate counts no more by the last charter that it knows was revoked or has got other rights. Those are on its list and not in, and the operator lets
   them in again.
 - Everybody can still read the rules and the names of the groups.
 - New rules and routes can show others to a member although nobody has changed. Then everybody gets all of its part again, and not only what is new in it. After the controller has started again the next change does the same, since it

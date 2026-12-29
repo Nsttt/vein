@@ -45,7 +45,7 @@ wait_for 5 vein_in alice status
 OTHER=$(vein_in ctl net new other 10.78.0.0/24)
 vein_in alice join "$OTHER" >/dev/null
 wait_for 10 eval 'vein_in ctl net members "$OTHER" | grep -q "$(address_of alice)"'
-vein_in ctl net allow "$OTHER" "$(address_of alice)" >/dev/null
+vein_in ctl net approve "$OTHER" "$(address_of alice)" >/dev/null
 INNER=
 inner() { INNER=$(in_ns alice ip -6 -o addr show dev vein0 scope global | awk '{print $4}' | cut -d/ -f1); [ -n "$INNER" ]; }
 wait_for 10 inner
@@ -60,8 +60,8 @@ for a in fd00:11::2a "$TEMPORARY" fd00:11::d fd00:11::9 fd00:99::1 "$INNER"; do 
 node bob --heart "$OVER6"
 wait_for 5 vein_in bob status
 for m in alice bob; do vein_in $m join "$NET" >/dev/null; wait_for 10 has_asked $m; done
-vein_in ctl net allow "$NET" "$(address_of alice)" 10.77.0.1 >/dev/null
-vein_in ctl net allow "$NET" "$(address_of bob)" 10.77.0.2 >/dev/null
+vein_in ctl net approve "$NET" "$(address_of alice)" 10.77.0.1 >/dev/null
+vein_in ctl net approve "$NET" "$(address_of bob)" 10.77.0.2 >/dev/null
 START=$(seconds)
 check "without IPv4, alice reaches bob at his LAN address" wait_for 15 pings_to alice 10.77.0.2 "direct [fd00:11::3]:" bob
 echo "      after $(since "$START") s"

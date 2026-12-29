@@ -40,7 +40,7 @@ pub enum TicketSays {
     Taken
     /// There is no such ticket: it was used, is over or was taken back, or never was.
     Gone
-    /// The operator put this machine out or ignores it. A ticket does not undo that.
+    /// The operator has revoked or denied this machine. A ticket does not undo that.
     NotYou
     /// The network has no place or no address for it now.
     Full
@@ -96,7 +96,7 @@ fn Hosted.redeem(mut h: Hosted, who: Public, secret: [u8], by: Identity, wall: u
     if seat_of(h, who) is .Some(i) {
         let a = h.applicants[i]
         if a.authorized && !a.stranger { return .Taken }
-        if a.ignored || was_put_out(a) { return .NotYou }
+        if a.denied || was_revoked(a) { return .NotYou }
     } else {
         // The same checks as for anybody who asks: see [[Hosted.ask]].
         if h.applicants.any({ a => a.addr == who.addr() || a.key.x == who.x || a.key.ed == who.ed }) { return .NotYou }
@@ -116,8 +116,8 @@ fn Hosted.redeem(mut h: Hosted, who: Public, secret: [u8], by: Identity, wall: u
     .Taken
 }
 
-/// Whether the operator put `a` out. It keeps its address then.
-priv fn was_put_out(a: Applicant) -> bool { !a.authorized && a.v4 != 0 }
+/// Whether the operator has revoked `a`. It keeps its address then.
+priv fn was_revoked(a: Applicant) -> bool { !a.authorized && a.v4 != 0 }
 
 /// Peer `i`, which is `who`, shows a ticket for hosted network `h`. Everybody hears of a new member, and the peer what came of it.
 priv fn hear_ticket(mut n: Node, i: u32, route: Route, h: u64, who: Public, secret: [u8], now: Now, mut out: Outbox) {

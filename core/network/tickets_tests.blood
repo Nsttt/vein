@@ -78,10 +78,10 @@ test "a ticket undoes no decision of the operator, and none is lost on who does 
     let revision = h.revision
     for n in [1u64, 2] { assert h.redeem(key_no(n), ticket, by, wall) == .Taken }
     assert h.tickets.len() == 2 && h.revision == revision
-    // Put out, and ignored.
+    // Revoked, and denied.
     h.deauthorize(key_no(1).addr(), by, wall)?
     assert h.admit(key_no(3), by, wall) == .Pending
-    h.set_ignored(key_no(3).addr(), true, by, wall)?
+    h.set_denied(key_no(3).addr(), true, by, wall)?
     for n in [1u64, 3] { assert h.redeem(key_no(n), ticket, by, wall) == .NotYou && h.redeem(key_no(n), many, by, wall) == .NotYou }
     // One who waits gets in. Its name is what the operator called it, and not what the ticket says.
     assert h.admit(key_no(4), by, wall) == .Pending

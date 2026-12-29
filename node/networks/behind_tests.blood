@@ -43,7 +43,7 @@ test "members with an older version than two others have are behind, and one alo
         assert behind_now(mut b)? == ("90.0.0", 2, ["m20", "m21"])
         claims(mut b, 25, "90.0.0")
         assert behind_now(mut b)? == ("90.0.0", 2, ["m20", "m21"])
-        // Who is put out counts for nothing, neither as one of two nor as one behind.
+        // Who is revoked counts for nothing, neither as one of two nor as one behind.
         b.n.hosted[0].deauthorize(identity(25).public.addr(), b.n.identity, NOW.wall)?
         b.n.hosted[0].deauthorize(identity(21).public.addr(), b.n.identity, NOW.wall)?
         assert behind_now(mut b)?.0 == VERSION && behind_now(mut b)?.1 == 0

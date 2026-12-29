@@ -69,8 +69,8 @@ static class Checks {
             });
             check("the icon and its tip", () => {
                 Same("on", Words.LookOf(On(Net("home", "ok", "Connected", ""))), Look.On);
-                Same("wait", Words.LookOf(On(Net("home", "ok", "Connected", ""), Net("x", "bad", "Refused", ""))), Look.Wait);
-                Same("tip", Words.Tip(On(Net("home", "ok", "Connected", ""), Net("x", "bad", "Refused", ""))), "Vein: Connected\nRefused");
+                Same("wait", Words.LookOf(On(Net("home", "ok", "Connected", ""), Net("x", "bad", "Denied", ""))), Look.Wait);
+                Same("tip", Words.Tip(On(Net("home", "ok", "Connected", ""), Net("x", "bad", "Denied", ""))), "Vein: Connected\nDenied");
                 foreach (var s in new[] { "new", "offline", "off", "denied", "something later" }) Same(s, Words.LookOf(View.Read("{\"state\":\"" + s + "\"}")), Look.Off);
                 Same("once", Words.Tip(View.Read("{\"state\":\"off\",\"line\":\"Vein is not running\"}")), "Vein is not running");
                 var trouble = On(); trouble.Problems.Add("The clock is wrong.");

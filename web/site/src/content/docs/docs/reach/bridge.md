@@ -31,17 +31,17 @@ home LAN**, and each member an address from it that the router does not give out
    vein net new home 192.168.77.0/24
    ```
 
-4. **Say which address each member gets, before or when you let it in.** Otherwise Vein takes the lowest that is free in its own list, and it
+4. **Say which address each member gets when you approve it.** Otherwise Vein takes the lowest that is free in its own list, and it
    does not know who is at home. That would be 192.168.77.1, the address of the router. Then the laptop does not reach the router, and
    devices at home may take the laptop for it and lose the internet.
 
    ```sh
-   vein net allow home LAPTOP 192.168.77.201
-   vein net allow home BRIDGE 192.168.77.2      # the address that this machine has at home
+   vein net approve home LAPTOP 192.168.77.201
+   vein net approve home BRIDGE 192.168.77.2    # the address that this machine has at home
    vein net bridge home BRIDGE on
    ```
 
-   On the page of the container, *Allow* picks one in the same way. So use the command for this network.
+   On the page of the container, *Approve* picks one in the same way. So use the command for this network.
 
 `vein networks` on the machine that bridges says that the IPv4 range of the network is not used. That is right: the machine has its address
 at home already.

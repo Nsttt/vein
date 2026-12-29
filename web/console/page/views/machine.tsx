@@ -2,18 +2,27 @@ import { Code, Copied, Fact, State } from "../parts";
 import { state, status } from "../state";
 import { clean, HERE, sentence } from "../text";
 
+/** Whether the router forwards the port, and where to or why not. */
+function forwarding(): [now: string, more: string] {
+  const { portMapping: says, mappedEndpoint: at } = status();
+  if (at) return ["Forwarded", `Public address: ${at}`];
+  if (says.startsWith("not needed")) return ["Forwarding not needed", "This machine has a public address."];
+  return ["Not forwarded", `${says === "off" ? "Port mapping is off in vein.conf." : sentence(clean(says))} Forward the port for more direct connections.`];
+}
+
 export const Online = () =>
   state.problem ? (
-    <State kind="off">No answer</State>
+    <State kind="off">Not responding</State>
   ) : status().online ? (
-    <State kind="good">{status().isHeart ? "Online, serves as a heart" : "Online"}</State>
+    <State kind="good">{status().isHeart ? "Online · Heart" : "Online"}</State>
   ) : status().hearts ? (
-    <State kind="bad">Offline: no heart answers</State>
+    <State kind="bad">Offline · No heart reachable</State>
   ) : (
-    <State kind="wait">Has no heart</State>
+    <State kind="wait">No hearts</State>
   );
 
 export function MachineView() {
+  const [forwards, more] = forwarding();
   return (
     <>
       <div className="head">
@@ -24,30 +33,25 @@ export function MachineView() {
       </div>
       <dl className="facts">
         <Fact name="Address">
-          <Copied text={status().address} what="address of the controller" />
-          <p className="hint">The ID of every network it runs starts with it.</p>
+          <Copied text={status().address} what="controller address" />
+          <p className="hint">Network IDs start with this address.</p>
         </Fact>
-        <Fact name="Key">
-          <Copied text={status().publicIdentity} what="key" />
+        <Fact name="Public key">
+          <Copied text={status().publicIdentity} what="public key" />
           <p className="hint">
-            {"Other machines need it, with a public address and the port, to use this node as a heart: "}
+            {"To use this node as a heart, other machines need "}
             <Code>KEY@HOST:PORT</Code>.
           </p>
         </Fact>
         <Fact name="Hearts">
-          {status().isHeart ? `${HERE} is a heart. ` : ""}
-          {status().hearts ? `${status().heartsOnline} of ${status().hearts} answer` : status().isHeart ? "" : "None"}
+          {[status().isHeart && "This node is a heart", status().hearts > 0 && `${status().heartsOnline} of ${status().hearts} online`].filter(Boolean).join(" · ") || "None"}
         </Fact>
-        <Fact name="Members reached">{`${status().direct} directly, ${status().relayed} through a heart`}</Fact>
-        <Fact name="Port">{`${status().port}, UDP. Other machines reach it better if the router forwards it.`}</Fact>
-        <Fact name="Router">
-          {status().mappedEndpoint
-            ? `Forwards ${status().mappedEndpoint} to the controller.`
-            : status().portMapping === "off"
-              ? "Not asked to forward the port, because vein.conf says so."
-              : `The port is not forwarded: ${clean(status().portMapping)}.`}
+        <Fact name="Connections">{`${status().direct} direct · ${status().relayed} relayed`}</Fact>
+        <Fact name="Port">
+          {`${status().port} UDP · ${forwards}`}
+          <p className="hint">{more}</p>
         </Fact>
-        {status().tcpFallbackActive && <Fact name="UDP">{`Blocked here. ${HERE} reaches its hearts over TCP, which is slower.`}</Fact>}
+        {status().tcpFallbackActive && <Fact name="UDP">Blocked. Hearts are reached over TCP, which is slower.</Fact>}
         {/* The console takes `newer` out for some, and a node that has heard nothing has no `newest`. */}
         <Fact name="Version">
           {status().version}

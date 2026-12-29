@@ -136,14 +136,14 @@ section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.875rem; }
 
 /* How something is, told as a report tells it: normal is plain, borderline is bold, out of range is bold red with a flag
    that points at the word, and what was not measured is grey. */
-.state { white-space: nowrap; }
+.state, .claim { white-space: nowrap; }
 .state.wait { font-weight: 700; }
 .state.off { color: var(--soft); }
-.state.out, .state.bad, .state.out + .soft { color: var(--alarm); font-weight: 700; }
-.state.bad::after, .state.out:not(:has(+ .soft))::after, .state.out + .soft::after, .count.new::after, .clash::after {
+.state.out, .state.bad { color: var(--alarm); font-weight: 700; }
+.state.bad::after, .state.out::after, .count.new::after, .clash::after {
   content: ""; display: inline-block; margin-left: 0.4375rem; border: 0.3125rem solid transparent; border-left: 0; border-right: 0.5rem solid currentColor;
 }
-.waiting h2 { color: var(--alarm); }
+.pending h2 { color: var(--alarm); }
 
 .notice { background: var(--side); border-radius: var(--round); padding: 0.875rem 1.125rem; display: grid; gap: 0.625rem; width: fit-content; max-width: 100%; }
 p.notice { display: block; }
@@ -272,8 +272,8 @@ tr.edit td > * + * { margin-top: 1.25rem; }
 .pairs th:nth-child(3) { width: 10rem; }
 .pairs th:nth-child(4) { width: 7rem; }
 
-.secret-invites { gap: 1rem; }
-.secret-invites .command code { word-break: break-all; }
+.ticket-invites { gap: 1rem; }
+.ticket-invites .command code { word-break: break-all; }
 
 /* The log of changes */
 .log { table-layout: fixed; }

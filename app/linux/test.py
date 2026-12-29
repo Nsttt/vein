@@ -638,7 +638,7 @@ exit 1
 
     @check("once approved, it is connected, and copies its addresses")
     def _():
-        vein("ctl", "net", "allow", "home", address)
+        vein("ctl", "net", "approve", "home", address)
         entry("home: 10.77.0.1")
         icon("vein.App", "Vein: Connected")
         assert desk.item["ToolTip"][3] == ""

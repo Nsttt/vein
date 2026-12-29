@@ -244,7 +244,7 @@ test "a revision never falls, whatever the clock does" {
         assert vein.open_config(h.signed, me.public)?.revision == h.revision
         last = h.revision
     }
-    // Restored from a copy made before those changes, one change passes them all.
+    // Restored from a backup made before those changes, one change passes them all.
     let old = vein.Hosted.new(h.id, "lab", 0x0a4d_0000, 24, false)?
     old.revision = 3
     old.publish(me, 1_800_000_002_000_000_000)?
@@ -260,7 +260,7 @@ test "a hosted network comes back with all that was written down, and also from 
         let id = n.host("lab", 0x0a4d_0000, 24, false, now)?
         let who = identity(2).public
         assert n.hosted[0].admit(who, n.identity, now.wall) == .Pending
-        n.hosted[0].set_ignored(who.addr(), true, n.identity, now.wall)?
+        n.hosted[0].set_denied(who.addr(), true, n.identity, now.wall)?
         n.hosted[0].applicants[0].description = "a \"b\"\n"
         n.hosted[0].description = "é"
         n.hosted[0].expect(vein.Expected { addr: identity(3).public.addr(), name: "nas", v4: 0x0a4d_0009, bridge: true, description: "attic" })?
@@ -270,7 +270,7 @@ test "a hosted network comes back with all that was written down, and also from 
         let back = node(1)
         let _ = load_networks(t.path(), mut back, now, mut out)?
         let h = back.hosted[0]
-        assert h.description == "é" && h.created_at == 1_800_000_000 && h.applicants[0].ignored && h.applicants[0].description == "a \"b\"\n"
+        assert h.description == "é" && h.created_at == 1_800_000_000 && h.applicants[0].denied && h.applicants[0].description == "a \"b\"\n"
         assert h.applicants[0].last_seen == 1_800_000_000_000 && h.applicants[0].seen_at == .Some(vein.Endpoint.v4(192, 0, 2, 7, 1234))
         assert h.expected.len() == 1 && h.expected[0].addr == identity(3).public.addr() && h.expected[0].name == "nas" && h.expected[0].v4 == 0x0a4d_0009 && h.expected[0].bridge && h.expected[0].description == "attic"
         // The made-up endpoint of a TCP connection stays out of the file.
@@ -286,7 +286,7 @@ test "a hosted network comes back with all that was written down, and also from 
         let first = node(1)
         let _ = load_networks(t.path(), mut first, now, mut out)?
         assert first.hosted[0].created_at == 0 && first.hosted[0].description == "" && first.hosted[0].expected.is_empty() && first.hosted[0].applicants[0].asked_at == 5
-        assert first.hosted[0].applicants[0].last_seen == 0 && !first.hosted[0].applicants[0].ignored
+        assert first.hosted[0].applicants[0].last_seen == 0 && !first.hosted[0].applicants[0].denied
         // One who is on both lists, or at an address nobody can have, is damage.
         for (addr, v4) in [(who.addr().text(), 0x0a4d_0008u32), (identity(3).public.addr().text(), 0x0b00_0001), ("x", 0x0a4d_0008)] {
             std.sys.write_text(path, "${old[..old.len() - 1]},\"expected\":[{\"address\":\"$addr\",\"name\":\"\",\"v4\":$v4,\"bridge\":false,\"description\":\"\"}]}")?
@@ -359,7 +359,7 @@ test "numbers beyond all clocks in a saved network do not stop a node" {
         let _ = load_networks(t.path(), mut again.n, NOW, mut again.out)?
         for s in 1..5u64 { again.n.tick(vein.Now { mono: NOW.mono + s * 20 * vein.SECOND, wall: NOW.wall + s * 20 * vein.SECOND }, mut again.out) }
         for path in ["/status", "/controller/network/$id", "/controller/network/$id/member", "/controller/network/$id/ticket"] { assert status(mut again, "GET $path", "") == 200 }
-        // A change makes a revision above all others, and a machine still comes in with the ticket. The end date is news to a member that is too old for it.
+        // A change makes a revision above all others, and a machine still comes in with the ticket. The expiry date is news to a member that is too old for it.
         let had = again.n.hosted[0].revision
         assert status(mut again, "POST /controller/network/$id", "{\"name\":\"other\",\"leaveBehind\":true}") == 200 && again.n.hosted[0].revision == had + 1
         assert again.n.hosted[0].tickets.len() == 1 && again.n.hosted[0].tickets[0].until == vein.END_LATEST

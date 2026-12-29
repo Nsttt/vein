@@ -9,23 +9,18 @@ export function AccountView() {
     <>
       <div className="head">
         <h1 id="title" tabIndex={-1}>
-          Your account
+          Account
         </h1>
         <p className="soft">
-          {"You are signed in as "}
           <strong>
             <Named>{state.session!.user}</Named>
           </strong>
-          {isAdmin()
-            ? ", an admin."
-            : ofSome()
-              ? ", an admin of single networks. Another admin chooses which ones."
-              : ", a viewer. You see everything, but only an admin can change it."}
-          {state.session!.until && ` You can sign in until ${inWords(state.session!.until)}.`}
+          {` · ${isAdmin() ? "Admin" : ofSome() ? "Network admin" : "Viewer"}`}
+          {state.session!.until && ` · Expires ${inWords(state.session!.until)}`}
         </p>
       </div>
       <section>
-        <h2>Change your password</h2>
+        <h2>Password</h2>
         <Form
           id="own"
           onSend={() =>
@@ -34,12 +29,12 @@ export function AccountView() {
               async () => {
                 const now = typed("own-now"),
                   next = typed("own-next");
-                if (!now) throw wrong("Type your current password.", "own-now");
-                if (!next) throw wrong("Type a new password.", "own-next");
-                if (next !== typed("own-again")) throw wrong("The two new passwords are not the same.", "own-again");
+                if (!now) throw wrong("Enter your current password.", "own-now");
+                if (!next) throw wrong("Enter a new password.", "own-next");
+                if (next !== typed("own-again")) throw wrong("Passwords do not match.", "own-again");
                 await askConsole("POST", userPath(state.session!.user), { password: next, current: now });
               },
-              "Your password has been changed.",
+              "Password changed",
               ["own-now", "own-next", "own-again"],
               "title",
             )
@@ -52,11 +47,11 @@ export function AccountView() {
             label="New password"
             secret
             fill="new-password"
-            hint="Other browsers where you are signed in have to sign in again."
+            hint="Signs out your other sessions."
           />
-          <Field form="own" id="own-again" label="Repeat the new password" secret fill="new-password" />
-          <Submit form="own" busy="Changing it…" ready={drafts.has("own-next")}>
-            Change the password
+          <Field form="own" id="own-again" label="Repeat new password" secret fill="new-password" />
+          <Submit form="own" busy="Changing…" ready={drafts.has("own-next")}>
+            Change password
           </Submit>
         </Form>
       </section>
