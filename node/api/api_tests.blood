@@ -38,7 +38,7 @@ test "paths and methods that mean nothing are refused" {
             let s = status(mut b, bad, "")
             assert s == 404 || s == 400
         }
-        for bad in ["POST /status", "DELETE /status", "POST /peer", "POST /network", "DELETE /network", "DELETE /artery", "DELETE /controller/network", "PUT /status", "PUT /controller", "POST /controller", "DELETE /peer/$who",
+        for bad in ["POST /status", "DELETE /status", "POST /watch", "POST /peer", "POST /network", "DELETE /network", "DELETE /artery", "DELETE /controller/network", "PUT /status", "PUT /controller", "POST /controller", "DELETE /peer/$who",
             "OPTIONS /network", "HEAD /status"] { assert status(mut b, bad, "") == 405 }
         for bad in ["GET /network/xyz", "POST /network/xyz", "DELETE /network/xyz", "POST /artery/xyz", "POST /controller/network/xyz"] { assert status(mut b, bad, "{}") == 400 }
         assert say(mut b, "GET /frob", "").body == "{\"error\":\"no such path\"}"
@@ -725,6 +725,13 @@ test "a user joins, leaves and grafts, and does nothing else" {
             ("POST /network/$net", "{\"on\":false}"), ("POST /network/$net", "{\"on\":true}"),
             ("DELETE /network/$net", ""), ("GET /artery", ""), ("POST $artery", "{\"seed\":\"${heart.text()}@127.0.0.1:1\"}"), ("GET $artery", "")] { assert by(mut b, .User, line, body).status == 200 }
         assert by(mut b, .User, "GET /status", "").body.contains("\"access\":\"user\"")
+        // What the app asks for has the same three answers in it, and no more.
+        assert by(mut b, .User, "POST /network/$net", "{}").status == 200 && say(mut b, "POST /machine/nas", "{\"mac\":\"02:11:22:33:44:55\"}").status == 200
+        let (status, networks, machines) = (by(mut b, .User, "GET /status", "").body, by(mut b, .User, "GET /network", "").body, by(mut b, .User, "GET /machine", "").body)
+        assert networks.contains(net) && machines.contains("nas")
+        assert by(mut b, .User, "GET /watch", "").body == "{\"status\":$status,\"networks\":$networks,\"machines\":$machines}"
+        // The console has the token of the controller, and that says nothing of the networks and machines here.
+        assert by(mut b, .Controller, "GET /watch", "").status == 403
         for line in ["GET /peer", "GET /controller", "GET /controller/network", "POST /controller/network", "GET /controller/network/$net", "DELETE /controller/network/$net", "GET /controller/network/$net/member",
             "POST /controller/network/$net/member/${heart.addr()}", "GET /frob", "GET /", "GET //network"] { assert by(mut b, .User, line, "{}").status == 403 }
         assert b.n.hosted.len() == 1 && b.d.grafts.len() == 1

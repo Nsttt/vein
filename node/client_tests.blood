@@ -1,7 +1,7 @@
 /// Commands ask the node over a socket, and vein watch does it again and again.
 namespace veind
 
-/// Answers the next `count` questions at `door` like a node that is on, and hangs up after each.
+/// Answers the next `count` questions at `door` like a node that is on, and hangs up after each. Without a status it is one of a version that does not know what is asked.
 priv fn play_node(door: std.os.Fd, count: u64, status: str) needs { std.sys.Net } {
     for _i in 0..count {
         let got = try std.sys.Net.accept(door)
@@ -9,8 +9,9 @@ priv fn play_node(door: std.os.Fd, count: u64, status: str) needs { std.sys.Net 
             let asked = std.bytes.Bytes.new()
             let _ = try std.sys.Net.recv_upto(fd, mut asked, 65_536)
             let text = asked.to_str() ?? ""
-            let body = if text.starts_with("GET /status ") { status.clone() } else { "[]" }
-            let _ = try std.sys.Net.send(fd, "HTTP/1.1 200 OK\r\nContent-Length: ${body.len()}\r\n\r\n$body")
+            let known = text.starts_with("GET /watch ") && !status.is_empty()
+            let body = if known { "{\"status\":$status,\"networks\":[],\"machines\":[{\"name\":\"nas\",\"mac\":\"02:11:22:33:44:55\"}]}" } else { "{\"error\":\"no such path\"}" }
+            let _ = try std.sys.Net.send(fd, "HTTP/1.1 ${if known { "200 OK" } else { "404 Not Found" }}\r\nContent-Length: ${body.len()}\r\n\r\n$body")
             std.sys.Net.close_quiet(move fd)
         }
     }
@@ -29,9 +30,9 @@ test "looking at the node again and again leaves nothing open" {
         let sign = publish_port(t.path(), std.sys.Net.local_port(door)?)?
         defer std.os.close_quiet(move sign)
         let status = std.json.encode(a_status(true, 1))
-        // Three questions a look: /status, /network and /machine.
+        // One question a look.
         let (states, before, after) = scope {
-            let node = fork { play_node(door, 33, status) }
+            let node = fork { play_node(door, 11, status) }
             let states: Vec<str> = [look_at(t.path()).0.state.clone()]
             let before = open_count() ?? 0
             for _i in 0..10u64 { states.push(look_at(t.path()).0.state.clone()) }
@@ -41,5 +42,27 @@ test "looking at the node again and again leaves nothing open" {
         }
         assert states.len() == 11 && states.all({ s => s == "on" })
         assert before > 0 && after == before
+    }
+}
+
+test "one question has the names of the machines to wake, and a node of another version is told from one that is off" {
+    provide { Native } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let door = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+        defer std.sys.Net.close_quiet(move door)
+        let _ = make_token(t.path())?
+        let sign = publish_port(t.path(), std.sys.Net.local_port(door)?)?
+        defer std.os.close_quiet(move sign)
+        let status = std.json.encode(a_status(true, 1))
+        let (now, before) = scope {
+            let node = fork { play_node(door, 1, status); play_node(door, 1, "") }
+            let now = look_at(t.path()).0
+            let before = look_at(t.path()).0
+            std.tasks.Task.join_ok(move node)
+            (now, before)
+        }
+        assert now.state == "on" && now.machines == ["nas"]
+        assert before.state == "off" && before.help == JUST_UPDATED
     }
 }

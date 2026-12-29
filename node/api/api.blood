@@ -42,8 +42,8 @@ priv fn controller_may(first: str) -> bool { first == "status" || first == "peer
 
 /// What the token of a user opens: the networks this machine is on, and arteries, since an invite may need one. [[user_graft]] keeps
 /// those of an administrator from them. The app of a user also brings the list of the newest release, which counts by its signature. And it
-/// wakes machines, but only those that an administrator has saved: see [[route_wake]].
-priv fn user_may(first: str) -> bool { first == "status" || first == "network" || first == "artery" || first == "newer" || first == "machine" || first == "wake" }
+/// wakes machines, but only those that an administrator has saved: see [[route_wake]]. What `vein watch` asks for is three of these in one.
+priv fn user_may(first: str) -> bool { first == "status" || first == "watch" || first == "network" || first == "artery" || first == "newer" || first == "machine" || first == "wake" }
 
 /// Arteries that users may have added at one time. The node has room for a few more, for administrators.
 priv const USER_GRAFTS: u64 = 8
@@ -67,6 +67,10 @@ priv fn route(method: str, parts: Vec<str>, body: [u8], access: Access, mut d: D
     let wrong = Refusal { status: 405, message: "$method does not go with this path" }
     match parts[0] {
         "status" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(StatusView { access: access_word(access), ..status_view(n, d, now) }) }
+        "watch" if parts.len() == 1 => {
+            if !get { fail move wrong }
+            std.json.encode(LookView { status: StatusView { access: access_word(access), ..status_view(n, d, now) }, networks: network_views(n, d), machines: d.machines.clone() })
+        }
         "peer" if parts.len() == 1 => { if !get { fail move wrong }; std.json.encode(peer_views(n, d, now)) }
         "peer" if parts.len() == 2 => {
             if !get { fail move wrong }

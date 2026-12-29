@@ -244,6 +244,14 @@ pub struct NetworkView {
     pub on: bool = true
 }
 
+/// GET /watch: what `vein watch` asks for every two seconds. It says what /status, /network and /machine say, for one connection.
+@derive(std.Json)
+pub struct LookView {
+    pub status: StatusView
+    pub networks: Vec<NetworkView>
+    pub machines: Vec<Machine>
+}
+
 /// One heart of an artery.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
