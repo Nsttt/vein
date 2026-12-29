@@ -28,10 +28,10 @@ check "a fresh server joins with one command and no click" says "joined $NET on 
 echo "      $(since "$START") s"
 check "it is on the network when the command returns" in_ns web ping -c1 -W5 "$(v6_of home)"
 check "under the name that the invite says" says "web " vein_in home net members home
-check "and the log says how it came" says "an invite of the command line  Let web in" vein_in home net log home
+check "and the log says how it came" says "invite by command line  Approved web" vein_in home net log home
 refute "the same invite lets nobody else in" vein_in third join "$ONCE"
-check "who tries hears why" says "it was used, is over, or was taken back" vein_in third networks
-check "and may ask without one, like anybody else" says "Whoever runs it has to let $(address_of third) in" vein_in third join "$NET"
+check "who tries hears why" says "it was used, has expired or was revoked" vein_in third networks
+check "and may ask without one, like anybody else" says "Whoever runs it has to approve $(address_of third)" vein_in third join "$NET"
 
 BOTH=$(invite once)
 in_ns one "$VEIN" --dir "$STATE/one" join "$BOTH" >"$STATE/one.said" 2>&1 & A=$!
@@ -55,7 +55,7 @@ check "one for an hour lets in all who come" says " as 10.77.0." vein_in many jo
 check "also from a pipe, where nobody sees it" eval 'echo "$HOUR" | vein_in some join - | tee /dev/stderr | grep -q " as 10.77.0."'
 ID=$(vein_in home net invite home list | awk '/any number/ {print $1}')
 check "it is on the list, which does not say it" eval '[ -n "$ID" ] && ! vein_in home net invite home list | grep -q "$(cut -d/ -f3 <<<"$HOUR")"'
-check "and can be taken back" vein_in home net invite home take-back "$ID"
+check "and can be revoked" vein_in home net invite home revoke "$ID"
 export VEIN_JOIN=$HOUR; node none; unset VEIN_JOIN
 wait_for 10 vein_in none status
 check "then it is of no use, and a machine that nobody sits at has it in its log" wait_for 20 grep -q "network $NET: the invite does not work any more" "$STATE/none.log"

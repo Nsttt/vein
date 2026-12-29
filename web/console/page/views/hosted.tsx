@@ -5,10 +5,10 @@ import { Cell, Clash, Code, Copied, Field, Form, LabelOf, Pick, Submit, Table } 
 import { go } from "../place";
 import { drafts, draw, full, isAdmin, mayChange, ofSome, state, typed } from "../state";
 import { cidr, clean, names, overlap, sharing, tidy } from "../text";
-import { CopiesPart } from "./copies";
+import { BackupsPart } from "./backups";
 import { LogPart } from "./log";
 import { StartPart } from "./network/rules";
-import { getsIn } from "./network/settings";
+import { accessOf } from "./network/settings";
 
 let proposal = "";
 
@@ -35,7 +35,7 @@ function CreateForm() {
           async () => {
             const name = typed("new-name").trim(),
               about = typed("new-about").trim();
-            if (!name) throw wrong("Give the network a name.", "new-name");
+            if (!name) throw wrong("Enter a name.", "new-name");
             const made = await ask<Network>("POST", "/controller/network", {
               name,
               subnet: typed("new-range", range).trim(),
@@ -46,30 +46,30 @@ function CreateForm() {
             if (full() && with_) await adopt(made.id);
             await go(`/hosted/${made.id}`);
           },
-          "The network is ready. Give its invite to the machines that should join.",
+          "Network created",
           ["new-name", "new-about", "new-range", "new-self", "new-start"],
           "title",
         )
       }>
       <div className="fields">
-        <Field form="new" id="new-name" label="Name" example="home" hint="Members see it." />
+        <Field form="new" id="new-name" label="Name" example="home" hint="Visible to members." />
         <Field
           form="new"
           id="new-range"
           label="IPv4 range"
           mono
           saved={range}
-          hint="Members get their addresses from it. Pick one that no network around you uses."
+          hint="Suggested. Must not overlap with your LANs."
         />
-        <Field form="new" id="new-about" label="Description" lines hint="Only you see it. You can leave it empty." />
+        <Field form="new" id="new-about" label="Description (optional)" lines hint="Not visible to members." />
       </div>
       <Clash nets={sharing(typed("new-range", range))} />
       {full() && (
-        <Pick id="new-self" label="Also put the controller on this network" on={with_} onPick={on => { drafts.set("new-self", on); draw(); }} />
+        <Pick id="new-self" label="Add the controller to this network" on={with_} onPick={on => { drafts.set("new-self", on); draw(); }} />
       )}
       <StartPart
         name="new-start"
-        legend="Who reaches whom"
+        legend="Traffic between members"
         closed={closed}
         hides
         pick={on => {
@@ -78,8 +78,8 @@ function CreateForm() {
           draw();
         }}
       />
-      <Submit form="new" busy="Making it…">
-        Make the network
+      <Submit form="new" busy="Creating…">
+        Create network
       </Submit>
     </Form>
   );
@@ -99,18 +99,18 @@ export function HostedView() {
         </h1>
         <p className="soft">
           {ofSome()
-            ? "The networks that you manage. There may be others here, which you do not see."
-            : "The networks of this controller. It decides who is on them. While it is off they keep working, but nobody can be let in or put out."}
+            ? "Networks assigned to you."
+            : "Networks managed by this controller. They keep working while it is offline, but cannot be changed."}
         </p>
       </div>
       {state.hosted.length > 10 && (
         <div className="fields">
-          <Field form="find" id="find-net" label="Find a network" hint={`${list.length} of ${state.hosted.length} match.`} />
+          <Field form="find" id="find-net" label="Search networks" hint={`${list.length} of ${state.hosted.length}`} />
         </div>
       )}
       {list.length > 0 && (
         <div className="sized">
-          <Table label="Networks" head={["Name", "Network ID", "Range", "Members", "Who gets in"]} className="nets">
+          <Table label="Networks" head={["Name", "Network ID", "IPv4 range", "Members", "Access"]} className="nets">
             {list.map(n => (
               <tr key={n.id} role="row">
                 <Cell>
@@ -124,17 +124,17 @@ export function HostedView() {
                 <Cell label="Network ID">
                   <Copied text={n.id} what="network ID" />
                 </Cell>
-                <Cell label="Range">
+                <Cell label="IPv4 range">
                   <Code>{n.subnet}</Code>
-                  {sharing(n.subnet, n.id).length > 0 && <p className="clash">Overlaps with another</p>}
+                  {sharing(n.subnet, n.id).length > 0 && <p className="clash">Overlaps with another network</p>}
                 </Cell>
                 <Cell label="Members">
                   <span className="row num">
-                    {`${n.authorizedMembers} in`}
-                    {n.waitingMembers > 0 && <span className="count new">{`${n.waitingMembers} waiting`}</span>}
+                    {n.authorizedMembers}
+                    {n.waitingMembers > 0 && <span className="count new">{`${n.waitingMembers} pending`}</span>}
                   </span>
                 </Cell>
-                <Cell label="Who gets in">{getsIn(n)}</Cell>
+                <Cell label="Access">{accessOf(n)}</Cell>
               </tr>
             ))}
           </Table>
@@ -145,10 +145,10 @@ export function HostedView() {
           <h2>No networks yet</h2>
           <p>
             {ofSome()
-              ? "An admin chooses the networks that you manage."
+              ? "An admin assigns networks to you."
               : mayChange()
-                ? "Make one below. It gets an invite that you give to other machines. Each of them asks to join, and you let it in here."
-                : "An admin can make one here."}
+                ? "Create one below, then share its invite."
+                : "An admin can create one."}
           </p>
         </div>
       )}
@@ -156,8 +156,7 @@ export function HostedView() {
         <section>
           <h2>Handed over</h2>
           <p>
-            Another node controls these now. This one sends members that still ask here to the new one, so keep it running until all of them have followed. The page of the new
-            controller says who has not.
+            Managed by another controller now. Keep this one running until all members have switched. The new controller lists those that have not.
           </p>
           <Table label="Handed over" head={["Name", "Network ID", "Controller"]}>
             {state.handed.map(n => (
@@ -169,7 +168,7 @@ export function HostedView() {
                   <Copied text={n.id} what="network ID" />
                 </Cell>
                 <Cell label="Controller">
-                  <Copied text={n.controller} what="address of the controller" />
+                  <Copied text={n.controller} what="controller address" />
                 </Cell>
               </tr>
             ))}
@@ -178,12 +177,12 @@ export function HostedView() {
       )}
       {isAdmin() && (
         <section>
-          <h2>Make a network</h2>
+          <h2>Create network</h2>
           <CreateForm />
         </section>
       )}
-      <CopiesPart />
-      {!ofSome() && <LogPart id="all" title="Changes" about="Who changed what in all networks, also in those that are deleted." />}
+      <BackupsPart />
+      {!ofSome() && <LogPart id="all" about="All networks, including deleted ones." />}
     </>
   );
 }

@@ -2,7 +2,6 @@ import { useEffect, useRef } from "react";
 import { signIn } from "../ask";
 import { Brand, Field, Form, Submit } from "../parts";
 import { draw, state } from "../state";
-import { plural } from "../text";
 import { growVeins } from "../veins";
 
 function Veins() {
@@ -24,7 +23,7 @@ export function LoginView() {
       <Veins />
       <Brand />
       <h1 id="title" tabIndex={-1}>
-        Sign in to the console
+        Sign in
       </h1>
       {state.loginSays ? (
         <p className="notice" role="status">
@@ -33,7 +32,7 @@ export function LoginView() {
       ) : (
         state.session && (
           <p className="notice" role="status">
-            Your login has ended. What you were typing is still there when you sign in again.
+            Session expired. Sign in to keep your unsaved changes.
           </p>
         )
       )}
@@ -41,7 +40,7 @@ export function LoginView() {
         <Field form="login" id="login-user" label="Name" saved={state.session?.user} fill="username" wide />
         <Field form="login" id="login-password" label="Password" secret fill="current-password" wide />
         {left > 0 ? (
-          <button type="submit" aria-disabled="true">{`Wait ${left < 100 ? plural(left, "second", "seconds") : plural(Math.ceil(left / 60), "minute", "minutes")}`}</button>
+          <button type="submit" aria-disabled="true">{`Try again in ${left < 100 ? `${left} s` : `${Math.ceil(left / 60)} min`}`}</button>
         ) : (
           <Submit form="login" busy="Signing in…">
             Sign in
@@ -49,9 +48,9 @@ export function LoginView() {
         )}
       </Form>
       <p className="hint">
-        {"An admin of this console can add you as a user or give you a new password. Where the container runs, "}
+        {"Forgot your password? Ask an admin, or run "}
         <code>docker compose exec console vein console user password NAME</code>
-        {" sets a new one."}
+        {" on the server."}
       </p>
     </div>
   );

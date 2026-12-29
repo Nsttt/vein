@@ -68,7 +68,7 @@ priv fn adrift_lab(seed: u64, count: u64) -> vein.sim.Lab {
 /// Of the messages in `out`, how many there are. They are sealed, so the last one is looked at in the node.
 priv fn last_said(l: vein.sim.Lab, host: u32) -> std.bytes.Bytes { l.w.hosts[host.to_u64()].node.message.clone() }
 
-test "a member that cannot reach the controller hears from another one that somebody was put out, and a restart does not bring them back" {
+test "a member that cannot reach the controller hears from another one that somebody was revoked, and a restart does not bring them back" {
     let l = settled_lab(801, 3)
     strand(mut l, LAB_A, true)
     set_member(mut l, LAB_C, false)
@@ -79,7 +79,7 @@ test "a member that cannot reach the controller hears from another one that some
     l.w.reboot(LAB_A)
     l.w.run(5 * SECOND)
     assert !has_member(l, LAB_A, LAB_C) && has_member(l, LAB_A, LAB_B)
-    // Whoever was put out can say what it wants.
+    // Whoever was revoked can say what it wants.
     let old = net_of(l, LAB_A).signed.clone()
     assert slot_for(l.w, LAB_A, LAB_C) == NONE || !net_of(l, LAB_A).seats.contains(slot_for(l.w, LAB_A, LAB_C))
     assert std.bytes.eq(old, net_of(l, LAB_B).signed)
@@ -153,7 +153,7 @@ test "a handshake of a stranger has a member ask others, when the controller doe
     assert net_of(l, LAB_A).gossip.said == said + 1 && out.datagrams.len() == 1
 }
 
-test "one that talks only to somebody who was put out looks for another member" {
+test "one that talks only to somebody who was revoked looks for another member" {
     let l = settled_lab(804, 3)
     // There is a heart. A machine without one looks for members anyway.
     share_heart(mut l)
@@ -200,7 +200,7 @@ test "nothing of this counts from somebody who is not a member, or for a node wi
     let next = next_config(l, LAB_A, FUTURE, "next")
     for liar in [LAB_HEART, LAB_CONTROLLER] {
         assert hear(mut l.w, LAB_A, liar, news_message(0, next)).datagrams.is_empty() && net_of(l, LAB_A).gossip.offers.is_empty()
-        // The controller may ask: it may have been started from an old copy.
+        // The controller may ask: it may have been started from an old backup.
         assert hear(mut l.w, LAB_A, liar, ask_message(l.net, 0, 0)).datagrams.len() == (if liar == LAB_CONTROLLER { 1u64 } else { 0 }) && net_of(l, LAB_A).gossip.askers.is_empty()
     }
     assert hear(mut l.w, LAB_A, LAB_CONTROLLER, ask_message(l.net, 0, config_at(l.w, LAB_A).revision)).datagrams.is_empty()

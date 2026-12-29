@@ -2,14 +2,14 @@ import type { Member, Network } from "../../api";
 import { ask, memberPath, Refused, run } from "../../ask";
 import { Button, careful, Cell, Code, ErrorLine, Named, ShowAll, Table, When } from "../../parts";
 import { busy, draw, mayChange, open, state, status } from "../../state";
-import { clean, HERE, plural, seen, since } from "../../text";
-import { isWaiting, oldFor, says } from "./member";
+import { HERE, plural, seen, since, whoIs } from "../../text";
+import { isPending, oldFor, says } from "./member";
 import { ToSetting } from "./row";
 import { asksFirst, isHolding } from "./settings";
 
-/** Lets it in. One without a name gets the one that the person saw it say, unless somebody has named it meanwhile, or another member
- * has that name. */
-export async function letIn(path: string, m: Member, more: object = {}) {
+/** Approves a machine. One without a name gets the one that the person saw it say, unless somebody has named it meanwhile, or another
+ * member has that name. */
+export async function approve(path: string, m: Member, more: object = {}) {
   const claim = !seen(m.name) && seen(m.claimedName),
     free = claim && !seen((await ask<Member>("GET", path)).name),
     bare = { authorized: true, ...more };
@@ -29,23 +29,23 @@ export function RushPart({ n, list }: { n: Network; list: Member[] | null }) {
     wait = n.waitingMembers;
   const [over, asks] = careful({
     id: id,
-    label: "Let newcomers in again",
-    why: `${wait ? `${plural(wait, "machine waits", "machines wait")} now, and ${wait === 1 ? "gets" : "get"} in within a minute, like every other that has the ID.` : "Every machine that has the ID gets in at once again."} If strangers go on coming, the network asks again when they have taken half of what is left.`,
-    yes: "Let them in",
-    doing: "Letting them in…",
-    act: () => run(id, () => ask("POST", `/controller/network/${n.id}`, { approvalSince: 0 }), "Anyone with the ID now gets in again.", [], "members"),
+    label: "Open again",
+    why: `Open this network again? ${wait ? `${plural(wait, "pending machine joins", "pending machines join")} within a minute, and anyone` : "Anyone"} with the network ID can join without approval. If it fills up quickly again, approval turns back on.`,
+    yes: "Open network",
+    doing: "Opening…",
+    act: () => run(id, () => ask("POST", `/controller/network/${n.id}`, { approvalSince: 0 }), "Network opened", [], "members"),
   });
   return (
     <section>
       <div className="notice bad">
         <p>
-          <strong>{`This network began to ask for approval by itself ${since(n.approvalSince)}.`}</strong>
-          {" Strangers took half of its free places within a day. Whoever is new has to wait now, also those you know. Members stay in."}
+          <strong>{`Approval turned on automatically ${since(n.approvalSince)}.`}</strong>
+          {" New machines took half of the free places within a day. Existing members are not affected."}
         </p>
         {mayChange() && (
           <p>
-            {"Look at who came. If you know them, let newcomers in again. If not, choose “Machines you approve” in the "}
-            <ToSetting n={n} what="who">settings</ToSetting>, and put out whom you do not want.
+            {"Review the new members. If you know them, open the network again. If not, select “Require approval” in the "}
+            <ToSetting n={n} what="access">settings</ToSetting> and revoke their access.
           </p>
         )}
         <div className="row">
@@ -57,7 +57,7 @@ export function RushPart({ n, list }: { n: Network; list: Member[] | null }) {
                 draw();
               }}
               id={`see-${n.id}`}>
-              See who came
+              Review new members
             </Button>
           )}
           {mayChange() && over}
@@ -77,25 +77,25 @@ export function CrowdPart({ n }: { n: Network }) {
   const strong = (text: string) => <strong>{text}</strong>,
     turned = n.turnedAway,
     full = n.fullShares,
-    hold = `Strangers from ${plural(full, "internet address", "internet addresses")} hold all that one address can have in an open network.`;
+    hold = `${plural(full, "internet address has", "internet addresses have")} reached the limit for an open network.`;
   return (
     <section>
       <div className="notice bad">
         <p>
-          {turned > 0 && <>{strong(`${plural(turned, "machine was", "machines were")} turned away, the last one ${since(n.lastTurnedAway)}.`)} </>}
+          {turned > 0 && <>{strong(`${plural(turned, "machine", "machines")} turned away, the last one ${since(n.lastTurnedAway)}.`)} </>}
           {full > 0 ? (
             <>
               {turned > 0 ? hold : strong(hold)}
-              {" The next one from there has to wait."}
+              {" More machines from there are turned away."}
             </>
           ) : (
-            "Strangers from one internet address can hold only a part of an open network. There is room again now."
+            "An open network accepts only so many machines per internet address. There is room again."
           )}
         </p>
         {mayChange() && (
           <p>
-            {"If you know such a machine, let it in by its address, under “Add a machine”. If you do not know who comes, choose “Machines you approve” in the "}
-            <ToSetting n={n} what="who">settings</ToSetting>.
+            {"To add a machine you know, use “Approve by address” under “Add machine”. To stop unknown machines, select “Require approval” in the "}
+            <ToSetting n={n} what="access">settings</ToSetting>.
           </p>
         )}
       </div>
@@ -103,28 +103,24 @@ export function CrowdPart({ n }: { n: Network }) {
   );
 }
 
-export function WaitingPart({ n, list }: { n: Network; list: Member[] }) {
+export function PendingPart({ n, list }: { n: Network; list: Member[] }) {
   // Who asks last comes last, or anybody who knows the ID could move the rows under a pointer.
-  const wait = list.filter(isWaiting).sort((a, b) => a.creationTime - b.creationTime || (a.address < b.address ? -1 : 1)),
-    whole = `waiting-all-${n.id}`,
+  const wait = list.filter(isPending).sort((a, b) => a.creationTime - b.creationTime || (a.address < b.address ? -1 : 1)),
+    whole = `pending-all-${n.id}`,
     shown = open.has(whole) ? wait : wait.slice(0, 100);
   if (!wait.length)
     return (
       asksFirst(n) && (
         <section>
-          <h2 id="waiting" tabIndex={-1}>
-            Nobody is waiting
+          <h2 id="pending" tabIndex={-1}>
+            No pending machines
           </h2>
-          <p className="soft">
-            {mayChange()
-              ? "When a machine joins with the invite, it appears here until you let it in."
-              : "When a machine joins with the invite, it appears here until an admin lets it in."}
-          </p>
+          <p className="soft">Machines that join with the invite appear here for approval.</p>
         </section>
       )
     );
   const row = (m: Member) => {
-    const id = `allow-${n.id}-${m.address}`,
+    const id = `approve-${n.id}-${m.address}`,
       path = memberPath(n.id, m.address);
     return (
       <tr key={m.address} role="row">
@@ -137,7 +133,7 @@ export function WaitingPart({ n, list }: { n: Network; list: Member[] }) {
             {m.address === status().address && <span className="soft">{HERE}</span>}
           </span>
         </Cell>
-        <Cell label="Asked">
+        <Cell label="Requested">
           <When at={m.creationTime} />
         </Cell>
         {mayChange() && (
@@ -147,9 +143,8 @@ export function WaitingPart({ n, list }: { n: Network; list: Member[] }) {
                 onPress={() =>
                   run(
                     id,
-                    () => letIn(path, m),
-                    x =>
-                      `Let ${m.address} in as ${x.ipAssignments[0]}. ${seen(x.name) ? `It is called ${clean(x.name)} now. You can change that below.` : "You can name it below."}`,
+                    () => approve(path, m),
+                    x => `Approved ${whoIs(x)} · ${x.ipAssignments[0]}`,
                     [],
                     "members",
                   )
@@ -158,13 +153,13 @@ export function WaitingPart({ n, list }: { n: Network; list: Member[] }) {
                 className="main"
                 about={m.address}
                 busy={busy.has(id)}>
-                {busy.has(id) ? "Letting it in…" : "Allow"}
+                {busy.has(id) ? "Approving…" : "Approve"}
               </Button>
               <Button
-                onPress={() => run(id, () => ask<Member>("POST", path, { ignored: true }), "Ignored. You find it below under “Put out and ignored”.", [], "waiting")}
+                onPress={() => run(id, () => ask<Member>("POST", path, { denied: true }), "Denied. Listed under “Revoked”.", [], "pending")}
                 about={m.address}
                 busy={busy.has(id)}>
-                Ignore
+                Deny
               </Button>
             </div>
             <ErrorLine form={id} />
@@ -174,18 +169,18 @@ export function WaitingPart({ n, list }: { n: Network; list: Member[] }) {
     );
   };
   return (
-    <section className="waiting">
+    <section className="pending">
       <div className="head">
-        <h2 id="waiting" tabIndex={-1}>
-          {wait.length === 1 ? "One machine waits for approval" : `${wait.length} machines wait for approval`}
+        <h2 id="pending" tabIndex={-1}>
+          {`${wait.length} pending`}
         </h2>
-        <p className="soft">Anyone who has the ID can ask, and can say any name. Compare the address with the one that the machine itself shows.</p>
+        <p className="soft">Names are self-reported. Approve only if the machine shows the same address.</p>
       </div>
-      <Table label="Machines that wait for approval" head={["Address", "Asked", ...(mayChange() ? [""] : [])]}>
+      <Table label="Pending machines" head={["Address", "Requested", ...(mayChange() ? [""] : [])]}>
         {shown.map(row)}
       </Table>
       {wait.length > shown.length && (
-        <ShowAll id={whole}>{`These are the first 100 of ${wait.length} to ask.`}</ShowAll>
+        <ShowAll id={whole}>{`Showing the first 100 of ${wait.length}`}</ShowAll>
       )}
     </section>
   );

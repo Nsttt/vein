@@ -1,6 +1,6 @@
 /// The controller of a network that hides its members: numbers for the certificates, a part for each member, and who has to hear of a change.
 ///
-/// Each certificate has a random number. When its member is put out, or gets other rights or another IP address, the number goes on a list in the charter. Everybody has the
+/// Each certificate has a random number. When its member is revoked, or gets other rights or another IP address, the number goes on a list in the charter. Everybody has the
 /// charter, and members give it to each other. So one that cannot reach the controller learns that this certificate counts no more, and whoever never saw it learns
 /// nothing from the number. Where such a list cannot say it, the charter names the first revision whose parts still count.
 ///
@@ -29,7 +29,7 @@ pub struct Void {
 /// Of how many machines that it has forgotten a controller keeps the numbers, for when one of them comes back.
 pub const MAX_GONE: u64 = 4096
 
-/// How many of those who worked with somebody are written down when that one is put out. All of this is saved, 64 times.
+/// How many of those who worked with somebody are written down when that one is revoked. All of this is saved, 64 times.
 priv const MAX_SEERS: u64 = 1024
 
 /// How often a member gets the list of numbers when nothing else is new for it, if somebody could need to hear of it from that member.
@@ -149,7 +149,7 @@ priv fn sorted_numbers(list: Vec<Void>) -> Vec<[u8; 16]> {
 // ---- Parts ----
 
 /// Whether members see so many others with `next` that a change costs more than it could on a network that hides nobody, and more others in all than with what was there `before`. Whatever has
-/// them see fewer is welcome all the same: above all that somebody is put out.
+/// them see fewer is welcome all the same: above all that somebody is revoked.
 priv fn is_crowded(before: Vec<Shares>, next: Vec<Shares>) -> bool {
     if before.is_empty() || next.is_empty() { return false }
     let (count, seen) = (next[0].rows.len(), next[0].seen_in_all())

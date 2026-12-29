@@ -177,7 +177,7 @@ async function realNodes() {
     assert.equal(own.subtitle, "Waiting for approval");
     assert(titles(own).some(t => t.includes(address)));
     await a.shootMenu("menu-waiting");
-    vein("ctl", "net", "allow", "home", address);
+    vein("ctl", "net", "approve", "home", address);
     const there = await a.shows("in", l => item(l, "home", "Copy 10.77.0.1"));
     assert.match(there.words, /\nhome: /);
     await a.choose("home", "Copy 10.77.0.1");

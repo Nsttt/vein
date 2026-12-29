@@ -15,11 +15,11 @@ export const Code = ({ children }: { children: ReactNode }) => <code>{clean(chil
 export const Fact = ({ name, children }: { name: string; children: ReactNode }) => <><dt>{name}</dt><dd>{children}</dd></>;
 
 /** The name of a network, or what stands for it. */
-export const LabelOf = ({ n }: { n: { id: string; name: string } }) => seen(n.name) ? <Named>{n.name}</Named> : n.name ? n.id : "Network without a name yet";
+export const LabelOf = ({ n }: { n: { id: string; name: string } }) => seen(n.name) ? <Named>{n.name}</Named> : n.name ? n.id : "Unnamed network";
 /** The first few of `nets`, in a sentence. */
 export const Listed = ({ nets }: { nets: (Network | Joined)[] }) => nets.slice(0, 3).map((n, i) => <Fragment key={n.id}>{i > 0 && ", "}“<LabelOf n={n} />”</Fragment>);
 /** Says that a range is also that of `nets`, if there are any. */
-export const Clash = ({ nets }: { nets: (Network | Joined)[] }) => nets.length > 0 && <p className="notice" role="status">This range overlaps with that of <Listed nets={nets} />. A machine that is on both can reach only one of them there.</p>;
+export const Clash = ({ nets }: { nets: (Network | Joined)[] }) => nets.length > 0 && <p className="notice" role="status">Overlaps with <Listed nets={nets} />. A machine on both networks can reach only one of them.</p>;
 
 /** How long ago that was, with the whole date for who points at it. */
 export function When({ at }: { at: number }) {
@@ -31,7 +31,7 @@ export function When({ at }: { at: number }) {
 export type Kind = "good" | "wait" | "bad" | "out" | "off";
 export const State = ({ kind, children }: { kind: Kind; children: ReactNode }) => <span className={`state ${kind}`}>{children}</span>;
 /** A state that holds only as long as somebody answers. */
-export const Live = ({ kind, children }: { kind: Kind; children: ReactNode }) => state.problem ? <State kind="off">Not known now</State> : <State kind={kind}>{children}</State>;
+export const Live = ({ kind, children }: { kind: Kind; children: ReactNode }) => state.problem ? <State kind="off">Unknown</State> : <State kind={kind}>{children}</State>;
 
 export const Brand = () => <p className="brand"><img src="/console/mark.svg" alt="Vein" /></p>;
 
@@ -54,10 +54,10 @@ export const Submit = ({ form, busy: doing, ready = true, className, children }:
 
 export function Copy({ text, what, id = `copy-${what.replace(/\W/g, "-")}-${text.slice(0, 24)}` }: { text: string; what: string; id?: string }) {
   const copy = async () => {
-    try { await putOnClipboard(text); say(`Copied the ${what}.`); }
-    catch { say(`This browser does not let the page copy. The ${what} is ${text}`); }
+    try { await putOnClipboard(text); say(`Copied ${what}`); }
+    catch { say(`This browser blocks copying. ${sentence(what).slice(0, -1)}: ${text}`); }
   };
-  return <Button onPress={copy} id={id} className="small" about={`the ${what}`}>Copy</Button>;
+  return <Button onPress={copy} id={id} className="small" about={what}>Copy</Button>;
 }
 export const Copied = ({ text, what }: { text: string; what: string }) => <span className="row"><Code>{text}</Code><Copy text={text} what={what} /></span>;
 export const Command = ({ id, text, what = "command" }: { id: string; text: string; what?: string }) => <div className="command"><code>{text}</code><Copy text={text} what={what} id={id} /></div>;
@@ -93,9 +93,9 @@ export const Form = ({ id, onSend, children }: { id: string; onSend: () => void;
 export function ErrorLine({ form }: { form: string }) {
   const e = errors.get(form);
   if (!e) return null;
-  if (e.again) return <div className="ask stack" id={`${form}-error`} role="group" aria-label="Members that are too old">
+  if (e.again) return <div className="ask stack" id={`${form}-error`} role="group" aria-label="Outdated members">
     <p role="alert">{clean(e.text)}</p>
-    <div className="row"><Button onPress={e.again} id={`${form}-behind`} className="danger">Leave them behind</Button><Button onPress={() => { errors.delete(form); draw(); }} id={`${form}-behind-no`}>Cancel</Button></div>
+    <div className="row"><Button onPress={e.again} id={`${form}-behind`} className="danger">Continue anyway</Button><Button onPress={() => { errors.delete(form); draw(); }} id={`${form}-behind-no`}>Cancel</Button></div>
   </div>;
   return <p className="error" id={`${form}-error`} role="alert">{e.line ? `Line ${e.line}: ` : ""}{clean(e.text)}</p>;
 }
@@ -171,10 +171,10 @@ export function Meanwhile<T>({ form, now, fields, send }: { form: string; now: T
   if (!list.length) return null;
   const take = () => { for (const f of list) drafts.delete(f.id); errors.delete(form); state.focusNext = list[0]!.id; draw(); };
   const mine = () => { for (const f of list) began.set(f.id, f.of(now)); send(); };
-  return <div className="notice meanwhile" role="group" aria-label="Changed by somebody else">
-    <p role="status"><strong>Somebody else has changed this while you were typing. </strong>Yours is above, and not saved. The node has this now:</p>
-    {list.map(f => <div key={f.id} className="stack">{fields.length > 1 && <p className="soft">{f.label}</p>}{f.of(now) ? <pre tabIndex={0} aria-label={`${f.label}, as the node has it now`}>{clean(f.of(now), 1e5, true)}</pre> : <p>Nothing</p>}</div>)}
-    <div className="row"><Button onPress={take} id={`${form}-take`}>Take the new one</Button><Button onPress={mine} id={`${form}-mine`} className="danger" busy={busy.has(form)}>Replace it with mine</Button></div>
+  return <div className="notice meanwhile" role="group" aria-label="Changed by another user">
+    <p role="status"><strong>Changed by another user. </strong>Your edit above is not saved. Current value:</p>
+    {list.map(f => <div key={f.id} className="stack">{fields.length > 1 && <p className="soft">{f.label}</p>}{f.of(now) ? <pre tabIndex={0} aria-label={`${f.label}, current value`}>{clean(f.of(now), 1e5, true)}</pre> : <p>Empty</p>}</div>)}
+    <div className="row"><Button onPress={take} id={`${form}-take`}>Use theirs</Button><Button onPress={mine} id={`${form}-mine`} className="danger" busy={busy.has(form)}>Keep mine</Button></div>
   </div>;
 }
 
@@ -230,13 +230,13 @@ export function InPlace({ id, what, saved, shown, mono, none, now, save }: { id:
     // Who left the field is somewhere else by now, and stays there.
     void run(id, async () => {
       const at = await now();
-      if (began.has(id) && ![began.get(id), want].includes(at)) throw Object.assign(new Error(`Somebody else has changed it to “${clean(at) || "nothing"}”. Yours is not saved.`), { field: `${id}-take` });
+      if (began.has(id) && ![began.get(id), want].includes(at)) throw Object.assign(new Error(at ? `Changed by another user to “${clean(at)}”. Your edit is not saved.` : "Cleared by another user. Your edit is not saved."), { field: `${id}-take` });
       if (at !== want) await save(want);
       cells.delete(id);
-    }, "Saved.", [id], byKey ? `${id}-show` : null);
+    }, "Saved", [id], byKey ? `${id}-show` : null);
   };
   useLayoutEffect(() => { if (here) { leaving.set(id, () => send(false)); labels.set(id, name); } });
-  if (!here) return <button id={`${id}-show`} type="button" className={look} aria-label={`${shown || none}, change ${what}`} onClick={() => { cells.add(id); errors.delete(id); state.focusNext = id; draw(); }}>
+  if (!here) return <button id={`${id}-show`} type="button" className={look} aria-label={`${shown || none}, edit ${what}`} onClick={() => { cells.add(id); errors.delete(id); state.focusNext = id; draw(); }}>
     {shown ? <bdi>{shown}</bdi> : <span className="soft">{none}</span>}</button>;
   const newer = overtaken(saved, [{ id, of: x => x }]).length > 0;
   return <div className="stack" id={`${id}-place`}>
@@ -246,8 +246,8 @@ export function InPlace({ id, what, saved, shown, mono, none, now, save }: { id:
       onKeyDown={k => { if (k.key === "Enter" && !k.nativeEvent.isComposing) { k.preventDefault(); send(true); } else if (k.key === "Escape") { k.preventDefault(); end(true); } }}
       // Another window or our own drawing can take the focus too.
       onBlur={k => { if (!moving.focus && document.hasFocus() && cells.has(id) && !document.getElementById(`${id}-place`)?.contains(k.relatedTarget)) send(false); }} />
-    {newer && !e && <p className="hint" role="status">Somebody else has changed it to “<bdi>{clean(saved) || "nothing"}</bdi>”. Yours is not saved.</p>}
+    {newer && !e && <p className="hint" role="status">{saved ? <>Changed by another user to “<bdi>{clean(saved)}</bdi>”.</> : "Cleared by another user."} Your edit is not saved.</p>}
     <ErrorLine form={id} />
-    {newer && <div className="row"><Button onPress={() => end(true)} id={`${id}-take`} className="small">Take the new one</Button><Button onPress={() => { began.set(id, saved); send(true); }} id={`${id}-mine`} className="small">Replace it</Button></div>}
+    {newer && <div className="row"><Button onPress={() => end(true)} id={`${id}-take`} className="small">Use theirs</Button><Button onPress={() => { began.set(id, saved); send(true); }} id={`${id}-mine`} className="small">Keep mine</Button></div>}
   </div>;
 }

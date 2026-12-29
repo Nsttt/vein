@@ -117,7 +117,7 @@ Netmaker's keys for new machines carry the networks, tags, a gateway, and an end
 - **Remove machines after some time of silence, by group.** We have that for strangers. For servers that come and go it is useful for a group too.
 - Today's invite is no secret, but one that lets a machine in will be. The log of changes must never have it. They had to fix that in 1.8.5.
 
-Their access on request, where somebody asks and gets in for an hour, is an end date with a button. It needs nothing beyond #13.
+Their access on request, where somebody asks and gets in for an hour, is an expiry date with a button. It needs nothing beyond #13.
 
 ## What their security holes teach
 
@@ -125,7 +125,7 @@ Netmaker published 14 [advisories](https://github.com/gravitl/netmaker/security/
 
 | what went wrong | where we stand |
 |---|---|
-| Rights were checked for one network, and the thing was looked up in all: [667x](https://github.com/gravitl/netmaker/security/advisories/GHSA-667x-g6jm-j35x), [3h2p](https://github.com/gravitl/netmaker/security/advisories/GHSA-3h2p-fgcr-w8wq) | #93 brings admins of single networks. It refuses every path that is not on its list, which is the right way round, and its tests try the ways to another network. An ID of that network in the *body* of a request should be one of them |
+| Rights were checked for one network, and the thing was looked up in all: [667x](https://github.com/gravitl/netmaker/security/advisories/GHSA-667x-g6jm-j35x), [3h2p](https://github.com/gravitl/netmaker/security/advisories/GHSA-3h2p-fgcr-w8wq) | #93 brings network admins. It refuses every path that is not on its list, which is the right way round, and its tests try the ways to another network. An ID of that network in the *body* of a request should be one of them |
 | Answers held private keys, password hashes and secrets: [4hgg](https://github.com/gravitl/netmaker/security/advisories/GHSA-4hgg-c4rr-6h7f), [97mj](https://github.com/gravitl/netmaker/security/advisories/GHSA-97mj-6wfp-55qc) | Our controller has no private key of a member. One test could ask every path and search the answers for all secrets of the node and the console |
 | A user who was turned off still got machines in, by an older way of joining: [73f5](https://github.com/gravitl/netmaker/security/advisories/GHSA-73f5-3vvr-9hwg) | For #13: every way in goes through one check |
 | Whoever knew the ID of a machine could register over it: [v73q](https://github.com/gravitl/netmaker/security/advisories/GHSA-v73q-c75x-p78v) | Not possible. Our address is a hash of the keys |

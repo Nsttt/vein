@@ -56,7 +56,7 @@ background others ben ping -i0.5 10.77.0.3
 check "the nas starts again without the controller, and she reaches it" wait_for 30 pings anna 10.77.0.3
 sleep 5
 START=$(seconds)
-check "the controller removes her, and says who may still talk to her: the nas, and not ben" eval 'says ctl net deny lab "$ANNA" | grep "anna ($ANNA) was put out .* and may still talk to it: nas (last seen [^)]*)\.$"'
+check "the controller removes her, and says who may still talk to her: the nas, and not ben" eval 'says ctl net revoke lab "$ANNA" | grep "anna ($ANNA) was revoked .* and may still talk to it: nas (last seen [^)]*)\.$"'
 check "the nas hears of it from ben, who never saw her" wait_for 75 fails knows nas "$ANNA"
 echo "      $(since "$START") s after the command"
 refute "and does not answer her" pings anna 10.77.0.3

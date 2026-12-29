@@ -1,6 +1,6 @@
 #!/bin/bash
-# The heart and the controller are gone for good, and two machines behind home routers start again. They find each other where they last were. Whoever is put out
-# of the network is not remembered.
+# The heart and the controller are gone for good, and two machines behind home routers start again. They find each other where they last were. Whoever is revoked
+# is not remembered.
 LAB=${LAB:-alone}; . "$(dirname "$0")/../lib.sh"; trap finish EXIT
 backbone
 nat gw1 11; nat gw2 12; public dave 13
@@ -11,8 +11,8 @@ check "and so are alice and dave" wait_for 15 pings_to alice 10.77.0.3 direct da
 file() { cat "$STATE/$1/places.json" 2>/dev/null; }
 remembers() { file "$1" | jq -e --arg a "$(address_of "$2")" --arg at "$3" 'any(.places[]; .address == $a and (.at | startswith($at)))'; } # NAME WHOM WHERE
 check "alice has written down where both are, for herself alone" wait_for 70 eval 'remembers alice bob 198.51.100.12: && remembers alice dave 198.51.100.13: && [ "$(stat -c %a "$STATE/alice/places.json")" = 600 ]'
-vein_in ctl net deny "$NET" "$(address_of dave)" >/dev/null
-check "dave is put out, and is gone from the file" wait_for 15 eval '! file alice | grep -q "$(address_of dave)" && remembers alice bob 198.51.100.12:'
+vein_in ctl net revoke "$NET" "$(address_of dave)" >/dev/null
+check "dave is revoked, and is gone from the file" wait_for 15 eval '! file alice | grep -q "$(address_of dave)" && remembers alice bob 198.51.100.12:'
 check "the heart has no such file" [ ! -e "$STATE/heart/places.json" ]
 
 crash heart; crash ctl
@@ -23,7 +23,7 @@ node alice --heart "$HEART"; sleep 4; node bob --heart "$HEART"
 check "both start again without anybody to ask, and alice reaches bob" wait_for 60 in_ns alice ping -c1 -W1 10.77.0.2
 echo "      after $(since "$START") s"
 check "directly" path_is alice bob direct
-check "she says that no heart answers" eval 'vein_in alice status | tee /dev/stderr | grep -q "No heart answers"'
+check "she says that no heart answers" eval 'vein_in alice status | tee /dev/stderr | grep -q "No heart reachable"'
 sleep 35
 check "they were silent for longer than a router waits, and still reach each other at once" in_ns bob ping -c1 -W1 10.77.0.1
 stop alice; echo '{"places": [' >"$STATE/alice/places.json"; node alice --heart "$HEART"

@@ -6,20 +6,20 @@ import { logs, open, state } from "../state";
 import { clean, seen } from "../text";
 
 /** A log of changes that folds out. */
-export const LogPart = ({ id, title, about }: { id: string; title: string; about: string }) => (
+export const LogPart = ({ id, about }: { id: string; about: string }) => (
   <section className="rail">
     <div className="head">
-      <h2>{title}</h2>
+      <h2>Activity</h2>
       <p className="soft">{about}</p>
     </div>
-    <Fold name={`log-${id}`} id={`log-${id}`} title="Show who changed what" onOpen={refresh}>
-      {open.has(`log-${id}`) && <LogList id={id} title={title} />}
+    <Fold name={`log-${id}`} id={`log-${id}`} title="Show activity" onOpen={refresh}>
+      {open.has(`log-${id}`) && <LogList id={id} />}
     </Fold>
   </section>
 );
 
 /** Who changed what, the newest first. `id` is a network, or "all" or "users". The words come from the node or the console. */
-export function LogList({ id, title }: { id: string; title: string }) {
+export function LogList({ id }: { id: string }) {
   const whole = `log-${id}-all`,
     log = logs.get(id);
   const who = (r: Change) =>
@@ -27,11 +27,11 @@ export function LogList({ id, title }: { id: string; title: string }) {
       <Named>{r.by}</Named>
     ) : r.from === "invite" ? (
       <span className="soft">
-        {"An invite of "}
+        {"Invite by "}
         <Named>{r.by}</Named>
       </span>
     ) : (
-      <span className="soft">{r.from === "command" ? "The command line" : r.from === "date" ? "Its end date" : "A program"}</span>
+      <span className="soft">{r.from === "command" ? "Command line" : r.from === "date" ? "Expiry date" : "API"}</span>
     );
   const where = (r: Change) =>
     state.hosted.some(n => n.id === r.network) ? (
@@ -43,28 +43,28 @@ export function LogList({ id, title }: { id: string; title: string }) {
     ) : (
       <Code>{r.network}</Code>
     );
-  if (!log) return <p className="soft">{state.problem ? "The log appears when the node answers again." : "Asking for the log…"}</p>;
+  if (!log) return <p className="soft">{state.problem ? "Unavailable until the node responds." : "Loading activity…"}</p>;
   const { list } = log,
     shown = open.has(whole) ? list : list.slice(0, 50);
-  if (!list.length) return <p className="soft">Nothing has been changed since the log began.</p>;
+  if (!list.length) return <p className="soft">No activity yet</p>;
   return (
     <>
-      <Table label={title} head={["When", "Who", ...(id === "all" ? ["Network"] : []), "What"]} className="log">
+      <Table label="Activity" head={["Time", "User", ...(id === "all" ? ["Network"] : []), "Change"]} className="log">
         {shown.map((r, i) => (
           <tr key={`${list.length - i}-${r.at}`} role="row">
-            <Cell label="When">
+            <Cell label="Time">
               <When at={r.at} />
             </Cell>
-            <Cell label="Who">{who(r)}</Cell>
+            <Cell label="User">{who(r)}</Cell>
             {id === "all" && <Cell label="Network">{where(r)}</Cell>}
-            <Cell label="What">
+            <Cell label="Change">
               <p className="lines">{clean(r.text, 1000, true)}</p>
             </Cell>
           </tr>
         ))}
       </Table>
       {list.length > shown.length && (
-        <ShowAll id={whole}>{`These are the last 50 of ${list.length} changes.`}</ShowAll>
+        <ShowAll id={whole}>{`Showing the last 50 of ${list.length}`}</ShowAll>
       )}
     </>
   );

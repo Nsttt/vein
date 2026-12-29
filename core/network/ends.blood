@@ -1,6 +1,6 @@
-/// End dates of members: a guest for a week, who then loses the network without anybody's click.
+/// Expiry dates of members: a guest for a week, who then loses the network without anybody's click.
 ///
-/// The controller puts a member out when its date comes, and looks once a second, so one that came while it was off is seen to at the start.
+/// The controller revokes a member when its date comes, and looks once a second, so one that came while it was off is seen to at the start.
 /// The date is in the certificate too. So whoever cannot reach the controller stops with that member by itself, and the member stops with
 /// all others. Clocks are often wrong, so nobody goes by their own while the controller answers, and then only an hour later.
 namespace vein
@@ -22,7 +22,7 @@ pub fn kept_end(until: u64) -> u64 { std.num.min(until, END_LATEST) }
 /// Whether `until`, in Unix seconds, or 0 for no end, has come at `wall`.
 pub fn has_ended(until: u64, wall: u64) -> bool { until != 0 && until <= wall / SECOND }
 
-/// Gives a member an end date, or takes it away with 0. Members have it with the next revision. For one that is not in now it is only
+/// Gives a member an expiry date, or takes it away with 0. Members have it with the next revision. For one that is not in now it is only
 /// written down.
 pub fn Hosted.set_until(mut h: Hosted, who: Addr, until: u64, by: Identity, wall: u64) fails { HostError } {
     if has_ended(until, wall) { fail .Over }
@@ -37,7 +37,7 @@ pub fn Hosted.set_until(mut h: Hosted, who: Addr, until: u64, by: Identity, wall
 }
 
 /// Puts out everybody whose date has come, in one revision, and answers who they are. Those who were only expected are expected no more. Nobody
-/// is put out if that cannot be signed: the next second tries again.
+/// is revoked if that cannot be signed: the next second tries again.
 pub fn Hosted.end(mut h: Hosted, by: Identity, wall: u64) -> Vec<Addr> {
     let gone: Vec<Addr> = []
     for e in h.expected { if has_ended(e.until, wall) { gone.push(e.addr) } }

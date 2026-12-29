@@ -4,7 +4,7 @@ One node, the controller, signs the settings and the members of a network. While
 on purpose: several controllers would have to agree with each other, and every member would have to know whom to believe when they do not. That is a lot of machinery
 for the small teams that Vein is made for.
 
-So a network has to survive the loss of its controller in another way: with a [copy](../CERTIFICATES.md#replace-a-controller) if the machine breaks, or with a
+So a network has to survive the loss of its controller in another way: with a [backup](../CERTIFICATES.md#replace-a-controller) if the machine breaks, or with a
 [handover](../CERTIFICATES.md#another-controller-for-a-network) if the key was lost or stolen. Both have to be made ready before that. Nobody should find out too
 late that they have neither, so the page and the commands have to say it for as long as it is so.
 

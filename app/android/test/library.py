@@ -354,7 +354,7 @@ def serve(top, vein, host, port):
     run("graft", artery.removesuffix(".artery"))
     net = next(w for w in ask(one, "net", "new", "home", "10.77.0.0/24").split() if len(w) == 20)
     ask(one, "join", net)
-    ask(one, "net", "allow", net, a.look()["address"])
+    ask(one, "net", "approve", net, a.look()["address"])
     a.wish(lambda w: len(w["addresses"]) == 2)
     print("invite", next(w for w in ask(one, "net", "invite", net, "hour").split() if w.startswith("vein1")), flush=True)
     print("here", *[x.split("/")[0] for x in a.wishes[-1]["addresses"]], "in", net, "folder", one, flush=True)

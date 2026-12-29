@@ -1,4 +1,4 @@
-// A small UI for the networks of a Vein controller: it lists them, and lets machines in or puts them out. It is here to be
+// A small UI for the networks of a Vein controller: it lists them, approves machines and revokes their access. It is here to be
 // copied and changed. https://vein.nstlopez.com/docs/reference/api/ has every field and path, https://vein.nstlopez.com/docs/network/own-page/ says how the console serves this.
 "use strict";
 
@@ -45,7 +45,7 @@ async function listNetworks() {
     make("h1", {}, "Networks"),
     make("ul", {}, ...networks.map(net => make("li", {},
       make("a", { href: `#${net.id}` }, net.name),
-      make("span", {}, `${net.authorizedMembers} in, ${net.waitingMembers} waiting`)))),
+      make("span", {}, `${net.authorizedMembers} members, ${net.waitingMembers} pending`)))),
   ];
 }
 
@@ -58,14 +58,14 @@ async function listMembers(id) {
     return make("li", {},
       make("span", {}, name, make("small", {}, member.name && member.address, " ", member.ipAssignments.join(), member.online ? " online" : "")),
       member.authorized
-        ? action("Put out", name, change(member, { authorized: false }))
-        : action("Allow", name, change(member, { authorized: true })));
+        ? action("Revoke access", `for ${name}`, change(member, { authorized: false }))
+        : action("Approve", name, change(member, { authorized: true })));
   };
   const list = (title, some) => some.length ? [make("h2", {}, title), make("ul", {}, ...some.map(row))] : [];
   return [
     make("h1", {}, net.name),
     make("p", {}, "To join, run ", make("code", {}, `vein join ${net.id}`)),
-    ...list("Waiting or put out", members.filter(m => !m.authorized && !m.ignored)),
+    ...list("Pending or revoked", members.filter(m => !m.authorized && !m.denied)),
     ...list("Members", members.filter(m => m.authorized)),
   ];
 }

@@ -392,7 +392,7 @@ test "no request makes a node trap, and whatever it took, it starts again with t
         let ticket = std.text.join(["0" for _k in 0..vein.TICKET_DIGITS], "")
         let heir = key_line([7; 32])
         let list = list_of("9.0.0", "2027-01-10T08:00:00Z")
-        let paths = [net.clone(), net.clone(), net.clone(), "$net/ticket", "$net/ticket", "$net/ticket/0123456789", "$net/test", "$net/handover", "/controller/handover", "/controller/handover/$id", "$net/rival", "$net/rival", "/controller/copy", "/controller/copy/now", "/controller/copy/piece/0", "/controller/restore/piece", "/controller/restore", "/newer", "/controller/network", member.clone(), member.clone(), "$member/sees", "$net/member", "$net/change", "$net/subnet", "/network/$id", "/network/$id", "/network", "/status", "/peer", "/artery/${who[2]}",
+        let paths = [net.clone(), net.clone(), net.clone(), "$net/ticket", "$net/ticket", "$net/ticket/0123456789", "$net/test", "$net/handover", "/controller/handover", "/controller/handover/$id", "$net/rival", "$net/rival", "/controller/backup", "/controller/backup/now", "/controller/backup/piece/0", "/controller/restore/piece", "/controller/restore", "/newer", "/controller/network", member.clone(), member.clone(), "$member/sees", "$net/member", "$net/change", "$net/subnet", "/network/$id", "/network/$id", "/network", "/status", "/peer", "/artery/${who[2]}",
             "/artery", "/machine/pc", "/wake", "/blocked", "/blocked/192.0.2.0%2F24", "/blocked/192.0.2.7", "/controller", "/controller/change", "/network/$id", "/peer/${who[1]}"]
         let took: u64 = 0
         let now = NOW
@@ -441,7 +441,7 @@ test "no request makes a node trap, and whatever it took, it starts again with t
                 "{\"handover\":${odd_text([signed_line(signed)], mut r)}}"
             } else if path == "$net/rival" {
                 "{\"with\":${odd_text(["theirs", "ours"], mut r)}}"
-            } else if path == "/controller/copy" {
+            } else if path == "/controller/backup" {
                 object_of([("key", odd_text([age_public_text(std.crypto.x25519_public([9; 32])), age_secret_text([9; 32]), ""], mut r)), ("hours", odd_number(mut r))], mut r)
             } else if path == "/controller/restore/piece" {
                 object_of([("at", odd_number(mut r)), ("data", odd_text(["AAAA", "A===", "YWdl"], mut r))], mut r)
@@ -468,7 +468,7 @@ test "no request makes a node trap, and whatever it took, it starts again with t
             if reply.status == 200 && method != "GET" { took += 1 }
             now = vein.Now { mono: now.mono + r.below(5) * vein.SECOND, wall: now.wall + r.below(5) * vein.SECOND }
             b.n.tick(now, mut b.out)
-            tick_copies(mut b.d, b.n, now)
+            tick_backups(mut b.d, b.n, now)
             b.out.clear()
         }
         assert seed > 7 || took > 5
@@ -534,10 +534,10 @@ test "whatever a controller signs, a member shows it, takes the network over wit
     }
 }
 
-// ---- Copies of a controller ----
+// ---- Backups of a controller ----
 
 @tag("random")
-test "whatever is in a copy, a node refuses it or starts with it" (seed: u64) {
+test "whatever is in a backup, a node refuses it or starts with it" (seed: u64) {
     provide { std.sys.Host, std.os.Libc } {
         let r = std.rand.seeded(seed)
         let t = std.test.TempDir.with_prefix("vein-random")?
@@ -545,9 +545,9 @@ test "whatever is in a copy, a node refuses it or starts with it" (seed: u64) {
         // A controller that is on its own network, with somebody who is a member and an invite.
         let b = controller_in(t.path())?
         let id = b.n.hosted[0].id
-        assert status(mut b, "POST /network/$id", "") == 200 && status(mut b, "POST /controller/copy", "{\"key\":\"${copy_key()}\"}") == 200
-        let good = files_to_copy(t.path())?
-        good.push(CopiedFile { name: "copy.json", bytes: std.bytes.of_str(std.json.encode(CopyNote { address: b.n.address().text(), made: NOW.wall / vein.MILLI })) })
+        assert status(mut b, "POST /network/$id", "") == 200 && status(mut b, "POST /controller/backup", "{\"key\":\"${backup_key()}\"}") == 200
+        let good = files_to_pack(t.path())?
+        good.push(PackedFile { name: "backup.json", bytes: std.bytes.of_str(std.json.encode(BackupNote { address: b.n.address().text(), made: NOW.wall / vein.MILLI })) })
         let (taken, refused): (u64, u64) = (0, 0)
         for k in 0..16u64 {
             let files = good.clone()
@@ -563,11 +563,11 @@ test "whatever is in a copy, a node refuses it or starts with it" (seed: u64) {
             }
             let there = std.test.TempDir.with_prefix("vein-random")?
             defer std.test.TempDir.close_quiet(move there)
-            let sealed = age_seal(std.crypto.x25519_public(COPY_SECRET), [k.to_u8(); 64], tar_of(files, NOW.wall / vein.MILLI)) ?? []
+            let sealed = age_seal(std.crypto.x25519_public(BACKUP_SECRET), [k.to_u8(); 64], tar_of(files, NOW.wall / vein.MILLI)) ?? []
             // Over the API, as the page sends it. A program with the token of the controller does the same.
             let c = Bench { n: node(4), d: Desk.new(there.path(), 9797, []), out: vein.Outbox.new() }
             assert send_piece(mut c, sealed, 0, sealed.len()) == 200
-            let s = serve_request("POST", "/controller/restore", "{\"key\":\"${age_secret_text(COPY_SECRET)}\"}", [Access.Full, .Controller][r.below(2)], mut c.d, mut c.n, NOW, mut c.out)
+            let s = serve_request("POST", "/controller/restore", "{\"key\":\"${age_secret_text(BACKUP_SECRET)}\"}", [Access.Full, .Controller][r.below(2)], mut c.d, mut c.n, NOW, mut c.out)
             if s.status != 200 {
                 assert k > 0 && (s.status == 400 || s.status == 500) && !finish_restore(there.path())?
                 refused += 1
@@ -581,11 +581,11 @@ test "whatever is in a copy, a node refuses it or starts with it" (seed: u64) {
             let n = node(1)
             if (try load_networks(there.path(), mut n, NOW, mut c.out)) is .Ok(_) {
                 let d = Desk.new(there.path(), 9797, [])
-                let read = try load_copies(there.path(), "", n.address())
-                if move read is .Ok(kept) { d.copies = move kept }
+                let read = try load_backups(there.path(), "", n.address())
+                if move read is .Ok(kept) { d.backups = move kept }
                 for s in 1..4u64 { n.tick(vein.Now { mono: NOW.mono + s * 20 * vein.SECOND, wall: NOW.wall + s * 20 * vein.SECOND }, mut c.out) }
-                tick_copies(mut d, n, NOW)
-                for path in ["/status", "/controller/network", "/controller/network/$id/member", "/controller/copy"] { let _ = serve_request("GET", path, "", .Full, mut d, mut n, NOW, mut c.out) }
+                tick_backups(mut d, n, NOW)
+                for path in ["/status", "/controller/network", "/controller/network/$id/member", "/controller/backup"] { let _ = serve_request("GET", path, "", .Full, mut d, mut n, NOW, mut c.out) }
             } else { assert k > 0 }
         }
         assert seed > 7 || (taken > 1 && refused > 1)

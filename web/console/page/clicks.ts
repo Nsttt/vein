@@ -40,7 +40,7 @@ export function guardClicks(app: Element) {
     if (settled && !again) return;
     e.preventDefault(); e.stopImmediatePropagation();
     // The second click of a double click is no news to anybody.
-    if (!again) say("The page changed there just before your click, so nothing was done.");
+    if (!again) say("Click ignored because the page just changed. Try again.");
   };
   look();
   eyes.observe(app, { subtree: true, childList: true, characterData: true, attributes: true });

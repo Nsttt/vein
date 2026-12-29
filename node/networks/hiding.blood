@@ -5,7 +5,7 @@ namespace veind
 
 /// Whom member `who` sees, and by which rule.
 priv fn seen_views(h: vein.Hosted, who: vein.Addr) -> Vec<SeenView> fails { Refusal } {
-    if !h.hides { fail Refusal { status: 409, message: "this network hides nobody, so everybody on it sees everybody" } }
+    if !h.hides { fail Refusal { status: 409, message: "this network does not hide its members, so all of them see each other" } }
     if !h.applicants.any({ a => a.addr == who && a.authorized }) { fail host_refusal(.NoMember) }
     let names: Map<vein.Addr, str> = Map.new()
     for a in h.applicants { if !a.name.is_empty() { names.insert(a.addr, a.name.clone()) } }
@@ -14,7 +14,7 @@ priv fn seen_views(h: vein.Hosted, who: vein.Addr) -> Vec<SeenView> fails { Refu
 }
 
 /// Refuses to give somebody the whole list where everybody has that.
-priv fn check_hides(h: vein.Hosted) fails { Refusal } { if !h.hides { fail Refusal { status: 409, message: "this network hides nobody, so everybody on it has the whole list" } } }
+priv fn check_hides(h: vein.Hosted) fails { Refusal } { if !h.hides { fail Refusal { status: 409, message: "this network does not hide its members, so all of them have the whole list" } } }
 
 // ---- The commands ----
 

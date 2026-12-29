@@ -49,7 +49,7 @@ function makeState({ members = 12, access = "controller" } = {}) {
   };
   state.arteries = [{ id: word(16), seeds: [`${state.key}@192.0.2.10:9797`] }];
   const now = Date.now(), minute = 60000, day = 86400000;
-  const office = addNetwork(state, "office", members > 1000 ? "10.77.0.0/16" : "10.77.0.0/22", { description: "Everything in the building. Ask Ada before you change routes.", creationTime: now - 90 * day });
+  const office = addNetwork(state, "office", members > 1000 ? "10.77.0.0/16" : "10.77.0.0/22", { description: "Main office. Contact Ada before changing routes.", creationTime: now - 90 * day });
   for (let i = 0; i < members; i++) {
     const m = addMember(state, office, { name: i === 5 ? "" : i < NAMES.length ? NAMES[i] : `machine ${i}`, authorized: true, creationTime: now - Math.floor(roll() * 80 * day) });
     m.ip = office.range.at + 1 + i;
@@ -67,13 +67,13 @@ function makeState({ members = 12, access = "controller" } = {}) {
   addMember(state, office, { creationTime: now - 8 * minute, on: true, claimedName: `<img src=x onerror=alert(2)>${"x".repeat(35)}`, claimedSystem: "<b>y</b>", claimedVersion: "0.1.0" });
   const away = addMember(state, office, { name: "stolen laptop", creationTime: now - 40 * day, lastSeen: now - 9 * day });
   away.ip = office.range.at + 900;
-  addMember(state, office, { ignored: true, creationTime: now - 3 * day, lastSeen: now - 2 * day });
+  addMember(state, office, { denied: true, creationTime: now - 3 * day, lastSeen: now - 2 * day });
   addNetwork(state, "cameras", "10.90.4.0/24", { description: "", private: false, creationTime: now - 20 * day });
   const nas = office.members[0], long = Array.from({ length: 12 }, (_, i) => `drop tcp dport ${2300 + i}`).join("\n");
-  for (const [ago, from, by, m, text] of [[30, "user", "admin", null, "Made the network, with the range 10.77.0.0/22"], [29, "user", "admin", nas, `Let ${nas.name} in, as 10.77.0.1`], [9, "command", "", away, "Put stolen laptop out"], [2, "program", "", null, `Rules added:\n${long}\nand 9 more`]])
+  for (const [ago, from, by, m, text] of [[30, "user", "admin", null, "Created the network (10.77.0.0/22)"], [29, "user", "admin", nas, `Approved ${nas.name} (10.77.0.1)`], [9, "command", "", away, "Revoked access for stolen laptop"], [2, "program", "", null, `Rules added:\n${long}\nand 9 more`]])
     state.changes.unshift({ at: now - ago * day, from, by, network: office.id, networkName: office.name, member: m?.address || "", memberName: m?.name || "", user: "", what: "", was: "", now: "", text });
   state.changes.splice(1, 0, { ...state.changes[0], at: now - 5 * day, network: `${state.address}0zzz`, networkName: "<b>gone</b>", from: "user", by: "ada", text: "Deleted the network" });
-  state.userChanges.push({ ...state.changes[0], network: "", networkName: "", user: "viewer", from: "command", text: "Added the user viewer, viewer" });
+  state.userChanges.push({ ...state.changes[0], network: "", networkName: "", user: "viewer", from: "command", text: "Added user viewer (viewer)" });
   addMember(state, state.networks.at(-1), { authorized: true, stranger: true, ip: state.networks.at(-1).range.at + 1, creationTime: now - 2 * day, lastSeen: now - day });
   return state;
 }
@@ -91,21 +91,21 @@ const sharesName = (n, m, name) => { const label = dnsLabel(name); return label 
 
 function addNetwork(state, name, subnet, more = {}) {
   const made = state.made++, id = `${state.address}00${LETTERS[made >> 5]}${LETTERS[made & 31]}`;
-  const n = { id, name, description: "", subnet, range: cidr(subnet), private: true, mtu: 1320, enableBroadcast: true, askLinks: false, limitHours: 0, hides: false, strangerHours: 720, routes: [], dns: { domain: `${dnsLabel(name)}.internal`, servers: [OWN_DNS] }, rules: [], creationTime: Date.now(), revision: 1, members: [], putOut: [], ...more };
+  const n = { id, name, description: "", subnet, range: cidr(subnet), private: true, mtu: 1320, enableBroadcast: true, askLinks: false, limitHours: 0, hides: false, strangerHours: 720, routes: [], dns: { domain: `${dnsLabel(name)}.internal`, servers: [OWN_DNS] }, rules: [], creationTime: Date.now(), revision: 1, members: [], revoked: [], ...more };
   state.networks.push(n);
   return n;
 }
 
 function addMember(state, n, more = {}) {
-  const m = { address: state.word(16), identity: state.word(52), name: "", description: "", authorized: false, ignored: false, stranger: false, expected: false, activeBridge: false, ip: 0, creationTime: Date.now(), lastSeen: 0, on: false, physicalAddress: "", claimedName: "", claimedSystem: "", claimedVersion: "", has: n.revision, ...more };
+  const m = { address: state.word(16), identity: state.word(52), name: "", description: "", authorized: false, denied: false, stranger: false, expected: false, activeBridge: false, ip: 0, creationTime: Date.now(), lastSeen: 0, on: false, physicalAddress: "", claimedName: "", claimedSystem: "", claimedVersion: "", has: n.revision, ...more };
   n.members.push(m);
   return m;
 }
 
 /** The first revision that a member may not know, or 0. One that is there says at once that it knows all, unless a test has it say nothing. */
 const mayMiss = (n, m) => !m.authorized || m.expected || (m.on && !m.mute) || m.has >= n.revision ? 0 : m.has + 1;
-/** Whoever was on the network until this revision is written down as out. */
-const noteOut = (n, m) => n.putOut.push({ address: m.address, name: m.name, revision: n.revision, time: Date.now(), ...n.hides && { knew: seenBy(n, m).map(x => x.address) } });
+/** Whoever was on the network until this revision is written down as revoked. */
+const noteRevoked = (n, m) => n.revoked.push({ address: m.address, name: m.name, revision: n.revision, time: Date.now(), ...n.hides && { knew: seenBy(n, m).map(x => x.address) } });
 
 /** Whom a member sees where members are hidden, and by which rule. It knows groups and no ranges, and any `accept` lets something pass. */
 function seenBy(n, m) {
@@ -146,10 +146,10 @@ function networkView(state, n) {
   const count = f => n.members.filter(f).length;
   const v = {
     id: n.id, nwid: n.id, name: n.name, description: n.description, private: n.private, subnet: n.subnet, mtu: n.mtu, revision: n.revision, rules: n.rules, routes: n.routes, gateways: gateways(n), dns: { ...n.dns, builtIn: n.dns.servers.includes(OWN_DNS) }, enableBroadcast: n.enableBroadcast, askLinks: n.askLinks, limitHours: n.limitHours, strangerHours: n.strangerHours, tickets: (n.tickets || []).filter(t => t.until > Date.now()), turnedAway: n.turnedAway || 0, lastTurnedAway: n.lastTurnedAway || 0, fullShares: n.private ? 0 : n.fullShares || 0, approvalInRush: n.approvalInRush || false, approvalSince: n.approvalSince || 0, creationTime: n.creationTime,
-    authorizedMembers: count(m => m.authorized), waitingMembers: count(m => !m.authorized && !m.ip && !m.ignored), totalMembers: n.members.length, newestVersion: n.newestVersion || "0.1.0", behindMembers: count(m => m.authorized && m.behind),
-    handoverKey: n.handoverKey || "", handovers: n.handovers || 0, notFollowed: count(m => m.authorized && m.notFollowed), rival: n.rival || null, copiedAt: n.copiedAt || 0,
+    authorizedMembers: count(m => m.authorized), waitingMembers: count(m => !m.authorized && !m.ip && !m.denied), totalMembers: n.members.length, newestVersion: n.newestVersion || "0.1.0", behindMembers: count(m => m.authorized && m.behind),
+    handoverKey: n.handoverKey || "", handovers: n.handovers || 0, notFollowed: count(m => m.authorized && m.notFollowed), rival: n.rival || null, backedUpAt: n.backedUpAt || 0,
     hides: n.hides,
-    putOut: n.putOut.map(({ knew, ...o }) => {
+    revoked: n.revoked.map(({ knew, ...o }) => {
       const late = n.members.filter(m => mayMiss(n, m) && mayMiss(n, m) <= o.revision && (!knew || knew.includes(m.address))).map(m => m.address);
       return { ...o, notHeard: late.length, ...knew && { missedBy: late } };
     }).filter(o => o.notHeard && !n.members.some(m => m.authorized && m.address === o.address)),
@@ -166,7 +166,7 @@ function networkView(state, n) {
 const labelsOf = n => n.members.reduce((all, m) => { const label = m.authorized ? dnsLabel(m.name) : ""; return label ? all.set(label, (all.get(label) || 0) + 1) : all; }, new Map());
 function memberView(state, n, m, labels = labelsOf(n)) {
   const v = {
-    id: m.address, address: m.address, nwid: n.id, identity: m.identity, name: m.name, description: m.description, authorized: m.authorized, ignored: m.ignored, stranger: m.stranger, expected: m.expected, activeBridge: m.activeBridge,
+    id: m.address, address: m.address, nwid: n.id, identity: m.identity, name: m.name, description: m.description, authorized: m.authorized, denied: m.denied, stranger: m.stranger, expected: m.expected, activeBridge: m.activeBridge,
     ipAssignments: m.ip ? [ipText(m.ip)] : [], ipv6: `fd00:7665:696e::${m.address.slice(0, 4).replace(/[^0-9a-f]/g, "0")}`, creationTime: m.creationTime, lastSeen: m.on ? Date.now() - Date.now() % 60000 : m.lastSeen, online: m.on, physicalAddress: m.on ? m.physicalAddress : "",
     claimedName: m.claimedName, claimedSystem: m.claimedSystem, claimedVersion: m.claimedVersion, behind: !!m.behind, invitedBy: m.invitedBy || "", owner: m.owner || "", until: m.until || 0, dnsName: "", dnsNameShared: false, usedTwice: m.usedTwice || [], notFollowed: Boolean(m.authorized && m.notFollowed), mayMiss: mayMiss(n, m),
     // One with `old` knows no rules.
@@ -182,8 +182,8 @@ function memberView(state, n, m, labels = labelsOf(n)) {
 
 function statusView(state) {
   return {
-    address: state.address, publicIdentity: state.key, version: "0.1.0", apiVersion: 1, access: state.access, online: true, isHeart: false, hearts: 1, heartsOnline: 1, direct: 7, relayed: 2, networks: state.joined.length, refused: 0, port: 9797, clock: Date.now(),
-    tcpFallbackActive: false, portMapping: "off", mappedEndpoint: "", problems: state.problems || [], newer: state.newer || { on: false, state: "unknown", line: "Nobody has asked yet whether there is a newer Vein", newest: "", released: "", signed: 0, asked: 0, from: "" },
+    address: state.address, publicIdentity: state.key, version: "0.1.0", apiVersion: 2, access: state.access, online: true, isHeart: false, hearts: 1, heartsOnline: 1, direct: 7, relayed: 2, networks: state.joined.length, refused: 0, port: 9797, clock: Date.now(),
+    tcpFallbackActive: false, portMapping: "off", mappedEndpoint: "", problems: state.problems || [], newer: state.newer || { on: false, state: "unknown", line: "Not checked for a newer Vein yet", newest: "", released: "", signed: 0, asked: 0, from: "" },
   };
 }
 
@@ -228,10 +228,10 @@ function changeNetwork(state, n, body, made) {
   if ("private" in b) { if (b.private !== n.private) next.approvalSince = 0; next.private = b.private; }
   if ("approvalInRush" in b) { next.approvalInRush = b.approvalInRush; if (!b.approvalInRush) next.approvalSince = 0; }
   if ("approvalSince" in b) {
-    if (b.approvalSince !== 0) refuse(400, "approvalSince can only be set to 0, which lets newcomers in again");
+    if (b.approvalSince !== 0) refuse(400, "approvalSince can only be set to 0, which opens the network again");
     next.approvalSince = 0;
     // They ask again within a minute.
-    if (n.approvalSince) next.members = n.members.filter(m => m.authorized || m.ip || m.ignored);
+    if (n.approvalSince) next.members = n.members.filter(m => m.authorized || m.ip || m.denied);
   }
   if ("enableBroadcast" in b) next.enableBroadcast = b.enableBroadcast;
   if ("askLinks" in b) next.askLinks = b.askLinks;
@@ -241,14 +241,14 @@ function changeNetwork(state, n, body, made) {
   if ("mtu" in b) { if (b.mtu < 1280 || b.mtu > 1900) refuse(400, "the MTU is from 1280 to 1900"); next.mtu = b.mtu; }
   if ("renameGroup" in b) {
     const { name, to } = fields(b.renameGroup, { name: "text", to: "text" }), swap = g => g === name ? to : g;
-    if (!n.groups?.includes(name)) refuse(404, "there is no such group: make it first");
-    if (!GROUP.test(to) || n.groups.includes(to)) refuse(400, "a group has a name of its own, of up to 32 small letters, digits, - and _, and is not called none. A network has at most 128");
+    if (!n.groups?.includes(name)) refuse(404, "no such group: add it first");
+    if (!GROUP.test(to) || n.groups.includes(to)) refuse(400, "a group has a name of its own, of up to 32 lowercase letters, digits, - and _, and is not called none. A network has at most 128 groups");
     next.groups = n.groups.map(swap); next.rules = n.rules.map(r => r.replaceAll(`@${name}`, `@${to}`));
     for (const m of n.members) m.groups = m.groups?.map(swap);
   }
   if ("groups" in b) {
-    if (b.groups.some(g => !GROUP.test(g))) refuse(400, "a group has a name of its own, of up to 32 small letters, digits, - and _, and is not called none. A network has at most 128");
-    if (!("rules" in b) && (n.groups || []).some(g => !b.groups.includes(g) && n.rules.some(r => r.split(" ").includes(`@${g}`)))) refuse(409, "a rule names this group: change the rule first");
+    if (b.groups.some(g => !GROUP.test(g))) refuse(400, "a group has a name of its own, of up to 32 lowercase letters, digits, - and _, and is not called none. A network has at most 128 groups");
+    if (!("rules" in b) && (n.groups || []).some(g => !b.groups.includes(g) && n.rules.some(r => r.split(" ").includes(`@${g}`)))) refuse(409, "a rule uses this group: change the rule first");
     next.groups = b.groups;
     for (const m of n.members) m.groups = m.groups?.filter(g => b.groups.includes(g));
   }
@@ -285,7 +285,7 @@ function changeNetwork(state, n, body, made) {
   Object.assign(n, next); n.revision++;
 }
 
-/** May one member open something to another? It knows groups, protocols and ports, and no ranges. */
+/** Whether one member reaches another. It knows groups, protocols and ports, and no ranges. */
 function tryRules(n, body) {
   const b = fields(body, { from: "text", to: "text", protocol: "text", port: "number", rules: "list" });
   const who = a => n.members.find(m => m.address === a) || refuse(404, `${a} has not asked to join yet, so there is no key to try it with`), from = who(b.from), to = who(b.to);
@@ -344,18 +344,18 @@ function replaceMember(state, n, address, b) {
   if (Object.keys(b).length > 1) refuse(400, "replacedBy goes with nothing else: the new machine gets what the old one has. Change it after that");
   if (!/^[0-9a-hjkmnp-tv-z]{16}$/.test(b.replacedBy)) refuse(400, `"${b.replacedBy}" is not a node address`);
   if (!m || !(m.authorized || m.ip)) refuse(404, "no such member: it has to ask to join first");
-  if (next?.authorized) refuse(409, "that machine is a member with a name and an address of its own: put it out first, or take one that is not on the network");
-  const was = { ...m }, place = { name: m.name, ip: m.ip, activeBridge: m.activeBridge, description: m.description, owner: m.owner || "", until: m.until || 0, groups: m.groups, authorized: true, ignored: false };
-  if (place.until && place.until <= Date.now()) refuse(409, "the end date of this machine has come already: give it a later one, or none, and let it in with that");
-  Object.assign(m, { ip: 0, activeBridge: false, owner: "", until: 0, groups: [], authorized: false, ignored: true, description: `Replaced by ${b.replacedBy}` });
+  if (next?.authorized) refuse(409, "that machine is a member with a name and an address of its own: revoke it first, or take one that is not on the network");
+  const was = { ...m }, place = { name: m.name, ip: m.ip, activeBridge: m.activeBridge, description: m.description, owner: m.owner || "", until: m.until || 0, groups: m.groups, authorized: true, denied: false };
+  if (place.until && place.until <= Date.now()) refuse(409, "access for this machine has expired: set a later expiry date, or none, and approve it with that");
+  Object.assign(m, { ip: 0, activeBridge: false, owner: "", until: 0, groups: [], authorized: false, denied: true, description: `Replaced by ${b.replacedBy}` });
   if (next) Object.assign(next, place); else n.members.push({ ...m, address: b.replacedBy, identity: "", expected: true, creationTime: 0, lastSeen: 0, on: false, claimedName: "", claimedSystem: "", claimedVersion: "", ...place });
   n.revision++;
-  if (was.authorized) noteOut(n, was);
+  if (was.authorized) noteRevoked(n, was);
   return n.members.find(m => m.address === b.replacedBy);
 }
 
 function changeMember(state, n, address, body) {
-  const b = fields(body, { name: "text", authorized: "flag", activeBridge: "flag", ipAssignments: "list", description: "text", ignored: "flag", owner: "text", until: "count", groups: "list", whole: "flag", leaveBehind: "flag", replacedBy: "text" });
+  const b = fields(body, { name: "text", authorized: "flag", activeBridge: "flag", ipAssignments: "list", description: "text", denied: "flag", owner: "text", until: "count", groups: "list", whole: "flag", leaveBehind: "flag", replacedBy: "text" });
   if ("replacedBy" in b) return replaceMember(state, n, address, b);
   let m = n.members.find(m => m.address === address);
   if (!m && b.authorized !== true) refuse(404, "no such member: it has to ask to join first");
@@ -364,18 +364,18 @@ function changeMember(state, n, address, body) {
   if ("description" in b) { remark(b.description); next.description = b.description; }
   if ("owner" in b) { label(b.owner, true); next.owner = b.owner; }
   if ("until" in b) {
-    if (b.until && b.until <= Date.now()) refuse(400, "that end date has come already");
+    if (b.until && b.until <= Date.now()) refuse(400, "the expiry date is in the past");
     next.until = b.until;
     const behind = n.members.filter(x => x.old && x.authorized);
-    if (b.until && behind.length && !b.leaveBehind) refuseBehind(`${behind.map(x => x.name || x.address).join(" and ")} ${behind.length === 1 ? "is" : "are"} too old for members with an end date and would not reach the members who have that. Update Vein there first`, behind.map(x => x.address));
+    if (b.until && behind.length && !b.leaveBehind) refuseBehind(`${behind.map(x => x.name || x.address).join(" and ")} ${behind.length === 1 ? "is" : "are"} too old for members with an expiry date and would not reach the members who have that. Update Vein there first`, behind.map(x => x.address));
   }
-  if (b.authorized && next.until && next.until <= Date.now()) refuse(409, "the end date of this machine has come already: give it a later one, or none, and let it in with that");
+  if (b.authorized && next.until && next.until <= Date.now()) refuse(409, "access for this machine has expired: set a later expiry date, or none, and approve it with that");
   if ("activeBridge" in b) next.activeBridge = b.activeBridge;
-  if ("whole" in b) { if (b.whole && !n.hides) refuse(409, "this network hides nobody, so everybody on it has the whole list"); next.whole = b.whole; }
-  if ("groups" in b) { if (b.groups.some(g => !n.groups?.includes(g))) refuse(404, "there is no such group: make it first"); next.groups = (n.groups || []).filter(g => b.groups.includes(g)); }
+  if ("whole" in b) { if (b.whole && !n.hides) refuse(409, "this network does not hide its members, so all of them have the whole list"); next.whole = b.whole; }
+  if ("groups" in b) { if (b.groups.some(g => !n.groups?.includes(g))) refuse(404, "no such group: add it first"); next.groups = (n.groups || []).filter(g => b.groups.includes(g)); }
   if ("authorized" in b) next.authorized = b.authorized;
-  if ("ignored" in b) { next.ignored = b.ignored; if (b.ignored) next.authorized = false; }
-  if (next.authorized) next.ignored = false;
+  if ("denied" in b) { next.denied = b.denied; if (b.denied) next.authorized = false; }
+  if (next.authorized) next.denied = false;
   if ("ipAssignments" in b && b.ipAssignments.length) {
     if (b.ipAssignments.length > 1) refuse(400, "a member has one IPv4 address");
     const ip = ipNumber(b.ipAssignments[0]);
@@ -383,12 +383,12 @@ function changeMember(state, n, address, body) {
     if (ip <= n.range.at || ip >= n.range.at + n.range.size - 1 || n.members.some(o => o !== m && o.ip === ip)) refuse(400, "that address is outside the subnet, reserved or taken");
     next.ip = ip;
   }
-  if (next.authorized && (!m?.authorized || next.name !== m.name) && n.dns.servers.includes(OWN_DNS) && sharesName(n, m, next.name || "")) refuse(409, "another member has that name, or one that is the same in DNS. Give one of the two another name first");
+  if (next.authorized && (!m?.authorized || next.name !== m.name) && n.dns.servers.includes(OWN_DNS) && sharesName(n, m, next.name || "")) refuse(409, "another member already has this name, or one that is the same in DNS. Rename one of the two first");
   if (next.authorized && !next.ip) next.ip = freeIp(n);
   if (!m) m = addMember(state, n, { address, identity: "", expected: true });
   const gone = m.authorized && !next.authorized;
   Object.assign(m, next); n.revision++;
-  if (gone) noteOut(n, m);
+  if (gone) noteRevoked(n, m);
   return m;
 }
 
@@ -417,7 +417,7 @@ function node(state, method, path, body) {
     return { id: parts[1], timestamp: 0, waiting: true, seed, hearts: [] };
   }
   if (path === "/artery") { only(get); return state.arteries.map(a => ({ id: a.id, timestamp: 1, waiting: false, seed: null, hearts: a.seeds.map(s => ({ address: a.id, identity: s.split("@")[0], stableEndpoints: [s.split("@")[1]] })) })); }
-  if (path === "/controller") { only(get); return { controller: true, apiVersion: 1, address: state.address, clock: Date.now(), arteries: state.arteries, handedOver: state.handed || [] }; }
+  if (path === "/controller") { only(get); return { controller: true, apiVersion: 2, address: state.address, clock: Date.now(), arteries: state.arteries, handedOver: state.handed || [] }; }
   if (path === "/controller/change") { only(get); return state.changes; }
   if (parts[0] === "controller" && parts[3] === "change" && parts.length === 4) { only(get); return state.changes.filter(c => c.network === parts[2]); }
   if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "handover" && parts.length === 4) {
@@ -428,7 +428,7 @@ function node(state, method, path, body) {
   if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "ticket") {
     const n = state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`);
     n.tickets ||= [];
-    if (parts.length === 5 && method === "DELETE") { if (!n.tickets.some(t => t.id === parts[4])) refuse(404, "there is no such invite: it was used, is over or was taken back"); n.tickets = n.tickets.filter(t => t.id !== parts[4]); return done; }
+    if (parts.length === 5 && method === "DELETE") { if (!n.tickets.some(t => t.id === parts[4])) refuse(404, "there is no such invite: it was used, has expired or was revoked"); n.tickets = n.tickets.filter(t => t.id !== parts[4]); return done; }
     if (get) return n.tickets;
     only(post && parts.length === 4);
     const { once = true, hours = once ? 168 : 1, name = "" } = fields(body, { once: "flag", hours: "number", name: "text" });
@@ -438,15 +438,15 @@ function node(state, method, path, body) {
     n.tickets.push(t);
     return { id: t.id, once, until: t.until, invite: networkView(state, n).invite.replace(/^(vein[12])\/(\w+)\//, `$1-secret/$2/${state.word(26)}/`) };
   }
-  if (path === "/controller/copy") {
-    const c = state.copies ||= { key: "", hours: 24, folder: "/var/lib/vein/copies", last: 0, problem: "" };
-    if (method === "POST") { const b = fields(body, { key: "text", hours: "number" }); if ("key" in b) refuse(403, "whoever names the key can read the copies, so only an administrator of this machine can. Run this where the controller runs: vein copy key KEY"); Object.assign(c, b); } else only(get);
+  if (path === "/controller/backup") {
+    const c = state.backups ||= { key: "", hours: 24, folder: "/var/lib/vein/backups", last: 0, problem: "" };
+    if (method === "POST") { const b = fields(body, { key: "text", hours: "number" }); if ("key" in b) refuse(403, "whoever names the key can read the backups, so only an administrator of this machine can. Run this where the controller runs: vein backup key KEY"); Object.assign(c, b); } else only(get);
     return { ...c, mayRestore: !state.networks.length };
   }
-  if (path === "/controller/copy/now") { only(post); state.copies.last = Date.now(); state.copy = "a copy ".repeat(30000); return state.copies; }
-  if (path.startsWith("/controller/copy/piece/")) { only(get); const at = Number(parts[3]); return { name: "vein-test.age", size: state.copy.length, at, data: Buffer.from(state.copy.slice(at, at + 131072)).toString("base64") }; }
-  if (path === "/controller/restore/piece") { only(post); const b = fields(body, { at: "count", data: "text" }); if (!b.at) state.sent = ""; if (b.at !== state.sent.length) refuse(409, "a piece of the copy is missing: send it again from the start"); state.sent += Buffer.from(b.data, "base64"); return done; }
-  if (path === "/controller/restore") { only(post); if (fields(body, { key: "text" }).key !== state.secret) refuse(400, "this copy was made for another key"); return { address: "0123456789abcdef", made: Date.now() - 86400000, networks: 2, notJoined: ["0123456789abcdefghjk"] }; }
+  if (path === "/controller/backup/now") { only(post); state.backups.last = Date.now(); state.backup = "backup ".repeat(30000); return state.backups; }
+  if (path.startsWith("/controller/backup/piece/")) { only(get); const at = Number(parts[3]); return { name: "vein-test.age", size: state.backup.length, at, data: Buffer.from(state.backup.slice(at, at + 131072)).toString("base64") }; }
+  if (path === "/controller/restore/piece") { only(post); const b = fields(body, { at: "count", data: "text" }); if (!b.at) state.sent = ""; if (b.at !== state.sent.length) refuse(409, "a piece of the backup is missing: send it again from the start"); state.sent += Buffer.from(b.data, "base64"); return done; }
+  if (path === "/controller/restore") { only(post); if (fields(body, { key: "text" }).key !== state.secret) refuse(400, "this backup was made for another key"); return { address: "0123456789abcdef", made: Date.now() - 86400000, networks: 2, notJoined: ["0123456789abcdefghjk"] }; }
   if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "rival" && parts.length === 4) {
     only(post);
     const n = state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`);
@@ -464,7 +464,7 @@ function node(state, method, path, body) {
   if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "member" && parts[5] === "sees" && parts.length === 6) {
     only(get);
     const n = state.networks.find(n => n.id === parts[2]) || refuse(404, `this node does not host ${parts[2]}`);
-    if (!n.hides) refuse(409, "this network hides nobody, so everybody on it sees everybody");
+    if (!n.hides) refuse(409, "this network does not hide its members, so all of them see each other");
     return { revision: n.revision, sees: seenBy(n, n.members.find(m => m.address === parts[4] && m.authorized) || refuse(404, "no such member: it has to ask to join first")) };
   }
   if (parts[0] !== "controller" || parts[1] !== "network" || parts.length > 5 || (parts.length > 3 && parts[3] !== "member")) refuse(404, "no such path");
@@ -489,7 +489,7 @@ function node(state, method, path, body) {
   if (!/^[0-9a-hjkmnp-tv-z]{16}$/.test(parts[4])) refuse(400, `"${parts[4]}" is not a node address (16 characters)`);
   if (post) return memberView(state, n, changeMember(state, n, parts[4], body));
   const m = n.members.find(m => m.address === parts[4]) || refuse(404, "no such member: it has to ask to join first");
-  if (method === "DELETE") { n.members = n.members.filter(x => x !== m); n.revision++; if (m.authorized) noteOut(n, m); return done; }
+  if (method === "DELETE") { n.members = n.members.filter(x => x !== m); n.revision++; if (m.authorized) noteRevoked(n, m); return done; }
   only(get);
   return memberView(state, n, m);
 }
@@ -498,7 +498,7 @@ function node(state, method, path, body) {
 function noteChange(state, me, method, at, body, before) {
   const [, , network, , member] = at.split("/").slice(1), n = state.networks.find(n => n.id === network) || before.find(n => n.id === network) || state.networks.at(-1), m = n.members.find(m => m.address === member);
   const who = m?.name || member, set = Object.keys(body || {}).join(", ");
-  const text = !network ? `Made the network, with the range ${n.subnet}` : !member ? (method === "DELETE" ? "Deleted the network" : `Changed ${set} of the network`) : method === "DELETE" ? `Forgot ${who}` : body.authorized ? `Let ${who} in, as ${m.ip ? ipText(m.ip) : ""}` : body.authorized === false ? `Put ${who} out` : `Changed ${set} of ${who}`;
+  const text = !network ? `Created the network (${n.subnet})` : !member ? (method === "DELETE" ? "Deleted the network" : `Changed ${set} of the network`) : method === "DELETE" ? `Removed ${who}` : body.authorized ? `Approved ${who} (${m.ip ? ipText(m.ip) : ""})` : body.authorized === false ? `Revoked access for ${who}` : `Changed ${set} of ${who}`;
   state.changes.unshift({ at: Date.now(), from: "user", by: me.name, network: n.id, networkName: n.name, member: member || "", memberName: m?.name || "", user: "", what: "", was: "", now: "", text });
 }
 
@@ -507,12 +507,12 @@ function noteChange(state, me, method, at, body, before) {
 /** What a user has beside the role, if there is anything. */
 const limits = u => ({ ...u.role === "networks" && { networks: u.networks || [] }, ...u.until && { until: u.until } });
 
-/** What an admin of single networks may ask, and what is left of the answer. */
+/** What a network admin may ask, and what is left of the answer. */
 function part(state, networks, method, at, answer) {
   if (at === "/status" && method === "GET") return { ...answer(), problems: [], access: "controller", newer: undefined, direct: undefined, relayed: undefined, networks: undefined };
   if (at === "/controller/network" && method === "GET") return answer().filter(n => networks.includes(n.id));
   const [, , id, more] = at.split("/").slice(1);
-  if (!at.startsWith("/controller/network/") || !networks.includes(id) || more === "handover" || more === "rival" || (!more && method === "DELETE")) refuse(403, "you may see and change only the networks that an admin gave you, and not delete them");
+  if (!at.startsWith("/controller/network/") || !networks.includes(id) || more === "handover" || more === "rival" || (!more && method === "DELETE")) refuse(403, "you can only access the networks assigned to you, and not delete them");
   return answer();
 }
 
@@ -522,7 +522,7 @@ const lastAdmin = (state, name) => state.users.get(name)?.role === "admin" && [.
 
 function login(state, body) {
   const b = fields(body, { user: "text", password: "text" }), t = state.tries.get(b.user) || { wrong: 0, until: 0 };
-  if (t.until > Date.now()) refuse(429, "too many wrong passwords", { "Retry-After": String(Math.ceil((t.until - Date.now()) / 1000)) });
+  if (t.until > Date.now()) refuse(429, "too many attempts: try again in a moment", { "Retry-After": String(Math.ceil((t.until - Date.now()) / 1000)) });
   if (state.users.get(b.user)?.password !== b.password) {
     t.wrong++;
     if (t.wrong >= 5) t.until = Date.now() + (state.wait || 30) * 1000;
@@ -530,7 +530,7 @@ function login(state, body) {
     refuse(401, "wrong name or password");
   }
   state.tries.delete(b.user);
-  if (state.users.get(b.user).until <= Date.now()) refuse(403, "the time that this user had is over: ask an admin");
+  if (state.users.get(b.user).until <= Date.now()) refuse(403, "this account has expired: ask an admin");
   const id = randomBytes(32).toString("hex");
   state.sessions.set(id, b.user);
   return { body: { user: b.user, role: state.users.get(b.user).role, node: !state.down, version: "0.1.0" }, headers: { "Set-Cookie": `vein_session=${id}; Path=/; HttpOnly; SameSite=Strict` } };
@@ -539,32 +539,32 @@ function login(state, body) {
 function users(state, me, method, name, body) {
   if (name === undefined) {
     if (method !== "GET") refuse(405, "use GET");
-    if (me.role !== "admin") refuse(403, "only an admin may do this");
+    if (me.role !== "admin") refuse(403, "only admins can do this");
     return [...state.users].map(([name, u]) => ({ name, role: u.role, ...limits(u) }));
   }
   const own = name === me.name, was = state.users.get(name);
-  if (me.role !== "admin" && !own) refuse(403, "only an admin may do this");
+  if (me.role !== "admin" && !own) refuse(403, "only admins can do this");
   const note = text => state.userChanges.unshift({ at: Date.now(), from: "user", by: me.name, network: "", networkName: "", member: "", memberName: "", user: name, what: "", was: "", now: "", text });
   if (method === "DELETE") {
-    if (me.role !== "admin") refuse(403, "only an admin may do this");
+    if (me.role !== "admin") refuse(403, "only admins can do this");
     if (!was) refuse(404, "no such user");
-    if (lastAdmin(state, name)) refuse(409, "this is the last admin");
-    state.users.delete(name); endSessions(state, name); note(`Removed the user ${name}`);
+    if (lastAdmin(state, name)) refuse(409, `${name} is the only admin without an expiry date: add another one first`);
+    state.users.delete(name); endSessions(state, name); note(`Removed user ${name}`);
     return { result: true };
   }
   const b = fields(body, { password: "text", role: "text", current: "text", networks: "list", until: "count" });
-  if (me.role !== "admin" && ("role" in b || "networks" in b || "until" in b)) refuse(403, "only an admin may do this");
+  if (me.role !== "admin" && ("role" in b || "networks" in b || "until" in b)) refuse(403, "only admins can do this");
   if ("role" in b && !["admin", "viewer", "networks"].includes(b.role)) refuse(400, "a role is admin, networks or viewer");
-  if (b.until && b.until <= Date.now()) refuse(400, "that end date is over already");
+  if (b.until && b.until <= Date.now()) refuse(400, "the expiry date is in the past");
   if (!was && (!/^[a-z0-9._-]{1,32}$/.test(name) || !("password" in b))) refuse(400, "a user name has 1 to 32 characters from a-z, 0-9, dot, dash and underscore");
   if ("password" in b) {
-    if (own && b.current !== was.password) refuse(403, "the current password is wrong");
-    if ([...b.password].length < 8) refuse(400, "a password has at least 8 characters");
+    if (own && b.current !== was.password) refuse(403, "incorrect current password");
+    if ([...b.password].length < 8) refuse(400, "a password has 8 to 256 characters");
   }
-  if (b.role === "viewer" && lastAdmin(state, name)) refuse(409, "this is the last admin");
+  if (b.role === "viewer" && lastAdmin(state, name)) refuse(409, `${name} is the only admin without an expiry date: add another one first`);
   state.users.set(name, { password: b.password ?? was.password, role: b.role ?? was?.role ?? "viewer", networks: b.networks ?? was?.networks, until: "until" in b ? b.until : was?.until });
   if ("password" in b) endSessions(state, name, me.id);
-  note(!was ? `Added the user ${name}, ${b.role || "viewer"}` : "password" in b ? `New password for ${name}` : `Role of ${name} changed from ${was.role} to ${b.role}`);
+  note(!was ? `Added user ${name} (${b.role || "viewer"})` : "password" in b ? `Changed the password of ${name}` : `Role of ${name} changed from ${was.role} to ${b.role}`);
   return { name, role: state.users.get(name).role, ...limits(state.users.get(name)) };
 }
 
@@ -608,13 +608,13 @@ async function serve(state, { ui, quick }, q, r) {
   if (path === "/console/session") return say({ user: me.name, role: me.role, node: !state.down, version: "0.1.0", ...limits(state.users.get(me.name)) });
   if (path === "/console/logout" && q.method === "POST") { state.sessions.delete(me.id); return say({ result: true }, 200, { "Set-Cookie": "vein_session=; Path=/; Max-Age=0" }); }
   if (path === "/console/user") return say(users(state, me, q.method));
-  if (path === "/console/change") { if (me.role !== "admin") refuse(403, "only an admin may do this"); return say(state.userChanges); }
+  if (path === "/console/change") { if (me.role !== "admin") refuse(403, "only admins can do this"); return say(state.userChanges); }
   if (path.startsWith("/console/user/")) return say(users(state, me, q.method, decodeURIComponent(path.slice(14)), await readBody(q)));
   if (path.startsWith("/api/")) {
     const at = path.slice(4), body = await readBody(q);
-    if (state.down) refuse(503, state.down === true ? "the node does not answer" : state.down);
+    if (state.down) refuse(503, state.down === true ? "the node at 127.0.0.1:9797 is not responding" : state.down);
     state.asked.push(`${q.method} ${at}`);
-    if (q.method !== "GET" && me.role === "viewer") refuse(403, "a viewer changes nothing");
+    if (q.method !== "GET" && me.role === "viewer") refuse(403, "viewers cannot make changes: ask an admin");
     if (state.slow) await new Promise(r => setTimeout(r, state.slow));
     const before = state.networks, asks = () => node(state, q.method, at, body), answer = me.role === "networks" ? part(state, state.users.get(me.name).networks || [], q.method, at, asks) : asks();
     if (q.method !== "GET" && at.startsWith("/controller/network") && !/\/(subnet|test)$/.test(at) && !at.includes("/ticket")) noteChange(state, me, q.method, at, body, before);

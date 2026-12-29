@@ -24,7 +24,7 @@ the same again: the app keeps its keys, its networks and its settings.
 2. Open *Vein*, tap *Join a network*, paste the invite, and tap *Join*. You can also share a text with an invite in it with Vein. A link that starts with
    `vein:` and goes on with the invite opens the same page.
 3. Android asks once whether Vein may be the VPN of this phone. Without that it can reach nothing.
-4. A private network has to let the phone in. Until then the app says so, and shows the address of the phone for whoever approves it.
+4. On a private network, somebody has to approve the phone. Until then the app says so, and shows the address of the phone for them.
 
 Each network has a switch. One that is off sends nothing, nobody on it sees the phone, and it keeps its settings. Vein runs only while at least one is on, so with
 all of them off it takes no battery and leaves the place of the VPN free. What was on comes back by itself after the phone was started anew. To have it on
@@ -56,5 +56,5 @@ careful who you share it with.
 
 ## A phone that is lost
 
-Whoever can unlock it is on your networks. Put it out on the page of the network, or with `vein net deny NETWORK MEMBER`. Members stop talking to it within
+Whoever can unlock it is on your networks. Revoke its access on the page of the network, or with `vein net revoke NETWORK MEMBER`. Members stop talking to it within
 seconds. For a new phone, `vein net replace` gives it the place of the old one.

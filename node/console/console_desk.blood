@@ -23,7 +23,7 @@ pub struct Front {
     pub throttle: Throttle
     /// Why the node did not get the token last time, as it was logged.
     priv stranger: str
-    /// The time of day in Unix milliseconds. The caller sets it, and until then everybody with an end date is over it.
+    /// The time of day in Unix milliseconds. The caller sets it, and until then everybody with an expiry date is over it.
     pub wall: u64 = 0xffff_ffff_ffff_ffff
     /// Lines for the log. Strangers can cause some, so there is a limit.
     pub news: Vec<str>
@@ -214,7 +214,7 @@ pub fn Front.greet(mut f: Front, h: RequestHead, now: u64) -> Option<ConsoleRepl
 /// Whether the request with the head `h` has a live session.
 pub fn Front.is_known(f: Front, h: RequestHead, now: u64) -> bool { f.sessions.find(cookie_ids(h, f.conf.https), now) is .Some(_) }
 
-priv fn over() -> ConsoleReply { sorry(401, "log in first") }
+priv fn over() -> ConsoleReply { sorry(401, "sign in first") }
 
 /// Decides about a whole request from `ticket`, which comes from the address `from`.
 pub fn Front.serve(mut f: Front, h: RequestHead, body: [u8], ticket: u64, from: str, now: u64) -> Verdict needs { Serving } {
@@ -245,15 +245,15 @@ priv fn Front.must_know(mut f: Front, h: RequestHead, now: u64) -> Visitor needs
 
 priv fn Front.serve_api(mut f: Front, h: RequestHead, body: [u8], now: u64) -> Verdict needs { std.sys.Fs } fails { ConsoleReply } {
     let who = f.must_know(h, now)?
-    if h.method != "GET" && who.role is .Viewer { fail sorry(403, "you may look here, but not change anything: ask an admin") }
+    if h.method != "GET" && who.role is .Viewer { fail sorry(403, "viewers cannot make changes: ask an admin") }
     let path: str = h.path[4..].clone()
     if !is_node_path(path) { fail sorry(400, "the node has no path like that") }
     // To look at a network is one thing, and to carry the controller away another, though it is encrypted.
-    if who.role is .Viewer && (path == "/controller/copy" || path.starts_with("/controller/copy/")) { fail sorry(403, "copies of the controller are for admins") }
+    if who.role is .Viewer && (path == "/controller/backup" || path.starts_with("/controller/backup/")) { fail sorry(403, "backups are for admins") }
     let errand = Errand.Api
     if who.role is .Networks {
         // The same words whether there is such a network or not.
-        let .Some(how) = rights_at(who.networks, h.method, path) else { fail sorry(403, "you may see and change only the networks that an admin gave you, and not delete them") }
+        let .Some(how) = rights_at(who.networks, h.method, path) else { fail sorry(403, "you can only access the networks assigned to you, and not delete them") }
         errand = .Part { how, networks: who.networks.clone() }
     }
     let token = f.token()?
@@ -327,7 +327,7 @@ priv fn read_asked<T: std.Json>(body: [u8]) -> T fails { ConsoleReply } {
     std.json.decode<T>(text) catch { b => fail sorry(400, "the body is not what this takes: ${b.format()}") }
 }
 
-priv fn slow_down(seconds: u64) -> ConsoleReply { wait_reply(seconds, "too many wrong passwords: wait ${if seconds == 1 { "a second" } else { "$seconds seconds" }}") }
+priv fn slow_down(seconds: u64) -> ConsoleReply { wait_reply(seconds, "too many attempts: try again in ${if seconds == 1 { "a second" } else { "$seconds seconds" }}") }
 
 priv fn Front.serve_login(mut f: Front, h: RequestHead, body: [u8], ticket: u64, from: str, now: u64) -> Verdict needs { std.sys.Fs } fails { ConsoleReply } {
     if h.method != "POST" { fail sorry(405, "this only takes POST") }
@@ -368,7 +368,7 @@ priv fn Front.serve_users(mut f: Front, h: RequestHead, path: str, body: [u8], t
         if set.role is .None { fail sorry(400, "a role is admin, networks or viewer") }
     }
     if set.is_about_rights() && !admin { fail only_admin() }
-    if b.until is .Some(t) && t != 0 && t <= f.wall { fail sorry(400, "that end date is over already") }
+    if b.until is .Some(t) && t != 0 && t <= f.wall { fail sorry(400, "the expiry date is in the past") }
     let .Some(password) = b.password else {
         if !set.is_about_rights() { fail sorry(400, "say what to change: password, role, networks or until") }
         f.change(.Put { name: name.clone(), set: move set }, who.user)?
@@ -401,7 +401,7 @@ priv fn Front.serve_changes(mut f: Front, h: RequestHead, now: u64) -> Verdict n
     .Say { reply: json_reply(200, std.json.encode(all.views(.None))) }
 }
 
-priv fn only_admin() -> ConsoleReply { sorry(403, "only an admin may do this") }
+priv fn only_admin() -> ConsoleReply { sorry(403, "only admins can do this") }
 
 priv fn networks_of(u: ConsoleUser) -> Option<Vec<str>> { if u.role is .Networks { .Some(u.networks.clone()) } else { .None } }
 priv fn until_of(u: ConsoleUser) -> Option<u64> { if u.until == 0 { .None } else { .Some(u.until) } }
@@ -481,7 +481,7 @@ priv fn Front.finish_login(mut f: Front, user: str, stamp: str, old: Vec<str>, d
     // Somebody may have set another password meanwhile.
     if !d.good || f.users[i].password.hash != stamp { f.note("wrong password for $user from $from"); fail wrong_login() }
     f.throttle.right(user, place_of(from))
-    if f.users[i].is_over(f.wall) { f.note("$user tried to log in from $from after the end date"); fail sorry(403, "the time that this user had is over: ask an admin") }
+    if f.users[i].is_over(f.wall) { f.note("$user tried to sign in from $from after the expiry date"); fail sorry(403, "this account has expired: ask an admin") }
     let id = new_session_id() catch { _ => fail sorry(500, "the system has no randomness") }
     f.sessions.end(old)
     f.sessions.start(id, user, f.users[i].password.hash, now)
@@ -493,7 +493,7 @@ priv fn wrong_login() -> ConsoleReply { sorry(401, "wrong name or password") }
 
 priv fn Front.finish_password(mut f: Front, user: str, set: UserSet, own: bool, ids: Vec<str>, d: HashDone, from: str, now: u64) -> Verdict needs { Serving } fails { ConsoleReply } {
     // 401 would tell the page that the login is over.
-    if !d.good { fail sorry(403, "your current password is not that") }
+    if !d.good { fail sorry(403, "incorrect current password") }
     if own { f.throttle.right(user, place_of(from)) }
     let .Some(hash) = d.made else { fail sorry(500, "the console could not hash the password") }
     // The one who asked may be no admin any more, or gone.
@@ -517,7 +517,7 @@ pub fn Front.unproven(mut f: Front, errand: Errand, why: str) -> ConsoleReply {
 pub fn Front.told(mut f: Front, errand: Errand, answer: Option<(u16, str)>) -> ConsoleReply {
     if answer is .Some(_) { f.stranger = "" }
     if errand is .Whoami { user, role, more } { return f.who_reply(user, role, more, answer is .Some(a) && a.0 == 200) }
-    let .Some(a) = answer else { return sorry(503, "the node at ${f.conf.node.host}:${f.conf.node.port} does not answer") }
+    let .Some(a) = answer else { return sorry(503, "the node at ${f.conf.node.host}:${f.conf.node.port} is not responding") }
     if a.0 == 401 {
         // It would tell the page that the login is over.
         f.note("the node does not take the token in ${f.token_from}")

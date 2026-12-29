@@ -111,7 +111,7 @@ test "leave given for one network is not leave for another, and the one that has
     assert r.wakes.len() == 1 && peer_to(r, 3, 2).line.tx_bytes == before
 }
 
-test "a stranger, and a member that was put out, get neither the packet nor an answer" {
+test "a stranger, and a member that was revoked, get neither the packet nor an answer" {
     let r = wakers()
     let m = std.bytes.Bytes.new()
     put_wake(mut m, r.net, 5, CARD_OF_PC)

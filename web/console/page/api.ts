@@ -71,7 +71,7 @@ export interface Joined {
 }
 
 export interface Ticket { id: string; name: string; once: boolean; until: number; used: number; by: string }
-export interface SecretInvite { invite: string; once: boolean; until: number }
+export interface TicketInvite { invite: string; once: boolean; until: number }
 
 /** A network that this controller runs. */
 export interface Network {
@@ -111,9 +111,9 @@ export interface Network {
   handovers: number;
   notFollowed: number;
   rival: { signed: number; known: boolean; changes: string[] } | null;
-  copiedAt: number;
-  /** Who was put out, while a member has not said that it knows. Where members are hidden it says which ones. */
-  putOut: { address: string; name: string; revision: number; time: number; notHeard: number; missedBy?: string[] }[];
+  backedUpAt: number;
+  /** Who was revoked, while a member has not said that it knows. Where members are hidden it says which ones. */
+  revoked: { address: string; name: string; revision: number; time: number; notHeard: number; missedBy?: string[] }[];
 }
 
 export interface Member {
@@ -122,7 +122,7 @@ export interface Member {
   name: string;
   description: string;
   authorized: boolean;
-  ignored: boolean;
+  denied: boolean;
   stranger: boolean;
   expected: boolean;
   activeBridge: boolean;
@@ -143,7 +143,7 @@ export interface Member {
   dnsNameShared: boolean;
   usedTwice: string[];
   notFollowed: boolean;
-  /** The first revision of the network that it may not know, or 0. It may still talk to whoever was put out in that one or later. */
+  /** The first revision of the network that it may not know, or 0. It may still talk to whoever was revoked in that one or later. */
   mayMiss: number;
   /** It gets the whole list of members, whatever it may reach, so that it can take over one day, and it has said that it has it, so it could now. */
   whole: boolean;
@@ -176,8 +176,8 @@ export interface Move {
 
 export interface Verdict { ip: string; passes: boolean; rule: number; text: string; answered: boolean; answerRule: number; answerText: string }
 
-export interface Copies { key: string; hours: number; last: number; folder: string; problem: string; mayRestore: boolean }
-export interface CopyPiece { name: string; size: number; data: string }
+export interface Backups { key: string; hours: number; last: number; folder: string; problem: string; mayRestore: boolean }
+export interface BackupPiece { name: string; size: number; data: string }
 export interface Restored { address: string; networks: number; made: number; notJoined?: string[] }
 
 export interface Change { at: number; from: string; by: string; text: string; network: string; networkName: string }

@@ -33,7 +33,7 @@ test "a new network that is closed hides its members, unless somebody says other
         assert view<HostedView>(mut b, "POST /controller/network/$id", "{\"hides\":true}")?.revision > before
         let on = view<HostedView>(mut b, "POST /controller/network/$id", "{\"hides\":true}")?
         assert on.hides && on.revision == view<HostedView>(mut b, "POST /controller/network/$id", "{\"hides\":true}")?.revision
-        assert [change_text(r) for r in b.d.log.views(.Some(id.clone())) if r.what == "hides"] == ["Hid members from those that they may not talk to"]
+        assert [change_text(r) for r in b.d.log.views(.Some(id.clone())) if r.what == "hides"] == ["Turned on hiding of unreachable members"]
         assert view<Vec<MemberView>>(mut b, "GET /controller/network/$id/member", "")?.is_empty()
     }
 }
@@ -76,7 +76,7 @@ test "one machine gets the whole list, also before it has asked, and only where 
         assert view<MemberView>(mut b, "POST $path/member/$next", "{\"authorized\":true,\"name\":\"next\",\"whole\":true}")?.whole
         assert b.n.hosted[0].admit(identity(8).public, b.n.identity, NOW.wall) == .Ok && view<MemberView>(mut b, "GET $path/member/$next", "")?.whole
         let id = view<HostedView>(mut b, "GET $path", "")?.id
-        assert [change_text(r) for r in b.d.log.views(.Some(id)) if r.what == "whole"] == ["Gave next the whole list of members, so that it can take over", "Gave m4 the whole list of members, so that it can take over"]
+        assert [change_text(r) for r in b.d.log.views(.Some(id)) if r.what == "whole"] == ["Turned takeover of the network on for next", "Turned takeover of the network on for m4"]
         // It could take over once it says that it has the list. Whoever is still to come could not, and nor could this controller take over from itself.
         let could = [m.name.clone() for m in view<Vec<MemberView>>(mut b, "GET $path/member", "")? if m.can_take_over]
         assert could.is_empty()
@@ -108,16 +108,16 @@ test "only those who worked with somebody are waited for when that one is out" {
         assert status(mut b, "POST ${at_member(path, 2)}", "{\"authorized\":false}") == 200
         let h = view<HostedView>(mut b, "GET $path", "")?
         let members = view<Vec<MemberView>>(mut b, "GET $path/member", "")?
-        assert h.put_out.len() == 1 && h.put_out[0].not_heard == 2 && h.put_out[0].missed_by is .Some(list) && list.len() == 2
-        assert [m.name.clone() for m in members if has_missed(m, h.put_out[0])] == ["m4", "m5"]
+        assert h.revoked.len() == 1 && h.revoked[0].not_heard == 2 && h.revoked[0].missed_by is .Some(list) && list.len() == 2
+        assert [m.name.clone() for m in members if has_missed(m, h.revoked[0])] == ["m4", "m5"]
         // The other laptop has nothing to fetch, so it is up to date with what it has.
         assert members[1].name == "m3" && members[1].may_miss == 0
         // All of that is there after a restart.
         let again = node(1)
         let _ = load_networks(t.path(), mut again, NOW, mut b.out)?
-        assert hosted_view(again.hosted[0], .None, NOW).put_out == h.put_out
+        assert hosted_view(again.hosted[0], .None, NOW).revoked == h.revoked
         again.hosted[0].applicants[2].has = .Some(h.revision)
-        assert hosted_view(again.hosted[0], .None, NOW).put_out[0].not_heard == 1
+        assert hosted_view(again.hosted[0], .None, NOW).revoked[0].not_heard == 1
     }
 }
 

@@ -219,7 +219,7 @@ test "whatever number stands for a date, nobody stops with a trap, and the limit
             }
             let w = net_of(l, LAB_A)
             assert w.revision == FUTURE && counts_until(w, wall) <= l.w.clock().wall + limit.to_u64() * 3600 * SECOND
-            // The controller has it as its own, from a copy, and signs one of the present at once.
+            // The controller has it as its own, from a backup, and signs one of the present at once.
             let own = redated(l, l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].signed, odd)
             l.w.with_node(LAB_CONTROLLER) { mut n, now, mut out =>
                 n.hosted[0].signed = own.clone()
@@ -274,7 +274,7 @@ test "a machine that starts with an old clock is not cut off for that once its c
     assert !l.w.events.any({ e => e.2 == Event.NetworkDown(l.net) })
 }
 
-test "with a limit and an end date, whoever is stale stays off when the time of another member comes, and has its own end as well" {
+test "with a limit and an expiry date, whoever is stale stays off when the time of another member comes, and has its own end as well" {
     let l = limited_lab(1011, 3)
     let ids = [address_of(l.w, m) for m in l.members]
     let from = l.w.clock().wall / SECOND

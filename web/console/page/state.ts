@@ -6,7 +6,7 @@
 import { useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { jumped } from "./clicks";
-import type { Artery, Change, Copies, Handed, Joined, Links, Member, Move, Network, Peer, SecretInvite, Session, Sight, Status, User, Verdict } from "./api";
+import type { Artery, Backups, Change, Handed, Joined, Links, Member, Move, Network, Peer, Session, Sight, Status, TicketInvite, User, Verdict } from "./api";
 
 export type System = "linux" | "mac" | "windows";
 
@@ -25,8 +25,8 @@ export const state = {
   hosted: [] as Network[],
   /** Networks that this node controlled until they were handed over. */
   handed: [] as Handed[],
-  /** Who gets copies of this controller, or null until the node has said it. */
-  copies: null as Copies | null,
+  /** How this controller is backed up, or null until the node has said it. */
+  backups: null as Backups | null,
   session: null as Session | null,
   users: null as User[] | null,
   loginSays: "",
@@ -58,7 +58,7 @@ export const cells = new Set<string>(); // values that are a field now, see `InP
 export const leaving = new Map<string, () => void>(); // the same -> how to save it when somebody goes away
 export const opened = new Map<string, Set<string>>(); // network id -> who was in it when this page opened it to everybody
 export const cameIn = new Map<string, string[]>(); // network id -> who had come in when it was closed again
-export const secrets = new Map<string, SecretInvite>(); // network id -> an invite that lets in by itself, for as long as somebody looks at it
+export const issued = new Map<string, TicketInvite>(); // network id -> a pre-approved invite, for as long as somebody looks at it
 export const logs = new Map<string, { at: number; list: Change[] }>(); // a network id, "all" or "users" -> what was changed there
 export const looks = new Map<string, { range: string; says: Move }>(); // network id -> what the node says that another range would change
 export const tried = new Map<string, { asked: string; results: Verdict[] }>(); // network id -> what became of a rule that somebody tried out
@@ -120,7 +120,7 @@ export const status = () => state.status!;
 /** The token may do everything, and not only what the controller does. */
 export const full = () => state.status !== null && state.status.access !== "controller";
 export const isAdmin = () => state.session?.role === "admin";
-/** An admin of single networks changes those, and the console shows no others. */
+/** A network admin changes those, and the console shows no others. */
 export const ofSome = () => state.session?.role === "networks";
 export const mayChange = () => isAdmin() || ofSome();
 

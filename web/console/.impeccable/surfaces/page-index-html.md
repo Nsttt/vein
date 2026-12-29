@@ -19,7 +19,7 @@ OWN-WORLD: White sheet, cool grey side list, near-black ink, blood red #b3122b a
 
 STORY: What needs me comes first and is red. The rest is normal, so I can leave.
 
-FIRST VIEWPORT: On the left a 15.5rem side list with the mark, the state of the controller, the places, and who is signed in at its foot. On the right the network's name at 2rem, with "Add a machine" at the right edge. Below, the results header: ID, range, who gets in, members, under the heavy rule. Then the machines that wait, headed in red, each with Allow and Ignore. Then the members.
+FIRST VIEWPORT: On the left a 15.5rem side list with the mark, the state of the controller, the places, and who is signed in at its foot. On the right the network's name at 2rem, with "Add machine" at the right edge. Below, the results header: ID, range, access, members, under the heavy rule. Then the pending machines, headed in red, each with Approve and Deny. Then the members.
 
 FORM: The Lab Report, the top of the list of grounded directions; chosen over the rolled one. seed:c0b29cab45c8efb3. Signature: the flag. Normal is regular, borderline is bold ink, out of range is bold red with a flag that points at the value, not measured is grey. The veins grow behind the login.
 

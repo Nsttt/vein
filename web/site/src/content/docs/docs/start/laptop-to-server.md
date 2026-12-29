@@ -15,7 +15,7 @@ Here the server is called `web`, and the network `work`. Take other names if you
 
 ## 1. Start the page on the server
 
-A container has the page on which you make networks and let machines in. On the server:
+A container has the page on which you create networks and approve machines. On the server:
 
 ```sh
 mkdir vein && cd vein
@@ -34,13 +34,13 @@ Nobody reaches the page from outside. Bring it to your laptop through SSH, and l
 ssh -L 9798:localhost:9798 you@SERVER
 ```
 
-Then open `http://localhost:9798` on the laptop, and log in as `admin`.
+Then open `http://localhost:9798` on the laptop, and sign in as `admin`.
 
-## 2. Make the network
+## 2. Create the network
 
-Give it the name `work`, and click *Make the network*. The range of addresses can stay as it is. You are on the page of the network now, with *Add a machine* open.
+Give it the name `work`, and click *Create network*. The range of addresses can stay as it is. You are on the page of the network now, with *Add machine* open.
 
-## 3. Take the server in
+## 3. Add the server
 
 Install Vein on the server. [Install Vein](/docs/start/install/) has all systems, and on Debian and Ubuntu it is this:
 
@@ -48,10 +48,9 @@ Install Vein on the server. [Install Vein](/docs/start/install/) has all systems
 sudo apt install ./vein_VERSION_amd64.deb
 ```
 
-Nobody sits at a server, so it gets an invite that lets it in by itself. On the page, below *Or give it an invite that lets it in by itself*, type `web` as the name for the
-machine, and click *Make a secret invite*:
+Nobody sits at a server, so it gets an invite that needs no approval. On the page, under *Pre-approved invite*, type `web` as the machine name, and click *Create invite*:
 
-![The page shows the secret invite once, and below it the command for a server.](../../../../assets/docs/secret-invite.png)
+![The page shows the pre-approved invite once, and below it the command for a server.](../../../../assets/docs/pre-approved-invite.png)
 
 Copy the command and run it on the server. It answers with the address that the server has on the network:
 
@@ -61,13 +60,13 @@ joined wjktp59mv0nxsywn5r3g on vein0 as 10.62.221.1/24
 
 Whoever has such an invite gets in, so treat it like a password. This one works once.
 
-## 4. Take your laptop in
+## 4. Add your laptop
 
 [Install Vein](/docs/start/install/) on the laptop, too. Copy the invite from the page, the one that begins with `vein1/`. Click the icon of Vein in the menu bar or the tray, then *Join a network…*, and paste it.
 
-This invite is no secret. It only lets a machine ask, and you decide on the page. Compare the address with the one that the app shows, and click *Allow*:
+This invite is no secret. It only lets a machine ask, and you decide on the page. Compare the address with the one that the app shows, and click *Approve*:
 
-![The page says that one machine waits for approval, with its address and the button Allow.](../../../../assets/docs/laptop-waits.png)
+![The page says that one machine is pending, with its address and the button Approve.](../../../../assets/docs/laptop-pending.png)
 
 A network may not change how your laptop looks up names until you allow it. In the menu of Vein, open `work` and turn on *Use the network's DNS names*. Without the app, two commands do the same:
 
@@ -114,7 +113,7 @@ Now take the old rule away that opens port 22 to everybody, but do not lock your
 On a new network everybody reaches everybody. To change that, open *Settings* of the network:
 
 1. Under *Groups*, add `laptops` and `servers`.
-2. On the page *Members*, open each machine with *More*, and tick its group.
+2. On the page *Members*, open each machine with *Edit*, and tick its group.
 3. Under *Rules*, save this:
 
 ```
@@ -124,7 +123,7 @@ accept icmp6 from @laptops
 drop
 ```
 
-The first rule that fits decides, and the last one stops the rest. [Rules and groups](/docs/network/rules/) has more. Now no server can open anything to your laptop, and the next one only needs its group and no new rule. *Try it out* below the rules says what may pass
+The first rule that fits decides, and the last one stops the rest. [Rules and groups](/docs/network/rules/) has more. Now no server can open anything to your laptop, and the next one only needs its group and no new rule. *Test* below the rules says what may pass
 before you save them. The page itself decides about the rules, so it should not stay on a server that they are meant to hold back: see below.
 
 ## What you can replace

@@ -226,7 +226,7 @@ priv fn take_refusal(e: vein.HandoverError) -> Refusal {
     let (status, message): (u16, str) = match e {
         .NotOnIt => (409, "this machine is not on the network, or has no settings of it yet. Its members know only who is on it, so let it in first")
         .TooOld => (409, "the network has something that this Vein does not know: update it first")
-        .PartOnly => (409, "this network hides its members, and this machine has only its own part of the list. Whoever takes over needs all of it. The controller gives that to a machine beforehand: vein net whole NETWORK MEMBER on. Without one, put the controller back from a copy: vein copy restore")
+        .PartOnly => (409, "this network hides its members, and this machine has only its own part of the list. Whoever takes over needs all of it. The controller gives that to a machine beforehand: vein net whole NETWORK MEMBER on. Without one, restore the controller from a backup: vein backup restore")
         .Ours => (409, "this node controls that network already")
         .NoKey => (409, "this network has no handover key, so nobody can hand it over. The controller names one, before it is needed")
         .Broken => (400, "this is not a signed handover")
@@ -277,8 +277,8 @@ pub fn route_handover(method: str, parts: Vec<str>, body: [u8], mut d: Desk, mut
 
 /// What is wrong with who runs network `w`, or nothing.
 pub fn reign_problem(w: vein.NetworkInfo) -> str {
-    if w.split { return "Two different handovers of network ${w.id} were signed with one number, and this machine keeps the first. If you did not sign both, somebody else has the handover key." }
-    if w.odd_key { return "The controller of network ${w.id} names another handover key than before. This machine goes on with the first. If whoever runs the network does not know of this, the key of the controller may be stolen." }
+    if w.split { return "Network ${w.id} has two different handovers with the same number, and this machine keeps the first. If you did not sign both, the handover key was stolen." }
+    if w.odd_key { return "The controller of network ${w.id} names another handover key than before. This machine keeps the first. If the operator of the network did not change it, the key of the controller may be stolen." }
     ""
 }
 
@@ -288,9 +288,9 @@ pub fn reign_problem(w: vein.NetworkInfo) -> str {
 priv fn not_in_text(v: HostedView) -> str {
     let count = v.total_members.saturating_sub(v.authorized_members)
     if count == 0 { return "" }
-    let who = if count == 1 { "One machine on its list is not in: its time is over, or the controller before had put it out or given it other rights." }
-        else { "$count machines on its list are not in: their time is over, or the controller before had put them out or given them other rights." }
-    "$who This node cannot tell which. To let in one that belongs here: vein net allow ${v.nwid} MEMBER\n"
+    let who = if count == 1 { "One machine on its list is not in: its time is over, or the controller before had revoked it or given it other rights." }
+        else { "$count machines on its list are not in: their time is over, or the controller before had revoked them or given them other rights." }
+    "$who This node cannot tell which. To approve one that belongs here: vein net approve ${v.nwid} MEMBER\n"
 }
 
 /// `vein net handover` and `vein net take`.
@@ -301,7 +301,7 @@ pub fn run_take(dir: str, words: Vec<str>) -> str needs { Native } fails { Comma
             return "To control network ${v.id} from here, sign this on the machine with the handover key:\n  vein handover sign $KEY_FILE ${v.request}\n"
         }
         let v = read_view<HostedView>(fetch(dir, "POST", "/controller/handover", std.json.encode(TakeBody { handover: words[2].clone() }))?)?
-        return "this node controls network ${v.nwid} now. ${v.not_followed} members have to follow, which they do by themselves: vein net members ${v.nwid}\n${not_in_text(v)}The network is closed: who is not on it has to wait for approval. Notes, owners, and who was expected or turned away, only the controller before knew. Its secret invites are over: make new ones.\nIf the key of that one was stolen, put it out of the network as well: vein net deny ${v.nwid} MEMBER\n"
+        return "this node controls network ${v.nwid} now. ${v.not_followed} members have to follow, which they do by themselves: vein net members ${v.nwid}\n${not_in_text(v)}The network is closed: who is not on it has to wait for approval. Notes, owners, and who was expected or denied, only the controller before knew. Its pre-approved invites no longer work: create new ones.\nIf the key of that one was stolen, revoke it as well: vein net revoke ${v.nwid} MEMBER\n"
     }
     let path = "/controller/network/${hosted_id(dir, words[2])?}"
     if words.len() == 4 {

@@ -32,7 +32,7 @@ On the controller. `10.77.0.5` is the address of the gateway on your network:
 vein net route home add 192.168.7.0/24 via 10.77.0.5
 ```
 
-You can also do this on the page of the network, under *Settings*, *Routes*. All members get the route within seconds.
+You can also do this in the settings of the network on the page, under *Routes*. All members get the route within seconds.
 
 ## 2. Let the gateway forward packets
 

@@ -68,17 +68,17 @@ test "it starts again when two who are expected share a name" {
     }
 }
 
-test "a copy of a controller with one name twice can be put back" {
+test "a backup of a controller with one name twice can be restored" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
         let b = small_lab(t.path())?
         assert status(mut b, "POST ${seat_path(b, 2)}", "{\"name\":\"nas\"}") == 200 && status(mut b, "POST ${seat_path(b, 5)}", "{\"authorized\":true,\"name\":\"nas\"}") == 200
         assert status(mut b, "POST /controller/network/${b.n.hosted[0].id}", "{\"dns\":{\"domain\":\"lab.internal\"}}") == 200
-        let sealed = sealed_copy(t.path(), std.crypto.x25519_public(COPY_SECRET), b.n.address(), 5_000)?
+        let sealed = sealed_backup(t.path(), std.crypto.x25519_public(BACKUP_SECRET), b.n.address(), 5_000)?
         let there = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move there)
-        let said = try { let _ = stage_restore(there.path(), sealed, age_secret_text(COPY_SECRET), true)?; "" } catch { StateError { message } => { let at = message.find(".json") ?? 0; "refused${message[at..]}" }, _ => "refused otherwise" }
+        let said = try { let _ = stage_restore(there.path(), sealed, age_secret_text(BACKUP_SECRET), true)?; "" } catch { StateError { message } => { let at = message.find(".json") ?? 0; "refused${message[at..]}" }, _ => "refused otherwise" }
         assert said == ""
     }
 }

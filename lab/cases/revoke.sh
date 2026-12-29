@@ -17,10 +17,10 @@ OTHERS=$LAST_PID
 background ping bob ping -D -i0.05 10.77.0.1
 sleep 1
 
-waits() { grep -cF "network $NET: waiting for approval. Whoever runs it has to let $ALICE in" "$STATE/alice.log"; }
+waits() { grep -cF "network $NET: waiting for approval. Whoever runs it has to approve $ALICE" "$STATE/alice.log"; }
 WAITS=$(waits)
 START=$(seconds)
-check "the controller removes alice" vein_in ctl net deny "$NET" "$ALICE"
+check "the controller removes alice" vein_in ctl net revoke "$NET" "$ALICE"
 check "her interface goes away" wait_for 3 fails has_interface alice
 echo "      $(since "$START") s after the command"
 refute "bob cannot reach her" pings bob 10.77.0.1
@@ -30,15 +30,15 @@ cat "$STATE/timing"
 listed() { local want=$1; shift; vein_in "$@" >"$STATE/list" || return 1; grep "$want" "$STATE/list"; }
 check "bob still answers" listed ADDRESS bob peers
 refute "bob no longer lists her as a peer" listed "$ALICE" bob peers
-check "she is told why" listed 'waiting for authorization' alice networks
-check "and her log says it once more, with the address to let in" [ "$(waits)" = $((WAITS + 1)) ]
+check "she is told why" listed 'waiting for approval' alice networks
+check "and her log says it once more, with the address to approve" [ "$(waits)" = $((WAITS + 1)) ]
 crash alice; node alice --heart "$HEART"
 wait_for 5 vein_in alice status
 sleep 3
 refute "restarting does not bring the network back" has_interface alice
 
 START=$(seconds)
-check "the controller lets her in again, naming no address" vein_in ctl net allow "$NET" "$ALICE"
+check "the controller lets her in again, naming no address" vein_in ctl net approve "$NET" "$ALICE"
 check "bob reaches her at the old address" wait_for 10 in_ns bob ping -c1 -W1 10.77.0.1
 echo "      $(since "$START") s after the command"
 check "with the same IPv4, IPv6 and MAC" [ "$BEFORE" = "$(identity_of alice)" ]
@@ -67,7 +67,7 @@ check "she stays out after a restart" eval 'crash carol; node carol --heart "$HE
 
 # This time alice cannot hear the controller, so she still believes she is a member.
 strand gw1
-check "the controller removes her while she cannot hear it" vein_in ctl net deny "$NET" "$ALICE"
+check "the controller removes her while she cannot hear it" vein_in ctl net revoke "$NET" "$ALICE"
 sleep 1
 check "she still has the interface" has_interface alice
 refute "nobody answers her" pings alice 10.77.0.2
@@ -75,7 +75,7 @@ refute "and nobody reaches her" pings dave 10.77.0.1
 
 # Now neither she nor bob can hear it. Erin can. Bob and erin share another heart, which the controller does not know, and he talks to her.
 unstrand gw1
-vein_in ctl net allow "$NET" "$ALICE" >/dev/null
+vein_in ctl net approve "$NET" "$ALICE" >/dev/null
 nat gw4 14; behind erin gw4 2; member erin 5
 public heart2 3; HEART2="$(key_of heart2)@198.51.100.3:9797"
 node heart2 --serve-heart; wait_for 5 vein_in heart2 status
@@ -88,10 +88,10 @@ lists() { vein_in "$1" peers | grep -q "$2"; } # NAME ADDRESS
 check "bob still knows alice" lists bob "$ALICE"
 START=$(seconds)
 # The controller cannot know that he does, so it names him.
-check "the controller removes her, and says that bob has not told it that he knows" eval 'vein_in ctl net deny "$NET" "$ALICE" | grep -q "alice ($ALICE) was put out .* may still talk to it: bob (last seen"'
+check "the controller removes her, and says that bob has not told it that he knows" eval 'vein_in ctl net revoke "$NET" "$ALICE" | grep -q "alice ($ALICE) was revoked .* may still talk to it: bob (last seen"'
 check "bob hears of it from erin" wait_for 10 fails lists bob "$ALICE"
 echo "      $(since "$START") s after the command"
-awaited() { vein_in ctl net members "$NET" | grep -q "alice ($ALICE) was put out .*: bob (last seen"; }
+awaited() { vein_in ctl net members "$NET" | grep -q "alice ($ALICE) was revoked .*: bob (last seen"; }
 check "he cannot tell it so" awaited
 check "she still has the interface" has_interface alice
 refute "and bob does not answer her" pings alice 10.77.0.2
@@ -106,7 +106,7 @@ nat gw5 15; behind frank gw5 2
 node frank --heart "$HEART" --heart "$HEART2"; wait_for 5 vein_in frank status
 vein_in frank join "$NET" >/dev/null; wait_for 10 has_asked frank
 START=$(seconds)
-check "the controller lets frank in" vein_in ctl net allow "$NET" "$(address_of frank)" 10.77.0.4
+check "the controller lets frank in" vein_in ctl net approve "$NET" "$(address_of frank)" 10.77.0.4
 check "bob lets him in too, though he cannot reach the controller" wait_for 20 in_ns frank ping -c1 -W1 10.77.0.2
 echo "      $(since "$START") s after the command"
 refute "nor can he now" eval 'in_ns bob ping -c1 -W1 198.51.100.2 || in_ns bob ping -c1 -W1 198.51.100.1'

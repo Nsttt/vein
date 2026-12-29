@@ -19,10 +19,10 @@ It starts when you log in. If you have quit it, or cannot see the icon, open *Ve
 ## Join a network
 
 1. Get an [invite](/docs/network/members/#add-a-machine) from whoever runs the network. It is one line that starts with `vein1/`, or with `vein2/` if the network got another
-   controller. One with `-secret` before the `/` lets you in at once.
+   controller. A pre-approved one, with `-secret` before the `/`, gets you in at once.
 2. Click the icon, then *Join a network…*, and paste the invite.
-3. A private network has to let your machine in. Until then the app says *Waiting for approval*, and shows the address of your
-   machine for whoever has to approve it.
+3. On a private network, somebody has to approve your machine. Until then the app says *Waiting for approval*, and shows the address of your
+   machine for them.
 
 ## What is in the menu
 
@@ -33,7 +33,7 @@ It starts when you log in. If you have quit it, or cannot see the icon, open *Ve
 | **Members that are reached through a heart** | shown while this machine talks to them, since that way is slower. The entry opens to the reason, and what would help |
 | **Wake a machine** | once an administrator has [saved some](/docs/reach/wake/). The app says whether the call was sent, and nobody hears whether the machine woke |
 | **Join a network…** | takes an invite |
-| **Copy this machine's address** | for whoever has to let it in |
+| **Copy this machine's address** | for whoever has to approve it |
 | **Open the console** | the page where you manage networks. The first time, the app asks for its address, such as `http://localhost:9798`. After that, one more entry changes it |
 | **A newer Vein** | whether there is one, once an administrator has typed `sudo vein newer on`. The app installs nothing |
 | **Quit** | closes the app. The machine stays on its networks, since Vein itself is a service |

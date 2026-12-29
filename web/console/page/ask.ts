@@ -2,7 +2,7 @@
  *
  * The console has the page at /console/, behind a login, and passes on at /api/ what the page asks of the node. A viewer sees
  * everything but cannot change it. */
-import type { Artery, Change, Copies, Handed, Joined, Links, Member, Network, Peer, Session, Sight, Status, User } from "./api";
+import type { Artery, Backups, Change, Handed, Joined, Links, Member, Network, Peer, Session, Sight, Status, User } from "./api";
 import { arrival, fromBefore, goInstead, onLoginPath, onSettings, shownNetwork, viewName, wayBack } from "./place";
 import * as s from "./state";
 import { accepted, busy, drafts, draw, errors, isAdmin, labels, links, logs, members, ofSome, open, opened, cameIn, overtaken, say, sights, state, typed, unsaved, unsettled, type Watched } from "./state";
@@ -51,7 +51,7 @@ async function answerOf<T>(r: Response): Promise<T> {
   if ([502, 503, 504].includes(r.status)) { state.lostSays = String(answer.error || ""); throw new Lost("node"); }
   // Somebody may have made a viewer of this user.
   if (r.status === 403) at.session = -Infinity;
-  if (!r.ok) throw Object.assign(new Refused(answer.error || `The answer has the status ${r.status}.`), { status: r.status, leftBehind: answer.leftBehind });
+  if (!r.ok) throw Object.assign(new Refused(answer.error || `Request failed with status ${r.status}.`), { status: r.status, leftBehind: answer.leftBehind });
   return answer;
 }
 
@@ -64,7 +64,7 @@ function fail(e: unknown) {
 // ---- What is new ----
 
 /** When each answer came, by the clock of `performance`. */
-const at = { session: -Infinity, users: -Infinity, peers: -Infinity, handed: -Infinity, copies: -Infinity };
+const at = { session: -Infinity, users: -Infinity, peers: -Infinity, handed: -Infinity, backups: -Infinity };
 const older = (when: number, ms: number) => performance.now() - when > ms;
 
 const texts = new WeakMap<object, string>();
@@ -148,9 +148,9 @@ export async function refresh() {
     }
     if (openLog() === "all" && !ofSome()) await refreshLog("all", fresh);
     const handed = !id && !ofSome() && older(at.handed, 30000) ? (await ask<{ handedOver?: Handed[] }>("GET", "/controller")).handedOver || [] : null;
-    if (!id && isAdmin() && older(at.copies, 10000)) {
-      const copies = await ask<Copies>("GET", "/controller/copy");
-      if (fresh()) { state.copies = copies; at.copies = performance.now(); }
+    if (!id && isAdmin() && older(at.backups, 10000)) {
+      const backups = await ask<Backups>("GET", "/controller/backup");
+      if (fresh()) { state.backups = backups; at.backups = performance.now(); }
     }
     // Something was changed or asked meanwhile, and this may be from before it.
     if (!fresh()) return;
@@ -203,7 +203,7 @@ export async function run<T>(form: string, work: () => T | Promise<T>, done?: st
     if (state.asking === form) state.asking = "";
     for (const m of members.values()) m.mark = "";
     for (const l of logs.values()) l.at = -Infinity;
-    at.users = at.copies = -Infinity;
+    at.users = at.backups = -Infinity;
     for (const f of fields) unsettled.add(f);
     if (done) say(typeof done === "function" ? done(said) : done);
     await refresh();
@@ -213,7 +213,7 @@ export async function run<T>(form: string, work: () => T | Promise<T>, done?: st
   } catch (e) {
     if (e instanceof Lost || e instanceof Stranger) {
       fail(e);
-      errors.set(form, { line: 0, text: e instanceof Stranger ? "Your login had ended, so this was not done. Try again." : `The ${e.message !== "node" ? "console" : "node"} did not answer, so this may not have been done. Try again when it is back.` });
+      errors.set(form, { line: 0, text: e instanceof Stranger ? "Session expired, so nothing was changed. Try again." : `${e.message !== "node" ? "Console" : "Node"} not responding. The change may not have been applied. Try again later.` });
     } else {
       const { message, leftBehind, change, field: named } = Object.assign(new Refused(), e, { message: (e as Error).message }), m = /^line (\d+): (.*)$/s.exec(message);
       const field = named || (fields.length === 1 ? fields[0]! : "");
@@ -226,7 +226,7 @@ export async function run<T>(form: string, work: () => T | Promise<T>, done?: st
   draw();
   // Who has gone on to another view does not see the field.
   const e = errors.get(form);
-  if (e && !state.problem && !document.getElementById(`${form}-error`)) say(`Not done: ${clean(e.text)}`);
+  if (e && !state.problem && !document.getElementById(`${form}-error`)) say(`Action failed. ${clean(e.text)}`);
 }
 
 /** The last thing that somebody has chosen in each slot, and how to save it, while that goes on. */
@@ -264,7 +264,7 @@ export const saveOver = <T,>(form: string, path: string, learn: (x: T) => void, 
   run(form, async () => {
     const now = await ask<T>("GET", path);
     learn(now);
-    if (overtaken(now, fields).length) throw wrong("This is not saved yet. Choose which of the two stays.", `${form}-take`);
+    if (overtaken(now, fields).length) throw wrong("Not saved. Choose which version to keep.", `${form}-take`);
     const said = await work(now);
     learn(said);
     return said;
@@ -278,13 +278,13 @@ export const memberPath = (net: string, who: string) => `/controller/network/${n
 export function networkId(text: string, field: string) {
   const id = tidy(text);
   if (NETWORK_ID.test(id)) return id;
-  if (!id) throw wrong("Type the ID of the network.", field);
-  if (ADDRESS.test(id)) throw wrong("This is the address of a machine. The ID of a network has 20 characters.", field);
-  if (id.length !== 20) throw wrong(`A network ID has 20 characters. This has ${id.length}.`, field);
-  throw wrong("This is not a network ID. Those have digits and small letters, but no i, l, o or u.", field);
+  if (!id) throw wrong("Enter a network ID.", field);
+  if (ADDRESS.test(id)) throw wrong("This is a machine address. Network IDs have 20 characters.", field);
+  if (id.length !== 20) throw wrong(`Network IDs have 20 characters. This has ${id.length}.`, field);
+  throw wrong("Invalid network ID. The letters i, l, o and u are not used.", field);
 }
 
-/** Joins a network of our own and lets this machine in, once the node has heard itself ask. */
+/** Joins a network of our own and approves this machine, once the node has heard itself ask. */
 export async function adopt(id: string) {
   const { address } = s.status();
   await ask("POST", `/network/${id}`, {});
@@ -317,7 +317,7 @@ function enter(now: Session) {
 
 /** What a field is called, and whose it is. */
 export function fullLabel(id: string) {
-  const label = labels.get(id) || "Text", n = state.hosted.find(x => id.endsWith(x.id));
+  const label = (labels.get(id) || "Text").replace(" (optional)", ""), n = state.hosted.find(x => id.endsWith(x.id));
   if (n) return `${label}, ${nameOf(n)}`;
   const m = [...members.values()].flatMap(x => x.list).find(x => id.endsWith(x.address));
   return m && !label.includes(whoIs(m)) ? `${label}, ${whoIs(m)}` : label;
@@ -325,7 +325,7 @@ export function fullLabel(id: string) {
 
 function forgetAll() {
   Object.assign(state, { status: null, users: null, networks: [], peers: [], arteries: [], hosted: [], peerAt: new Map(), asking: "", demoted: null });
-  for (const x of [members, drafts, s.began, labels, s.turned, accepted, s.leaving, opened, cameIn, errors, open, s.cells, s.greeted, logs, sights, s.secrets, choosing]) x.clear();
+  for (const x of [members, drafts, s.began, labels, s.turned, accepted, s.leaving, opened, cameIn, errors, open, s.cells, s.greeted, logs, sights, s.issued, choosing]) x.clear();
   at.peers = at.users = -Infinity;
 }
 
@@ -333,16 +333,16 @@ export const signIn = () => {
   if (state.waitUntil > performance.now()) return;
   void run("login", async () => {
     const user = typed("login-user", state.session ? state.session.user : "").trim(), password = typed("login-password");
-    if (!user) throw wrong("Type your name.", "login-user");
-    if (!password) throw wrong("Type your password.", "login-password");
+    if (!user) throw wrong("Enter your name.", "login-user");
+    if (!password) throw wrong("Enter your password.", "login-password");
     const r = await reach("/console/login", { method: "POST", body: JSON.stringify({ user, password }) });
     if (r.status === 429) {
       const wait = Number(r.headers.get("Retry-After"));
       state.waitUntil = performance.now() + Math.min(Math.max(Number.isFinite(wait) ? wait : 0, 1), 3600) * 1000;
-      throw wrong("There were too many wrong passwords.", "login-password");
+      throw wrong("Too many attempts.", "login-password");
     }
-    if (r.status === 401) throw wrong("The name or the password is wrong.", "login-password");
-    if (!r.ok) throw wrong((await r.json().catch(() => ({}))).error || "The console cannot sign you in now.", "");
+    if (r.status === 401) throw wrong("Incorrect name or password.", "login-password");
+    if (!r.ok) throw wrong((await r.json().catch(() => ({}))).error || "Sign-in failed. Try again later.", "");
     drafts.delete("login-password");
     state.problem = ""; at.session = -Infinity;
   }, null, ["login-user", "login-password"], "title").then(poll);
@@ -350,9 +350,9 @@ export const signIn = () => {
 
 export async function signOut() {
   state.asking = "";
-  try { await askConsole("POST", "logout"); } catch (e) { if (!(e instanceof Stranger)) { say("The console did not answer, so you are still signed in."); return; } }
+  try { await askConsole("POST", "logout"); } catch (e) { if (!(e instanceof Stranger)) { say("Console not responding. You are still signed in."); return; } }
   epoch++;
   forgetAll();
-  Object.assign(state, { session: null, problem: "login", loginSays: "You are signed out.", focusNext: "login-user" });
+  Object.assign(state, { session: null, problem: "login", loginSays: "Signed out", focusNext: "login-user" });
   draw();
 }

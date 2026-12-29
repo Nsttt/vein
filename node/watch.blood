@@ -200,10 +200,10 @@ priv fn watch_network(n: NetworkView, s: StatusView) -> WatchNetwork {
     let (state, line, help): (str, str, str) = match n.status {
         "OK" => if n.port_error.is_empty() { ("ok", "Connected", "") } else { ("wait", "Connected, with a problem", sentence_of(n.port_error)) }
         "AUTHORIZATION_PENDING" => ("wait", "Waiting for approval", "${sentence_of(pass_text(n.invite))}${if pass_text(n.invite).is_empty() { "" } else { " " }}Whoever runs this network has to approve this machine. Its address is ${s.address}.")
-        "ENDED" => ("bad", "Access has ended", "Whoever runs this network gave this machine an end date, and it has passed. Ask them for a later one.")
-        "VEIN_TOO_OLD" => ("bad", "Needs a newer Vein", "This network has a setting that the Vein on this machine is too old for. Update Vein, and the network comes back by itself.")
-        "OUT_OF_TOUCH" => ("bad", "Off, out of touch", "This machine has heard from nobody on this network for longer than the network allows. It comes back by itself when somebody answers. If it does not, check the date and time of this machine.")
-        "ACCESS_DENIED" => ("bad", "Refused", "The network refused this machine. Ask whoever runs it.")
+        "ENDED" => ("bad", "Access expired", "Access for this machine has expired. Ask whoever runs this network for a later expiry date.")
+        "VEIN_TOO_OLD" => ("bad", "Update required", "This network has a setting that the Vein on this machine is too old for. Update Vein, and the network comes back by itself.")
+        "OUT_OF_TOUCH" => ("bad", "Offline limit reached", "This machine has heard from nobody on this network for longer than the network allows. It comes back by itself when somebody answers. If it does not, check the date and time of this machine.")
+        "ACCESS_DENIED" => ("bad", "Denied", "The network has denied this machine. Ask whoever runs it.")
         "REQUESTING_CONFIGURATION" => ("wait", "Looking for the network", if s.online { "The controller of the network has not answered yet. It may be off, or the network may be gone." } else { "" })
         "PORT_STARTING" => ("wait", "Connecting", "")
         "OFF" => ("off", "Off", "Nothing is sent or received, and nobody on the network sees this machine. Its settings are kept.")

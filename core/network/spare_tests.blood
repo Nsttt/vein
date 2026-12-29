@@ -3,13 +3,13 @@ namespace vein
 
 priv fn boss_node(l: vein.sim.Lab) -> view Node { l.w.hosts[LAB_CONTROLLER.to_u64()].node }
 
-/// The network as the controller has it now, to put back later like an old copy.
+/// The network as the controller has it now, to restore later like an old backup.
 priv fn copy_of(l: vein.sim.Lab) -> Hosted { boss_node(l).hosted[0].clone() }
 
-/// Starts the controller again from `old`, as somebody would who has nothing but a copy from that time.
+/// Starts the controller again from `old`, as somebody would who has nothing but a backup from that time.
 priv fn start_from(mut l: vein.sim.Lab, old: Hosted, made: u64) {
     l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0] = old.clone()
-    l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].copied_at = made
+    l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].backed_up_at = made
     l.w.reboot(LAB_CONTROLLER)
     l.w.events.clear()
 }
@@ -20,7 +20,7 @@ priv fn goes_on(mut l: vein.sim.Lab, theirs: bool) -> bool {
     good
 }
 
-test "a spare from a copy goes on, and members do nothing for it" {
+test "a spare from a backup goes on, and members do nothing for it" {
     let l = settled_lab(901, 2)
     let old = copy_of(l)
     l.w.hosts[LAB_CONTROLLER.to_u64()].online = false
@@ -28,9 +28,9 @@ test "a spare from a copy goes on, and members do nothing for it" {
     l.w.hosts[LAB_CONTROLLER.to_u64()].online = true
     start_from(mut l, old, 5)
     // Until a member has said what it has, nobody knows whether something is missing.
-    assert boss_node(l).hosted[0].copied_at == 5
+    assert boss_node(l).hosted[0].backed_up_at == 5
     l.w.run(70 * SECOND)
-    assert boss_node(l).hosted[0].copied_at == 0 && !boss_node(l).hosted[0].has_rival()
+    assert boss_node(l).hosted[0].backed_up_at == 0 && !boss_node(l).hosted[0].has_rival()
     vein.sim.change(mut l) { mut h, by, wall => let _ = try h.set_name("spare", by, wall) }
     l.w.run(5 * SECOND)
     for m in [LAB_A, LAB_B] { assert config_at(l.w, m).name == "spare" }
@@ -77,7 +77,7 @@ test "it goes on with what the other one signed, and keeps what only it knows" {
     l.w.run(5 * SECOND)
     let old = copy_of(l)
     l.w.run(70 * SECOND)
-    // Later C came and B was put out.
+    // Later C came and B was revoked.
     vein.sim.change(mut l) { mut h, by, wall => let _ = try h.authorize(c, 0, by, wall); let _ = try h.deauthorize(b, by, wall); let _ = try h.set_mtu(1400, by, wall); let _ = try h.rename_group("old", "new", by, wall); let _ = try h.set_groups_of(a, ["new"], by, wall); h.reign.heir = .None }
     l.w.run(5 * SECOND)
     let newest = boss_node(l).hosted[0].revision
@@ -116,7 +116,7 @@ test "a controller that has the members already takes all that the config says, 
     // The same machines, and nothing else is the same.
     let h = Hosted.new(c.id, "mine", 0x0a01_0000, 24, false)?
     h.groups = [NamedGroup { number: 1, name: "printers" }]
-    for m in c.members { h.applicants.push(Applicant { key: m.key, addr: m.key.addr(), name: "x", v4: 0x0a01_0001 + h.applicants.len().to_u32(), bridge: !m.bridge, groups: [1], until: 7, authorized: false, ignored: true, asked_at: 0 }) }
+    for m in c.members { h.applicants.push(Applicant { key: m.key, addr: m.key.addr(), name: "x", v4: 0x0a01_0001 + h.applicants.len().to_u32(), bridge: !m.bridge, groups: [1], until: 7, authorized: false, denied: true, asked_at: 0 }) }
     let count = h.applicants.len()
     h.take_config(c, WALL)
     h.publish(me, WALL)?
@@ -190,7 +190,7 @@ test "a guest whose time came while there were two controllers stays out, whiche
         start_from(mut l, old, 0)
         l.w.run(70 * SECOND)
         assert boss_node(l).hosted[0].has_rival()
-        // Nobody can be put out by a controller that has stopped.
+        // Nobody can be revoked by a controller that has stopped.
         l.w.run(200 * SECOND)
         assert boss_node(l).hosted[0].applicants.any({ a => a.addr == c && a.authorized })
         assert !boss_node(l).hosted[0].with_theirs(l.w.clock().wall).applicants.any({ a => a.addr == c && a.authorized })

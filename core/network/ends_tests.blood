@@ -1,4 +1,4 @@
-/// End dates: on time where the controller is, and an hour later wherever it is not.
+/// Expiry dates: on time where the controller is, and an hour later wherever it is not.
 namespace vein
 
 priv const AN_HOUR: u64 = 3600 * SECOND
@@ -44,7 +44,7 @@ priv fn talks(mut r: Rig, from: u64, to: u64, mark: u8) -> bool {
     heard(r, to, mark) > 0
 }
 
-test "whose end date comes is put out within a second, with one revision for all of them" {
+test "whose expiry date comes is revoked within a second, with one revision for all of them" {
     let r = hosted_rig()?
     ends_in(mut r, 2, 60 * SECOND)?
     ends_in(mut r, 3, 57 * SECOND)?
@@ -60,7 +60,7 @@ test "whose end date comes is put out within a second, with one revision for all
     pass(mut r, 3 * SECOND, [0, 1, 2, 3, 4])
     let h = r.nodes[1].hosted[0]
     assert h.revision > before && !h.is_member(r.nodes[2].identity.public) && !h.is_member(r.nodes[3].identity.public)
-    // They hear it like anybody who is put out, and the last one is alone.
+    // They hear it like anybody who is revoked, and the last one is alone.
     assert state_of(r, 2) == .Some(.Pending) && state_of(r, 3) == .Some(.Pending) && state_of(r, 4) == .Some(.Ok) && known_to(r, 4) == 1
     // They are not let in again with the date they had, and keep their address for the day they come back.
     let who = r.nodes[2].address()
@@ -128,7 +128,7 @@ priv fn pass_wrong(mut r: Rig, span: u64, ahead: u64) {
     }
 }
 
-test "a wrong clock puts nobody out while the controller answers" {
+test "a wrong clock revokes nobody while the controller answers" {
     let r = hosted_rig()?
     ends_in(mut r, 2, 24 * AN_HOUR)?
     // The clocks of the members say next week.
@@ -196,7 +196,7 @@ test "nobody comes back by itself after its end, by an open network or with an i
     let h = Hosted.new(vector_net(), "lab", 0x0a4d_0000, 24, true)?
     for n in 1..=2u64 { assert h.admit(key_no(n), by, DAWN) == .Ok }
     h.set_until(key_no(1).addr(), DAWN / SECOND + 100, by, DAWN)?
-    // One that has a date is nobody's stranger, so it is not put out for being silent.
+    // One that has a date is nobody's stranger, so it is not removed for being silent.
     assert !h.applicants[0].stranger && h.applicants[1].stranger
     let later = DAWN + 100 * SECOND
     assert h.end(by, later) == [key_no(1).addr()]
@@ -232,7 +232,7 @@ test "a date has to be ahead, and one that cannot be signed changes nothing" {
     assert open_config(h.signed, by.public)?.members[0].until == std.u64.MAX && h.end(by, std.u64.MAX).is_empty()
 }
 
-test "members with a Vein from before end dates lose the one who has it, and that is said before" {
+test "members with a Vein from before expiry dates lose the one who has it, and that is said before" {
     let by = vector_identity()
     let h = Hosted.new(vector_net(), "lab", 0x0a4d_0000, 24, false)?
     for n in 1..=3u64 {
@@ -249,7 +249,7 @@ test "members with a Vein from before end dates lose the one who has it, and tha
     assert left[1].who == key_no(2).addr() && left[1].network.is_empty() && left[1].members.len() == 1
 }
 
-test "an end date is written as another program writes it, and one of another form or of nothing is refused" {
+test "an expiry date is written as another program writes it, and one of another form or of nothing is refused" {
     let id = vector_identity()
     let first = config_vec(VEC_CONFIG)
     let c = NetConfig { revision: 10, issued_at: 1_700_000_060, ..vector_config() }
@@ -313,7 +313,7 @@ priv fn orphaned(seed: u64) -> (vein.sim.Lab, Addr) needs { std.test.Asserts } {
     (move l, who)
 }
 
-test "whoever takes over a network has its end dates, and those whose time came meanwhile are out with their address" {
+test "whoever takes over a network has its expiry dates, and those whose time came meanwhile are out with their address" {
     for waits in [false, true] {
         let (l, who) = orphaned(611)
         if waits { l.w.run(3700 * SECOND) }
@@ -324,14 +324,14 @@ test "whoever takes over a network has its end dates, and those whose time came 
         let h = l.w.hosts[LAB_A.to_u64()].node.hosted[0]
         let .Some(i) = h.find(who) else { assert false; return }
         assert h.applicants[i].until != 0 && h.applicants[i].v4 == v4 && v4 != 0 && h.applicants[i].authorized != waits
-        // The new controller puts the others out on time.
+        // The new controller revokes the others on time.
         if !waits { l.w.run(60 * SECOND) }
         assert !l.w.hosts[LAB_A.to_u64()].node.hosted[0].applicants[i].authorized && config_at(l.w, LAB_B).members.len() == 2
         assert l.w.hosts[LAB_C.to_u64()].node.config(0) is .None && boss_of(l, LAB_B) == address_of(l.w, LAB_A)
     }
 }
 
-test "an end date counts also while the new controller has not said anything yet" {
+test "an expiry date counts also while the new controller has not said anything yet" {
     let (l, who) = orphaned(612)
     // B has heard who runs the network now, and that one is off before it could give a config.
     let signed = handover_to(l, LAB_A, 1, OWNER)
@@ -346,7 +346,7 @@ test "an end date counts also while the new controller has not said anything yet
     assert config_at(l.w, LAB_B).members.len() == 2 && !config_at(l.w, LAB_B).members.any({ m => m.key.addr() == who })
 }
 
-test "an end date beyond all clocks does no harm to whoever takes the network over" {
+test "an expiry date beyond all clocks does no harm to whoever takes the network over" {
     let l = lab_with_key(631, 2)
     let guest = address_of(l.w, LAB_B)
     // What a thief of the controller's key could sign.

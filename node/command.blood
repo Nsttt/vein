@@ -26,7 +26,7 @@ priv const MANY: u64 = 64
 priv fn name_of(words: Vec<str>) -> str {
     match words[0] {
         "wake" => if words.len() > 1 && (words[1] == "save" || words[1] == "list" || words[1] == "forget") { "wake ${words[1]}" } else { "wake" }
-        "net" | "artery" | "handover" | "service" | "app" | "copy" => if words.len() > 1 { "${words[0]} ${words[1]}" } else { words[0].clone() }
+        "net" | "artery" | "handover" | "service" | "app" | "backup" => if words.len() > 1 { "${words[0]} ${words[1]}" } else { words[0].clone() }
         "console" => if words.len() > 2 && words[1] == "user" { "console ${words[1]} ${words[2]}" } else if words.len() > 1 { "console ${words[1]}" } else { "console" }
         "info" => "status"
         "listpeers" => "peers"
@@ -72,25 +72,25 @@ priv fn form_of(name: str) -> Option<Form> {
         "handover" => (2, 2, false, "handover init|sign")
         "handover init" => (2, 2, false, "handover init")
         "handover sign" => (4, 4, false, "handover sign handover.json REQUEST")
-        "net" => (2, 2, false, "net new|list|log|invite|members|allow|deny|expect|ignore|name|owner|until|replace|bridge|about|subnet|groups|group|rules|test|hide|sees|whole|route|dns|broadcast|links|limit|strangers|rush|handover|take")
+        "net" => (2, 2, false, "net new|list|log|invite|members|approve|deny|revoke|expect|name|owner|until|replace|bridge|about|subnet|groups|group|rules|test|hide|sees|whole|route|dns|broadcast|links|limit|strangers|rush|handover|take")
         "net handover" => (3, 4, false, "net handover NETWORK [KEY]")
         "net rival" => (3, 4, false, "net rival NETWORK [theirs|ours]")
-        "copy" => (1, 1, true, "copy [init|key|every|now|restore]")
-        "copy init" => (2, 2, false, "copy init")
-        "copy key" => (3, 3, false, "copy key age1...|off")
-        "copy every" => (3, 3, false, "copy every HOURS")
-        "copy now" => (2, 2, false, "copy now")
-        "copy restore" => (4, 4, false, "copy restore FILE copy.key")
+        "backup" => (1, 1, true, "backup [init|key|every|now|restore]")
+        "backup init" => (2, 2, false, "backup init")
+        "backup key" => (3, 3, false, "backup key age1...|off")
+        "backup every" => (3, 3, false, "backup every HOURS")
+        "backup now" => (2, 2, false, "backup now")
+        "backup restore" => (4, 4, false, "backup restore FILE backup.key")
         "net take" => (3, 3, false, "net take NETWORK|HANDOVER")
         "net new" => (4, 6, false, "net new NAME SUBNET [open] [closed]")
         "net list" => (2, 2, true, "net list")
         "net log" => (2, 3, true, "net log [NETWORK]")
-        "net invite" => (3, 5, false, "net invite NETWORK [once [NAME] | hour | list | take-back ID]")
+        "net invite" => (3, 5, false, "net invite NETWORK [once [NAME] | hour | list | revoke ID]")
         "net members" => (3, 3, true, "net members NETWORK")
-        "net allow" => (4, 5, false, "net allow NETWORK MEMBER [IP]")
-        "net deny" => (4, 4, false, "net deny NETWORK MEMBER")
+        "net approve" => (4, 5, false, "net approve NETWORK MEMBER [IP]")
+        "net deny" => (4, 4, false, "net deny NETWORK ADDRESS")
+        "net revoke" => (4, 4, false, "net revoke NETWORK MEMBER")
         "net expect" => (4, 5, false, "net expect NETWORK ADDRESS [NAME]")
-        "net ignore" => (4, 4, false, "net ignore NETWORK ADDRESS")
         "net about" => (4, 4, false, "net about NETWORK \"TEXT\"")
         "net name" => (5, 5, false, "net name NETWORK MEMBER NAME")
         "net replace" => (5, 5, false, "net replace NETWORK MEMBER NEW")
@@ -141,7 +141,7 @@ pub fn check_words(words: Vec<str>, json: bool) fails { Usage } {
         "net strangers" => words.len() == 4 && read_hours(words[3]) is .None
         "net limit" => words.len() == 4 && read_limit(words[3]) is .None
         "net rush" => words.len() == 4 && words[3] != "on" && words[3] != "off" && words[3] != "over"
-        "net invite" => words.len() > 3 && !((words[3] == "once") || (words.len() == 4 && (words[3] == "hour" || words[3] == "list")) || (words.len() == 5 && words[3] == "take-back"))
+        "net invite" => words.len() > 3 && !((words[3] == "once") || (words.len() == 4 && (words[3] == "hour" || words[3] == "list")) || (words.len() == 5 && words[3] == "revoke"))
         "net until" => words.len() == 5 && read_hours(words[4]) is .None
         "net bridge" | "net whole" => words.len() == 5 && words[4] != "on" && words[4] != "off"
         "net route" => words.len() >= 5 && !((words[3] == "add" && (words.len() == 5 || (words.len() == 7 && words[5] == "via"))) || (words[3] == "del" && words.len() == 5))
@@ -232,11 +232,11 @@ priv fn peers_text(peers: Vec<PeerView>) -> str {
 priv fn status_words(n: NetworkView) -> str {
     match n.status {
         "OK" => if n.port_error.is_empty() { "ok" } else { "ok, but ${shown_line(n.port_error)}" }
-        "AUTHORIZATION_PENDING" => if pass_text(n.invite).is_empty() { "waiting for authorization" } else { "waiting for authorization: ${pass_text(n.invite)}" }
+        "AUTHORIZATION_PENDING" => if pass_text(n.invite).is_empty() { "waiting for approval" } else { "waiting for approval: ${pass_text(n.invite)}" }
         "ACCESS_DENIED" => "denied"
         "REQUESTING_CONFIGURATION" => "looking for the controller"
         "VEIN_TOO_OLD" => "off: this Vein is too old for it"
-        "ENDED" => "off: the end date of this machine has come"
+        "ENDED" => "off: access for this machine has expired"
         "OUT_OF_TOUCH" => "off: nobody on it was heard for longer than it allows"
         "PORT_STARTING" => "coming up"
         "OFF" => "turned off here"
@@ -261,7 +261,7 @@ priv fn arteries_text(arteries: Vec<ArteryView>) -> str {
 
 priv fn hosted_text(networks: Vec<HostedView>) -> str {
     table(["NETWORK", "NAME", "SUBNET", "MEMBERS", "ACCESS"], [
-        [h.nwid.clone(), shown(h.name), h.subnet.clone(), "${h.authorized_members}", if h.private { "by approval" } else if h.approval_since > 0 { "open, by approval for now" } else { "open" }] for h in networks
+        [h.nwid.clone(), shown(h.name), h.subnet.clone(), "${h.authorized_members}", if h.private { "approval required" } else if h.approval_since > 0 { "open, approval required for now" } else { "open" }] for h in networks
     ])
 }
 
@@ -275,7 +275,7 @@ priv fn left_text(m: MemberView, now: u64) -> str {
 /// The members of a network as they are at `now`, in Unix milliseconds.
 priv fn members_text(members: Vec<MemberView>, now: u64) -> str {
     let rows: Vec<Vec<str>> = [
-        [m.address.clone(), shown(m.name), claim_text(m), or_dash(std.text.join(m.ip_assignments, ",")), if m.expected { "expected${left_text(m, now)}" } else if m.ignored { "ignored" } else if m.too_old_for.is_empty() { "${yes(m.authorized)}${left_text(m, now)}" } else { "${yes(m.authorized)}${left_text(m, now)}, too old for ${listed(m.too_old_for)}" },
+        [m.address.clone(), shown(m.name), claim_text(m), or_dash(std.text.join(m.ip_assignments, ",")), if m.expected { "expected${left_text(m, now)}" } else if m.denied { "denied" } else if m.too_old_for.is_empty() { "${yes(m.authorized)}${left_text(m, now)}" } else { "${yes(m.authorized)}${left_text(m, now)}, too old for ${listed(m.too_old_for)}" },
             yes(m.active_bridge), if m.not_followed { "has not followed" } else if m.online { "now" } else { since_text(m.last_seen, now) }] for m in members
     ]
     let head: Vec<str> = ["ADDRESS", "NAME", "SAYS IT IS", "IP", "AUTHORIZED", "BRIDGE", "LAST SEEN"]
@@ -292,14 +292,14 @@ priv fn members_text(members: Vec<MemberView>, now: u64) -> str {
 }
 
 /// Whether `m` may still talk to `o`.
-priv fn has_missed(m: MemberView, o: PutOutView) -> bool { if o.missed_by is .Some(list) { list.contains(m.address) } else { m.may_miss != 0 && m.may_miss <= o.revision } }
+priv fn has_missed(m: MemberView, o: RevokedView) -> bool { if o.missed_by is .Some(list) { list.contains(m.address) } else { m.may_miss != 0 && m.may_miss <= o.revision } }
 
 /// How many machines that have not said it are named.
 priv const NAMED_LATE: u64 = 5
 
 /// Who of `members` may still talk to somebody in `out`, since they have not said that they know. Empty when all have. They can have heard of it from
 /// another member, so nobody here can say that they do not know.
-priv fn unheard_text(h: HostedView, out: Vec<PutOutView>, members: Vec<MemberView>, now: u64) -> str {
+priv fn unheard_text(h: HostedView, out: Vec<RevokedView>, members: Vec<MemberView>, now: u64) -> str {
     let text: str = ""
     for o in out {
         let late: Vec<str> = []
@@ -307,27 +307,27 @@ priv fn unheard_text(h: HostedView, out: Vec<PutOutView>, members: Vec<MemberVie
         if late.is_empty() { continue }
         let count = late.len()
         if count > NAMED_LATE { late.truncate(NAMED_LATE); late.push("${count - NAMED_LATE} more") }
-        text.push("${if o.name.is_empty() { o.address.clone() } else { "${shown(o.name)} (${o.address})" }} was put out ${since_text(o.time, now)}. ${if count == 1 { "One member has" } else { "$count members have" }} not said yet that ${if count == 1 { "it knows" } else { "they know" }}, and may still talk to it: ${std.text.join(late, ", ")}.\n")
+        text.push("${if o.name.is_empty() { o.address.clone() } else { "${shown(o.name)} (${o.address})" }} was revoked ${since_text(o.time, now)}. ${if count == 1 { "One member has" } else { "$count members have" }} not said yet that ${if count == 1 { "it knows" } else { "they know" }}, and may still talk to it: ${std.text.join(late, ", ")}.\n")
     }
     if text.is_empty() || h.limit_hours != 0 { return text }
     "${text}Machines that hear nothing for long can stop by themselves: vein net limit ${h.nwid} 7d\n"
 }
 
-/// Who may still talk to `who`, which has just been put out of the network at `path`. Whoever is there says within a moment that it knows, so this waits for
+/// Who may still talk to `who`, which has just been revoked on the network at `path`. Whoever is there says within a moment that it knows, so this waits for
 /// that. The others are who has to be thought of.
 priv fn missed_by(dir: str, path: str, who: str) -> str needs { Native } fails { CommandError } {
     for _ in 0..20u64 {
-        if !read_view<HostedView>(fetch(dir, "GET", path, "")?)?.put_out.any({ o => o.address == who }) { return "" }
+        if !read_view<HostedView>(fetch(dir, "GET", path, "")?)?.revoked.any({ o => o.address == who }) { return "" }
         std.sys.Clock.sleep(std.time.millis(100))
     }
     let h = read_view<HostedView>(fetch(dir, "GET", path, "")?)?
     let members = read_view<Vec<MemberView>>(fetch(dir, "GET", "$path/member", "")?)?
-    unheard_text(h, h.put_out.filter({ o => o.address == who }), members, std.sys.Clock.wall().ns.to_u64() / vein.MILLI)
+    unheard_text(h, h.revoked.filter({ o => o.address == who }), members, std.sys.Clock.wall().ns.to_u64() / vein.MILLI)
 }
 
 /// The same below the list of members.
 priv fn unheard_note(h: HostedView, members: Vec<MemberView>, now: u64) -> str {
-    let text = unheard_text(h, h.put_out, members, now)
+    let text = unheard_text(h, h.revoked, members, now)
     if text.is_empty() { "" } else { "\n$text" }
 }
 
@@ -343,17 +343,17 @@ priv fn turned_away_text(h: HostedView, now: u64) -> str {
     text
 }
 
-/// Below the members of an open network that asks for approval by itself: since when, and how to end it. Empty for all others.
+/// Below the members of an open network that has turned on approval by itself: since when, and how to end it. Empty for all others.
 priv fn rush_note(h: HostedView, now: u64) -> str {
     if h.approval_since == 0 { return "" }
-    "\nThis network began to ask for approval by itself ${since_text(h.approval_since, now)}, because strangers took half of its free places within a day.\nThose who came last are at the end of the list. To let one in: vein net allow ${h.nwid} ADDRESS\nWhen you have looked, and newcomers can get in again: vein net rush ${h.nwid} over\n"
+    "\nThis network filled up quickly and turned on approval ${since_text(h.approval_since, now)}: strangers took half of its free places within a day.\nThe newest machines are at the end of the list. To approve one: vein net approve ${h.nwid} ADDRESS\nTo let new machines in without approval again: vein net rush ${h.nwid} over\n"
 }
 
-/// Whether an open network asks for approval by itself, and what that means for others. Without this nobody would think of them.
+/// Whether an open network turns on approval by itself, and what that means for others. Without this nobody would think of them.
 priv fn rush_state(h: HostedView, now: u64) -> str {
-    if h.approval_since > 0 { return "on. Newcomers wait for approval now: that began ${since_text(h.approval_since, now)}\n" }
+    if h.approval_since > 0 { return "on. New machines wait for approval now: that began ${since_text(h.approval_since, now)}\n" }
     if !h.approval_in_rush { return "off\n" }
-    "on: when strangers have taken half of the free places within a day, whoever is new waits for approval until you say that it is over. Honest newcomers wait too.\n${if h.private { "This network is private, so everybody waits for approval anyway.\n" } else { "" }}"
+    "on: when strangers have taken half of the free places within a day, new machines wait for approval until you say that it is over. Honest ones wait too.\n${if h.private { "This network is private, so all new machines wait for approval anyway.\n" } else { "" }}"
 }
 
 /// What a member says about itself, such as `anna-laptop (macOS, vein 0.1.0)`.
@@ -679,10 +679,10 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str need
             let who = parse_address(words[3])?
             let b = MemberBody { name: .None, authorized: .None, active_bridge: .None, ip_assignments: .None, leave_behind: empty.leave_behind }
             match words[1] {
-                "allow" => {
+                "approve" => {
                     // Without this, a mistyped address would be let in for ever and nobody would notice.
                     let _ = fetch(dir, "GET", "$path/member/$who", "") catch {
-                        e => fail CommandError { message: if e.message.starts_with("no such member") { "${e.message} (vein net expect lets it in before that)" } else { e.message } }
+                        e => fail CommandError { message: if e.message.starts_with("no such member") { "${e.message} (vein net expect approves it before that)" } else { e.message } }
                     }
                     b.authorized = .Some(true)
                     if words.len() > 4 { b.ip_assignments = .Some([v4_text(parse_v4(words[4])?)]) }
@@ -695,8 +695,8 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str need
                     let hours = read_hours(words[4]) ?? 0
                     b.until = .Some(if hours == 0 { 0 } else { std.sys.Clock.wall().ns.to_u64() / vein.MILLI + hours * 3_600_000 })
                 }
-                "ignore" => b.ignored = .Some(true)
-                "deny" => b.authorized = .Some(false)
+                "deny" => b.denied = .Some(true)
+                "revoke" => b.authorized = .Some(false)
                 "replace" => b.replaced_by = .Some(parse_address(words[4])?.text())
                 "owner" => b.owner = .Some(words[4].clone())
                 "bridge" => b.active_bridge = .Some(words[4] == "on")
@@ -705,7 +705,7 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str need
             }
             let _ = fetch(dir, "POST", "$path/member/$who", std.json.encode(b))?
             // That is done, so what follows can only add to it.
-            if !json && (words[1] == "deny" || words[1] == "ignore" || words[1] == "replace") { return "ok\n${missed_by(dir, path, who.text()) catch { _ => "" }}" }
+            if !json && (words[1] == "revoke" || words[1] == "deny" || words[1] == "replace") { return "ok\n${missed_by(dir, path, who.text()) catch { _ => "" }}" }
         }
     }
     "ok\n"

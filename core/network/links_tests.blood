@@ -187,7 +187,7 @@ test "a member speaks only for itself, about members, once about each, and only 
     assert h.told.is_empty()
 }
 
-test "the two ends may disagree, an old answer goes, and so does one of whoever is put out" {
+test "the two ends may disagree, an old answer goes, and so does one of whoever is revoked" {
     let (h, owner) = crowd_of(4)?
     let t = 1000 * SECOND
     h.hear_links(numbered_key(0), 2, [a_link(1, .Nothing), a_link(2, .Filtered)], t)

@@ -32,9 +32,9 @@ description: Every command of vein, by what it is for.
 
 | command | what it does |
 |---|---|
-| `vein join INVITE` | joins a network. It says whether the machine is in, or somebody has to let it in |
+| `vein join INVITE` | joins a network. It says whether the machine is in, or somebody has to approve it |
 | `vein join NETWORK` | the same with only the ID, if this machine can find the controller already |
-| `vein join -` | reads the invite from standard input, so that a secret one does not stay in the history of the shell |
+| `vein join -` | reads the invite from standard input, so that a pre-approved one does not stay in the history of the shell |
 | `vein leave NETWORK` | leaves it |
 | `vein set NETWORK on=0` | turns it off here without leaving it. `on=1` turns it on again |
 | `vein set NETWORK SETTING=1` | allows the network something on this machine. `=0` takes it back. [What a network may do](/docs/machine/permissions/#what-you-can-allow) has the settings |
@@ -97,7 +97,7 @@ These run on the node that controls the network.
 
 | command | what it does |
 |---|---|
-| `vein net new NAME SUBNET` | makes a network. Add `open` to let anybody join, and `closed` to let nobody reach anybody until a rule allows it |
+| `vein net new NAME SUBNET` | creates a network. Add `open` to let anybody join, and `closed` to block everything that no rule allows |
 | `vein net list` | the networks that this node controls |
 | `vein net about NETWORK "TEXT"` | a note for yourself. Members do not see it |
 | `vein net log [NETWORK]` | who changed what, and when |
@@ -107,10 +107,10 @@ These run on the node that controls the network.
 | command | what it does |
 |---|---|
 | `vein net invite NETWORK` | prints the invite |
-| `vein net invite NETWORK once [NAME]` | a secret one that lets in one machine, within 7 days |
-| `vein net invite NETWORK hour` | a secret one that lets in all that come within an hour |
-| `vein net invite NETWORK list` | the secret ones that still work |
-| `vein net invite NETWORK take-back ID` | ends one |
+| `vein net invite NETWORK once [NAME]` | a pre-approved one, for one machine within 7 days |
+| `vein net invite NETWORK hour` | a pre-approved one, for all machines that come within an hour |
+| `vein net invite NETWORK list` | the pre-approved ones that still work |
+| `vein net invite NETWORK revoke ID` | revokes one of those |
 
 ### Members
 
@@ -118,19 +118,19 @@ These run on the node that controls the network.
 
 | command | what it does |
 |---|---|
-| `vein net members NETWORK` | who is on it, and who asks |
-| `vein net allow NETWORK MEMBER [IP]` | lets a machine in, or gives it another IP address |
-| `vein net deny NETWORK MEMBER` | puts one out |
-| `vein net expect NETWORK ADDRESS [NAME]` | lets one in before it asks |
-| `vein net ignore NETWORK ADDRESS` | hides a request. `allow` takes that back |
+| `vein net members NETWORK` | who is on it, and who is pending |
+| `vein net approve NETWORK MEMBER [IP]` | approves a machine that has asked, or gives a member another IP address |
+| `vein net deny NETWORK ADDRESS` | turns down a machine that has asked. `approve` takes that back |
+| `vein net revoke NETWORK MEMBER` | revokes the access of a member. `approve` restores it, with its name and address |
+| `vein net expect NETWORK ADDRESS [NAME]` | approves one before it asks |
 | `vein net name NETWORK MEMBER NAME` | names one |
 | `vein net owner NETWORK MEMBER NAME` | notes who answers for it. Members do not see it |
-| `vein net until NETWORK MEMBER 7d` | puts it out by itself after that time. Also `12h` or `forever` |
-| `vein net replace NETWORK MEMBER NEW` | puts a member out, and gives its place to the machine with the address NEW |
+| `vein net until NETWORK MEMBER 7d` | its access expires after that time. Also `12h` or `forever` |
+| `vein net replace NETWORK MEMBER NEW` | revokes a member, and gives its place to the machine with the address NEW |
 | `vein net bridge NETWORK MEMBER on` | lets it [bring in a LAN](/docs/reach/bridge/). `off` takes that back |
 | `vein net whole NETWORK MEMBER on` | gives it the whole list of members, so that it can take the network over. `off` takes that back |
-| `vein net strangers NETWORK 30d` | how long a machine that an open network let in by itself keeps its place while it is silent. Also `12h` or `forever` |
-| `vein net rush NETWORK on` | has an open network ask for approval when strangers take half of its free places within a day. `over` ends that, and `off` turns it off |
+| `vein net strangers NETWORK 30d` | after how long a machine is removed that joined an open network without approval, and is not heard of any more. Also `12h` or `forever` |
+| `vein net rush NETWORK on` | turns on approval when strangers take half of the free places of an open network within a day. `over` opens it again, and `off` ends this |
 
 ### Rules and groups
 
@@ -163,18 +163,18 @@ These run on the node that controls the network.
 | `vein net links NETWORK on` | has the network ask them for it. It is off at first, and it turns the network off on a machine whose Vein is too old for it |
 | `vein net limit NETWORK 30d` | how long a machine stays on the network without news from the controller. Also `12h` or `never` |
 
-## Copies and handover
+## Backups and handover
 
 [If the controller is lost](/docs/network/lost-controller/) shows how to use these.
 
 | command | where | what it does |
 |---|---|---|
-| `vein copy init` | another machine | makes the key for copies, in `copy.key` |
-| `vein copy key KEY` | controller | names that key, and has copies made from now on. `off` stops it |
-| `vein copy` | controller | how that goes, and where the copies are |
-| `vein copy now` | controller | makes one now |
-| `vein copy every HOURS` | controller | how often. At first 24 |
-| `vein copy restore FILE copy.key` | new machine | makes this node that controller |
+| `vein backup init` | another machine | makes the key for backups, in `backup.key` |
+| `vein backup key KEY` | controller | names that key, and turns backups on. `off` turns them off |
+| `vein backup` | controller | when the last one was made, and where they are |
+| `vein backup now` | controller | makes one now |
+| `vein backup every HOURS` | controller | how often. At first 24 |
+| `vein backup restore FILE backup.key` | new machine | makes this node that controller |
 | `vein handover init` | another machine | makes the handover key, in `handover.json` |
 | `vein net handover NETWORK [KEY]` | controller | names that key, or shows it |
 | `vein net take NETWORK` | member | prints what to sign |
@@ -197,7 +197,7 @@ These run in the container of the page: `docker compose exec console vein consol
 
 | option | what it does |
 |---|---|
-| `--json` | output for scripts. For `id`, `status`, `peers`, `path`, `networks`, `arteries`, `blocked`, `newer`, `copy`, `net list`, `net log`, `net members` and `net test` |
+| `--json` | output for scripts. For `id`, `status`, `peers`, `path`, `networks`, `arteries`, `blocked`, `newer`, `backup`, `net list`, `net log`, `net members` and `net test` |
 | `--dir DIR` | another [state directory](/docs/reference/settings/#the-state-directory). `VEIN_DIR` does the same |
 | `--console-dir DIR` | where the console keeps its settings and users. `VEIN_CONSOLE_DIR` does the same |
 | `--port N` | the UDP port, and the TCP port of the local API. 0 picks one |

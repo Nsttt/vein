@@ -1,4 +1,4 @@
-/// The log of changes: who let a machine in, put it out or changed what, and when. DIR/changes.json has it, `GET /controller/change` and
+/// The log of changes: who approved or revoked a machine, or changed what, and when. DIR/changes.json has it, `GET /controller/change` and
 /// the page show it, and `vein net log`.
 ///
 /// An entry is what is different after a request, and not what the request said. Who made it comes from the header X-Vein-By. The console
@@ -25,7 +25,7 @@ pub enum Author {
     Program
     /// Nobody just now: a machine came with an invite that lets it in. This is who made that.
     Invite(str)
-    /// Nobody at all: the end date of a machine has come.
+    /// Nobody at all: the expiry date of a machine has come.
     Date
 }
 
@@ -155,7 +155,7 @@ pub fn setting_changes(a: vein.Hosted, b: vein.Hosted, every: bool = false) -> V
 priv struct Standing {
     /// `in`, `expected`, `out`, or empty for one that is not on the list.
     place: str = ""
-    ignored: bool = false
+    denied: bool = false
     name: str = ""
     description: str = ""
     owner: str = ""
@@ -167,7 +167,7 @@ priv struct Standing {
 }
 
 priv fn standing_of(h: vein.Hosted, who: vein.Addr) -> Standing {
-    for a in h.applicants { if a.addr == who { return Standing { place: if a.authorized { "in" } else { "out" }, ignored: a.ignored, name: a.name.clone(), description: a.description.clone(), owner: a.owner.clone(), until: a.until, bridge: a.bridge, v4: a.v4, groups: std.text.join(names_of(h, a.groups), ", "), whole: a.whole } } }
+    for a in h.applicants { if a.addr == who { return Standing { place: if a.authorized { "in" } else { "out" }, denied: a.denied, name: a.name.clone(), description: a.description.clone(), owner: a.owner.clone(), until: a.until, bridge: a.bridge, v4: a.v4, groups: std.text.join(names_of(h, a.groups), ", "), whole: a.whole } } }
     for e in h.expected { if e.addr == who { return Standing { place: "expected", name: e.name.clone(), description: e.description.clone(), owner: e.owner.clone(), until: e.until, bridge: e.bridge, v4: e.v4, groups: std.text.join(names_of(h, e.groups), ", "), whole: e.whole } } }
     Standing {}
 }
@@ -180,10 +180,10 @@ pub fn member_changes(a: vein.Hosted, b: vein.Hosted, who: vein.Addr) -> Vec<Cha
     let was_in = was.place == "in" || was.place == "expected"
     let is_in = now.place == "in" || now.place == "expected"
     // Who comes in gets a name and an address, and that is one change.
-    if is_in && !was_in { out.push(ChangeRow { what: if now.place == "in" { "allowed" } else { "expected" }, now: address.clone() }) }
-    if was.place == "in" && now.place == "out" { out.push(ChangeRow { what: "putOut" }) }
+    if is_in && !was_in { out.push(ChangeRow { what: if now.place == "in" { "approved" } else { "expected" }, now: address.clone() }) }
+    if was.place == "in" && now.place == "out" { out.push(ChangeRow { what: "revoked" }) }
     if was.place == "expected" && now.place.is_empty() { out.push(ChangeRow { what: "unexpected" }) }
-    if now.ignored != was.ignored && !is_in { out.push(ChangeRow { what: if now.ignored { "ignored" } else { "heard" } }) }
+    if now.denied != was.denied && !is_in { out.push(ChangeRow { what: if now.denied { "denied" } else { "pending" } }) }
     if !now.place.is_empty() {
         if is_in == was_in {
             note(mut out, "name", was.name, now.name)
@@ -209,10 +209,10 @@ pub fn replaced_changes(h: vein.Hosted, who: vein.Addr, next: str) -> Vec<Change
 /// What it is to take `who` off the list `h`.
 pub fn dismissal(h: vein.Hosted, who: vein.Addr) -> Vec<ChangeRow> {
     let was = standing_of(h, who)
-    [ChangeRow { what: if was.place == "expected" { "unexpected" } else { "forgotten" }, member: who.text(), member_name: was.name.clone(), was: was.place.clone() }]
+    [ChangeRow { what: if was.place == "expected" { "unexpected" } else { "removed" }, member: who.text(), member_name: was.name.clone(), was: was.place.clone() }]
 }
 
-/// Puts into the log that the end date of `who` has come in network `id`.
+/// Puts into the log that the expiry date of `who` has come in network `id`.
 pub fn log_end(mut d: Desk, n: vein.Node, id: vein.NetId, who: vein.Addr, wall: u64) needs { std.sys.Fs, std.os.Libc } {
     let .Some(h) = n.hosted.find_index({ h => h.id == id }) else { return }
     let asks = std.mem.replace(mut d.author, .Date)
@@ -250,65 +250,64 @@ pub fn date_text(ms: u64) -> str { if ms == 0 { "" } else { std.time.format_civi
 priv fn whom(r: ChangeRow) -> str { if !r.user.is_empty() { r.user.clone() } else if r.member_name.is_empty() { r.member.clone() } else { r.member_name.clone() } }
 
 /// From one value to another, where either may be nothing.
-priv fn from_to(r: ChangeRow) -> str { if r.was.is_empty() { "set to ${r.now}" } else if r.now.is_empty() { "taken away. It was ${r.was}" } else { "changed from ${r.was} to ${r.now}" } }
+priv fn from_to(r: ChangeRow) -> str { if r.was.is_empty() { "set to ${r.now}" } else if r.now.is_empty() { "removed (was ${r.was})" } else { "changed from ${r.was} to ${r.now}" } }
 
 /// What a change was, for people. The console and `vein net log` show this, so it is only in one place.
 pub fn change_text(r: ChangeRow) -> str {
     let who = whom(r)
-    let about = if r.member.is_empty() { "of the network" } else { "of $who" }
     match r.what {
-        "made" => "Made the network, with the range ${r.now}"
+        "made" => "Created the network (${r.now})"
         "deleted" => "Deleted the network"
-        "wentOn" => if r.now == "theirs" { "Went on with what another controller with the same key had signed" } else { "Went on with what this controller had, in place of what another one with the same key had signed" }
-        "copyKey" => if r.now.is_empty() { "Stopped the copies of this controller" } else { "Has copies of this controller made for the key ${r.now}" }
-        "copyHours" => "Has a copy of this controller made every ${r.now} hours, and not every ${r.was}"
-        "allowed" => if r.now.is_empty() { "Let $who in" } else { "Let $who in, as ${r.now}" }
-        "expected" => "Let $who in before it asked, as ${r.now}"
-        "unexpected" => "Took back that $who may come in"
-        "putOut" => "Put $who out"
-        "replaced" => "Gave the place of $who to ${r.now}, and put its old key out"
-        "ended" => "Put $who out"
-        "ticketMade" => "Made an invite that lets in by itself, ${r.now}"
-        "ticketGone" => "Took back the invite ${r.now}"
-        "forgotten" => if r.was == "in" { "Put $who out and forgot it" } else { "Forgot $who" }
-        "ignored" => "Ignored $who"
-        "heard" => "Stopped ignoring $who"
-        "name" => if r.member.is_empty() { "Renamed the network from ${r.was} to ${r.now}" } else if r.was.is_empty() { "Named ${r.member} ${r.now}" } else if r.now.is_empty() { "Took the name ${r.was} from ${r.member}" } else { "Renamed ${r.was} to ${r.now}" }
-        "description" => "Note $about ${from_to(r)}"
+        "wentOn" => if r.now == "theirs" { "Took over the changes of another controller with the same key" } else { "Kept the version of this controller over that of another one with the same key" }
+        "backupKey" => if r.now.is_empty() { "Turned backups off" } else { "Set the key for backups to ${r.now}" }
+        "backupHours" => "Time between backups changed from ${r.was} to ${r.now} hours"
+        "approved" => if r.now.is_empty() { "Approved $who" } else { "Approved $who (${r.now})" }
+        "expected" => "Approved $who by address (${r.now})"
+        "unexpected" => "Took back the approval of $who"
+        "revoked" => "Revoked access for $who"
+        "replaced" => "Replaced the key of $who. The new address is ${r.now}"
+        "ended" => "Access for $who expired"
+        "ticketMade" => "Created a pre-approved invite ${r.now}"
+        "ticketGone" => "Revoked the pre-approved invite ${r.now}"
+        "removed" => "Removed $who"
+        "denied" => "Denied $who"
+        "pending" => "Moved $who back to pending"
+        "name" => if r.member.is_empty() { "Renamed the network from ${r.was} to ${r.now}" } else if r.was.is_empty() { "Named ${r.member} ${r.now}" } else if r.now.is_empty() { "Removed the name ${r.was} from ${r.member}" } else { "Renamed ${r.was} to ${r.now}" }
+        "description" => if r.member.is_empty() { "Description ${from_to(r)}" } else { "Note of $who ${from_to(r)}" }
         "owner" => "Owner of $who ${from_to(r)}"
-        "address" => "Address of $who ${from_to(r)}"
-        "bridge" => if r.now == "on" { "Made $who a bridge" } else { "$who is no bridge any more" }
-        "subnet" => "Range ${from_to(r)}"
-        "access" => if r.now == "open" { "Opened the network to anyone with its ID" } else { "New machines have to wait for approval" }
-        "rush" => if r.now == "on" { "Had the network ask for approval when it fills up quickly" } else { "Had the network not ask for approval when it fills up quickly" }
-        "rushOver" => "Let newcomers in again after a rush"
-        "strangers" => "Silent machines keep their place: ${r.now}. It was ${r.was}"
+        "address" => "IP address of $who ${from_to(r)}"
+        "bridge" => "Turned bridging ${r.now} for $who"
+        "subnet" => "IPv4 range ${from_to(r)}"
+        "access" => if r.now == "open" { "Changed access to open" } else { "Changed access to approval required" }
+        "rush" => "Turned ${r.now} approval when the network fills up quickly"
+        "rushOver" => "Opened the network again after it had filled up quickly"
+        "strangers" => "Inactive machines are ${if r.now == "forever" { "kept" } else { "removed after ${r.now}" }} (was ${r.was})"
         "mtu" => "MTU ${from_to(r)}"
-        "broadcast" => if r.now == "on" { "Let broadcasts pass" } else { "Stopped broadcasts" }
-        "limit" => if r.now == "never" { "Members no longer stop when they hear nothing from the network" } else { "Members stop when they have heard nothing from the network for ${r.now}" }
-        "hides" => if r.now == "on" { "Hid members from those that they may not talk to" } else { "Stopped hiding members from each other" }
-        "whole" => if r.now == "on" { "Gave $who the whole list of members, so that it can take over" } else { "$who has only its own part of the list of members again" }
-        "links" => if r.now == "on" { "Had members say how they reach each other" } else { "Stopped asking members how they reach each other" }
-        "handoverKey" => "Named the handover key ${r.now}"
-        "tookOver" => if r.was.is_empty() { "Took the network over" } else { "Took the network over from ${r.was}" }
-        "dns" => "Names ${from_to(r)}"
+        "broadcast" => "Turned broadcast ${r.now}"
+        "limit" => "Offline limit ${from_to(r)}"
+        "hides" => "Turned ${r.now} hiding of unreachable members"
+        "whole" => "Turned takeover of the network ${r.now} for $who"
+        "links" => "Turned connection reports ${r.now}"
+        "handoverKey" => "Set the handover key to ${r.now}"
+        "tookOver" => if r.was.is_empty() { "Took over the network" } else { "Took over the network from ${r.was}" }
+        "dns" => "DNS ${from_to(r)}"
         "groups" if !r.member.is_empty() => "Groups of $who ${from_to(r)}"
         "routes" | "rules" | "groups" => {
             let thing = if r.what == "routes" { "Routes" } else if r.what == "rules" { "Rules" } else { "Groups" }
-            if r.was.is_empty() && r.now.is_empty() { return "$thing put in another order" }
+            if r.was.is_empty() && r.now.is_empty() { return "$thing reordered" }
             let parts: Vec<str> = []
             if !r.now.is_empty() { parts.push("added:\n${r.now}") }
-            if !r.was.is_empty() { parts.push("taken away:\n${r.was}") }
+            if !r.was.is_empty() { parts.push("removed:\n${r.was}") }
             "$thing ${std.text.join(parts, "\n")}"
         }
-        "userAdded" => "Added the user $who, ${r.now}"
-        "userRemoved" => "Removed the user $who"
+        "userAdded" => "Added user $who (${r.now})"
+        "userRemoved" => "Removed user $who"
         "role" => "Role of $who changed from ${r.was} to ${r.now}"
-        "password" => "New password for $who"
-        "networks" => "Networks of $who${if r.now.is_empty() { "" } else { " added: ${r.now.replace("\n", ", ")}" }}${if r.was.is_empty() { "" } else { " taken away: ${r.was.replace("\n", ", ")}" }}"
-        "until" => if r.now.is_empty() { "$who has no end date any more. It was ${r.was}" } else { "$who ${if r.user.is_empty() { "is a member" } else { "may come" }} until ${r.now}" }
-        // A newer Vein wrote it.
-        _ => "${r.what} $about ${from_to(r)}"
+        "password" => "Changed the password of $who"
+        "networks" => "Networks of $who${if r.now.is_empty() { "" } else { " added: ${r.now.replace("\n", ", ")}" }}${if r.was.is_empty() { "" } else { " removed: ${r.was.replace("\n", ", ")}" }}"
+        "until" => "Expiry date of $who ${from_to(r)}"
+        // Another Vein wrote it.
+        _ => "${r.what}${if who.is_empty() { "" } else { " of $who" }}${if r.was.is_empty() && r.now.is_empty() { "" } else { " ${from_to(r)}" }}"
     }
 }
 
@@ -403,12 +402,12 @@ pub fn log_changes(mut d: Desk, h: vein.Hosted, move rows: Vec<ChangeRow>, wall:
 
 /// `vein net log`: the newest last, as in any log on a terminal.
 pub fn changes_text(rows: Vec<ChangeRow>, all: bool, now: u64) -> str {
-    if rows.is_empty() { return "nothing has been changed since there is a log\n" }
+    if rows.is_empty() { return "no changes yet\n" }
     let head: Vec<str> = if all { ["WHEN", "WHO", "NETWORK", "WHAT"] } else { ["WHEN", "WHO", "WHAT"] }
     let lines: Vec<Vec<str>> = []
     for k in 0..rows.len() {
         let r = rows[rows.len() - 1 - k]
-        let line: Vec<str> = [since_text(r.at, now), match r.from { "user" => shown(r.by), "command" => "the command line", "invite" => "an invite of ${shown_line(r.by)}", "date" => "its end date", _ => "a program" }]
+        let line: Vec<str> = [since_text(r.at, now), match r.from { "user" => shown(r.by), "command" => "command line", "invite" => "invite by ${shown_line(r.by)}", "date" => "expiry date", _ => "program" }]
         if all { line.push(or_dash(r.network_name)) }
         line.push(shown_line(r.text.replace("\n", " ")))
         lines.push(move line)

@@ -190,12 +190,12 @@ async function main() {
     assert.equal((await admin.post(path, { name: "work" })).json.name, "work");
     assert.equal((await admin.post(path, { nonsense: 1 })).status, 400);
     assert.equal((await admin.get("/api/controller/network/nothing")).status, 400);
-    // Whoever names the key for copies can read them, and with that be this controller. So that takes the machine, and not only the page.
-    const copyKey = `age1${"q".repeat(58)}`;
-    for (const body of [{ key: copyKey }, { key: "" }, { key: copyKey, hours: 6 }]) {
-      const said = await admin.post("/api/controller/copy", body);
+    // Whoever names the key for backups can read them, and with that be this controller. So that takes the machine, and not only the page.
+    const backupKey = `age1${"q".repeat(58)}`;
+    for (const body of [{ key: backupKey }, { key: "" }, { key: backupKey, hours: 6 }]) {
+      const said = await admin.post("/api/controller/backup", body);
       assert.equal(said.status, 403);
-      assert.match(said.json.error, /vein copy key/);
+      assert.match(said.json.error, /vein backup key/);
     }
     // The same goes for the handover key, which can give the network to another controller.
     for (const body of [{ key: "vein-key1/x/" }, {}]) {
@@ -204,7 +204,7 @@ async function main() {
       assert.match(said.json.error, /vein net handover/);
     }
     assert.equal((await admin.get(path)).json.handoverKey, "");
-    assert.deepEqual([(await admin.get("/api/controller/copy")).json.key, (await admin.post("/api/controller/copy", { hours: 6 })).json.hours], ["", 6]);
+    assert.deepEqual([(await admin.get("/api/controller/backup")).json.key, (await admin.post("/api/controller/backup", { hours: 6 })).json.hours], ["", 6]);
     assert.equal((await admin.ask("DELETE", path)).status, 200);
     for (const bad of ["/api/", "/api/../console/user", "/api/%2e%2e/x", "/api//status", "/api/status?x", "/api/status%0d%0aX:y"]) assert.equal((await admin.get(bad)).status, 400, bad);
     assert(!(await admin.get("/api/status")).text.includes(readFileSync(join(nodeDir, "authtoken.secret"), "utf8").trim()));
@@ -224,20 +224,20 @@ async function main() {
     assert.equal((await direct("X-Vein-By: somebody\r\n")).status, 400);
     assert.equal((await direct("")).status, 200);
     const log = (await vic.get(`${path}/change`)).json;
-    assert.deepEqual(log.map(r => `${r.from} ${r.by}: ${r.text}`), ["program : MTU changed from 1400 to 1300", "command : Stopped broadcasts", "user bob: MTU changed from 1320 to 1400", "user bob: Note of the network set to mine", "user admin: Made the network, with the range 10.78.0.0/24"]);
+    assert.deepEqual(log.map(r => `${r.from} ${r.by}: ${r.text}`), ["program : MTU changed from 1400 to 1300", "command : Turned broadcast off", "user bob: MTU changed from 1320 to 1400", "user bob: Description set to mine", "user admin: Created the network (10.78.0.0/24)"]);
     assert(log.every(r => Math.abs(r.at - Date.now()) < 60000));
     assert.equal((await admin.post(`${path}/change`, [])).status, 405);
     const lines = ctl("net", "log", "logged").trim().split("\n");
-    assert(lines[0].startsWith("WHEN") && lines.length === 6 && lines[1].includes("admin") && lines[4].includes("the command line"), lines.join("\n"));
+    assert(lines[0].startsWith("WHEN") && lines.length === 6 && lines[1].includes("admin") && lines[4].includes("command line"), lines.join("\n"));
     assert.equal((await admin.ask("DELETE", path)).status, 200);
     assert.equal((await admin.get("/api/controller/change")).json[0].text, "Deleted the network");
     assert.equal(statSync(join(nodeDir, "changes.json")).mode & 0o777, 0o600);
     users(dir, "", "remove", "bob");
-    assert.deepEqual((await admin.get("/console/change")).json.slice(0, 2).map(r => `${r.from}: ${r.text}`), ["command: Removed the user bob", "command: Added the user bob, admin"]);
+    assert.deepEqual((await admin.get("/console/change")).json.slice(0, 2).map(r => `${r.from}: ${r.text}`), ["command: Removed user bob", "command: Added user bob (admin)"]);
     assert.equal((await vic.get("/console/change")).status, 403);
   });
 
-  await check("an admin of one network sees and changes nothing of another, and is gone after the end date", async () => {
+  await check("an admin of one network sees and changes nothing of another, and is gone after the expiry date", async () => {
     const make = async (name, subnet) => (await admin.post("/api/controller/network", { name, subnet })).json.id;
     const mine = await make("mine", "10.81.0.0/24"), other = await make("others-secret", "10.82.0.0/24"), who = "2kv8rqh37ns1dc5t";
     for (const id of [mine, other]) assert.equal((await admin.post(`/api/controller/network/${id}/member/${who}`, { authorized: true, name: id === mine ? "nas" : "hidden-machine" })).status, 200);
@@ -253,7 +253,7 @@ async function main() {
     assert.equal((await net.post(`${at}/subnet`, { subnet: "10.83.0.0/24" })).status, 200);
     const status = (await net.get("/api/status")).json;
     assert.deepEqual([status.address, status.problems, status.access], [mine.slice(0, 16), [], "controller"]);
-    // They may let machines in, so they may also make an invite that does it, and take it back.
+    // They may approve machines, so they may also make an invite that does it, and revoke it.
     const made = await net.post(`${at}/ticket`, { once: true });
     assert(made.status === 200 && made.json.invite.startsWith(`vein1-secret/${mine}/`), made.text);
     assert.deepEqual((await net.get(`${at}/ticket`)).json.map(t => [t.id, t.by]), [[made.json.id, "net"]]);
@@ -279,7 +279,7 @@ async function main() {
     for (const [method, path, body] of [["DELETE", at], ["POST", "/api/controller/network", { name: "x", subnet: "10.84.0.0/24" }], ["POST", "/console/user/net", { role: "admin" }], ["POST", "/console/user/net", { networks: [mine, other] }]]) assert.equal((await net.ask(method, path, body)).status, 403, `${method} ${path}`);
     assert.equal((await admin.get(there)).text, before);
     assert.equal((await admin.get("/api/controller/network")).json.length, 2);
-    // Two seconds are enough for an end.
+    // Two seconds are enough for an expiry date.
     assert.equal((await admin.post("/console/user/net", { until: Date.now() + 2000 })).status, 200);
     assert.equal((await net.get(at)).status, 200);
     await until("the time is over", async () => (await net.get(at)).status === 401);
@@ -349,7 +349,7 @@ async function main() {
   await check("a node that stops and comes back is noticed", async () => {
     await stop(node);
     const r = await admin.get("/api/status");
-    assert(r.status === 503 && r.json.error === `the node at 127.0.0.1:${nodePort} does not answer`);
+    assert(r.status === 503 && r.json.error === `the node at 127.0.0.1:${nodePort} is not responding`);
     assert.equal((await admin.get("/console/session")).json.node, false);
     // Whoever takes the place of the node and never answers costs a moment.
     const held = [];
@@ -398,14 +398,14 @@ async function main() {
       ["a node from before proofs", () => http(401, '{"error":"send the token from authtoken.secret"}'), "older than this console"],
       ["one that says yes to everything", () => http(200, "{}"), "does not know the token of the console"],
       ["one that speaks no HTTP", () => "hello\r\n\r\n", "cannot prove that it is the node"],
-      ["one that hangs up", () => "", "does not answer"],
+      ["one that hangs up", () => "", "is not responding"],
       ["one that never stops", () => http(200, "x".repeat(2_000_000)), "cannot prove that it is the node"],
       ["one that complains", () => http(503, '{"error":"busy\\u001b[2J <b>"}'), "It said 503: busy?[2J <b>"],
     ]) {
       const thief = await squat(nodePort, say);
       for (const who of [admin, ann]) {
         const r = await who.get("/api/status");
-        assert(r.status === (words.includes("does not answer") ? 503 : 502) && r.json.error.includes(words), `${name}: ${r.status} ${r.text}`);
+        assert(r.status === (words.includes("is not responding") ? 503 : 502) && r.json.error.includes(words), `${name}: ${r.status} ${r.text}`);
         assert.equal((await who.post("/api/controller/network", { name: "secret name", subnet: "10.9.0.0/24" })).status, r.status);
         assert.equal((await who.get("/console/session")).json.node, false);
       }
@@ -658,7 +658,7 @@ async function main() {
     assert.equal(console1.exitCode, 0);
   });
 
-  await check("a node goes on with a copy that was put back, also with a second one, and stops when it is told to", async () => {
+  await check("a node goes on with a backup that was restored, also with a second one, and stops when it is told to", async () => {
     const old = join(work, "old"), fresh = join(work, "fresh"), vein = (dir, ...args) => execFileSync(VEIN, ["--dir", dir, ...args], { cwd: work, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 20000 });
     const run = async dir => {
       mkdirSync(dir, { mode: 0o700 });
@@ -668,15 +668,15 @@ async function main() {
       return n;
     };
     const first = await run(old);
-    const key = /vein copy key (\S+)/.exec(vein(old, "copy", "init"))[1], added = vein(old, "net", "new", "home", "10.99.0.0/24");
+    const key = /vein backup key (\S+)/.exec(vein(old, "backup", "init"))[1], added = vein(old, "net", "new", "home", "10.99.0.0/24");
     const { id } = JSON.parse(vein(old, "net", "list", "--json"))[0];
     assert(added.includes(id));
-    vein(old, "copy", "key", key);
-    const copy = await until("the copy is there", () => { const f = readdirSync(join(old, "copies")).find(f => f.endsWith(".age")); return f && join(old, "copies", f); });
+    vein(old, "backup", "key", key);
+    const backup = await until("the backup is there", () => { const f = readdirSync(join(old, "backups")).find(f => f.endsWith(".age")); return f && join(old, "backups", f); });
     await stop(first);
-    const n = await run(fresh), starts = () => n.log.split(", port ").length - 1, back = () => vein(fresh, "copy", "restore", copy, "copy.key");
+    const n = await run(fresh), starts = () => n.log.split(", port ").length - 1, back = () => vein(fresh, "backup", "restore", backup, "backup.key");
     back();
-    await until("it runs again with the copy", () => starts() === 2);
+    await until("it runs again with the backup", () => starts() === 2);
     // Without a network it takes another one.
     const token = readFileSync(join(fresh, "authtoken.secret"), "utf8").trim(), at = readFileSync(join(fresh, "port"), "utf8").trim();
     assert.equal((await fetch(`http://127.0.0.1:${at}/controller/network/${id}`, { method: "DELETE", headers: { "X-Vein-Auth": token } })).status, 200);
@@ -685,7 +685,7 @@ async function main() {
     assert.equal((await fetch(`http://127.0.0.1:${readFileSync(join(fresh, "port"), "utf8").trim()}/controller/network/${id}`, { method: "DELETE", headers: { "X-Vein-Auth": token } })).status, 200);
     back();
     n.kill("SIGTERM");
-    await until("it stops, though a copy waits", () => n.exitCode !== null);
+    await until("it stops, though a backup waits", () => n.exitCode !== null);
     assert.equal(n.exitCode, 0);
     assert.equal(starts(), 3);
   });

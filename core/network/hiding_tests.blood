@@ -294,7 +294,7 @@ test "one that had the whole list hears who is out since then, also if the list 
     h.set_whole(who, true, by, OFFICE_DAY)?
     all_ask(mut h, mut all, [0, 1, 2, 3], by, OFFICE_DAY)
     assert all[2].part is .Some(p) && p.members.len() == 4
-    // While it is away the first one is forgotten and the second one put out. All others know that, and it was none of their business.
+    // While it is away the first one is removed and the second one revoked. All others know that, and it was none of their business.
     h.remove_applicant(all[0].key.addr(), by, OFFICE_DAY)?
     h.deauthorize(all[1].key.addr(), by, OFFICE_DAY)?
     all_ask(mut h, mut all, [3], by, OFFICE_DAY)
@@ -414,11 +414,11 @@ test "a network that hides its members can have many of them, as long as they do
     // A rule that names nobody would show everybody to everybody. Nothing of that stays.
     let before = h.revision
     assert (try h.set_rules(rules_for(h, "accept icmp\n$closed"), by, OFFICE_DAY)) is .Err(.Crowded) && h.revision == before && h.rules.len() == 2
-    // Who worked with somebody that is put out is written down, but not for one whom nearly everybody knew.
+    // Who worked with somebody that is revoked is written down, but not for one whom nearly everybody knew.
     let again = h.clone()
     again.deauthorize(numbered_key(2).addr(), by, OFFICE_DAY)?
     again.deauthorize(numbered_key(1).addr(), by, OFFICE_DAY)?
-    assert again.put_out.len() == 2 && again.put_out[0].seers is .Some(few) && few.len() == 15 && again.put_out[1].seers is .None
+    assert again.revoked.len() == 2 && again.revoked[0].seers is .Some(few) && few.len() == 15 && again.revoked[1].seers is .None
     // To end the hiding would come to the same.
     assert (try h.set_hides(false, by, OFFICE_DAY)) is .Err(.Full) && h.hides && h.revision == before
     // A server that is added is news for all laptops, and each of them can be told that alone.
@@ -438,7 +438,7 @@ test "a network that hides its members can have many of them, as long as they do
     let two = numbered_key(5001)
     let _ = small.admit(two, by, OFFICE_DAY)
     assert (try small.authorize(two.addr(), 0, by, OFFICE_DAY)) is .Err(.Crowded) && small.applicants.filter({ a => a.authorized }).len() == MAX_MEMBERS + 1
-    // In one that is beyond that, however it came there, everything goes that shows nobody to more others. Above all somebody can be put out.
+    // In one that is beyond that, however it came there, everything goes that shows nobody to more others. Above all somebody can be revoked.
     let count = small.applicants.len()
     for k in 0..200u64 { let key = numbered_key(6000 + k); small.applicants.push(Applicant { key, addr: key.addr(), name: "", v4: 0x0a4d_8000 + k.to_u32(), bridge: false, authorized: true, asked_at: 0 }) }
     small.signed.clear()
@@ -508,7 +508,7 @@ test "strangers who come to a crowded network keep the operator from nothing" {
     let _ = h.ask(one, .Some(from), by, OFFICE_DAY)
     h.set_name("still mine", by, OFFICE_DAY)?
     assert h.revision == calls + 1 && h.standing(one) == .Pending && !h.is_member(one)
-    // As soon as somebody is put out there is a place.
+    // As soon as somebody is revoked there is a place.
     let _ = h.ask(one, .Some(from), by, OFFICE_DAY)
     h.deauthorize(numbered_key(7).addr(), by, OFFICE_DAY)?
     assert h.revision == calls + 2 && h.is_member(one)

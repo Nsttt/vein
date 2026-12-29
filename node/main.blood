@@ -90,25 +90,26 @@ Control a network from the node that made it
   vein net list
   vein net invite NETWORK          the line that gets a new machine to it: vein join INVITE there
   vein net invite NETWORK once [NAME] | hour
-                                   one that also lets it in by itself: one machine within 7 days, or all that come within
-                                   an hour. It is a secret, and nobody can see it again
-  vein net invite NETWORK list | take-back ID
+                                   a pre-approved one, which needs no approval any more: for one machine within 7 days, or
+                                   for all that come within an hour. It is a secret, and is not shown again
+  vein net invite NETWORK list | revoke ID
   vein net members NETWORK
-  vein net log [NETWORK]           who let in, put out or changed what, and when
-  vein net allow NETWORK MEMBER [IP]
-  vein net deny NETWORK MEMBER
+  vein net log [NETWORK]           who approved, revoked or changed what, and when
+  vein net approve NETWORK MEMBER [IP]
+                                   lets a machine in that has asked, or gives a member another IP address
+  vein net deny NETWORK ADDRESS    turns a machine down that has asked. approve takes that back
+  vein net revoke NETWORK MEMBER   takes the access of a member away. approve restores it, with its name and address
   vein net expect NETWORK ADDRESS [NAME]
-                                   lets a machine in before it asks. vein id prints its address there
-  vein net ignore NETWORK ADDRESS  turns one away that you do not want to hear of. allow takes it back
+                                   approves a machine before it asks. vein id prints its address there
   vein net name NETWORK MEMBER NAME
   vein net replace NETWORK MEMBER NEW
-                                   puts a member out and gives its name, IPv4 address, rights and note to another
+                                   revokes a member and gives its name, IPv4 address, rights and note to another
                                    machine: for a key that was stolen or lost, or a new computer. vein id prints the
                                    address there, before or after it asks to join
   vein net owner NETWORK MEMBER NAME
                                    who answers for the machine. Members do not see it
   vein net until NETWORK MEMBER 7d|12h|forever
-                                   when it is put out by itself, from now on
+                                   when its access expires, from now on
   vein net bridge NETWORK MEMBER on|off
   vein net about NETWORK "TEXT"    a note for yourself. Members do not see it
   vein net subnet NETWORK SUBNET   what another subnet would change. It prints the command that does it
@@ -138,10 +139,10 @@ Control a network from the node that made it
                                    some, a machine leaves the network until it hears again (never)
   vein net strangers NETWORK [30d|12h|forever]
                                    how long a machine that an open network let in by itself keeps its place when it
-                                   is not heard of any more. One that you allow, name or give a note stays
+                                   is not heard of any more. One that you approve, name or give a note stays
   vein net rush NETWORK [on|off|over]
-                                   whether an open network asks for approval by itself when strangers take half of
-                                   its free places within a day (off). Honest newcomers wait then too, until you
+                                   whether an open network turns on approval by itself when strangers take half of
+                                   its free places within a day (off). Honest machines wait then too, until you
                                    say that it is over
 
 Give a network another controller, when the key of this one is stolen or lost
@@ -152,14 +153,15 @@ Give a network another controller, when the key of this one is stolen or lost
                                    where handover.json is: signs that, and prints the last step
   vein net take HANDOVER
 
-Keep encrypted copies of a controller, and start another one from them
-  vein copy init                   on another machine: makes the key for them, in copy.key
-  vein copy key KEY                on the controller, as an administrator: has
-                                   copies made for that key from now on. off stops it
-  vein copy every HOURS            how often (24)
-  vein copy now
-  vein copy                        how that goes, and where the copies are
-  vein copy restore FILE copy.key  on a new machine: this node is that controller then. Members find it by themselves
+Back up a controller, and restore it on another machine
+  vein backup init                 on another machine: makes the key for the backups, in backup.key
+  vein backup key KEY              on the controller, as an administrator: encrypts a backup for that key every 24 hours. off
+                                   turns backups off
+  vein backup every HOURS          how often (24)
+  vein backup now
+  vein backup                      when the last one was made, and where they are
+  vein backup restore FILE backup.key
+                                   on a new machine: this node is that controller then. Members find it by themselves
   vein net rival NETWORK [theirs|ours]
                                    when two controllers with one key ran: what the other one has, and with which to go on
 
@@ -180,7 +182,7 @@ Options
   --leave-behind
                with vein net: makes a change also if some members have a Vein that is too old for it. Without this it is
                refused, and says who they are
-  --json       for scripts: id, status, peers, path, networks, arteries, blocked, newer, net list, net log, net members, net test and copy
+  --json       for scripts: id, status, peers, path, networks, arteries, blocked, newer, net list, net log, net members, net test and backup
 
 This is an experiment. Blood's cryptography is unaudited, so do not trust it with secrets.
 """
@@ -320,7 +322,7 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
             let o = Options { dir, port: number.to_u16(), hearts: move hearts, is_heart, advertise: move advertise, conf: move conf, asked: std.sys.Env.var(ASKED) ?? "" }
             return if by_manager { windows_service_run(move o) } else { run(o) }
         }
-        let text: str = if words[0] == "id" { identity_text(dir, json)? } else if words[0] == "handover" { run_handover(words)? } else if words[0] == "copy" { run_copy(dir, words, json)? } else if words[0] == "artery" {
+        let text: str = if words[0] == "id" { identity_text(dir, json)? } else if words[0] == "handover" { run_handover(words)? } else if words[0] == "backup" { run_backup(dir, words, json)? } else if words[0] == "artery" {
             let places: Vec<str> = []
             for i in 2..words.len() { places.push(words[i].clone()) }
             if words[1] == "init" { init_vessel(dir, if aorta { .Aorta } else { .Artery }, places)? } else { sign_vessel(words[2])? }

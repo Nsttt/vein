@@ -6,7 +6,7 @@ this shares code with Blood. With a file as argument it decrypts that instead, w
 node/networks/age_vectors_tests.blood:
 
     python3 lab/vectors/age.py > node/networks/age_vectors_tests.blood
-    python3 lab/vectors/age.py FILE.age copy.key > FILE.tar
+    python3 lab/vectors/age.py FILE.age backup.key > FILE.tar
 """
 
 import base64

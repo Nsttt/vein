@@ -4,9 +4,9 @@ import { adopt, ask, memberPath, run } from "../../ask";
 import { belowRow, Button, careful, Cell, ErrorLine, Fold, Input, Named, ShowAll, State, Table, When } from "../../parts";
 import { busy, cells, drafts, draw, errors, full, keep, liking, mayChange, open, state, status, typed } from "../../state";
 import { cidr, clean, HERE, names, plural, seen, tidy, untilWords, whoIs } from "../../text";
-import { agedText, howIs, isAway, isOver, MemberRows, says } from "./member";
+import { agedText, howIs, isAway, isOver, MemberRows, OUTDATED, says } from "./member";
 import { asksFirst } from "./settings";
-import { letIn } from "./waiting";
+import { approve } from "./waiting";
 
 const SORTS = [
   ["name", "Name"],
@@ -66,13 +66,13 @@ export const cut = <T,>(id: string, rows: T[], stays?: (row: T) => boolean) => {
 /** Stands below such a list. `else` says what to do about those that it never shows, and `next` has the focus once there are more. */
 export const Rest = ({ id, all, else: other, next }: { id: string; all: number; else: string; next: string }) =>
   all <= (open.has(id) ? MOST : SOME) ? null : open.has(id) ? (
-    <p className="soft">{`These are the first ${MOST} of ${all}. ${other}`}</p>
+    <p className="soft">{`Showing the first ${MOST} of ${all}. ${other}`}</p>
   ) : (
-    <ShowAll id={id} next={next} label={all > MOST ? `Show ${MOST}` : undefined}>{`These are the first ${SOME} of ${all}.`}</ShowAll>
+    <ShowAll id={id} next={next} label={all > MOST ? `Show ${MOST}` : undefined}>{`Showing the first ${SOME} of ${all}`}</ShowAll>
   );
 
 export function MembersPart({ n, list }: { n: Network; list: Member[] }) {
-  // Only those that an open network let in by itself, for who wants to see who came.
+  // Only those that joined an open network without approval, for who wants to see who came.
   const newest = `newest-${n.id}`,
     came = open.has(newest);
   const all = list.filter(m => m.authorized && (!came || m.stranger)),
@@ -99,7 +99,7 @@ export function MembersPart({ n, list }: { n: Network; list: Member[] }) {
       <button
         type="button"
         className="sort"
-        title={x === "seen" ? "Sort by when it was last seen" : `Sort by ${label === "Name" ? "name" : label}`}
+        title={x === "seen" ? "Sort by last seen" : `Sort by ${label === "Name" ? "name" : label}`}
         onClick={() => {
           open.delete(newest);
           sortBy(x === by && !down ? `-${x}` : x);
@@ -124,7 +124,7 @@ export function MembersPart({ n, list }: { n: Network; list: Member[] }) {
                     {x === "seen" ? "Last seen" : label}
                   </option>
                   <option value={`-${x}`}>
-                    {x === "seen" ? "Last seen, longest ago first" : `${label}, reversed`}
+                    {x === "seen" ? "Last seen, oldest first" : `${label}, reversed`}
                   </option>
                 </Fragment>
               ))}
@@ -134,12 +134,12 @@ export function MembersPart({ n, list }: { n: Network; list: Member[] }) {
         {all.length > 5 && (
           <div className="row find">
             <label htmlFor={filter} className="unseen">
-              Find a member
+              Search members
             </label>
             <Input
               id={filter}
               type="search"
-              placeholder="Find by name, address, owner or note"
+              placeholder="Search members"
               autoComplete="off"
               spellCheck={false}
               autoCapitalize="off"
@@ -155,7 +155,7 @@ export function MembersPart({ n, list }: { n: Network; list: Member[] }) {
       </div>
       {came && (
         <div className="row">
-          <p className="soft">{all.length ? "These got in by themselves, the last one first." : "None of the machines that got in by themselves are left."}</p>
+          <p className="soft">{all.length ? "Joined without approval, newest first." : "No machines that joined without approval."}</p>
           <Button
             onPress={() => {
               open.delete(newest);
@@ -169,36 +169,37 @@ export function MembersPart({ n, list }: { n: Network; list: Member[] }) {
       )}
       {!came && !!n.behindMembers && (
         <div className="row">
-          <p>{`${plural(n.behindMembers, "member has", "members have")} an older Vein than ${clean(n.newestVersion)}, by what they say. Whoever runs those machines can update them.`}</p>
+          <p>{`${plural(n.behindMembers, "member runs", "members run")} a version older than ${clean(n.newestVersion)}.`}</p>
           {all.length > 5 && !word && (
             <Button
               onPress={() => {
-                drafts.set(filter, "older than others");
+                drafts.set(filter, OUTDATED);
                 draw();
               }}
-              id={`behind-${n.id}`}>
-              Show them
+              id={`behind-${n.id}`}
+              about="outdated members">
+              Show
             </Button>
           )}
         </div>
       )}
       {shown.length > 0 && (
-        <Table label="Members" head={[...head, "Reached at", ""]} className="people">
+        <Table label="Members" head={[...head, "Endpoint", ""]} className="people">
           {shown.map(m => <MemberRows key={m.address} n={n} m={m} />)}
         </Table>
       )}
-      {word && !found.length && <p className="soft">No member has that in its name, address, groups, owner or note.</p>}
-      <Rest id={whole} all={rows.length} next={`more-${n.id}-${rows[SOME]?.address}`} else="For another one, type a part of its name or address above." />
+      {word && !found.length && <p className="soft">No matching members</p>}
+      <Rest id={whole} all={rows.length} next={`more-${n.id}-${rows[SOME]?.address}`} else="Search to find others." />
       {!all.length && !came && (
         <div className="blank">
-          <p>No members yet. “Add a machine” has the invite for them.</p>
+          <p>No members yet. Use “Add machine” to invite one.</p>
         </div>
       )}
       {full() && mayChange() && !here && (
         <div className="row">
-          <p className="soft">{`${HERE} runs the network but is not on it.`}</p>
-          <Button onPress={() => run(self, () => adopt(n.id), `${HERE} is on the network.`)} id={self} busy={busy.has(self)}>
-            {busy.has(self) ? "Joining…" : "Put it on the network"}
+          <p className="soft">The controller is not a member of this network.</p>
+          <Button onPress={() => run(self, () => adopt(n.id), `${HERE} added`)} id={self} busy={busy.has(self)}>
+            {busy.has(self) ? "Adding…" : "Add controller"}
           </Button>
           <ErrorLine form={self} />
         </div>
@@ -221,23 +222,23 @@ export function SilentPart({ n, list }: { n: Network; list: Member[] }) {
     id = `silent-${n.id}`;
   if (!away.length) return null;
   const row = (m: Member) => {
-    const out = `silent-out-${n.id}-${m.address}`,
+    const out = `silent-revoke-${n.id}-${m.address}`,
       who = whoIs(m);
     const [press, asks] = careful({
         id: out,
-        label: "Put out",
-        why: `${who} stays out until you let it back in. It keeps its name and address for that.`,
-        yes: "Put it out",
-        doing: "Putting it out…",
+        label: "Revoke access",
+        why: `Revoke access for ${who}? Its name and address are kept, so you can restore access later.`,
+        yes: "Revoke access",
+        doing: "Revoking…",
         act: () =>
           run(
             out,
             () => ask("POST", memberPath(n.id, m.address), { authorized: false }),
-            `${who} is off the network. You find it under “Put out and ignored”.`,
+            `Access revoked for ${who}`,
             [],
             "members",
           ),
-        about: who,
+        about: `for ${who}`,
       }),
       below = mayChange() && belowRow(4, asks);
     return (
@@ -250,7 +251,7 @@ export function SilentPart({ n, list }: { n: Network; list: Member[] }) {
           </div>
         </Cell>
         <Cell label="Owner">{seen(m.owner) ? <Named>{m.owner}</Named> : "–"}</Cell>
-        <Cell label="Last seen">{m.lastSeen ? <When at={m.lastSeen} /> : "Never"}</Cell>
+        <Cell label="Last seen">{m.lastSeen ? <When at={m.lastSeen} /> : "Never seen"}</Cell>
         {mayChange() && (
           <td className="act" role="cell">
             <div className="row">{press}</div>
@@ -263,14 +264,14 @@ export function SilentPart({ n, list }: { n: Network; list: Member[] }) {
   };
   return (
     <section>
-      <Fold name={id} title={`Not seen for 90 days (${away.length})`}>
+      <Fold name={id} title={`Offline for 90 days or more (${away.length})`}>
         {open.has(id) && (
           <>
-            <p className="soft">They can still come back at any time. Put out the ones that nobody needs any more.</p>
-            <Table label="Not seen for 90 days" head={["Machine", "Owner", "Last seen", ...(mayChange() ? [""] : [])]}>
+            <p className="soft">They still have access. Revoke it for machines that are no longer needed.</p>
+            <Table label="Offline for 90 days or more" head={["Machine", "Owner", "Last seen", ...(mayChange() ? [""] : [])]}>
               {away.slice(0, SOME).map(row)}
             </Table>
-            {away.length > SOME && <p className="soft">{`These are the first ${SOME} of ${away.length}.`}</p>}
+            {away.length > SOME && <p className="soft">{`Showing the first ${SOME} of ${away.length}`}</p>}
           </>
         )}
       </Fold>
@@ -278,23 +279,23 @@ export function SilentPart({ n, list }: { n: Network; list: Member[] }) {
   );
 }
 
-/** Who was put out or is ignored, out of the way, and how to take that back. */
+/** Who was revoked or denied, out of the way, and how to take that back. */
 export function AwayPart({ n, list }: { n: Network; list: Member[] }) {
   const away = list.filter(isAway),
     id = `away-${n.id}`;
   if (!away.length) return null;
   const row = (m: Member) => {
-    const back = `back-${n.id}-${m.address}`,
-      forget = `forget-${n.id}-${m.address}`,
+    const back = `restore-${n.id}-${m.address}`,
+      gone = `remove-${n.id}-${m.address}`,
       path = memberPath(n.id, m.address),
       who = whoIs(m);
     const [press, asks] = careful({
-        id: forget,
-        label: "Forget",
-        why: `${who} loses its name and address here. ${asksFirst(n) ? "If it still wants in, it waits for approval again." : "This network is open, so it can come straight back in."}`,
-        yes: "Forget it",
-        doing: "Forgetting it…",
-        act: () => run(forget, () => ask("DELETE", path), `${who} is forgotten.`, [], "members"),
+        id: gone,
+        label: "Remove",
+        why: `Remove ${who}? Its name and address are deleted. ${asksFirst(n) ? "To join again, it needs approval." : "This network is open, so it can join again right away."}`,
+        yes: "Remove",
+        doing: "Removing…",
+        act: () => run(gone, () => ask("DELETE", path), `Removed ${who}`, [], "members"),
         about: who,
       }),
       below = mayChange() && belowRow(4, asks, errors.has(back) && <ErrorLine key="error" form={back} />);
@@ -309,16 +310,16 @@ export function AwayPart({ n, list }: { n: Network; list: Member[] }) {
             {m.description && <p className="note soft">{clean(m.description, 500, true)}</p>}
           </div>
         </Cell>
-        <Cell label="State">
-          {m.ignored ? (
-            <State kind="off">Ignored</State>
+        <Cell label="Status">
+          {m.denied ? (
+            <State kind="off">Denied</State>
           ) : m.until && isOver(m) ? (
             <div className="stack">
-              <State kind="bad">Ended</State>
+              <State kind="bad">Expired</State>
               <span className="soft">{untilWords(m.until)}</span>
             </div>
           ) : (
-            <State kind="bad">Put out</State>
+            <State kind="bad">Revoked</State>
           )}
         </Cell>
         <Cell label="Last seen"><When at={m.lastSeen} /></Cell>
@@ -329,22 +330,22 @@ export function AwayPart({ n, list }: { n: Network; list: Member[] }) {
                 onPress={() =>
                   run(
                     back,
-                    () => letIn(path, m, { ...(m.ignored && { ignored: false }), ...(isOver(m) && { until: 0 }) }),
-                    `${who} is on the network${isOver(m) ? ", without an end date" : ""}.`,
+                    () => approve(path, m, { ...(m.denied && { denied: false }), ...(isOver(m) && { until: 0 }) }),
+                    `${m.denied ? `Approved ${who}` : `Access restored for ${who}`}${isOver(m) ? " without an expiry date" : ""}`,
                     [],
                     "members",
                   )
                 }
-                about={who}
+                about={m.denied ? who : `for ${who}`}
                 busy={busy.has(back)}>
-                {m.ignored ? "Let in" : "Let back in"}
+                {m.denied ? "Approve" : "Restore access"}
               </Button>
-              {m.ignored && (
+              {m.denied && (
                 <Button
-                  onPress={() => run(back, () => ask("POST", path, { ignored: false }), `${who} waits for approval again.`, [], "waiting")}
+                  onPress={() => run(back, () => ask("POST", path, { denied: false }), `Moved ${who} to pending`, [], "pending")}
                   about={who}
                   busy={busy.has(back)}>
-                  Stop ignoring
+                  Move to pending
                 </Button>
               )}
               {press}
@@ -358,13 +359,13 @@ export function AwayPart({ n, list }: { n: Network; list: Member[] }) {
   };
   return (
     <section>
-      <Fold name={id} title={`Put out and ignored (${away.length})`}>
+      <Fold name={id} title={`Revoked (${away.length})`}>
         {open.has(id) && (
-          <Table label="Put out and ignored" head={["Machine", "State", "Last seen", ...(mayChange() ? [""] : [])]}>
+          <Table label="Revoked" head={["Machine", "Status", "Last seen", ...(mayChange() ? [""] : [])]}>
             {away.slice(0, SOME).map(row)}
           </Table>
         )}
-        {open.has(id) && away.length > SOME && <p className="soft">{`These are the first ${SOME} of ${away.length}.`}</p>}
+        {open.has(id) && away.length > SOME && <p className="soft">{`Showing the first ${SOME} of ${away.length}`}</p>}
       </Fold>
     </section>
   );

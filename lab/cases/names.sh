@@ -48,8 +48,8 @@ check "and the old one gone, after $(since "$START") s" wait_for 60 nowhere alic
 refute "nobody else gets a name that is taken" vein_in ctl net name "$NET" "$(address_of carol)" "bobs buro"
 check "and he keeps it" is_at alice bobs-buro.lab.internal "10.77.0.2 $BOB6"
 START=$(seconds)
-vein_in ctl net deny "$NET" "$(address_of carol)" >/dev/null
-check "one that is put out is gone" wait_for 60 nowhere alice carol.lab.internal
+vein_in ctl net revoke "$NET" "$(address_of carol)" >/dev/null
+check "one that is revoked is gone" wait_for 60 nowhere alice carol.lab.internal
 echo "      $(since "$START") s after the command"
 
 vein_in ctl net dns "$NET" home.example >/dev/null

@@ -1,4 +1,4 @@
-/// What a user of the console who is an admin of single networks may ask of the node, and see of its answers.
+/// What a network admin of the console may ask of the node, and see of its answers.
 ///
 /// The node knows only the token of the console, which opens everything about its networks. So this is the place where that ends. What is
 /// not named here is refused: a path that a later node has says nothing to such a user until somebody has looked at it.

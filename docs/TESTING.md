@@ -30,8 +30,8 @@ side by side.
 | Traffic that was recorded, read by somebody for whom X25519 hides nothing any more, and a thief with the two keys of a member that a quantum computer gives | `quantum.sh` |
 | A dishonest member, a flooded heart, and 2000 joins from one machine | `hostile.sh`, `tolls.sh`, `crowd.sh` |
 | Every command and its errors, nodes killed in the middle of changes, a full disk | `cli.sh` |
-| A machine and a copy of it, a controller that is stolen, one that breaks and goes on from an encrypted copy, and invites that let in by themselves | `twins.sh`, `handover.sh`, `spare.sh`, `tickets.sh` |
-| A member whose end date comes, also while the controller is off | `ends.sh` |
+| A machine and a copy of it, a controller that is stolen, one that breaks and goes on from an encrypted backup, and pre-approved invites | `twins.sh`, `handover.sh`, `spare.sh`, `tickets.sh` |
+| A member whose expiry date comes, also while the controller is off | `ends.sh` |
 | A network that hides its members: what is on a laptop's disk, who hears of a stolen one, and who can take over | `hidden.sh` |
 | UDP blocked and allowed again | `tcp.sh` |
 | Routers that map ports, keep them open forever, or lie | `map.sh` |

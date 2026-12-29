@@ -296,7 +296,7 @@ priv fn hear_list(mut d: Desk, list: str, signature: str, now: u64) needs { std.
     d.newer.went_back = false
 }
 
-priv fn went_back_text() -> str { "The list of releases that came last is older than one that this machine has seen. Somebody may be keeping a newer one from it" }
+priv fn went_back_text() -> str { "The latest list of releases is older than one that this machine already has. A newer one may be withheld from it" }
 
 priv fn day_text(seconds: u64) -> str { std.time.format_rfc3339(std.time.Timestamp { ns: seconds.to_i64().saturating_mul(1_000_000_000) })[..10].clone() }
 
@@ -304,19 +304,19 @@ priv fn day_text(seconds: u64) -> str { std.time.format_rfc3339(std.time.Timesta
 priv fn newer_view(n: Newer, now: u64) -> NewerView {
     let v = NewerView { on: n.file.on, asked: n.file.asked * 1000, from: n.from.clone() }
     if n.keys.is_empty() { v.line = "This Vein was built without the keys of the releases, so it cannot tell whether there is a newer one"; return v }
-    let .Some(h) = n.held else { v.line = "Nobody has asked yet whether there is a newer Vein"; return v }
+    let .Some(h) = n.held else { v.line = "Not checked for a newer Vein yet"; return v }
     v.newest = h.version.clone()
     v.released = h.released.clone()
     v.signed = h.signed * 1000
     if is_newer(h.version, VERSION) {
         v.state = "newer"
-        v.line = "Vein ${h.version} is out since ${h.released}, and this machine has $VERSION. Its README says how to update"
+        v.line = "Vein ${h.version} is available (${h.released}). This machine runs $VERSION. The README says how to update"
     } else if h.signed + LIST_LASTS < now {
         v.state = "old"
-        v.line = "The list of releases is from ${day_text(h.signed)}, so it does not say whether there is a newer Vein today"
+        v.line = "The list of releases is from ${day_text(h.signed)}, so there may be a newer Vein"
     } else {
         v.state = "current"
-        v.line = "Vein $VERSION is the newest one that this machine knows of, by a list from ${day_text(h.signed)}"
+        v.line = "Vein $VERSION is up to date (checked against the list from ${day_text(h.signed)})"
     }
     v
 }
@@ -333,7 +333,7 @@ priv fn newer_problems(n: Newer, now: u64) -> Vec<str> {
     if !n.file.on { return list }
     if v.state == "old" { list.push("${v.line}. Ask again with vein newer. If it stays old, look at the page of the releases.") }
     if n.went_back { list.push("${went_back_text()}.") }
-    if now > std.num.max(n.file.asked, n.file.since) + SILENT_AFTER { list.push("Nobody has asked for a week whether there is a newer Vein. The app in the tray does, or a timer that runs vein newer.") }
+    if now > std.num.max(n.file.asked, n.file.since) + SILENT_AFTER { list.push("No check for a newer Vein in the last week. The app in the tray does that, or a timer that runs vein newer.") }
     list
 }
 

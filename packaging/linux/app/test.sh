@@ -41,7 +41,7 @@ check "the menu and the start of the desktop know it" 'desktop-file-validate /us
   grep -qx "Exec=/usr/bin/vein-app" /usr/share/applications/vein.App.desktop && grep -qx "Exec=/usr/bin/vein-app --at-login" /etc/xdg/autostart/vein.App.desktop'
 check "who installs it with sudo is allowed, and nobody else" 'dpkg -P vein-app && '"$(asks ann)"' sudo dpkg -i $(echo $DEBS | cut -d" " -f2) &&
   [ "$(vein app list)" = ann ] && '"$(asks ann)"' vein status && ! '"$(asks bob)"' vein status'
-check "an upgrade does not allow again whom somebody has put out" "vein app forbid ann && $(asks ann)"' sudo dpkg -i $(echo $DEBS | cut -d" " -f2) && [ "$(vein app list)" = "nobody but administrators" ]'
+check "an upgrade does not allow again whom somebody has forbidden" "vein app forbid ann && $(asks ann)"' sudo dpkg -i $(echo $DEBS | cut -d" " -f2) && [ "$(vein app list)" = "nobody but administrators" ]'
 # The service is up before the directory of the app is there, and has no port yet when the app asks for it.
 check "both at once, on a machine where the service is slow to start" 'dpkg -P vein-app vein && mkdir -p /etc/systemd/system/vein.service.d &&
   printf "[Service]\nExecStart=\nExecStart=/bin/sh -c \"sleep 1.5; exec /usr/bin/vein --dir /var/lib/vein up\"\n" >/etc/systemd/system/vein.service.d/slow.conf &&

@@ -90,10 +90,10 @@ NET=$(vein_in ctl net new lab 10.77.0.0/24); NET2=$(vein_in ctl net new open 10.
 expect "net list" 0 "10.77.0.0/24" ctl net list
 vein_in ctl net new shut 10.83.0.0/24 closed >/dev/null
 expect "a closed network starts with the rule that closes it" 0 "drop" ctl net rules shut
-check "and is private all the same" same "$(vein_in ctl net list | grep shut | grep -c 'by approval')" 1
+check "and is private all the same" same "$(vein_in ctl net list | grep shut | grep -c 'approval required')" 1
 expect "net rules of an unknown network" 1 "does not host" ctl net rules nope
-expect "allow for a stranger" 1 "it has to ask to join first" ctl net allow lab "$(address_of heart)"
-expect "allow for nonsense" 1 "is not a node address" ctl net allow lab bob
+expect "approve for a stranger" 1 "it has to ask to join first" ctl net approve lab "$(address_of heart)"
+expect "approve for nonsense" 1 "is not a node address" ctl net approve lab bob
 printf 'accept tcp dport 22\ndrop everything\n' >"$STATE/rules"
 expect "a bad rule" 1 "line 2:" ctl net rules lab "$STATE/rules"
 expect "a missing rules file" 1 "No such file" ctl net rules lab "$STATE/none"
@@ -116,8 +116,8 @@ check "ping on the second" in_ns alice ping -c2 -i0.2 -W3 "$(ip4 bob vein1)"
 for c in id status peers networks arteries; do check "JSON of $c" json alice "len(j)" $c; done
 for c in "net list" "net members lab"; do check "JSON of $c" json ctl "len(j)" $c; done
 check "JSON names the state" same "$(json alice "[n['status'] + n['portError'] for n in j]" networks)" "['OK', 'OK']"
-expect "an address that is taken" 1 "taken" ctl net allow lab "$(address_of alice)" 10.77.0.2
-expect "an address outside" 1 "outside the subnet" ctl net allow lab "$(address_of alice)" 10.99.0.2
+expect "an address that is taken" 1 "taken" ctl net approve lab "$(address_of alice)" 10.77.0.2
+expect "an address outside" 1 "outside the subnet" ctl net approve lab "$(address_of alice)" 10.99.0.2
 v4() { in_ns alice ip -4 -o addr show dev vein0 | grep -q "inet 10.77.0.1/24"; }
 expect "forbid the network to set addresses" 0 "allowManaged is 0" alice set "$NET" allowManaged=0
 check "the address is gone when set returns" no v4
@@ -138,22 +138,22 @@ check "ping again" wait_for 10 in_ns alice ping -c1 -W1 "$(ip4 bob vein1)"
 check "join the first again" vein_in alice join "$NET"
 check "with the same address" wait_for 10 in_ns alice ip -4 addr show dev vein0 to 10.77.0.1 up
 check "and it works" wait_for 10 in_ns alice ping -c1 -W1 10.77.0.2
-expect "deny" 0 ok ctl net deny lab "$(address_of alice)"
+expect "revoke" 0 ok ctl net revoke lab "$(address_of alice)"
 check "the interface goes away" wait_for 5 no in_ns alice ip link show vein0
-expect "networks says so" 0 "waiting for authorization" alice networks
-vein_in ctl net allow lab "$(address_of alice)" >/dev/null
+expect "networks says so" 0 "waiting for approval" alice networks
+vein_in ctl net approve lab "$(address_of alice)" >/dev/null
 check "and comes back with its address" wait_for 5 in_ns alice ip -4 addr show dev vein0 to 10.77.0.1 up
 
-echo "--- Let in before asking, and turned away"
+echo "--- Approved before asking, and denied"
 EARLY=$(vein_in ctl net new early 10.79.0.0/24)
 of_early() { json ctl "[n['$1'] for n in j if n['name'] == 'early'][0]" net list; } # FIELD
-expect "let bob in before he asks" 0 ok ctl net expect early "$(address_of bob)" bobby
+expect "approve bob before he asks" 0 ok ctl net expect early "$(address_of bob)" bobby
 expect "he is expected" 0 expected ctl net members early
 vein_in bob join "$EARLY" >/dev/null
 check "he is in as soon as he asks" wait_for 10 eval '[ "$(ip4 bob vein2)" = 10.79.0.1 ]'
 check "with the name he got, and he was seen" sh -c "ip netns exec '$(ns ctl)' '$VEIN' --dir '$STATE/ctl' net members early | grep 'bobby .* yes .* now'"
 vein_in alice join "$EARLY" >/dev/null
-check "alice has to wait" wait_for 10 says "waiting for authorization" vein_in alice networks
+check "alice has to wait" wait_for 10 says "waiting for approval" vein_in alice networks
 check "and is counted" same "$(of_early waitingMembers)" 1
 said_by_alice() { json ctl "[m['claimedName'] + '|' + m['claimedSystem'] for m in j if not m['authorized']][0]" net members early; }
 says_she_is() { [ "$(said_by_alice)" = "$1" ]; }
@@ -168,22 +168,22 @@ call_alice ""
 check "and then nothing" wait_for 15 says_she_is "|"
 check "none of that was worth a write" same "$(written)" "$saved"
 rm "$STATE/alice/vein.conf"
-expect "ignore her" 0 ok ctl net ignore early "$(address_of alice)"
+expect "deny her" 0 ok ctl net deny early "$(address_of alice)"
 check "she is told so" wait_for 5 says denied vein_in alice networks
 check "and is not counted any more" same "$(of_early waitingMembers)" 0
-expect "allow takes that back" 0 ok ctl net allow early "$(address_of alice)"
+expect "approve takes that back" 0 ok ctl net approve early "$(address_of alice)"
 check "and she is in" wait_for 15 eval '[ "$(ip4 alice vein2)" = 10.79.0.2 ]'
 before=$(of_early revision)
 expect "write down what it is for" 0 ok ctl net about early "for the lab"
 check "that is for the controller only" same "$(of_early description) $(of_early revision)" "for the lab $before"
 expect "the controller joins it too" 0 "joined $EARLY" ctl join "$EARLY"
 CTL=$(address_of ctl)
-check "it has to wait like the others" wait_for 5 says "waiting for authorization" vein_in ctl networks
-expect "let it in" 0 ok ctl net allow early "$CTL"
+check "it has to wait like the others" wait_for 5 says "waiting for approval" vein_in ctl networks
+expect "approve it" 0 ok ctl net approve early "$CTL"
 check "it has an address" wait_for 10 has_ip ctl vein0
-check "forget it" says ' 200' api ctl DELETE "/controller/network/$EARLY/member/$CTL"
+check "remove it" says ' 200' api ctl DELETE "/controller/network/$EARLY/member/$CTL"
 check "it is out" wait_for 5 no in_ns ctl ip link show vein0
-check "and is let in again" says ' 200' api ctl POST "/controller/network/$EARLY/member/$CTL" -d '{"authorized":true,"name":""}'
+check "and is approved again" says ' 200' api ctl POST "/controller/network/$EARLY/member/$CTL" -d '{"authorized":true,"name":""}'
 check "without a restart" wait_for 10 has_ip ctl vein0
 expect "a route for all of them" 0 ok ctl net route early add 192.168.200.0/24 via 10.79.0.9
 routed() { in_ns "$1" ip route show 192.168.200.0/24 | grep -q "dev $2"; }
@@ -267,7 +267,7 @@ check "a setting nobody knows" says 'allowAll' api ctl POST "/network/$NET" -d '
 check "a path nobody knows" says ' 404' api ctl GET /nothing
 check "no token" says ' 401' plain ctl /status
 check "the token of the controller" says '"access":"controller"' plain ctl /status -H "X-Vein-Auth: $(controller_token ctl)"
-check "also as Bearer" says '"apiVersion":1' plain ctl /controller -H "Authorization: Bearer $(controller_token ctl)"
+check "also as Bearer" says '"apiVersion":2' plain ctl /controller -H "Authorization: Bearer $(controller_token ctl)"
 check "it does not join networks" says ' 403' plain ctl "/network/$NET" -X POST -H "X-Vein-Auth: $(controller_token ctl)"
 check "nor sees arteries" says ' 403' plain ctl /artery -H "X-Vein-Auth: $(controller_token ctl)"
 check "two tokens that differ" says ' 400' api ctl GET /status -H "Authorization: Bearer $(controller_token ctl)"
@@ -327,9 +327,9 @@ check "peers have the names and addresses of the network" says "'10.77.0.2'" jso
 
 expect "a machine has an owner" 0 ok ctl net owner lab "$(address_of alice)" "Ada Lovelace"
 expect "and the list says it" 0 "Ada Lovelace" ctl net members lab
-expect "the log says that a change came from the command line" 0 "the command line  Let broadcasts pass" ctl net log lab
+expect "the log says that a change came from the command line" 0 "command line  Turned broadcast on" ctl net log lab
 api ctl POST "/controller/network/$NET" -H "X-Vein-By: user ada" -d '{"description":"by ada"}' >/dev/null
-expect "and names the user of a UI" 0 "Note of the network changed from changed to by ada" ctl net log lab
+expect "and names the user of a UI" 0 "Description changed from changed to by ada" ctl net log lab
 check "a header that makes no sense is refused" says ' 400' api ctl POST "/controller/network/$NET" -H "X-Vein-By: ada" -d '{}'
 check "the log is a private file" same "$(mode "$STATE/ctl/changes.json")" 600
 

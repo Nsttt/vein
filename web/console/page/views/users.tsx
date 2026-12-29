@@ -10,7 +10,7 @@ import { LogPart } from "./log";
 export function userPath(name: string) {
   // A browser takes a path of dots for another path.
   if (!/^[a-z0-9._-]{1,32}$/.test(name) || /^\.+$/.test(name))
-    throw wrong("The name of a user has up to 32 small letters, digits, dots, dashes and underscores.", "user-name");
+    throw wrong("User names have up to 32 characters: a-z, 0-9, dots, dashes and underscores.", "user-name");
   return `user/${name}`;
 }
 
@@ -33,7 +33,7 @@ function NewPassword({ form, id, label, hint }: { form: string; id: string; labe
     <div className="stack secret">
       <Field form={form} id={id} label={label} secret={!seen} mono={seen} fill="new-password" hint={hint} />
       <div className="row">
-        <Pick id={`${id}-seen`} label="Show the password" on={seen} onPick={on => { if (on) open.add(`${id}-seen`); else open.delete(`${id}-seen`); draw(); }} />
+        <Pick id={`${id}-seen`} label="Show password" on={seen} onPick={on => { if (on) open.add(`${id}-seen`); else open.delete(`${id}-seen`); draw(); }} />
         <Button
           onPress={() => {
             drafts.set(id, suggestion());
@@ -42,7 +42,7 @@ function NewPassword({ form, id, label, hint }: { form: string; id: string; labe
           }}
           id={`${id}-make`}
           className="small">
-          Suggest a password
+          Generate
         </Button>
       </div>
     </div>
@@ -55,7 +55,7 @@ type Rights = Pick<User, "role" | "networks" | "until">;
 const roleOf = (k: string, u: Rights) => (drafts.get(`${k}-role`) as Role | undefined) || u.role;
 const netsOf = (k: string, u: Rights) => (drafts.get(`${k}-nets`) as string[] | undefined) || u.networks || [];
 
-/** The role of a user, the networks that go with it, and an end date. `k` begins the names of the fields, and `u` is what is saved. */
+/** The role of a user, the networks that go with it, and an expiry date. `k` begins the names of the fields, and `u` is what is saved. */
 function RightsFields({ form, k, u }: { form: string; k: string; u: Rights }) {
   const role = roleOf(k, u),
     mine = netsOf(k, u),
@@ -68,15 +68,15 @@ function RightsFields({ form, k, u }: { form: string; k: string; u: Rights }) {
   );
   const all = [
     ...state.hosted.map(n => ({ id: n.id, label: <LabelOf n={n} /> })),
-    ...mine.filter(x => !state.hosted.some(n => n.id === x)).map(id => ({ id, label: <><Code>{id}</Code>, which is not here now</> })),
+    ...mine.filter(x => !state.hosted.some(n => n.id === x)).map(id => ({ id, label: <><Code>{id}</Code> (not available)</> })),
   ];
   return (
     <>
       <fieldset className="ticks">
         <legend>Role</legend>
-        {pick("viewer", "Sees all networks and members.")}
-        {pick("networks", "Changes the networks that you choose, and does not see the others.")}
-        {pick("admin", "Can also change all of them, and the users.")}
+        {pick("viewer", "Can view all networks.")}
+        {pick("networks", "Can manage selected networks.")}
+        {pick("admin", "Full access, including users.")}
       </fieldset>
       {role === "networks" && (
         <fieldset className="ticks">
@@ -84,16 +84,16 @@ function RightsFields({ form, k, u }: { form: string; k: string; u: Rights }) {
           {all.map(n => (
             <Pick key={n.id} id={`${k}-net-${n.id}`} label={n.label} on={mine.includes(n.id)} onPick={on => set("nets", on ? [...mine, n.id] : mine.filter(x => x !== n.id))} />
           ))}
-          {!all.length && <p className="soft">{state.problem ? "The networks appear here when the node answers again." : "There is no network yet."}</p>}
+          {!all.length && <p className="soft">{state.problem ? "Unavailable until the node responds." : "No networks yet"}</p>}
         </fieldset>
       )}
       <Field
         form={form}
         id={`${k}-until`}
-        label="Last day"
+        label="Expires (optional)"
         day
         saved={dayOf(u.until)}
-        hint="They can sign in until the end of this day. Leave it empty for no end."
+        hint="Sign-in stops after this date."
       />
     </>
   );
@@ -104,14 +104,14 @@ function rightsOf(k: string, u: Rights) {
   const role = roleOf(k, u),
     mine = netsOf(k, u),
     day = typed(`${k}-until`, dayOf(u.until));
-  if (role === "networks" && !mine.length) throw wrong("Choose the networks that this user may change.", "");
-  if (day && !/^\d{4}-\d\d-\d\d$/.test(day)) throw wrong("This is not a date.", `${k}-until`);
+  if (role === "networks" && !mine.length) throw wrong("Select at least one network.", "");
+  if (day && !/^\d{4}-\d\d-\d\d$/.test(day)) throw wrong("Invalid date.", `${k}-until`);
   return { role, ...(role === "networks" && { networks: mine }), ...(day !== dayOf(u.until) && { until: day ? endOf(day) : 0 }) };
 }
 
 const rightsDrafts = (k: string) => [`${k}-role`, `${k}-nets`, `${k}-until`];
 
-const ROLE: Record<Role, string> = { admin: "Admin", networks: "Admin of single networks", viewer: "Viewer" };
+const ROLE: Record<Role, string> = { admin: "Admin", networks: "Network admin", viewer: "Viewer" };
 
 function UserRow({ u, last }: { u: User; last: boolean }) {
   const id = `user-${u.name}`,
@@ -122,16 +122,16 @@ function UserRow({ u, last }: { u: User; last: boolean }) {
   const role = u.role === "admin" ? "viewer" : "admin",
     set = (body: object) => askConsole("POST", userPath(u.name), body),
     turn = `role-${u.name}`;
-  const change = () => run(turn, () => set({ role }), `${shown} is ${role === "admin" ? "an admin" : "a viewer"} now.`, [], turn);
+  const change = () => run(turn, () => set({ role }), `${shown} is now ${role === "admin" ? "an admin" : "a viewer"}`, [], turn);
   const [turnButton, turnAsks] = last
     ? []
     : role === "admin"
       ? careful({
           id: turn,
           label: "Make admin",
-          why: `${shown} can then change every network, and add and remove users, including you.`,
-          yes: "Make an admin",
-          doing: "Changing it…",
+          why: `Make ${shown} an admin? They can manage all networks and users, including you.`,
+          yes: "Make admin",
+          doing: "Saving…",
           act: change,
           about: `of ${shown}`,
         })
@@ -139,9 +139,9 @@ function UserRow({ u, last }: { u: User; last: boolean }) {
         ? careful({
             id: turn,
             label: "Make viewer",
-            why: "This is you. You can change nothing after that, and only another admin can undo it.",
-            yes: "Make me a viewer",
-            doing: "Changing it…",
+            why: "Make yourself a viewer? You can no longer make changes, and only another admin can undo this.",
+            yes: "Make viewer",
+            doing: "Saving…",
             act: change,
             about: `of ${shown}`,
           })
@@ -157,11 +157,11 @@ function UserRow({ u, last }: { u: User; last: boolean }) {
         id: gone,
         label: "Remove",
         why: me
-          ? "This is you. You are signed out at once, and only another admin can let you back."
-          : `${shown} is signed out at once and cannot sign in any more. The networks stay as they are.`,
-        yes: "Remove the user",
+          ? "Remove yourself? You are signed out, and only another admin can add you again."
+          : `Remove ${shown}? They are signed out and can no longer sign in. Networks are not affected.`,
+        yes: "Remove user",
         doing: "Removing…",
-        act: () => run(gone, () => askConsole("DELETE", userPath(u.name)), `${shown} is removed.`, [], "users"),
+        act: () => run(gone, () => askConsole("DELETE", userPath(u.name)), `Removed ${shown}`, [], "users"),
         about: shown,
       });
   const below = belowRow(3, turnAsks, goneAsks),
@@ -180,7 +180,7 @@ function UserRow({ u, last }: { u: User; last: boolean }) {
       <Cell>
         <span className="row">
           <Named>{u.name}</Named>
-          {me && <span className="soft">You</span>}
+          {me && <span className="soft">(you)</span>}
         </span>
       </Cell>
       <Cell label="Role">
@@ -196,13 +196,13 @@ function UserRow({ u, last }: { u: User; last: boolean }) {
               ))}
             </span>
           )}
-          {u.until && (over ? <State kind="bad">{`Ended on ${inWords(u.until)}`}</State> : <span className="soft">{`Until ${inWords(u.until)}`}</span>)}
+          {u.until && (over ? <State kind="bad">{`Expired on ${inWords(u.until)}`}</State> : <span className="soft">{`Expires ${inWords(u.until)}`}</span>)}
         </div>
       </Cell>
       <td className="act" role="cell">
         <div className="row">
           {me ? (
-            <Link to="/account">Change your password</Link>
+            <Link to="/account">Change password</Link>
           ) : (
             <Button
               onPress={() => {
@@ -214,9 +214,9 @@ function UserRow({ u, last }: { u: User; last: boolean }) {
                 draw();
               }}
               id={id}
-              about={`for ${shown}`}
+              about={`of ${shown}`}
               expanded={open.has(id)}>
-              New password
+              Reset password
             </Button>
           )}
           {!me && !last && (
@@ -235,13 +235,13 @@ function UserRow({ u, last }: { u: User; last: boolean }) {
               id={rights}
               about={`of ${shown}`}
               expanded={open.has(rights)}>
-              Rights
+              Edit access
             </Button>
           )}
           {turnButton}
           {goneButton}
         </div>
-        {last && <p className="hint">The only admin. Make another one before you remove this one or make it a viewer.</p>}
+        {last && <p className="hint">The only admin without an expiry date. Add another one before you change this one.</p>}
       </td>
     </tr>
   );
@@ -261,14 +261,14 @@ function UserRow({ u, last }: { u: User; last: boolean }) {
                   await set(rightsOf(rights, u));
                   open.delete(rights);
                 },
-                `The rights of ${shown} are saved.`,
+                "Saved",
                 rightsDrafts(rights),
                 rights,
               )
             }>
             <RightsFields form={rights} k={rights} u={u} />
             <Submit form={rights} busy="Saving…" ready={rightsDrafts(rights).some(x => drafts.has(x))}>
-              Save rights
+              Save
             </Submit>
           </Form>,
         )}
@@ -280,20 +280,20 @@ function UserRow({ u, last }: { u: User; last: boolean }) {
               run(
                 id,
                 async () => {
-                  if (!typed(pass)) throw wrong("Type a new password.", pass);
+                  if (!typed(pass)) throw wrong("Enter a new password.", pass);
                   await set({ password: typed(pass) });
                   open.delete(id);
                   open.delete(`${pass}-seen`);
                 },
-                `${shown} has a new password, and has to sign in with it.`,
+                `Password changed. ${shown} must sign in again.`,
                 [pass],
                 id,
               )
             }>
             <Whose name={u.name} />
-            <NewPassword form={id} id={pass} label={`New password for ${shown}`} hint="Every session of this user ends." />
-            <Submit form={id} busy="Setting it…" ready={drafts.has(pass)}>
-              Set the password
+            <NewPassword form={id} id={pass} label={`New password for ${shown}`} hint="Signs them out everywhere." />
+            <Submit form={id} busy="Saving…" ready={drafts.has(pass)}>
+              Reset password
             </Submit>
           </Form>,
         )}
@@ -308,8 +308,7 @@ export function UsersView() {
         Users
       </h1>
       <p className="soft">
-        Who may sign in here. An admin can do everything. A viewer sees everything, and can change nothing but their own password. An admin of single networks
-        sees and changes only those.
+        People who can sign in to this console.
       </p>
     </div>
   );
@@ -317,7 +316,7 @@ export function UsersView() {
     return (
       <>
         {head}
-        <p className="soft">Asking for the users…</p>
+        <p className="soft">Loading users…</p>
       </>
     );
   const lasting = (u: User) => u.role === "admin" && !u.until,
@@ -336,7 +335,7 @@ export function UsersView() {
         </Table>
       </section>
       <section>
-        <h2>Add a user</h2>
+        <h2>Add user</h2>
         <Form
           id="user"
           onSend={() =>
@@ -345,30 +344,29 @@ export function UsersView() {
               async () => {
                 const name = typed("user-name").trim(),
                   password = typed("user-password");
-                if (!name) throw wrong("Give the user a name.", "user-name");
+                if (!name) throw wrong("Enter a name.", "user-name");
                 // The console would give that user a new password.
-                if (state.users?.some(u => u.name === name)) throw wrong("There is a user with this name already.", "user-name");
-                if (!password) throw wrong("Type a password for the user.", "user-password");
+                if (state.users?.some(u => u.name === name)) throw wrong("This name is already in use.", "user-name");
+                if (!password) throw wrong("Enter a password.", "user-password");
                 await askConsole("POST", userPath(name), { password, ...rightsOf("user", { role: "viewer" }) });
                 open.delete("user-password-seen");
-                return name;
               },
-              name => `${clean(name)} can sign in now. Pass on the password in a safe way.`,
+              "User added. The password is not shown again.",
               ["user-name", "user-password", ...rightsDrafts("user")],
               "user-name",
             )
           }>
           <div className="fields">
             <Field form="user" id="user-name" label="Name" fill="username" />
-            <NewPassword form="user" id="user-password" label="Password" hint="They can change it when they are signed in." />
+            <NewPassword form="user" id="user-password" label="Password" hint="They can change it after signing in." />
           </div>
           <RightsFields form="user" k="user" u={{ role: "viewer" }} />
           <Submit form="user" busy="Adding…" ready={drafts.has("user-name")}>
-            Add the user
+            Add user
           </Submit>
         </Form>
       </section>
-      <LogPart id="users" title="Changes" about="Who added, removed or changed a user, and when." />
+      <LogPart id="users" about="Changes to users." />
     </>
   );
 }

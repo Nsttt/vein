@@ -161,7 +161,7 @@ What the controller sends, when all whom it concerns have it, and how long its p
 |---|---|---|
 | All of them come for the first time | 26 MB, 15 s, 1.4 s | 275 MB, 144 s, 29 s |
 | A laptop gets another name | 0.04 MB, 0.08 s, 0.04 s | 0.07 MB, 0.32 s, 0.18 s |
-| A laptop is put out | 0.02 MB, 0.18 s, 0.05 s | 0.04 MB, 0.39 s, 0.19 s |
+| A laptop is revoked | 0.02 MB, 0.18 s, 0.05 s | 0.04 MB, 0.39 s, 0.19 s |
 | A server comes, which all laptops see | 21 MB, 0.74 s, 0.26 s | 283 MB, 7.0 s, 3.3 s |
 | New rules, so everybody gets a new part | 21 MB, 0.69 s, 0.25 s | 316 MB, 6.7 s, 4.1 s |
 | The controller is killed and starts again, until all are back | 5 MB, 21 s, 1.1 s | 64 MB, 98 s, 20 s |
@@ -173,13 +173,13 @@ What the controller sends, when all whom it concerns have it, and how long its p
 
 This is the server again, on 28 December 2026.
 
-So a change goes to those who see the one that it is about. When a laptop gets another name or is put out, that is the servers, and other laptops only make the signature take longer. With one list for everybody 1000 members
+So a change goes to those who see the one that it is about. When a laptop gets another name or is revoked, that is the servers, and other laptops only make the signature take longer. With one list for everybody 1000 members
 cost 30 MB for each such change. What concerns all laptops costs 21 KB for each of them, as above. When ten thousand ask at once some ask again before the controller gets to them, and then it is about 30 KB. On a
 real line 316 MB take 25 s at 100 Mbit/s.
 
 - **When all of them come,** or come back, they wait for a limit and not for the work. They are at four addresses here, and a heart that is busy answers 20 [handshakes](SPEC.md#3-paths) a second from each address.
-- About a second after a change for all, the controller has heard from all of them that they have it. So the list of those who may not know that a machine was put out is right again by then.
-- **At the limit,** with 16,384 members, new rules take 15 s and putting somebody out 0.7 s, and the controller needs 294 MB of memory.
+- About a second after a change for all, the controller has heard from all of them that they have it. So the list of those who may not know that a machine was revoked is right again by then.
+- **At the limit,** with 16,384 members, new rules take 15 s and revoking somebody 0.7 s, and the controller needs 294 MB of memory.
 - The laptops here are the real engine, many of them in one program, and need 330 KB each. So 10,000 of them take 4 GB of memory, and 16,384 take 6.
 - For the controller alone there is `blood bench core/network/large_bench.blood`. With 10,000 members a change takes it 47 ms on the Mac laptop, most of that for hashes and signatures. To tell a member that nothing is new for it takes 2 µs, and a stranger who asks costs
   0.2 ms at most.

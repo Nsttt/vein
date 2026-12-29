@@ -169,6 +169,25 @@ This covers the files in `web/console/page/`: the console and its login. The web
 - Hairlines between rows, and one heavy ink line above the head of a report.
 - Flat: no shadows, one corner radius.
 
+## Words
+
+The page sounds like a tool. People look for a word they know, and act on it. The [glossary](../../GLOSSARY.md) has the words, and these are the rules for putting
+them together:
+
+- **Name the thing.** A label is a noun, such as "Access" or "Offline limit", and not a question such as "Who gets in".
+- **A button is a verb with its object:** "Create network", "Revoke access". Where the thing stands beside it, the verb is enough: "Approve", "Edit".
+- **One verb all the way.** "Create network" on the button, "Creating…" while it works, and "Network created" at the end.
+- **The state first, then the number,** with a middle dot between them: "Offline · 23 h", "1 rule · Unmatched traffic allowed".
+- **One sentence of help,** which says what a setting does. A second one only for a catch that people have to know.
+- **A question asks, and then says what happens.** "Revoke access for nas? It cannot join again until you restore access." Its button names the act again.
+- **An error says what to do:** "Enter a port from 1 to 65535." If something did not work, it says what, and what next: "Node not responding. The change may not have been
+  applied. Try again later."
+- **The common word wins** where the glossary has none: "DNS" and not "Names", "Latency" and not "Round trip".
+- **No "somebody", "whoever" or "nobody".** Say "you", "an admin", "another user" or "members", or leave people out of it.
+- **A sentence ends with a full stop.** A short message that is no sentence has none: "Access revoked for nas".
+
+What the node says appears here as well: problems, refusals and the log of changes. So the same rules hold for those, in `node/`.
+
 ## Colors
 
 Blood red is the only hue with a meaning. All else is white, ink and cool grey. The values above without `-dark` are for the
@@ -235,7 +254,7 @@ From 60rem on, a side list of 15.5rem stays in place at the left, and the sheet 
 list has the logo, how the node is, the places, and who is signed in at its foot. Below 60rem it lies on top of the sheet, and
 the places become a row that scrolls sideways. The margin of the sheet is 1rem to 3.5rem, by the width of the window.
 
-A view is one column. Its parts are 2.25rem apart, and the lines inside a part 0.875rem. What waits for somebody comes first,
+A view is one column. Its parts are 2.25rem apart, and the lines inside a part 0.875rem. What is pending comes first,
 then the values. A network has two pages, so that people who look after its members do not go past its settings.
 
 Other views that end in settings have a hairline above each. Where the sheet is 50rem wide or more, their title and text stand
@@ -277,14 +296,14 @@ The mark of the system. The word says it all, and the weight, the colour and the
 
 | level | look | for example |
 |---|---|---|
-| Normal | plain ink | Direct, Online, Connected |
-| Borderline | bold ink | Through a heart, Waiting for approval, Looking for the network |
-| Out of range | bold red with a flag | Offline, Refused, No interface |
-| Not measured | Soft Ink | Not known now, Not here yet |
+| Normal | plain ink | Direct · 4 ms, Online, Connected |
+| Borderline | bold ink | Relayed · 48 ms, Waiting for approval, Looking for the controller |
+| Out of range | bold red with a flag | Offline · 23 h, Denied, No interface |
+| Not measured | Soft Ink | Unknown, Not joined yet |
 
-- The time belongs to the state: in "Offline, 9 min ago" all of it is red, and the flag comes at the end.
-- When the node does not answer, states that depend on it turn grey and say "Not known now".
-- The number of machines that wait is red with a flag, in the side list too. Their title is red, without a flag.
+- The time belongs to the state: in "Offline · 9 min" all of it is red, and the flag comes at the end.
+- When the node does not answer, states that depend on it turn grey and say "Unknown".
+- The number of pending machines is red with a flag, in the side list too. Their title is red, without a flag.
 
 ### Buttons
 
@@ -292,11 +311,11 @@ Plain and firm. The colour of the ground and border changes in 0.15s, and nothin
 
 - **Shape:** slightly round (0.3125rem), at least 2.5rem high, with a border of 1px.
 - **Default:** ink on the sheet with an Edge border. Under the pointer it has a grey ground and an ink border.
-- **Main:** white on Blood Red. For the step that somebody came for: Add a machine, Allow, Sign in. A form that saves changes
+- **Main:** white on Blood Red. For the step that somebody came for: Add machine, Approve, Sign in. A form that saves changes
   shows its button as main only when there is something to save.
 - **Danger:** red text and border, filled red under the pointer. It stands in a question, or where the press replaces
   somebody else's change. The button that opens the question is a default one.
-- **Small:** underlined text without a border, for Copy, More and Sign out. It turns grey when open or under the pointer.
+- **Small:** underlined text without a border, for Copy, Edit and Sign out. It turns grey when open or under the pointer.
 - **Focus:** a ring of ink, 2px, 2px away. All controls have it.
 - **Busy:** 60% strong, and the word changes, such as "Saving…". The button keeps its place and its focus.
 
@@ -305,7 +324,7 @@ Plain and firm. The colour of the ground and border changes in 0.15s, and nothin
 A step that takes something away asks once more, in the page and not in a window over it.
 
 - **Style:** Red Wash, round corners, 1rem by 1.125rem of room, below the button or row that it belongs to.
-- **Words:** first what will happen, then a danger button that names the act, then Cancel.
+- **Words:** the question and what will happen, then a danger button that names the act, then Cancel.
 - **Keys:** the focus goes to Cancel. Escape closes it. To delete a network you type its name first, so the focus goes there.
 
 ### Notices and messages
@@ -331,11 +350,11 @@ Rows on the sheet, without stripes and without a frame.
 
 - **Heads:** Soft Ink, regular. The one that sorts is bold ink with a small triangle.
 - **Rows:** a hairline below each. In the list of members the row under the pointer turns grey.
-- **Actions:** at the right end. What More opens lies in a grey row below.
+- **Actions:** at the right end. What Edit opens lies in a grey row below.
 
 ### Head of a report
 
-What to know about a network at a glance: its ID, range, who gets in, members. Names in Soft Ink stand above their values, in
+What to know about a network at a glance: its ID, range, access, members. Names in Soft Ink stand above their values, in
 columns between the line of the two pages and a hairline. Values are 600, and values in the code face stay regular.
 
 ### Navigation
@@ -348,7 +367,7 @@ columns between the line of the two pages and a hairline. Values are 600, and va
 ### The two pages of a network
 
 Members and Settings are two links below the name, on an Edge line. The current one is bold with a heavy ink line under it, 3px,
-and has `aria-current`. The number that waits stands beside Members as it does in the side list. What the page has first
+and has `aria-current`. The number of pending machines stands beside Members as it does in the side list. What the page has first
 follows that line without another one above it.
 
 ### Settings of a network
@@ -357,10 +376,10 @@ One list with a hairline between the rows, and no cards. A row has the name of t
 the right a small button. Names have a column of 14rem. Where the sheet is narrower than 40rem, the button stays beside the name
 and the value goes below both.
 
-- **Value:** a sentence and not a control: "Machines you approve", "Stay on the network". What more there is to know stands below it in
+- **Value:** words and not a control: "Approval required", "Forwarded to all members · 1320 bytes". What more there is to know stands below it in
   Soft Ink. Nothing set is "None" in Soft Ink. A long list shows the first few and how many more there are, and what is out of range
   comes first.
-- **Button:** "Change", or what somebody would do there: "Add a route", "Make one", "Show". It opens the form in the row, below the value,
+- **Button:** "Edit", or what somebody would do there: "Add route", "Create", "Show". It opens the form in the row, below the value,
   and says "Close" then. The names that a screen reader hears say of what.
 - **What stays open:** a row with something unsaved, a question or an error. Whoever closes one with something unsaved is told why it stays.
 - **Red:** when all is well, only a missing handover key.

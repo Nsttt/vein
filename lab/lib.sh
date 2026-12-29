@@ -154,7 +154,7 @@ admit() { # NAME LAST [heart string]
   wait_for 5 vein_in "$1" status
   vein_in "$1" join "$NET" >/dev/null
   wait_for 10 has_asked "$1"
-  vein_in ctl net allow "$NET" "$(address_of "$1")" "${RANGE%.*}.$2" >/dev/null
+  vein_in ctl net approve "$NET" "$(address_of "$1")" "${RANGE%.*}.$2" >/dev/null
   vein_in ctl net name "$NET" "$(address_of "$1")" "$1" >/dev/null
 }
 # The same, and waits for its interface.

@@ -1,10 +1,10 @@
 /// Another key for a member: when its key was stolen or lost, or the machine is a new one.
 ///
-/// A key is who a machine is, so a new key is a new member. This gives it all that the operator gave the old one, and puts the old one out, in one
+/// A key is who a machine is, so a new key is a new member. This gives it all that the operator gave the old one, and revokes the old one, in one
 /// revision. The IPv6 address and the MAC come from the key and are new.
 namespace vein
 
-/// Takes the place of `old`, a member or one that was put out or is expected, and gives it to `new`. That one is a member at once if it has
+/// Takes the place of `old`, a member or one that was revoked or is expected, and gives it to `new`. That one is a member at once if it has
 /// asked, and otherwise as soon as it does. `old` stays out, also of an open network. Rules, routes and name servers that name the IPv6
 /// address of `old` name that of `new` then.
 pub fn Hosted.replace(mut h: Hosted, old: Addr, new: Addr, by: Identity, wall: u64) fails { HostError } {
@@ -12,7 +12,7 @@ pub fn Hosted.replace(mut h: Hosted, old: Addr, new: Addr, by: Identity, wall: u
     let before = h.clone()
     let seers = h.seers_of(old, by)
     h.swap_keys(old, new, by, wall) catch { e => { h = move before; fail e } }
-    if before.find(old) is .Some(i) && is_known(before.applicants[i]) { h.note_out(old, before.applicants[i].name.clone(), move seers, wall) }
+    if before.find(old) is .Some(i) && is_known(before.applicants[i]) { h.note_revoked(old, before.applicants[i].name.clone(), move seers, wall) }
 }
 
 /// Whatever is added to a member for the operator to set belongs into [[Expected]] and `place` here too, or it is lost with the old key.
@@ -37,7 +37,7 @@ fn Hosted.swap_keys(mut h: Hosted, old: Addr, new: Addr, by: Identity, wall: u64
         h.applicants[i].until = 0
         h.applicants[i].whole = false
         // An open network would let it straight back in.
-        h.applicants[i].ignored = true
+        h.applicants[i].denied = true
         h.applicants[i].description = "Replaced by ${new.text()}"
     }
     // A new key gives nobody more time.

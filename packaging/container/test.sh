@@ -21,7 +21,7 @@ export COMPOSE_DISABLE_ENV_FILE=1; unset VEIN_HEART VEIN_UI VEIN_JOIN
 compose() { docker compose "$@"; }
 clean() {
   # First, since these are on the network of the others.
-  docker rm -fv $name-member $name-squatter $name-far $name-alone $name-self $name-refused $name-lost $name-bad $name-plain $name-dead $name-listed >/dev/null 2>&1
+  docker rm -fv $name-member $name-squatter $name-far $name-alone $name-self $name-denied $name-lost $name-bad $name-plain $name-dead $name-listed >/dev/null 2>&1
   compose down -v -t 2 --remove-orphans >/dev/null 2>&1
   docker volume rm $name-alone $name-far $name-self $name-listed >/dev/null 2>&1; docker network rm $name-far >/dev/null 2>&1; docker image rm -f $name >/dev/null 2>&1
   rm -rf "$work"
@@ -109,23 +109,23 @@ health_is() { local h; h=$(health "$name-$1"); echo "$h"; [ "$(head -n 1 <<<"$h"
 logged() { local n; n=$(docker logs "$name-$1" 2>&1 | grep -cF -- "$2"); [ "$n" = "$3" ] || { docker logs "$name-$1" 2>&1; echo "$n times: $2"; return 1; }; } # NAME TEXT TIMES
 check "Docker looks every 10 seconds, and finds node and console healthy" '[ "$(docker image inspect -f "{{.Config.Healthcheck.Interval}}" $name)" = 10s ] &&
   for c in node console; do wait_for 25 "health $(compose ps -q $c) | grep -qx healthy" || { health "$(compose ps -q $c)"; exit 1; }; done'
-check "they start with an invite and nothing else" 'joins self "$invite" -v $name-self:/var/lib/vein && joins refused "$invite" && joins bad "${invite%/}" && joins lost "${invite%@*}@192.0.2.9:9797/" && joins plain ""'
-check "waiting: the log says so once, with the address to let in, and it is not healthy" 'wait_for 15 "inside self vein status" && self=$(address_in self) &&
-  wait_for 15 "health_is self unhealthy \"network $net: waiting for approval. Whoever runs it has to let $self in\"" && sleep 3 &&
-  logged self "network $net: looking for its controller" 1 && logged self "network $net: waiting for approval. Whoever runs it has to let $self in" 1 && logged self "is up on" 0'
-self=$(address_in self) refused=$(address_in refused)
-check "refused: the same" 'wait_for 15 "ask GET $members && says $refused" && ask POST $members/$refused -d "{\"ignored\":true}" && wait_for 20 "health_is refused unhealthy \"network $net: refused\" && logged refused \"network $net: refused. Whoever runs it does not take $refused\" 1"'
+check "they start with an invite and nothing else" 'joins self "$invite" -v $name-self:/var/lib/vein && joins denied "$invite" && joins bad "${invite%/}" && joins lost "${invite%@*}@192.0.2.9:9797/" && joins plain ""'
+check "waiting: the log says so once, with the address to approve, and it is not healthy" 'wait_for 15 "inside self vein status" && self=$(address_in self) &&
+  wait_for 15 "health_is self unhealthy \"network $net: waiting for approval. Whoever runs it has to approve $self\"" && sleep 3 &&
+  logged self "network $net: looking for its controller" 1 && logged self "network $net: waiting for approval. Whoever runs it has to approve $self" 1 && logged self "is up on" 0'
+self=$(address_in self) denied=$(address_in denied)
+check "denied: the same" 'wait_for 15 "ask GET $members && says $denied" && ask POST $members/$denied -d "{\"denied\":true}" && wait_for 20 "health_is denied unhealthy \"network $net: denied\" && logged denied \"network $net: denied. Whoever runs it has denied $denied\" 1"'
 check "up: the log says so once, it is healthy, and it answers" 'ask POST $members/$self -d "{\"authorized\":true}" && wait_for 20 "health_is self healthy ok && logged self \"($net) is up on vein0 as\" 1" && wait_for 20 "in_node ping -c1 -W1 $(ip_of $self)"'
 check "a broken invite is named in the log, and it is not healthy" 'wait_for 5 "health_is bad unhealthy \"VEIN_JOIN: a part of this invite is missing\"" && logged bad "VEIN_JOIN: a part of this invite is missing: copy all of it" 1'
 check "without invites, and before anybody gives it a heart, it is healthy" 'wait_for 5 "health_is plain healthy ok"'
 check "a restart keeps the identity, and joins nothing again" 'docker restart -t 5 $name-self && wait_for 20 "health_is self healthy ok" && [ "$(address_in self)" = "$self" ] && logged self "joined network $net" 1 && wait_for 20 "in_node ping -c1 -W1 $(ip_of $self)"'
 second=$(in_node vein net new second 10.78.0.0/24) invite2=$(in_node vein net invite second)
-check "another invite joins that network too, at once if it was let in ahead, and stays on the first" 'docker rm -f $name-self && [ "$(docker run --rm -v $name-self:/var/lib/vein $name id | sed -n "s/^address *//p")" = "$self" ] && in_node vein net expect second $self &&
+check "another invite joins that network too, at once if it was approved before, and stays on the first" 'docker rm -f $name-self && [ "$(docker run --rm -v $name-self:/var/lib/vein $name id | sed -n "s/^address *//p")" = "$self" ] && in_node vein net expect second $self &&
   joins self "$invite2" -v $name-self:/var/lib/vein && wait_for 20 "health_is self healthy ok" && logged self "network $second: waiting" 0 && [ "$(inside self vein networks | grep -c " ok$")" = 2 ]'
 check "no heart: the log says so once, and it is not healthy" 'wait_for 30 "health_is lost unhealthy \"no heart answers\" && logged lost \"no heart answers\" 1" && logged lost "network $net: looking for its controller" 1'
 check "the container is the node: a dead one ends it" '[ "$(inside self cat /proc/1/comm)" = vein ] && joins dead "" --init && wait_for 10 "health_is dead healthy ok" &&
   inside dead sh -c "for p in /proc/[0-9]*; do [ \"\$(cat \$p/comm)\" != vein ] || kill -9 \${p#/proc/}; done"; wait_for 5 "[ \"\$(docker inspect -f \"{{.State.Status}} {{.State.ExitCode}}\" $name-dead)\" = \"exited 137\" ]" || { docker inspect -f "{{.State.Status}} {{.State.ExitCode}}" $name-dead; false; }'
-docker rm -fv $name-refused $name-lost $name-bad $name-plain $name-dead >/dev/null 2>&1
+docker rm -fv $name-denied $name-lost $name-bad $name-plain $name-dead >/dev/null 2>&1
 # It takes a node half a minute to be sure that its heart is gone. The next section is as long.
 docker network disconnect ${name}_default $name-self
 

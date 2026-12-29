@@ -697,7 +697,7 @@ to write each piece. A value of another length or form than here is refused. A n
 | certificate | 0x8004 | IPv4 address | u32be |
 | certificate | 0x8005 | bridge | empty |
 | certificate | 0x8006 | groups | 1 to 16 numbers of groups, u16be, rising and not 0 |
-| certificate | 0x8007 | end | when it is no member any more: Unix seconds u64be, not 0. See [End dates](#end-dates) |
+| certificate | 0x8007 | end | when it is no member any more: Unix seconds u64be, not 0. See [Expiry dates](#expiry-dates) |
 | certificate | 0x8008 | lasting keys | 32 bytes: `lasting`. Always there, and `addr` follows from the three |
 | certificate | 0x8009 | number | 16 bytes. Always there with 0x800D in the charter, and never without |
 
@@ -860,7 +860,7 @@ has come up since and somebody who sees it may not know a revision up to that of
 member's address is a multiple of 3,600 s, in nanoseconds. What members may not know the controller looks up every 10 seconds at most.
 
 **Numbers.** A certificate keeps its number for as long as it gives the same rights: keys, IPv4 address, bridge, end and groups. When its member is out or gets other rights, the number is an **old** one and goes into the
-charter. It stays there until the member whose it was, and all others, have said that they have a later revision. A machine that the controller was told to forget says nothing any more, so its number leaves the charter as
+charter. It stays there until the member whose it was, and all others, have said that they have a later revision. A machine that was removed says nothing any more, so its number leaves the charter as
 soon as the members know. The controller keeps the last 4096 of those numbers for itself. If the machine is let in again, its number is back in the charter with the revision that lets it in, since its old part may name others who are out.
 When there are more than 1024 in the charter the older half goes, and `oldest` becomes the last of the revisions that they stood for. `oldest` is set to the present revision as well when a network begins to hide its members, and when a controller goes on with its own settings beside
 [another one](#two-controllers-with-one-key). Nobody can know then which certificates members have.
@@ -920,9 +920,9 @@ The `number` in HANDOVER is how many handovers the sender knows of.
 - A member that follows tells others: see [Members pass it on](#members-pass-it-on).
 - The controller before answers HANDOVER without any in it, and stops being the controller. From then on, it answers NET_HELLO and NET_FETCH for the network with its handovers.
 - It has to be on the network, since members answer nobody else's handshake. It makes the network out of the config in force, with a first revision by its own clock. Where members are
-  [hidden](#hidden-members) it needs the whole list. If it knows a later charter than the one of its list, it takes the settings from there. Whoever has an old number by that is on the list and not in: it was put out or has got other rights, and
+  [hidden](#hidden-members) it needs the whole list. If it knows a later charter than the one of its list, it takes the settings from there. Whoever has an old number by that is on the list and not in: it was revoked or has got other rights, and
   the new controller cannot tell which. All others but itself are not in either if its list is of a revision before `oldest`, or of another controller than that charter.
-  End dates are in there. Whoever has gone past theirs is out in that revision, and keeps name and address.
+  Expiry dates are in there. Whoever has gone past theirs is out in that revision, and keeps name and address.
 
 Signatures of handovers cost the peer that sent them, out of the same allowance as those of vessels: 32 at once, then one a second. Without that a peer could use up
 the allowance for heads of the network.
@@ -941,7 +941,7 @@ the allowance for heads of the network.
 - When that date plus the limit is over by the clock of the machine, the network goes down (`OUT_OF_TOUCH` in the API). It keeps its config and goes on asking. No frame goes in or out.
 - In the second half of its time, a member that does not reach the controller looks for others every 5 minutes, also when it talks to nobody.
 - The controller itself, if it is a member, never stops.
-- Beside an [end date](CERTIFICATES.md): when the end of another member comes while the network is off, it stays off. When the member's own end comes, that is what it says (`ENDED`).
+- Beside an [expiry date](CERTIFICATES.md): when the end of another member comes while the network is off, it stays off. When the member's own end comes, that is what it says (`ENDED`).
 
 ### Two controllers with one key
 
@@ -954,8 +954,8 @@ then on:
 - It fetches everything under that head from the peer that showed it. If nothing comes for 4 seconds it gives up, and the next member that shows the head is asked. Where members are
   [hidden](#hidden-members) most of them have only a part, which says that there is a rival and no more. So it does not ask those again that send PART.
 - The rival is saved, without its pieces.
-- What it says is kept within what a controller can show: an end date is the end of the year 2200 at the latest. When its revision is the highest that there is, 2^64-1, nothing can be signed above it, and the network needs another controller.
-- Nobody is put out when their end date comes. Whoever that is, is out in the next revision, whichever of the two goes on.
+- What it says is kept within what a controller can show: an expiry date is the end of the year 2200 at the latest. When its revision is the highest that there is, 2^64-1, nothing can be signed above it, and the network needs another controller.
+- Nobody is revoked when their expiry date comes. Whoever that is, is out in the next revision, whichever of the two goes on.
 
 `Node.go_on` ends it: the next revision is above that of the rival, with the settings and members of the rival or with its own. Where members are hidden it is news for all of them, since nobody can know which of the two each has
 its part from.
@@ -970,20 +970,20 @@ keeps as many applicants as there can be members, and 1024 more. After that a ne
 
 The operator can decide before an applicant asks. `expect` writes down an address with a name, an IPv4 address and rights.
 Nothing is signed then, because a config lists keys, but the IPv4 address and the MAC are kept from everybody else. The first key
-that hashes to that address is a member at once. People who are expected count toward the members that there can be. `set_ignored` is the
-opposite: that applicant is told ACCESS_DENIED, also by an open network, and no newcomer pushes it out of the list. Letting
-it in clears that. A route that leads away from an address of somebody who is expected is refused, IPv4 or IPv6, since the
+that hashes to that address is a member at once. People who are expected count toward the members that there can be. `set_denied` is the
+opposite: that applicant is told ACCESS_DENIED, also by an open network, and no newcomer pushes it out of the list. Approving
+it clears that. A route that leads away from an address of somebody who is expected is refused, IPv4 or IPv6, since the
 config could not be signed when they come. Older versions took such routes. Then the controller reports `Event.Unwelcome`.
 
-A member with a new key is a new member. `Hosted.replace` (`core/network/replace.blood`) gives it the name, IPv4 address, rights, groups, owner, end date and note of the old one, which is
-put out and ignored, so that an open network does not let it back in. Rules, routes and name servers that name exactly the old IPv6 address name the new one
+A member with a new key is a new member. `Hosted.replace` (`core/network/replace.blood`) gives it the name, IPv4 address, rights, groups, owner, expiry date and note of the old one, which is
+revoked and denied, so that an open network does not let it back in. Rules, routes and name servers that name exactly the old IPv6 address name the new one
 then. It is one revision. If the new machine has not asked yet, it is expected with all that. Nobody who is a member already can take the place, except one that
 an open network let in by itself. The MAC is new as well, so a system that has the old one in its ARP table reaches the new machine once that entry is old,
-within about a minute on Linux. A key whose end date has come has no place to give, or a new key would give more time.
+within about a minute on Linux. A key whose expiry date has come has no place to give, or a new key would give more time.
 **Whatever a member gets from the operator belongs into `Expected` and `swap_keys` there,** or it is lost with the key.
 
 A network can move to another IPv4 subnet (`core/network/subnet.blood`). `Hosted.plan_move` works out all of it before anything changes: members,
-those who were put out and keep an address, those who are expected, `via` of routes, name servers and rules. An address that is good in the new
+those who were revoked and keep an address, those who are expected, `via` of routes, name servers and rules. An address that is good in the new
 subnet stays, and otherwise its host part does. A range in a rule follows if it is the whole old subnet or the address of
 somebody on the list. Whatever else would change its meaning is a reason to refuse: a part of the old subnet, a wider range that
 has the old subnet in it and not the new one, or a range that the new subnet meets and the old one did not. The preview and the change run the same function, and the
@@ -1001,10 +1001,10 @@ again like everybody else.
 The controller notes when a member last sent NET_HELLO or NET_FETCH, and from which endpoint if that was not through a heart. This
 stays in memory until the network is saved for another reason, or a day has passed, or the node stops. People decide by it who has been away for months.
 
-**Who may not know yet that somebody was put out.** NET_HELLO says which revision a member has. The controller keeps that for each, and for the last 64 members that the operator has put out the first revision without them
-(`core/network/put_out.blood`). Whoever has an earlier one may still talk to that machine, and so may a member that has not said which it has. It is no proof: one that cannot reach the controller may have heard of it from
+**Who may not know yet that somebody was revoked.** NET_HELLO says which revision a member has. The controller keeps that for each, and for the last 64 members that the operator has revoked the first revision without them
+(`core/network/revoked.blood`). Whoever has an earlier one may still talk to that machine, and so may a member that has not said which it has. It is no proof: one that cannot reach the controller may have heard of it from
 another member, and a member can say that it has what it has not. Whoever says that it has none talks to nobody, until it gets a piece from the controller. A member that is out itself does not count, and does again when it
-is let in with its old list. Nobody is written down who went at the [end date](#end-dates): the others go by the date in the list that they have. Nor is a [stranger](#strangers-in-an-open-network) that went because it was silent.
+is let in with its old list. Nobody is written down who went at the [expiry date](#expiry-dates): the others go by the date in the list that they have. Nor is a [stranger](#strangers-in-an-open-network) that went because it was silent.
 
 ### What a machine says about itself
 
@@ -1040,7 +1040,7 @@ setting, or whose administrator set `"reports": false`. It is one bit about a jo
 - The controller keeps the last answer for each `via`, with the time, in memory only. There are at most 128, as many as routes. It takes
   one only from a member, for the address of that member, and only while a route leads through it. All else is dropped. A report has no
   answer, changes no revision, and nothing is saved for it.
-- An answer counts for 180 s. It goes at once when no route leads through that address any more, when the member is put out, and when it
+- An answer counts for 180 s. It goes at once when no route leads through that address any more, when the member is revoked, and when it
   gets another address. So a route that is new or that comes back starts with *not known*.
 - Not known is also a machine behind a bridge, whose address no member has.
 
@@ -1106,7 +1106,7 @@ nothing is sent for this, whether they talk or not.
 
 **The controller** keeps the last report of each member in memory, with at most 64 links. That is 1 KB for each member at most. It takes one only from a
 member, only while the network asks, and at most every 10 s. In it only other members count, each once. A report changes no revision, and nothing is saved or
-answered. One counts for 180 s. It goes when the member is put out or the network does not ask any more.
+answered. One counts for 180 s. It goes when the member is revoked or the network does not ask any more.
 
 A pair can be named by both ends, and they may disagree: each side decides for itself which path it uses, and they report at different times. So the API and the page show
 what each of the two says. If only one has spoken, the other side is *not known*. That is so for a machine whose administrator
@@ -1116,7 +1116,7 @@ It is for people, like FORWARDING. A member can lie about its own side, and noth
 
 ### Tickets
 
-A **ticket** is what an invite has in it that lets a machine in by itself (`core/network/tickets.blood`): 16 random bytes from the controller, good for one machine or for all that
+A **ticket** is what a pre-approved invite has in it, which lets a machine in without approval (`core/network/tickets.blood`): 16 random bytes from the controller, good for one machine or for all that
 come, and for 1 to 2160 hours. The controller hands it out once and keeps only
 
     mark = BLAKE2s-256("vein ticket v1" || netid || ticket)
@@ -1133,7 +1133,7 @@ the ticket on its disk until it is in or hears that this is no use. Then the tic
    and there is no limit for all together, since a stranger could use that one up for everybody.
 2. No ticket has this mark, or it is over: 1.
 3. The machine is in, and the operator or a ticket let it in, or it is expected: 0, and the ticket stays as it is. So a lost answer costs none, and nor does a machine that asks twice.
-4. The operator put it out or ignores it: 2. A ticket does not undo what somebody has decided.
+4. The operator has revoked or denied it: 2. A ticket does not undo what somebody has decided.
 5. The network has no place or address, or the member could not be signed: 3. The machine waits like any other, tries again, and the ticket stays.
 6. The machine becomes a member with an address, and a revision with it is signed. A ticket for one machine is gone in the same step, and both are in one file, which is saved before
    anybody hears of it. So a ticket for one lets in one: whoever is second finds none, however close they come, and also after a crash.
@@ -1141,12 +1141,12 @@ the ticket on its disk until it is in or hears that this is no use. Then the tic
 Whoever comes this way is no [stranger](#strangers-in-an-open-network), also in an open network, and the shares of places do not hold for it. There it may be in before it has shown the ticket, if it asked before it had the card of
 the controller. So a member shows one too, three times at most if it hears nothing.
 
-### End dates
+### Expiry dates
 
 A member may have an end: a guest for a week. It is a time in Unix seconds in its certificate, so every member knows it (`core/network/ends.blood`).
 
-**The controller puts it out.** It looks once a second whether the end of a member has come by its own clock. All whose end has come go in one revision, which says it to
-everybody like any other that puts somebody out. One that came while the controller was off is seen to in the first second that it runs. Whoever is only expected is not
+**The controller revokes it.** It looks once a second whether the end of a member has come by its own clock. All whose end has come go in one revision, which says it to
+everybody like any other that revokes somebody. One that came while the controller was off is seen to in the first second that it runs. Whoever is only expected is not
 expected any more. Nobody comes back with a date that is over: approval is refused until there is a later date or none, a [ticket](#tickets) does not undo it, and nor does an open network. The
 member keeps its name and address for that day.
 
@@ -1156,14 +1156,14 @@ signed config, and go on asking the controller. As soon as it answers, its word 
 said something the clock counts.
 
 - **Why an hour.** Clocks of machines are off by minutes, some by an hour. Without the hour two members would disagree about a third.
-- **Why not while the controller answers.** It has put out everybody whose time was over. So a clock that is wrong by a year takes nobody off a network that works.
+- **Why not while the controller answers.** It has revoked everybody whose time was over. So a clock that is wrong by a year takes nobody off a network that works.
 - **What a wrong clock can still do.** A machine whose clock is far ahead, and that cannot reach the controller, loses the members with an end too early, and with an end of its own the network. One whose clock is behind keeps them
   for longer. Members without an end are never touched.
 
 ### Strangers in an open network
 
-A **stranger** is whom an open network let in by itself, until the operator allows it, names it, gives it a note, an address, groups or the right
-to bridge, or puts it out. `core/network/joins.blood` has all that is special about them. In a private network nothing of this happens.
+A **stranger** is whom an open network let in by itself, until the operator approves it, names it, gives it a note, an address, groups or the right
+to bridge, or revokes it. `core/network/joins.blood` has all that is special about them. In a private network nothing of this happens.
 
 **Revisions.** The first stranger after three quiet seconds is signed for at once. Whoever comes in the three seconds after a revision
 with strangers has a place and an address, but is not in a config yet: it hears NET_STATUS 1 and, with the next revision, the head. It is not saved
@@ -1189,22 +1189,22 @@ works out from the list how many places have their share full: a /56 that is ful
 saved, and none of it is a change of the network.
 
 **A rush.** The shares stop one address, and not somebody who has five. Nothing on the wire tells those from honest newcomers, except that
-they are many at once. So an open network can ask for approval by itself when it fills up quickly (`core/network/rush.blood`). The operator turns that on
+they are many at once. So an open network can turn on approval by itself when it fills up quickly (`core/network/rush.blood`). The operator turns that on
 for each network (`approval_in_rush`), and it is off otherwise, because honest newcomers have to wait then too. It belongs to the
 controller. Members do not see it, and it is not in the config.
 
 - **When.** Strangers who came within a day have as many places as are left, so they took half of what was free, and they are at least 8. The next one waits,
   and from then on everybody who is new. What was free is what the limit of members and the addresses of the subnet leave. A stranger whom the operator
-  has allowed, named or put out does not count. The day is counted like the time for *Leaving* below, so not while the controller is off.
+  has approved, named or revoked does not count. The day is counted like the time for *Leaving* below, so not while the controller is off.
   Those who came before the setting was turned on count too, so it helps in the middle of a flood.
 - **Why half.** An empty network with 1024 places holds after 512 strangers in one day, and a /24 after 127. No evening among friends does that. One
   address has at most a quarter, so it cannot do it alone while more than half of the places are free. When fewer are, one address could take
-  half of those, and it is right to ask. In a network as small as a /28 the 8 places that one address always gets are enough. The other half is there for those whom the operator lets in.
+  half of those, and it is right to ask. In a network as small as a /28 the 8 places that one address always gets are enough. The other half is there for those whom the operator approves.
 - **Why a day.** Nobody else gets in after that, so the operator can take as long as they like to react. In a shorter time somebody could stay
   below the limit and be done in the same night. Whoever takes a little less than half of the rest each day is not stopped, and needs
   most of a week. The list of members shows that.
-- **Why 8.** That is what one household can always have. So the last 8 free places can go before the network asks, and a /29 or /30
-  never asks.
+- **Why 8.** That is what one household can always have. So the last 8 free places can go before the network turns on approval, and a /29 or /30
+  never does.
 - **While it holds** the network lets in nobody by itself, as a private one. Newcomers are on the list and hear NET_STATUS 1. The list holds
   1024 more than there can be members, and then a new one replaces the one that has waited longest, which asks again within a minute. Members, strangers who are in, and
   whom the operator expects notice nothing. The time for silent strangers goes on.
@@ -1226,13 +1226,13 @@ each stranger was heard on it are saved with every change, once an hour, and on 
 each other. A stranger whose address is a gateway, a name server or the one machine in a rule stays too, since the next one
 would get that address.
 
-A member put out with `deauthorize` keeps its address and stays out, even of an open network. `remove_applicant`
-forgets it: the address is free again, and in an open network it can come straight back. An address that a route or DNS
+A member revoked with `deauthorize` keeps its address and stays out, even of an open network. `remove_applicant`
+removes it: the address is free again, and in an open network it can come straight back. An address that a route or DNS
 counts on is never given out by itself, or the next stranger would become the router. The search for a free one walks the
 sorted list of what is taken, not the subnet, which can have 16 million addresses.
 
 A new revision is one more than the last, or the controller's clock in Unix milliseconds if that is higher. So
-revisions keep rising even when a controller loses its saved state or gets an old copy of it back. The controller
+revisions keep rising even when a controller loses its saved state or is restored from an old backup. The controller
 saves a change to the disk before it tells anyone.
 
 Limits: 1024 members, or 16,384 if the network [hides them](#hidden-members), 256 rules, 128 routes, 4 name servers, names of at most 63 bytes of UTF-8. Decoding is strict:
@@ -1242,7 +1242,7 @@ DNS that also means:
 - No bit of a target is set after its prefix.
 - `via` has the IP version of the target, and is a host address of the IPv4 subnet or in the network's IPv6 /48. That
   covers every member, and machines behind a bridge. It does not depend on who is a member, so a gateway can always be
-  put out.
+  revoked.
 - A target inside the network's own subnet or /48 holds no member's address, except that of the member that is its `via`.
   A wider target may, because the subnet is narrower and wins. The controller refuses a target that is the subnet or the /48
   itself: it is always there, and with it in the config nobody could have an address.
@@ -1414,7 +1414,7 @@ server, and a new network gets the domain `NAME.internal`.
 - A gives the IPv4 address, and only while this machine has one in the network: otherwise the same address could be somebody on its LAN.
   AAAA gives the IPv6 address. Any other type, and the domain itself, has an empty answer. Unknown names are NXDOMAIN, and names outside
   the domain REFUSED. Answers may be kept for 10 seconds.
-- While nodes answer for names, the controller refuses to let in, expect or rename a member so that two have the same label.
+- While nodes answer for names, the controller refuses to approve, expect or rename a member so that two have the same label.
 
 Rule text, one rule per line, `#` starts a comment:
 
@@ -1619,7 +1619,7 @@ not due does something.
   asks. Its policy lets it load and ask nothing but the console. Names from the network become text nodes and nothing else.
   `web/console/test/page_test.mjs` clicks through it with a real console and two real nodes, and then in all its corners with
   `web/console/test/mock_console.mjs` behind it. `console.blood` and the files beside it are the console, which runs in a container.
-- `copies.blood` makes copies of a controller and puts them back, and says what another controller with the same key has signed. `age.blood` reads and writes files in the format of age.
+- `backups.blood` makes backups of a controller and restores them, and says what another controller with the same key has signed. `age.blood` reads and writes files in the format of age.
 - `handover.blood` makes and signs handover keys, reads the lines that people copy for it, and keeps in `handed/` which networks this node
   controlled once.
 - `vessels.blood` keeps the aorta, arteries and grafts on disk. `artery_file.blood` makes and signs an artery or an aorta. `settings.blood`
@@ -1652,7 +1652,7 @@ not due does something.
   has `vein wake`.
 - `remembered.blood` keeps where members were last reached, in `places.json`.
 - `blocked.blood` keeps the ranges that an administrator has blocked in `blocked.json`, and has `vein block`, `vein unblock` and `vein blocked`.
-- `console_rights.blood` says what an admin of single networks may ask of the node, and cuts out of the answers what is about others. What it does not name is refused, so a new
+- `console_rights.blood` says what a network admin may ask of the node, and cuts out of the answers what is about others. What it does not name is refused, so a new
   path of the API is closed to them until somebody opens it there.
 - `tickets.blood` makes invites with a ticket, lists them, and says what came of one.
 - `changes.blood` keeps the log of changes in `changes.json`, and the numbers of deleted networks, which are not given out again: what is different in a network after a request, and who asked, which the header `X-Vein-By`

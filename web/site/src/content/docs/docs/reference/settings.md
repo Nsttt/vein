@@ -83,7 +83,7 @@ A stranger here is a machine that is on none of the heart's networks. A heart on
 
 | key | default | |
 |---|---|---|
-| `copyDirectory` | | the whole path of a directory for the [copies of a controller](/docs/network/lost-controller/#keep-copies), in place of `copies` in the state directory |
+| `backupDirectory` | | the whole path of a directory for the [backups of a controller](/docs/network/lost-controller/#turn-on-backups), in place of `backups` in the state directory |
 | `newerFrom` | | `"https://..."`: where to ask for the newest release, for whoever makes packages of their own. The keys for it go into the file `release-signers`, in the form of `docs/release-signers`, and count in place of ours |
 
 ### The local API
@@ -110,16 +110,16 @@ These are in the state directory. You write only `vein.conf`, and leave the rest
 |---|---|
 | `identity` | the keys of this node. Whoever has them is this machine, so keep them secret |
 | `vein.conf` | [settings](/docs/reference/settings/#veinconf) that you write |
-| `hosted/` | the networks that it controls. Nobody can change them without this, so [keep copies](/docs/network/lost-controller/#keep-copies) |
+| `hosted/` | the networks that it controls. Nobody can change them without this, so [turn on backups](/docs/network/lost-controller/#turn-on-backups) |
 | `networks/`, `local.json` | the networks that it is on, and what they may do |
 | `aorta`, `arteries.d/ID.artery`, `ID.older` beside it, `grafts.json`, `hearts` | the [hearts](/docs/hearts/) that it uses |
 | `authtoken.secret`, `controllertoken.secret`, `usertoken.secret` | tokens for the [local API](/docs/reference/api/#reaching-it) |
-| `copies.json`, `copies/` | who can read the encrypted copies of a controller, and the last seven of them |
-| `before-restore/` | what was here before a copy was put back |
+| `backups.json`, `backups/` | who can read the encrypted backups of a controller, and the last seven of them |
+| `before-restore/` | what was here before a backup was restored |
 | `changes.json` | who changed what in the networks that it controls |
 | `handed/` | networks that it controlled until they were handed over |
 | `machines.json` | machines to [wake](/docs/reach/wake/) |
-| `invites.json` | invites that were used. Of a secret one only a hash |
+| `invites.json` | invites that were used. Of a pre-approved one only a hash |
 | `blocked.json` | addresses that a heart takes nothing from |
 | `places.json` | where members were last reached |
 | `newer.json`, `release-signers` | what it heard of the newest release, and the keys to trust for that in place of ours |

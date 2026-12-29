@@ -111,7 +111,7 @@ test "a change says who would lose the network, and who only some members" {
     assert h.left_behind(one).is_empty() && h.too_old().len() == 1 && h.too_old()[0].members.len() == 1
 }
 
-test "only members lose something: not who waits, was put out or comes with the change" {
+test "only members lose something: not who waits, was revoked or comes with the change" {
     let by = vector_identity()
     let h = hosted(false)?
     for n in 1..=3u64 { assert h.admit(applicant(n), by, n * SECOND) is .Pending; h.applicants[n - 1].known = [0, 0, 0, 0] }

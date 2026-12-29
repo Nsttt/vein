@@ -18,9 +18,9 @@ const gains = [
 ];
 const steps = [
   ["Start Vein", "Pick one machine that is always on and has Docker. It gives you a page for your networks. You can also do <a href='/docs/start/first-network/#without-the-container'>without it</a>.", "docker compose up -d"],
-  ["Name your network", "Open the page that comes with it and make a network. You get an invite to share with your machines.", null],
+  ["Name your network", "Open the page that comes with it and create a network. You get an invite to share with your machines.", null],
   ["Add your machines", "Install Vein on each of them, click its icon, and paste the invite.", null],
-  ["Let them in", "Each new machine shows up on your page. Click <b>Allow</b>, and it is connected.", null],
+  ["Approve them", "Each new machine shows up on your page. Click <b>Approve</b>, and it is connected.", null],
 ];
 ---
 <Base home title="Vein: your machines, one bloodstream" about="Vein connects your computers and servers into one private, encrypted network, wherever they are. No account, and nobody in the middle can read it.">
@@ -56,7 +56,7 @@ const steps = [
       <div class="rail"><h2>Set up in four steps.</h2><p><a href="/docs/start/first-network/">Read the full guide</a></p></div>
       <div class="show">
         <ol>{steps.map(([name, words, command]) => <li><div><h3>{name}</h3><p set:html={words} /></div>{command && <div class="command"><pre tabindex="0">{command}</pre></div>}</li>)}</ol>
-        <figure><Image src={page} alt="The page where you manage a network. One called office, with two machines that wait to be let in and a list of its members." widths={[640, 1100, 1600]} sizes="(max-width: 62rem) 92vw, 62vw" /><figcaption>The page where you manage your network, here with made-up machines.</figcaption></figure>
+        <figure><Image src={page} alt="The page where you manage a network. One called office, with two pending machines and a list of its members." widths={[640, 1100, 1600]} sizes="(max-width: 62rem) 92vw, 62vw" /><figcaption>The page where you manage your network, here with made-up machines.</figcaption></figure>
       </div>
     </section>
 

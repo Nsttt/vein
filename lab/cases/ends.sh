@@ -1,5 +1,5 @@
 #!/bin/bash
-# End dates: a member is off the network when its date comes, also when the controller is off just then, and comes back with a later one.
+# Expiry dates: a member is off the network when its date comes, also when the controller is off just then, and comes back with a later one.
 # The hour that members wait for a controller which stays away is in core/network/ends_tests.blood, since a namespace has no clock of its own.
 LAB=${LAB:-ends}; . "$(dirname "$0")/../lib.sh"; trap finish EXIT
 backbone
@@ -26,10 +26,10 @@ until_end 0
 check "then her interface goes away" wait_for 4 gone anna
 echo "      $(since "$END") s after the end"
 refute "and ben cannot reach her" pings ben 10.77.0.1
-check "she waits for approval like anybody who was put out" says "waiting for authorization" vein_in anna networks
-check "the log says why" says "its end date Put anna out" vein_in ctl net log lab
+check "she waits for approval like anybody who was revoked" says "waiting for approval" vein_in anna networks
+check "the log says why" says "expiry date Access for anna expired" vein_in ctl net log lab
 check "nobody else was touched" pings ben 10.77.0.3
-refute "she does not come back with the date that she had" vein_in ctl net allow lab "$(address_of anna)"
+refute "she does not come back with the date that she had" vein_in ctl net approve lab "$(address_of anna)"
 
 check "ben gets one too" ends_in ben 6
 crash ctl
@@ -40,10 +40,10 @@ node ctl --heart "$HEART"
 check "he is out as soon as it runs again" wait_for 15 gone ben
 echo "      $(since "$START") s after it started"
 refute "cora cannot reach him" pings cora 10.77.0.2
-check "and the log has that too" says "its end date Put ben out" vein_in ctl net log lab
+check "and the log has that too" says "expiry date Access for ben expired" vein_in ctl net log lab
 
 check "anna gets no end" vein_in ctl net until lab "$(address_of anna)" forever
-check "and is let in again" vein_in ctl net allow lab "$(address_of anna)"
+check "and is approved again" vein_in ctl net approve lab "$(address_of anna)"
 check "with the address that she had" wait_for 20 has_addresses anna 1
 check "she talks to cora" wait_for 10 pings anna 10.77.0.3
 complete

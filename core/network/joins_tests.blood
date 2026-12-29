@@ -55,7 +55,7 @@ test "a stranger who asks all the time is heard now and then, and a member as of
     // Somebody who waited is forgotten, and the others move up. That makes a stranger of nobody.
     r.nodes[0].hosted[0].remove_applicant(waits.addr(), by, r.now.wall)?
     assert answers_to(mut r, net, 2) == 200
-    // Nor is one that was put out a member any more.
+    // Nor is one that was revoked a member any more.
     r.nodes[0].hosted[0].deauthorize(member.addr(), by, r.now.wall)?
     assert answers_to(mut r, net, 2) == 23
 }
@@ -108,7 +108,7 @@ test "a change by the operator goes out at once and takes those who wait along" 
     h.deauthorize(key_no(1).addr(), by, DAWN)?
     let c = open_config(h.signed, by.public)?
     assert c.members.len() == 2 && !h.is_member(key_no(1)) && h.is_member(key_no(3)) && h.turn(by, DAWN) is .None
-    // One who is put out before the revision that would have had it stays out.
+    // One who is revoked before the revision that would have had it stays out.
     let _ = h.ask(key_no(4), .Some(elsewhere(4)), by, DAWN)
     h.deauthorize(key_no(4).addr(), by, DAWN)?
     assert h.turn(by, DAWN) is .None && h.ask(key_no(4), .Some(elsewhere(4)), by, DAWN) == .Pending && !h.is_member(key_no(4))
@@ -265,7 +265,7 @@ test "a stranger that is not heard of loses its place, and whom the operator tou
     h.set_member(key_no(2).addr(), true, "", by, DAWN)?
     h.authorize(key_no(3).addr(), 0, by, DAWN)?
     h.deauthorize(key_no(4).addr(), by, DAWN)?
-    h.set_ignored(key_no(5).addr(), true, by, DAWN)?
+    h.set_denied(key_no(5).addr(), true, by, DAWN)?
     h.set_routes([IpRoute { target: range("192.168.7.0/24"), via: .Some(mapped_v4(0x0a4d_0006)) }], by, DAWN)?
     h.set_dns(.Some(Dns { domain: "lab", servers: [h.id.v6(key_no(7).addr())] }), by, DAWN)?
     h.set_rules([Rule { accept: true, syn: false, ethertype: .None, proto: .None, from: .Some(range("10.77.0.8/32")), to: .None, sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535 }], by, DAWN)?
@@ -277,7 +277,7 @@ test "a stranger that is not heard of loses its place, and whom the operator tou
     let revision = h.revision
     assert h.turn(by, DAWN) is .Some(gone) && gone == [key_no(10), key_no(11), key_no(12)] && h.revision == revision + 1
     assert h.applicants.len() == 9 && open_config(h.signed, by.public)?.members.len() == 7
-    // Those put out are not forgotten, and stay out.
+    // Those who were revoked are not forgotten, and stay out.
     assert h.ask(key_no(4), .Some(elsewhere(4)), by, DAWN) == .Pending && h.ask(key_no(5), .Some(elsewhere(5)), by, DAWN) == .Denied
     assert h.turn(by, DAWN) is .None && !h.is_member(key_no(4))
     // One that comes back gets a place, and the lowest address that is free by then.

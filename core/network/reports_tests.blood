@@ -121,7 +121,7 @@ test "an answer goes with the route, with the member and with its address" {
     r.nodes[1].hosted[0].authorize(next, 0x0a01_0002, by, r.now.wall) ?? {}
     r.nodes[1].hosted[0].authorize(next, std.bytes.load_u32_be(four, 12), by, r.now.wall)?
     assert says(r, four) is .None && says(r, mapped_v4(0x0a01_0063)) is .None
-    // Whoever is put out and let in again starts anew.
+    // Whoever is revoked and let in again starts anew.
     pass(mut r, 5 * SECOND, [0, 1, 2, 3])
     let out = Outbox.new()
     let now = r.now

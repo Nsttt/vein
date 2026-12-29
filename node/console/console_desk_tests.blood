@@ -158,8 +158,8 @@ test "the node hears what an admin says, and only looks from a viewer" {
         for method in ["GET", "PUT", "DELETE"] { assert said(full_answer(mut f, "$method /api/controller", ann, "", 2)?).starts_with("299 $method /controller HTTP/1.1\r\n") }
         assert full_answer(mut f, "GET /api/controller", vic, "", 2)?.status == 299
         for method in ["POST", "PUT", "DELETE"] { assert full_answer(mut f, "$method /api/controller", vic, "", 2)?.status == 403 }
-        // Nobody can read a copy of the controller, and all the same it is not for somebody who may only look.
-        for path in ["/api/controller/copy", "/api/controller/copy/piece/0"] { assert full_answer(mut f, "GET $path", vic, "", 2)?.status == 403 && full_answer(mut f, "GET $path", ann, "", 2)?.status == 299 }
+        // Nobody can read a backup of the controller, and all the same it is not for somebody who may only look.
+        for path in ["/api/controller/backup", "/api/controller/backup/piece/0"] { assert full_answer(mut f, "GET $path", vic, "", 2)?.status == 403 && full_answer(mut f, "GET $path", ann, "", 2)?.status == 299 }
         for path in ["/api/", "/api//status", "/api/a/../b", "/api/status?x=1", "/api/%73tatus", "/api/status/", "/api/a.b"] { assert full_answer(mut f, "GET $path", ann, "", 2)?.status == 400 }
     }
 }
@@ -169,7 +169,7 @@ test "the page hears about the node, and never a 401 that is not about its login
         let t = std.r#test.TempDir.with_prefix("vein-desk")?
         defer std.r#test.TempDir.close(move t)?
         let f = set_up(t.join("c")?, "{}")?
-        assert said(f.told(.Api, .None)) == "503 {\"error\":\"the node at 127.0.0.1:9797 does not answer\"}"
+        assert said(f.told(.Api, .None)) == "503 {\"error\":\"the node at 127.0.0.1:9797 is not responding\"}"
         assert said(f.told(.Api, .Some((404, "{\"error\":\"no\"}")))) == "404 {\"error\":\"no\"}"
         assert f.told(.Api, .Some((401, "{}"))).status == 502 && f.told(.Api, .Some((0, ""))).status == 502 && f.told(.Api, .Some((999, ""))).status == 502 && f.told(.Api, .Some((101, ""))).status == 502
         for (answer, up) in [(Option<(u16, str)>.None, false), (.Some((401, "")), false), (.Some((200, "{}")), true)] {
@@ -290,8 +290,8 @@ test "the console has a log of its users, which only admins see" {
         // What was refused is not in it.
         assert full_answer(mut f, "DELETE /console/user/new", ann, "", 2)?.status == 404 && full_answer(mut f, "POST /console/user/ann", ann, "{\"role\":\"admin\"}", 2)?.status == 200
         let rows = std.json.decode<Vec<ChangeRow>>(std.bytes.to_str(full_answer(mut f, "GET /console/change", ann, "", 3)?.body)?)?
-        assert ["${r.from} ${r.by}: ${r.text}" for r in rows] == ["user ann: Removed the user new", "user vic: New password for vic", "user ann: New password for new", "user ann: Role of new changed from viewer to admin", "user ann: Added the user new, viewer",
-            "command : Added the user vic, viewer", "command : Added the user bob, admin", "command : Added the user ann, admin"]
+        assert ["${r.from} ${r.by}: ${r.text}" for r in rows] == ["user ann: Removed user new", "user vic: Changed the password of vic", "user ann: Changed the password of new", "user ann: Role of new changed from viewer to admin", "user ann: Added user new (viewer)",
+            "command : Added user vic (viewer)", "command : Added user bob (admin)", "command : Added user ann (admin)"]
         assert full_answer(mut f, "GET /console/change", vic, "", 3)?.status == 403 && full_answer(mut f, "GET /console/change", "", "", 3)?.status == 401 && full_answer(mut f, "POST /console/change", ann, "[]", 3)?.status == 405
         let text = std.sys.Fs.read_text(changes_path(f.dir))?
         for secret in ["12345678", "another one", load_users(f.dir)?[0].password.hash.clone()] { assert !text.contains(secret) }
@@ -306,7 +306,7 @@ test "the console has a log of its users, which only admins see" {
 priv const LAB: str = "2kv8rqh37ns1dc5t000g"
 priv const HOME: str = "2kv8rqh37ns1dc5t0010"
 
-test "an admin of single networks changes those, and hears nothing of others" {
+test "a network admin changes the networks assigned to them, and hears nothing of others" {
     provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
         let t = std.r#test.TempDir.with_prefix("vein-desk")?
         defer std.r#test.TempDir.close(move t)?
@@ -340,11 +340,11 @@ test "an admin of single networks changes those, and hears nothing of others" {
         // They have their password like everybody.
         assert full_answer(mut f, "POST /console/user/vic", vic, "{\"password\":\"another one\",\"current\":\"vic password\"}", 3)?.status == 200 && load_users(f.dir)?[2].role is .Networks
         let rows = load_changes(f.dir)?.0.views(.None)
-        assert [r.text.clone() for r in rows if r.by == "ann"] == ["Role of vic changed from viewer to admin of single networks", "Networks of vic taken away: $LAB", "Role of vic changed from admin of single networks to viewer", "Networks of vic added: $LAB", "Role of vic changed from viewer to admin of single networks"]
+        assert [r.text.clone() for r in rows if r.by == "ann"] == ["Role of vic changed from viewer to network admin", "Networks of vic removed: $LAB", "Role of vic changed from network admin to viewer", "Networks of vic added: $LAB", "Role of vic changed from viewer to network admin"]
     }
 }
 
-test "after an end date nobody gets in, and a session ends at that moment" {
+test "after an expiry date nobody gets in, and a session ends at that moment" {
     provide { std.sys.Host, std.os.Libc, OwnerSys, WinSys } {
         let t = std.r#test.TempDir.with_prefix("vein-desk")?
         defer std.r#test.TempDir.close(move t)?
@@ -356,9 +356,9 @@ test "after an end date nobody gets in, and a session ends at that moment" {
         assert said(full_answer(mut f, "POST /console/user/vic", ann, "{\"until\":5000}", 2)?).contains("\"role\":\"viewer\",\"until\":5000}")
         assert full_answer(mut f, "POST /console/user/bob", ann, "{\"until\":5000}", 2)?.status == 200
         // Somebody has to be able to undo all of this.
-        assert said(full_answer(mut f, "POST /console/user/ann", ann, "{\"until\":5000}", 2)?).contains("only admin who has no end date") && full_answer(mut f, "DELETE /console/user/ann", bob, "", 2)?.status == 409
+        assert said(full_answer(mut f, "POST /console/user/ann", ann, "{\"until\":5000}", 2)?).contains("only admin without an expiry date") && full_answer(mut f, "DELETE /console/user/ann", bob, "", 2)?.status == 409
         // The latest one goes into the log as well.
-        assert full_answer(mut f, "POST /console/user/bob", ann, "{\"until\":7289654400000}", 2)?.status == 200 && load_changes(f.dir)?.0.views(.None)[0].text == "bob may come until 2201-01-01 00:00 UTC"
+        assert full_answer(mut f, "POST /console/user/bob", ann, "{\"until\":7289654400000}", 2)?.status == 200 && load_changes(f.dir)?.0.views(.None)[0].text == "Expiry date of bob changed from 1970-01-01 00:00 UTC to 2201-01-01 00:00 UTC"
         assert full_answer(mut f, "POST /console/user/bob", ann, "{\"until\":5000}", 2)?.status == 200
         f.wall = 4999
         assert said(full_answer(mut f, "GET /console/session", vic, "", 3)?).contains("\"until\":5000") && full_answer(mut f, "GET /api/status", bob, "", 3)?.status == 299
@@ -368,7 +368,7 @@ test "after an end date nobody gets in, and a session ends at that moment" {
         f.tick(3)
         assert f.sessions.count() == 1
         let late = full_answer(mut f, "POST /console/login", FROM_PAGE, "{\"user\":\"vic\",\"password\":\"vic password\"}", 4)?
-        assert late.status == 403 && said(late).contains("is over") && !late.more.contains("Set-Cookie")
+        assert late.status == 403 && said(late).contains("has expired") && !late.more.contains("Set-Cookie")
         // Only who knows the password hears that.
         assert said(full_answer(mut f, "POST /console/login", FROM_PAGE, "{\"user\":\"vic\",\"password\":\"guess\"}", 5)?) == "401 {\"error\":\"wrong name or password\"}"
         assert full_answer(mut f, "POST /console/user/vic", ann, "{\"until\":0}", 6)?.status == 200

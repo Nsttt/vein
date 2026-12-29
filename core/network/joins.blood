@@ -5,7 +5,7 @@
 /// been heard of for a while loses its place, if the operator wants that.
 ///
 /// A stranger is whom an open network let in by itself, for as long as the operator does nothing about it. Everybody else is let
-/// in, kept and put out by the operator alone.
+/// in, kept and revoked by the operator alone.
 namespace vein
 
 /// Whoever comes this soon after the last revision with a stranger in it waits for the next one. Two machines that are set up one
@@ -26,7 +26,7 @@ pub const MAX_STRANGER_HOURS: u64 = 87_600
 priv const DEAF_AFTER: u64 = 180 * SECOND
 /// How often to save when strangers were heard, in seconds that count. See [[Hosted.awake]].
 priv const KEEP_EVERY: u64 = 3600
-/// The same for what members say about the revision that they have, if that matters to somebody. See put_out.blood.
+/// The same for what members say about the revision that they have, if that matters to somebody. See revoked.blood.
 priv const KEEP_SOON: u64 = 60
 /// The first bytes of an [[Origin]] that is no address: the tag a heart gave us, or the heart itself.
 priv const TAGGED: [u8; 8] = [0xfe, 0xff, 0, 0, 0, 0, 0, 0]

@@ -4,7 +4,7 @@
  * page leads such an address on, since people keep them. */
 import type { AnyRouter } from "@tanstack/react-router";
 import { poll } from "./ask";
-import { cells, draw, drafts, errors, leaving, say, secrets, state } from "./state";
+import { cells, draw, drafts, errors, issued, leaving, say, state } from "./state";
 import { jumped } from "./clicks";
 
 const BASE = "/console/";
@@ -46,7 +46,7 @@ export function follow(r: AnyRouter) {
   });
   r.subscribe("onRendered", e => {
     if (!e.fromLocation || !e.pathChanged) return;
-    state.asking = ""; secrets.clear(); state.focusNext = "title";
+    state.asking = ""; issued.clear(); state.focusNext = "title";
     for (const id of [...cells]) if (!drafts.has(id)) cells.delete(id);
     for (const id of [...errors.keys()]) if (!cells.has(id)) errors.delete(id);
     say("");

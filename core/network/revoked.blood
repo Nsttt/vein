@@ -1,12 +1,12 @@
-/// Who may still talk to a member that was put out.
+/// Who may still talk to a member that was revoked.
 ///
-/// A member talks to everybody on the list that it has, and a machine that was off or cut off has an old one. Whoever puts out a stolen laptop wants to know
+/// A member talks to everybody on the list that it has, and a machine that was off or cut off has an old one. Whoever revokes a stolen laptop wants to know
 /// which machines those are. A member says with every question which revision it has, so the controller can tell who knows. The others may not: one that
 /// cannot reach the controller can still have heard it from another member.
 namespace vein
 
-/// Somebody that the operator put out. One of whom all members know stays on the list: somebody with an old config may be let in again, or put back an old disk.
-pub struct PutOut {
+/// Somebody whom the operator revoked. One of whom all members know stays on the list: somebody with an old config may be let in again, or put back an old disk.
+pub struct Revoked {
     pub addr: Addr
     /// What the operator called it.
     pub name: str
@@ -18,7 +18,7 @@ pub struct PutOut {
 }
 
 /// How many are kept. Whoever does not know of one that goes does not know of the later ones either, so no such member is lost from view.
-pub const MAX_PUT_OUT: u64 = 64
+pub const MAX_REVOKED: u64 = 64
 
 /// Whether `a` is on the list of the others. One that an open network has just let in has a place, and is in no config yet.
 fn is_known(a: Applicant) -> bool { a.authorized && !a.unsigned }
@@ -40,7 +40,7 @@ pub fn Applicant.may_miss(a: Applicant, present: u64) -> u64 {
 }
 
 /// The members that have not said that they know that `o` is out.
-pub fn Hosted.unaware(h: Hosted, o: PutOut) -> Vec<Addr> {
+pub fn Hosted.unaware(h: Hosted, o: Revoked) -> Vec<Addr> {
     let list: Vec<Addr> = []
     for a in h.applicants {
         let first = h.may_miss(a)
@@ -53,19 +53,19 @@ pub fn Hosted.unaware(h: Hosted, o: PutOut) -> Vec<Addr> {
 pub fn Hosted.may_miss(h: Hosted, a: Applicant) -> u64 { a.may_miss(h.newest_for(a)) }
 
 /// Writes down that `who` is out with the present revision, and who worked with it, if that is not everybody.
-fn Hosted.note_out(mut h: Hosted, who: Addr, name: str, move seers: Option<Vec<Addr>>, wall: u64) {
-    h.put_out.retain({ o => o.addr != who })
-    h.put_out.push(PutOut { addr: who, name: name.clone(), revision: h.revision, at: wall / MILLI, seers })
-    if h.put_out.len() > MAX_PUT_OUT { let _ = h.put_out.try_remove(0) }
+fn Hosted.note_revoked(mut h: Hosted, who: Addr, name: str, move seers: Option<Vec<Addr>>, wall: u64) {
+    h.revoked.retain({ o => o.addr != who })
+    h.revoked.push(Revoked { addr: who, name: name.clone(), revision: h.revision, at: wall / MILLI, seers })
+    if h.revoked.len() > MAX_REVOKED { let _ = h.revoked.try_remove(0) }
 }
 
 /// Whoever is in again is not out any more.
 fn Hosted.drop_returned(mut h: Hosted) {
-    for o in std.mem.take(mut h.put_out) { if !h.applicants.any({ a => a.addr == o.addr && a.authorized }) { h.put_out.push(o.clone()) } }
+    for o in std.mem.take(mut h.revoked) { if !h.applicants.any({ a => a.addr == o.addr && a.authorized }) { h.revoked.push(o.clone()) } }
 }
 
 /// `who` says that `have` is the revision it has, or 0 for none. A higher one than ours is from another controller with our key, or made up: that says nothing
-/// about whom we have put out.
+/// about whom we have revoked.
 fn Hosted.note_has(mut h: Hosted, who: Public, have: u64, wall: u64) {
     let .Some(i) = seat_of(h, who) else { return }
     let said: Option<u64> = if have > h.revision { .None } else { .Some(have) }
@@ -76,7 +76,7 @@ fn Hosted.note_has(mut h: Hosted, who: Public, have: u64, wall: u64) {
     if have != 0 { h.applicants[i].given = 0 }
     let after = h.may_miss(h.applicants[i])
     // Whoever looks at the list gets it anew.
-    if h.put_out.any({ o => (before != 0 && before <= o.revision) != (after != 0 && after <= o.revision) }) { h.touch(wall) }
+    if h.revoked.any({ o => (before != 0 && before <= o.revision) != (after != 0 && after <= o.revision) }) { h.touch(wall) }
     // A member can say another thing each time, so this is saved once a minute at most: see joins.blood.
     h.unsaved = true
 }

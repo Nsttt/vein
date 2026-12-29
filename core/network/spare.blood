@@ -1,4 +1,4 @@
-/// Two controllers with one key: the first one and a spare that was started from a copy of it, or an old one that was switched on again.
+/// Two controllers with one key: the first one and a spare that was started from a backup of it, or an old one that was switched on again.
 ///
 /// Members only go forward, so what the one signs with the lower revision reaches nobody. A controller that hears of a newer revision under
 /// its own signature therefore stops: it changes nothing, and says nothing to members, since for somebody whom only the other one let in that would be a
@@ -135,7 +135,7 @@ priv fn prove_rival(mut n: Node, h: u64, now: Now, mut out: Outbox) -> bool {
 }
 
 /// Goes on as the controller of hosted network `h`, above the revision of the other one: with what that one signed if `theirs`, and with what we have otherwise.
-/// What only we know, such as notes and who is expected, stays either way, but for secret invites: they end. Nobody hears of it before the caller has saved it
+/// What only we know, such as notes and who is expected, stays either way, but for pre-approved invites: they end. Nobody hears of it before the caller has saved it
 /// and calls [[Node.announce]].
 pub fn Node.go_on(mut n: Node, h: u64, theirs: bool, now: Now) fails { HostError } {
     if !n.hosted[h].has_rival() { return }
@@ -156,12 +156,12 @@ pub fn Node.go_on(mut n: Node, h: u64, theirs: bool, now: Now) fails { HostError
     n.hosted[h].earlier.clear()
     n.hosted[h].essence = [0; 32]
     n.hosted[h].view = [0; 32]
-    // Nobody could put them out while there were two of us.
+    // Nobody could revoke them while there were two of us.
     for a in mut n.hosted[h].applicants { if has_ended(a.until, now.wall) { a.authorized = false } }
     n.hosted[h].past = Ledger {}
     n.hosted[h].revision = std.num.max(n.hosted[h].revision, gone[0].head.revision)
     n.hosted[h].publish(n.identity, now.wall) catch { e => { n.hosted[h] = move before; fail e } }
-    n.hosted[h].copied_at = 0
+    n.hosted[h].backed_up_at = 0
     // The other one may have let somebody in with one of them, and one that is good once must not let in two.
     n.hosted[h].tickets.clear()
 }
@@ -213,7 +213,7 @@ fn Hosted.take_config(mut h: Hosted, c: NetConfig, wall: u64) {
             h.applicants[i].whole = m.whole
             h.applicants[i].authorized = !has_ended(m.until, wall)
             h.applicants[i].unsigned = false
-            h.applicants[i].ignored = false
+            h.applicants[i].denied = false
         } else {
             h.applicants.push(Applicant { key: m.key, addr: m.key.addr(), name: m.name.clone(), v4: m.v4, bridge: m.bridge, groups: m.groups.clone(), until: kept_end(m.until), whole: m.whole, authorized: !has_ended(m.until, wall), asked_at: wall / SECOND })
         }
@@ -230,12 +230,12 @@ fn Hosted.take_config(mut h: Hosted, c: NetConfig, wall: u64) {
     h.expected.retain({ e => e.v4 != 0 })
 }
 
-/// A member knows revision `have` of hosted network `h`. If that is not newer than ours, the copy that we were started from had all there was.
+/// A member knows revision `have` of hosted network `h`. If that is not newer than ours, the backup that we were started from had all there was.
 priv fn note_current(mut n: Node, i: u32, h: u64, have: u64, now: Now, mut out: Outbox) {
-    if n.hosted[h].copied_at == 0 || have == 0 || have > n.hosted[h].revision { return }
+    if n.hosted[h].backed_up_at == 0 || have == 0 || have > n.hosted[h].revision { return }
     let .Some(who) = n.peers[i.to_u64()].public else { return }
     if !n.hosted[h].is_member(who) { return }
-    n.hosted[h].copied_at = 0
+    n.hosted[h].backed_up_at = 0
     note_change(mut n, h, now, mut out)
 }
 

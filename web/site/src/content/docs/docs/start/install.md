@@ -96,7 +96,7 @@ directory. Then `vein check FILE` says whether the package is ours.
 | macOS | `sudo vein-uninstall` | `sudo vein-uninstall --purge` |
 | Windows, in `C:\Program Files\Vein` | `uninstall.ps1` | `uninstall.ps1 -Purge` |
 
-With its identity, the machine is the same member when you install Vein again. Without it, somebody has to let it in anew.
+With its identity, the machine is the same member when you install Vein again. Without it, somebody has to approve it anew.
 
 Some routers keep a port open until somebody closes it. Vein closes what it opened there when you remove it. If the router does not answer,
 it says what to remove by hand. On Debian and Ubuntu this happens at `remove`. A later `purge` can only list what is left.

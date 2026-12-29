@@ -17,7 +17,7 @@ docker compose up -d
 docker compose logs console
 ```
 
-The log has the password of the user `admin`. Open `http://localhost:9798`, and change the password under *Your account*.
+The log has the password of the user `admin`. Open `http://localhost:9798`, and change the password under *Account*.
 
 Run all commands on this page in that directory. Those for the node start with `docker compose exec node`:
 
@@ -29,9 +29,9 @@ docker compose exec node vein status
 
 A network has two pages:
 
-- **Members:** who is on it, who waits, and *Add a machine* with the invite. [Manage members](/docs/network/members/) explains it.
-- **Settings:** one row each for the name, who gets in, [groups and rules](/docs/network/rules/), [routes](/docs/reach/routes/), [names](/docs/reach/names/) and the rest.
-  *Change* opens the form in that row.
+- **Members:** who is on it, which machines are pending, and *Add machine* with the invite. [Manage members](/docs/network/members/) explains it.
+- **Settings:** one row each for the name, the access, [groups and rules](/docs/network/rules/), [routes](/docs/reach/routes/), [DNS](/docs/reach/names/) and the rest.
+  *Edit* opens the form in that row.
 
 The page manages the networks of one controller. It cannot make another machine join or leave. The app and the commands there do that.
 
@@ -61,7 +61,7 @@ The new `compose.yaml` names the image of the newest release. The volumes stay, 
 
 ## Put the container on its own networks
 
-The container controls networks without being on them. Join one if you want to reach the page over it, for example. Then let it in on the page:
+The container controls networks without being on them. Join one if you want to reach the page over it, for example. Then approve it on the page:
 
 ```sh
 docker compose exec node vein join NETWORK
@@ -156,13 +156,13 @@ An admin adds others under *Users*, with one of three roles:
 | role | may |
 |---|---|
 | **Admin** | do everything, also with other users |
-| **Admin of single networks** | change the networks that an admin has chosen for them, and see no other. They cannot make or delete networks |
+| **Network admin** | change the networks that an admin has assigned to them, and see no others. They cannot create or delete networks |
 | **Viewer** | see everything, also who talks to whom where a network asks for that. They change nothing but their own password |
 
-Each user can have a last day. When it is over, their session ends, and nobody gets in with that name until an admin changes it. One admin without
-an end always remains.
+Each user can have an expiry date. After that day their session ends, and nobody signs in with that name until an admin changes it. One admin without
+an expiry date always remains.
 
-### If nobody can log in any more
+### If nobody can sign in any more
 
 ```sh
 docker compose exec console vein console user password admin
@@ -176,10 +176,10 @@ everybody.
 
 ## Who changed what
 
-*Changes* in the settings of a network lists who let a machine in, put one out or changed something, and when. The page *Networks* has the changes of
+*Activity* in the settings of a network lists who approved or revoked a machine or changed something, and when. The page *Networks* has the changes of
 all networks, also of deleted ones, and *Users* those of the users.
 
-Each line has the name that somebody was logged in with, or *The command line* for a command on the machine itself. `vein net log` prints the same.
+Each line has the name that somebody was signed in with, or *Command line* for a command on the machine itself. `vein net log` prints the same.
 
 The node keeps the last 500 changes of each network, and 2000 in all.
 

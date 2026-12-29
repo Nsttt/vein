@@ -25,7 +25,7 @@ It runs on Linux, macOS and Windows, and [as an app on Android](https://vein.nst
 
 ## Get started
 
-**1. Start the container** on a machine that is always on and has Docker. It has the page where you make networks and let machines in:
+**1. Start the container** on a machine that is always on and has Docker. It has the page where you create networks and approve machines:
 
 ```sh
 mkdir vein && cd vein
@@ -34,7 +34,7 @@ docker compose up -d
 docker compose logs console      # the password of admin
 ```
 
-**2. Make a network.** Open `http://localhost:9798`, log in, and give it a name. *Add a machine* then shows the invite.
+**2. Create a network.** Open `http://localhost:9798`, sign in, and give it a name. *Add machine* then shows the invite.
 
 **3. Install Vein on each machine.** The packages for Linux, macOS and Windows are in the [releases](https://github.com/Nsttt/vein/releases), and
 [Install Vein](https://vein.nstlopez.com/docs/start/install/) has the command for each system.
@@ -45,7 +45,7 @@ docker compose logs console      # the password of admin
 sudo vein join INVITE
 ```
 
-**5. Let them in.** Each machine that asks appears on the page. Compare its address with the one that the machine shows, and click *Allow*. Now they can ping
+**5. Approve them.** Each machine that asks appears on the page as pending. Compare its address with the one that the machine shows, and click *Approve*. Now they can ping
 each other.
 
 [Your first network](https://vein.nstlopez.com/docs/start/first-network/) has these steps with more words, and the way [without the container](https://vein.nstlopez.com/docs/start/first-network/#without-the-container).

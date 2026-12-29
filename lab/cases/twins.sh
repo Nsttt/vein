@@ -7,7 +7,7 @@ nat gw1 11; nat gw2 12; nat gw3 13
 behind alice gw1 2; behind bob gw2 2; behind copy gw3 2
 member alice 1; member bob 2
 # A controller that is on the network itself hears from each member where it is. One that is not knows only that they come through a heart.
-vein_in ctl join "$NET" >/dev/null; wait_for 10 has_asked ctl; vein_in ctl net allow "$NET" "$(address_of ctl)" >/dev/null
+vein_in ctl join "$NET" >/dev/null; wait_for 10 has_asked ctl; vein_in ctl net approve "$NET" "$(address_of ctl)" >/dev/null
 ALICE=$(address_of alice)
 says() { vein_in "$1" status | tee /dev/stderr | grep "problem: Two machines use the key of .*$ALICE"; }
 says_nothing() { ! vein_in "$1" status | grep "Two machines"; }

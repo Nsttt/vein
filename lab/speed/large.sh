@@ -1,6 +1,6 @@
 #!/bin/bash
 # What a large network costs whose members are hidden from each other: SIZES="1000 10000" lab/speed/large.sh. The members are laptops that may reach the servers
-# and not each other. For each size: how long it takes until all of them are in. Then, if the rules change, if a laptop gets another name, if it is put out and if a server comes: what
+# and not each other. For each size: how long it takes until all of them are in. Then, if the rules change, if a laptop gets another name, if it is revoked and if a server comes: what
 # the controller sends, when all whom that concerns have it, how long it works, and how much later it has heard from all of them that they do. At last what IDLE seconds cost in which
 # nothing happens, how much memory the controller and a server need, how long a list of all members takes, and when all are back if the controller is killed and starts again.
 # The controller is the heart too, and the servers and one laptop are real nodes. The other laptops run in one program on each of four machines (lab/checks/crowd), with a socket and a
@@ -99,7 +99,7 @@ for size in ${SIZES:-1000 10000}; do
   settle
   measure "a laptop gets another name" "nas ada" vein_in ctl net name "$NET" "$(address_of ada)" ada
   settle
-  measure "it is put out" nas vein_in ctl net deny "$NET" "$(address_of ada)"
+  measure "it is revoked" nas vein_in ctl net revoke "$NET" "$(address_of ada)"
   settle
   vein_in ctl net expect "$NET" "$(address_of web)" web >/dev/null; vein_in web join "$NET" >/dev/null; wait_for 10 has_asked web; settle
   # Until then it was one of the laptops for the other server.
