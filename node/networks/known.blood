@@ -32,11 +32,14 @@ priv fn listed(words: Vec<str>) -> str {
 }
 
 /// Fills in what the machine at `who` is too old for. `old` is what [[vein.Hosted.too_old]] says.
-priv fn aged(old: Vec<vein.Lacks>, who: vein.Addr, v: MemberView) -> MemberView {
+priv fn aged(old: Vec<vein.Lacks>, who: vein.Addr, move v: MemberView) -> MemberView {
     for l in old {
-        if l.who == who { return MemberView { too_old_for: what_for(if l.network.is_empty() { l.members } else { l.network }), cut_off: !l.network.is_empty(), ..v.clone() } }
+        if l.who != who { continue }
+        v.too_old_for = what_for(if l.network.is_empty() { l.members } else { l.network })
+        v.cut_off = !l.network.is_empty()
+        break
     }
-    v.clone()
+    v
 }
 
 /// How many members a refusal names.

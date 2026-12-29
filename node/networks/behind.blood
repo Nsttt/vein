@@ -22,14 +22,19 @@ priv fn newest_among(h: vein.Hosted, signed: str) -> str {
 priv fn is_behind(version: str, newest: str) -> bool { version != newest && is_newer(newest, version) }
 
 /// `v`, which is about `h`, with how many of its members are behind.
-priv fn compared(v: HostedView, h: vein.Hosted, d: Desk) -> HostedView {
+priv fn compared(move v: HostedView, h: vein.Hosted, d: Desk) -> HostedView {
     let newest = newest_among(h, signed_version(d.newer))
     let count = h.applicants.filter({ a => a.authorized && is_behind(a.claim.version, newest) }).len()
-    HostedView { newest_version: newest, behind_members: count, ..v.clone() }
+    v.newest_version = move newest
+    v.behind_members = count
+    v
 }
 
 /// `v` with the word on whether it is behind.
-priv fn dated(v: MemberView, newest: str) -> MemberView { MemberView { behind: is_behind(v.claimed_version, newest), ..v.clone() } }
+priv fn dated(move v: MemberView, newest: str) -> MemberView {
+    v.behind = is_behind(v.claimed_version, newest)
+    v
+}
 
 /// Below the members of a network: how many should get a newer Vein. Empty when there is nothing to say.
 priv fn older_text(h: HostedView) -> str {
