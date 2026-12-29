@@ -6,8 +6,16 @@ priv fn link(number: u16, name: str) -> Link {
 
 test "settle_names keeps good names and replaces the rest" {
     let links: Vec<Link> = [link(1, "vein3"), link(2, ""), link(3, "eth0"), link(4, "vein3"), link(5, "vein0"), link(6, "vein01"), link(7, "vein../x")]
-    settle_names(mut links)
+    settle_names(mut links, "vein")
     assert [l.name.clone() for l in links] == ["vein3", "vein1", "vein2", "vein4", "vein0", "vein5", "vein6"]
-    assert free_name(links) == "vein7" && free_name([]) == "vein0"
+    assert free_name(links, "vein") == "vein7" && free_name([], "vein") == "vein0"
     assert link_at(links, links[4].net) == .Some(4)
+}
+
+test "another prefix gives every interface another name, and names with either one are ours" {
+    let links: Vec<Link> = [link(1, "vein0"), link(2, "tapvein1"), link(3, "")]
+    settle_names(mut links, "tapvein")
+    assert [l.name.clone() for l in links] == ["tapvein0", "tapvein1", "tapvein2"] && free_name(links, "tapvein") == "tapvein3"
+    for ours in ["vein0", "vein12", "tapvein0", "tapvein127"] { assert is_link_name(ours) }
+    for other in ["vein", "tapvein", "tap0", "tapvein01", "tapveinx", "veins0", "xvein0", "tapvein123456"] { assert !is_link_name(other) }
 }

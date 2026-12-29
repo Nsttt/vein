@@ -181,3 +181,8 @@ test "a heart keeps as many clients as its owner says, within limits" {
     assert read_conf("{}")?.max_clients == 4096 && default_conf().max_clients == 4096 && read_conf("{\"maxClients\": 10000}")?.max_clients == 10_000 && read_conf("{\"maxClients\": 65536}")?.max_clients == 65_536
     for bad in ["0", "4095", "65537", "18446744073709551615"] { assert problem_of("{\"maxClients\": $bad}").contains("maxClients") }
 }
+
+test "interfaces have one of two names" {
+    assert default_conf().interface_prefix == "vein" && read_conf("{}")?.interface_prefix == "vein" && read_conf("{\"interfacePrefix\": \"tapvein\"}")?.interface_prefix == "tapvein"
+    for bad in ["", "eth", "tap", "vein0"] { assert problem_of("{\"interfacePrefix\": \"$bad\"}").contains("interfacePrefix") }
+}

@@ -20,7 +20,7 @@ priv fn linux_gateway(text: str, ignored: Vec<vein.Cidr>) -> Option<vein.Endpoin
     for line in text.lines() {
         let words = line.trim().split("\t")
         // Interface, target, gateway, flags, references, use, metric, mask.
-        if words.len() < 8 || words[0].starts_with("vein") { continue }
+        if words.len() < 8 || is_link_name(words[0]) { continue }
         let .Some(target) = table_number(words[1].trim()) else { continue }
         let .Some(via) = table_number(words[2].trim()) else { continue }
         let .Some(mask) = table_number(words[7].trim()) else { continue }

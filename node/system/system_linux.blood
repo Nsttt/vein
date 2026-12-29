@@ -144,7 +144,7 @@ priv fn linux_outer_routes(underlay: Vec<vein.Endpoint>, tunnel: Vec<LinuxRoute>
         let best: Option<u64> = .None
         for i in 0..have.len() {
             // A tunnel must not run through another one of ours.
-            if have[i].ours || have[i].dev.starts_with("vein") || !covers(have[i].to.ip, have[i].to.prefix, e.ip) { continue }
+            if have[i].ours || is_link_name(have[i].dev) || !covers(have[i].to.ip, have[i].to.prefix, e.ip) { continue }
             if best is .Some(b) && (have[b].to.prefix > have[i].to.prefix
                 || (have[b].to.prefix == have[i].to.prefix && have[b].metric <= have[i].metric)) { continue }
             best = .Some(i)

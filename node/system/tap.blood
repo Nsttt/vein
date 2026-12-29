@@ -81,7 +81,7 @@ pub fn TapError.message(e: TapError) -> str {
         },
         .Link { command, reason } => "`$command` failed: $reason",
         .App { reason } => "the app could not make the interface: $reason",
-        .Routers { name } => "cannot turn off accept_ra on $name, so a member could pose as a router: make /proc/sys writable, or set net.ipv6.conf.default.accept_ra to 0",
+        .Routers { name } => "cannot turn off accept_ra on $name, so a member could pose as a router: make /proc/sys writable, set net.ipv6.conf.default.accept_ra to 0, or give a container /proc/sys/net/ipv6/conf as /run/vein-ipv6",
     }
 }
 

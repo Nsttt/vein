@@ -87,6 +87,8 @@ pub struct Desk {
     pub port: u16
     /// Hearts of the aorta are not for this node, as vein.conf says.
     pub own_hearts_only: bool
+    /// What the name of a new interface starts with.
+    pub interface_prefix: str = "vein"
     pub links: Vec<Link>
     pub permits: Vec<Permit>
     pub grafts: Vec<Graft>
@@ -258,7 +260,7 @@ priv fn serve(o: Options) -> bool needs { Native }
     let out = vein.Outbox.new()
     n.set_blocked(blocked, mut out)
     let grafts = load_vessels(o.dir, o.conf.own_hearts_only, mut n)?
-    let links = load_networks(o.dir, mut n, read_clock(), mut out)?
+    let links = load_networks(o.dir, mut n, read_clock(), mut out, o.conf.interface_prefix)?
     rest_networks(permits, mut links, mut n, mut out)
     Tap.tidy(n.address(), kept_links(links, n))
     let remembered = load_remembered(o.dir)
@@ -297,6 +299,7 @@ priv fn serve(o: Options) -> bool needs { Native }
     let d = Desk.new(o.dir, udp.local_port(), move links)
     for p in permits { n.let_wake(p.net, p.wake) }
     d.own_hearts_only = o.conf.own_hearts_only
+    d.interface_prefix = o.conf.interface_prefix.clone()
     d.newer = load_newer(o.dir, o.conf.newer_from)
     d.permits = move permits
     d.machines = move machines

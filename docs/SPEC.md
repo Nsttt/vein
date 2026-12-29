@@ -1374,7 +1374,8 @@ new key with each of them every two minutes.
 
 The node sets the interface up: the derived MAC, the MTU (at least 1500 on a member that bridges), the two addresses, and `accept_ra` off. With `accept_ra`
 on, as Linux has it by default, a router advertisement from any member would give every other member an address and
-a default route through it. If the setting cannot be turned off, the interface stays down.
+a default route through it. If the setting cannot be turned off, the interface stays down. In a container `/proc/sys` is read-only, so there the node also tries
+`/run/vein-ipv6`, where whoever starts the container can mount the `/proc/sys/net/ipv6/conf` of the host. What counts is what the kernel says afterwards.
 
 **On Linux the interface outlasts the node** (`TUNSETPERSIST`), since the kernel would take along all that others have built on it: VLANs, the macvlans of containers,
 its place in a bridge. It goes when the network goes down on this machine, so when it is left, turned off or taken away, and with an uninstall. Its alias, `vein/MAC/NODE`, says

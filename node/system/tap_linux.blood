@@ -282,24 +282,34 @@ priv fn listed_addresses(text: str) -> Vec<str> {
     found
 }
 
-/// Writes one of the interface's settings for `family`, ipv4 or ipv6. `/proc` files must be written in place, which
+/// Where the kernel has the settings of each interface for one family, ipv4 or ipv6.
+priv fn kernel_dir(family: str) -> str { "/proc/sys/net/$family/conf" }
+
+/// Where a container can have the IPv6 ones of its host once more. Docker makes the first place read-only, and lets nobody set `sysctls` for a
+/// container that uses the network of its host. This one it leaves alone.
+priv const IPV6_CONF_AGAIN: str = "/run/vein-ipv6"
+
+/// Writes one of the interface's settings for `family`, wherever that is allowed. `/proc` files must be written in place, which
 /// `std.sys.write_text` does not do.
-priv fn set_kernel(family: str, name: str, key: str, value: str) -> bool needs { std.sys.Fs } {
-    let done = try {
-        let fd = std.sys.Fs.open("/proc/sys/net/$family/conf/$name/$key", .ReadWrite)?
-        defer std.sys.Fs.close_quiet(move fd)
-        std.sys.Fs.write_all(fd, value)?
+priv fn set_kernel(family: str, name: str, key: str, value: str) needs { std.sys.Fs } {
+    for place in [kernel_dir(family), if family == "ipv6" { IPV6_CONF_AGAIN } else { "" }] {
+        if place.is_empty() { continue }
+        let done = try {
+            let fd = std.sys.Fs.open("$place/$name/$key", .ReadWrite)?
+            defer std.sys.Fs.close_quiet(move fd)
+            std.sys.Fs.write_all(fd, value)?
+        }
+        if done.is_ok() { return }
     }
-    done.is_ok()
 }
 
 /// Makes the kernel ignore router advertisements on `name`. By default one from any member would give this
 /// machine an address and a default route.
 priv fn refuse_routers(name: str) needs { std.sys.Fs } fails { TapError } {
-    if set_kernel("ipv6", name, "accept_ra", "0") { return }
-    // `/proc/sys` is read-only in many containers. That is fine if the setting is off already, or if the kernel
-    // has no IPv6 and so no such file.
-    let now: Option<str> = try std.sys.Fs.read_text("/proc/sys/net/ipv6/conf/$name/accept_ra")
+    set_kernel("ipv6", name, "accept_ra", "0")
+    // What counts is what the kernel says. It is fine if nothing could be written and the setting is off already, or if the
+    // kernel has no IPv6 and so no such file.
+    let now: Option<str> = try std.sys.Fs.read_text("${kernel_dir("ipv6")}/$name/accept_ra")
     if now is .Some(v) && v.trim() != "0" { fail TapError.Routers { name: name.clone() } }
 }
 
@@ -321,10 +331,10 @@ pub fn LinuxSetup.configure(mut t: LinuxSetup, c: LinkConfig) needs { std.sys.Fs
         let _ = ip("link set dev $name address ${c.mac.text()} mtu ${c.mtu} up")?
     }
     // Some systems start interfaces with IPv6 off. If this fails, `ip` says why below.
-    let _ = set_kernel("ipv6", name, "disable_ipv6", "0")
+    set_kernel("ipv6", name, "disable_ipv6", "0")
     // After a crash the interface stays with all its routes, and without a node it has no carrier. Then the system is to do as if they
-    // were not there, or a route for all traffic would cut the machine off. Where `/proc/sys` is read-only, the next start removes them.
-    for family in ["ipv4", "ipv6"] { let _ = set_kernel(family, name, "ignore_routes_with_linkdown", "1") }
+    // were not there, or a route for all traffic would cut the machine off. Where these cannot be written, the next start removes them.
+    for family in ["ipv4", "ipv6"] { set_kernel(family, name, "ignore_routes_with_linkdown", "1") }
     linux_set_addresses(name, c)?
     if !c.routes.is_empty() { t.metric = LINUX_METRIC_BASE + index }
     linux_set_names(mut t, c.dns)
