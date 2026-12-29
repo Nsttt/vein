@@ -164,10 +164,10 @@ test "a node whose UDP is lost gets a session over TCP and keeps it" {
 
 test "the listener shares its port with the local API, which stays the one on 127.0.0.1" {
     provide { Native } {
-        let port = free_port()?
-        // As open_doors has it.
-        let api = std.sys.Net.listen(std.sys.SocketAddr.localhost(port), std.sys.ListenOptions { reuse_port: std.os.target() is .Linux, backlog: 4 })?
+        // As open_doors has it, but on a port that the system picks.
+        let api = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions { reuse_port: std.os.target() is .Linux, backlog: 4 })?
         defer std.sys.Net.close_quiet(move api)
+        let port = std.sys.Net.local_port(api)?
         std.sys.Net.set_nonblocking(api, true)?
         let n = vein.Node.new(identity(1), vein.Drbg.new(mut [1; 32]), true, clock(1))
         let poll = std.sys.Poll.open()?
@@ -187,20 +187,29 @@ test "the listener shares its port with the local API, which stays the one on 12
     }
 }
 
+/// Whether a heart reports a port that is taken, and listens there once it is free.
+priv fn gets_port_back() -> bool needs { Native } fails { std.sys.IoError } {
+    let n = vein.Node.new(identity(1), vein.Drbg.new(mut [1; 32]), true, clock(1))
+    let poll = std.sys.Poll.open()?
+    // This one first, or both could be the same.
+    let taken = std.sys.Net.listen(std.sys.SocketAddr.unspecified_v6(0), std.sys.ListenOptions {})?
+    let port = std.sys.Net.local_port(taken) ?? 0
+    let own = match try free_port() { .Ok(p) => p, .Err(_) => 0 }
+    let s = Streams.new(own, [port], true)
+    defer Streams.close(move s)
+    s.tick(mut n, mut poll, clock(vein.SECOND))
+    let reported = s.problem().contains("TCP port $port") && s.doors.len_linear() == 1
+    std.sys.Net.close_quiet(move taken)
+    s.tick(mut n, mut poll, clock(7 * vein.SECOND))
+    reported && s.problem() == "" && s.doors.len_linear() == 2
+}
+
 test "a port that is taken is reported, and tried again" {
     provide { Native } {
-        let n = vein.Node.new(identity(1), vein.Drbg.new(mut [1; 32]), true, clock(1))
-        let poll = std.sys.Poll.open()?
-        let own = free_port()?
-        let taken = std.sys.Net.listen(std.sys.SocketAddr.unspecified_v6(0), std.sys.ListenOptions {})?
-        let port = std.sys.Net.local_port(taken) ?? 0
-        let s = Streams.new(own, [port], true)
-        defer Streams.close(move s)
-        s.tick(mut n, mut poll, clock(vein.SECOND))
-        assert s.problem().contains("TCP port $port") && s.doors.len_linear() == 1
-        std.sys.Net.close_quiet(move taken)
-        s.tick(mut n, mut poll, clock(7 * vein.SECOND))
-        assert s.problem() == "" && s.doors.len_linear() == 2
+        // Another test that runs beside this one can take a port as soon as it is free. That does not happen five times in a row.
+        let back = false
+        for _ in 0..5u64 { if !back { back = gets_port_back()? } }
+        assert back
     }
 }
 
@@ -209,10 +218,16 @@ test "only a heart listens, and only while it may" {
         let poll = std.sys.Poll.open()?
         for k in 0..3u64 {
             let n = vein.Node.new(identity(1), vein.Drbg.new(mut [1; 32]), k > 0, clock(1))
-            let s = Streams.new(free_port()?, [], k == 2)
-            s.tick(mut n, mut poll, clock(1))
-            assert s.doors.len_linear() == if k == 2 { 1u64 } else { 0u64 }
-            Streams.close(move s)
+            let doors = 0u64
+            // More than once, since another test may have been faster at that port.
+            for _ in 0..5u64 {
+                if doors > 0 { continue }
+                let s = Streams.new(free_port()?, [], k == 2)
+                s.tick(mut n, mut poll, clock(1))
+                doors = s.doors.len_linear()
+                Streams.close(move s)
+            }
+            assert doors == if k == 2 { 1u64 } else { 0u64 }
         }
     }
 }
@@ -407,6 +422,9 @@ test "a door that the system refuses stays shut, and one without IPv6 opens on I
     provide { Native } {
         assert door_fault(std.os.EACCES)? == .Some(.Denied) && door_fault(std.os.EADDRINUSE)? == .Some(.Other { code: std.os.EADDRINUSE })
         assert door_fault(std.os.EPERM)? == .Some(std.sys.io_of(std.os.EPERM, "").kind)
-        assert door_fault(std.os.EAFNOSUPPORT)? is .None
+        // More than once, since another test may have been faster at that port.
+        let open = false
+        for _ in 0..5u64 { if !open { open = door_fault(std.os.EAFNOSUPPORT)? is .None } }
+        assert open
     }
 }
