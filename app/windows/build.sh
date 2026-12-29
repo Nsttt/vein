@@ -33,7 +33,8 @@ printf '[assembly: System.Reflection.AssemblyVersion("%s")]\n[assembly: System.R
 [ "${2:-}" != --tests ] || cp -R "$here/test" "$work/src/test"
 
 # 649: nobody seems to fill the fields that JSON fills.
-tar -C "$work" --no-xattrs -cf - ref src | docker run --rm -i "$sdk" bash -c '
+# COPYFILE_DISABLE, or a Mac's tar packs a ._NAME beside each file with an attribute, also with --no-xattrs.
+COPYFILE_DISABLE=1 tar -C "$work" --no-xattrs -cf - ref src | docker run --rm -i "$sdk" bash -c '
   set -e; mkdir /w /out; cd /w; tar -xf -; cd src
   csc() { dotnet /usr/share/dotnet/sdk/*/Roslyn/bincore/csc.dll -nologo -noconfig -nostdlib -deterministic -optimize -debug- -warnaserror -nowarn:649 -langversion:7.3 \
     -platform:x64 -utf8output -pathmap:/w/src=. $(printf -- "-r:%s " /w/ref/*.dll) "$@" >&2; }
