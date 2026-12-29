@@ -6,6 +6,8 @@
     tools/mutate.py --out after.json         also save the results
     tools/mutate.py --table first.json after.json    print the table of docs/MUTATIONS.md
 
+The nearest tests of the changed file run first, and all others only for a mutant that these miss. One that only ran out of time runs again, alone.
+
 Each worker has its own copy of the workspace in a temporary directory, so the checkout is only read. The first copy is checked,
 and the others are copies of that one, with what Blood knows about it. That is kept beside each copy and not in Blood's cache, which
 never drops the store of a directory that is gone.
@@ -22,7 +24,6 @@ import sys
 import tempfile
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -74,12 +75,16 @@ SLOW = {"core/sim/liveness_tests.blood", "core/sim/soak_tests.blood"}
 GROUPS = {"core": ("core", "slow"), "node": ("node",)}
 
 
-def run_tests(tree, group):
-    """Runs one group of tests. Returns (picked, failed test names), or (None, reason) when the run itself broke."""
+def files_of(tree, group):
+    """The test files of a group."""
     top = "node" if group == "node" else "core"
     files = sorted(str(p.relative_to(tree)) for p in (tree / top).rglob("*_tests.blood"))
-    chosen = [f for f in files if (f in SLOW) == (group == "slow")]
-    status, out, err = run(["blood", "--json", "test", *chosen, "--release", "--timeout", str(ONE_TEST_LIMIT)],
+    return [f for f in files if (f in SLOW) == (group == "slow")]
+
+
+def run_tests(tree, targets):
+    """Runs what these arguments of `blood test` pick. Returns (picked, failed tests with why each stopped), or (None, reason) when the run itself broke."""
+    status, out, err = run(["blood", "--json", "test", *targets, "--release", "--timeout", str(ONE_TEST_LIMIT)],
                            tree, TEST_LIMIT)
     if status is None:
         return None, "timeout"
@@ -90,32 +95,51 @@ def run_tests(tree, group):
     if report["refused"] or report["refusals"] or report["skipped"]:
         why = json.dumps(report["refusals"] or [c for c in report["choices"] if c["observation"]["stop"] != "Complete"])
         return None, "tests refused or skipped: " + why[:600]
-    failed = [c["name"] for c in report["choices"] if c["observation"]["stop"] != "Complete"]
+    failed = {c["name"]: c["observation"]["stop"] for c in report["choices"] if c["observation"]["stop"] != "Complete"}
     if len(failed) != report["failed"] or report["executed"] != report["picked"]:
         return None, "the report does not add up"
     return report["picked"], failed
 
 
-def try_mutant(tree, mutant, baseline):
+def nearest_tests(tree, file):
+    """The arguments that pick the tests nearest to a file: those beside it, and those that call what is in it. Only tests of the first group
+    count, since a mutant has to pass no others, and the slow ones wait until these have missed it."""
+    group = GROUPS[Path(file).parts[0]][0]
+    status, out, err = run(["blood", "--json", "test", file, "--list"], tree, CHECK_LIMIT)
+    # It ends with 2 when no test calls anything in there.
+    if status not in (0, 2):
+        raise RuntimeError(f"no list of the tests nearest to {file}: {(err or out)[-300:]}")
+    files = set(files_of(tree, group))
+    names = [c["name"] for c in json.loads(out)["choices"] if c["path"] in files]
+    return len(names), [group, "--exact", *(a for name in names for a in ("-k", name))]
+
+
+def try_mutant(tree, mutant, state):
+    """Returns (verdict, failed test names, a note, whether only time ran out)."""
     path = tree / mutant["file"]
     original = path.read_text()
     path.write_text(original.replace(mutant["old"], mutant["new"]))
     try:
         status, out, err = run(["blood", "check"], tree, CHECK_LIMIT)
         if status != 0:
-            return "did not compile", [], (out + err)[-600:]
-        for group in GROUPS[Path(mutant["file"]).parts[0]]:
-            picked, failed = run_tests(tree, group)
-            if picked is None or failed or picked != baseline[group]:
+            return "did not compile", [], (out + err)[-600:], False
+        # The nearest tests catch most mutants, and take a fraction of the time. Only all of them can say that one survived.
+        stages = [state["nearest"][mutant["file"]]]
+        stages += [(state["baseline"][g], files_of(tree, g)) for g in GROUPS[Path(mutant["file"]).parts[0]]]
+        for expected, targets in stages:
+            if not expected:
+                continue
+            picked, failed = run_tests(tree, targets)
+            if picked is None or failed or picked != expected:
                 break
     finally:
         path.write_text(original)
     if picked is None:
         # A hang is a caught mutant. Anything else is a fault in this script or the toolchain.
-        return ("caught", [TIMED_OUT], "") if failed == "timeout" else ("error", [], failed)
-    if picked != baseline[group]:
-        return "error", [], f"picked {picked} tests, not {baseline[group]}"
-    return ("caught" if failed else "survived"), failed, ""
+        return ("caught", [TIMED_OUT], "", True) if failed == "timeout" else ("error", [], failed, False)
+    if picked != expected:
+        return "error", [], f"picked {picked} tests, not {expected}", False
+    return ("caught" if failed else "survived"), list(failed), "", bool(failed) and set(failed.values()) == {"Timeout"}
 
 
 def problems(mutants):
@@ -152,13 +176,19 @@ def clone(tree, to):
 
 
 def run_baseline(tree, groups):
-    """Runs groups of tests on the unchanged code, side by side. Returns how many tests each has."""
-    with ThreadPoolExecutor() as pool:
-        ran = dict(zip(groups, pool.map(lambda g: run_tests(tree, g), groups)))
+    """Runs groups of tests on the unchanged code. Returns how many tests each has."""
+    ran = {group: run_tests(tree, files_of(tree, group)) for group in groups}
     for picked, failed in ran.values():
         if not picked or failed:
             raise RuntimeError(f"the unchanged workspace fails its tests: {failed}")
     return {group: picked for group, (picked, _) in ran.items()}
+
+
+def say(m, verdict, failed, note, took):
+    by = ", the run timed out" if failed == [TIMED_OUT] else f", {len(failed)} failed" if failed else ""
+    print(f"{m['id']} {verdict:15} {took:5.1f}s  {m['what']}{by}", flush=True)
+    if note:
+        print("    " + note.replace("\n", "\n    "), flush=True)
 
 
 def worker(tree, first, jobs, results, lock, state):
@@ -166,20 +196,21 @@ def worker(tree, first, jobs, results, lock, state):
     try:
         if first:
             state["baseline"] = run_baseline(tree, state["groups"])
+            state["nearest"] = {file: nearest_tests(tree, file) for file in state["nearest"]}
             state["ready"].set()
         state["ready"].wait()
-        baseline = state["baseline"]
         while not state["fault"]:
             m = jobs.get_nowait()
             start = time.monotonic()
-            verdict, failed, note = try_mutant(tree, m, baseline)
+            verdict, failed, note, only_time = try_mutant(tree, m, state)
             with lock:
+                if only_time:
+                    # A busy machine does that too, and then it says nothing about the tests.
+                    state["again"].append(m)
+                    print(f"{m['id']} ran out of time, and gets another run alone", flush=True)
+                    continue
                 results[m["id"]] = {"verdict": verdict, "failed": failed, "note": note}
-                # On a busy machine that says nothing about the tests, so it has to be seen.
-                by = ", the run timed out" if failed == [TIMED_OUT] else f", {len(failed)} failed" if failed else ""
-                print(f"{m['id']} {verdict:15} {time.monotonic() - start:5.1f}s  {m['what']}{by}", flush=True)
-                if note:
-                    print("    " + note.replace("\n", "\n    "), flush=True)
+                say(m, verdict, failed, note, time.monotonic() - start)
     except queue.Empty:
         pass
     except Exception as e:
@@ -235,7 +266,7 @@ def main():
     # Only the tests that these mutants will meet.
     groups = sorted({g for m in chosen for g in GROUPS[Path(m["file"]).parts[0]]})
     results, lock = {}, threading.Lock()
-    state = {"fault": None, "groups": groups, "baseline": {}, "ready": threading.Event()}
+    state = {"fault": None, "groups": groups, "baseline": {}, "nearest": sorted({m["file"] for m in chosen}), "again": [], "ready": threading.Event()}
     with tempfile.TemporaryDirectory(prefix="vein-mutate-") as top:
         threads = []
         trees = [Path(top).resolve() / str(i) for i in range(min(args.jobs, len(chosen)))]
@@ -248,6 +279,12 @@ def main():
             t.start()
         for t in threads:
             t.join()
+        # Now none of the others is running. What takes too long once more is a mutant that hangs, and that is caught.
+        for m in [] if state["fault"] else state["again"]:
+            start = time.monotonic()
+            verdict, failed, note, _ = try_mutant(trees[0], m, state)
+            results[m["id"]] = {"verdict": verdict, "failed": failed, "note": note}
+            say(m, verdict, failed, note, time.monotonic() - start)
     if state["fault"]:
         sys.exit(state["fault"])
     tests = sum(state["baseline"].values())
