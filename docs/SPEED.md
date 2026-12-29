@@ -177,12 +177,23 @@ So a change goes to those who see the one that it is about. When a laptop gets a
 cost 30 MB for each such change. What concerns all laptops costs 21 KB for each of them, as above. When ten thousand ask at once some ask again before the controller gets to them, and then it is about 30 KB. On a
 real line 316 MB take 25 s at 100 Mbit/s.
 
+**Since then a controller works half as much when all of them get something new.** A third of its time went to finding the member that asks, for each kilobyte again, and it took confirmed notices out of a
+long list one by one. This is the ARM container on 29 December 2026, with 10,000 members and both versions side by side:
+
+| processor time of the controller | before | after |
+|---|---|---|
+| A server comes, which all laptops see | 2.3 s | 1.2 s |
+| New rules, so everybody gets a new part | 2.5 s | 1.3 s |
+| A server gets another name | 2.1 s | 1.1 s |
+
+They have it after 2.0 s and not after 3.0. When one laptop changes, or all of them come for the first time, it is as before. The server has not been measured again.
+
 - **When all of them come,** or come back, they wait for a limit and not for the work. They are at four addresses here, and a heart that is busy answers 20 [handshakes](SPEC.md#3-paths) a second from each address.
 - About a second after a change for all, the controller has heard from all of them that they have it. So the list of those who may not know that a machine was revoked is right again by then.
 - **At the limit,** with 16,384 members, new rules take 15 s and revoking somebody 0.7 s, and the controller needs 294 MB of memory.
 - The laptops here are the real engine, many of them in one program, and need 330 KB each. So 10,000 of them take 4 GB of memory, and 16,384 take 6.
-- For the controller alone there is `blood bench core/network/large_bench.blood`. With 10,000 members a change takes it 47 ms on the Mac laptop, most of that for hashes and signatures. To tell a member that nothing is new for it takes 2 µs, and a stranger who asks costs
-  0.2 ms at most.
+- For the controller alone there is `blood bench core/network/large_bench.blood`. With 10,000 members a change takes it 49 ms on the Mac laptop, most of that for hashes and signatures. To look up that nothing is new for a member takes 0.1 µs, and a stranger who asks costs
+  0.3 ms at most.
 - What idle machines cost is in [Run your own heart](https://vein.nstlopez.com/docs/hearts/run-a-heart/#what-idle-machines-cost). Members ask their controller once a minute besides.
 
 ## Where the time goes

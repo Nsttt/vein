@@ -46,11 +46,13 @@ pub fn bench_question(mut b: std.perf.Bencher) -> u64 {
     let by = large_controller()
     let h = large_network(by)
     let who = large_key(LARGE - 1)
+    let addr = who.addr()
     let have = h.revision
     let _ = try h.deauthorize(large_key(3).addr(), by, LARGE_WALL)
     let part: [u8; 4] = [0, 18, 0, 0]
     let n: u64 = 0
     while b.step() {
+        h.listen(who, addr)
         h.note_list(who, have, part)
         h.note_has(who, have, 0)
         h.note_seen(who, .None, LARGE_WALL)

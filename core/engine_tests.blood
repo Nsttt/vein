@@ -828,6 +828,38 @@ test "a controller that was taken off its own list can come back" {
     assert n.config(0) is .Some(_)
 }
 
+test "whoever has confirmed is not told again, and counts like anybody else when it needs something once more" {
+    let now = Now { mono: 100 * SECOND, wall: WALL }
+    let out = Outbox.new()
+    let n = Node.new(vector_identity(), Drbg.new(mut [7; 32]), false, now)
+    let other = NetId { number: 9, ..vector_net() }
+    let keys = [numbered_member(k, 0).key for k in 1..5u64]
+    for key in keys { add_notice(mut n, Notice { net: vector_net(), key, next: now.mono + SECOND, sent: 3, wake: true }) }
+    add_notice(mut n, Notice { net: other, key: keys[0], next: now.mono + SECOND, sent: 3, wake: true })
+    for key in [keys[0], keys[1], keys[2]] { noticed(mut n, vector_net(), key) }
+    // One of them fetches the pieces again before the next tick. That is no longer about what it was woken for, and there is one notice for it however often it asks.
+    for _ in 0..2u64 { begins_fetch(mut n, vector_net(), keys[1], now.mono) }
+    // Another one has to be called because of a handover.
+    let h = Hosted.new(vector_net(), "lab", 0x0a4d_0000, 24, false)?
+    h.applicants.push(Applicant { key: keys[2], addr: keys[2].addr(), name: "", v4: 0, bridge: false, authorized: true, asked_at: 0, behind: true })
+    n.hosted.push(move h)
+    for _ in 0..2u64 { call_members(mut n, 0, SECOND, now) }
+    let _ = n.hosted.pop()?
+    assert n.next_due(now) == now.mono
+    n.tick(now, mut out)
+    let left: Vec<(u64, bool, u64, bool)> = [(keys.find_index({ k => k == w.key }) ?? 9, w.net == other, w.sent, w.wake) for w in n.notices]
+    left.sort()
+    assert left == [(0, true, 3, true), (1, false, 1, false), (2, false, 0, true), (3, false, 3, true)]
+    // What is done with keeps nobody here either.
+    for k in [2u64, 3] {
+        let i = (peer_for(mut n, keys[k].x) ?? NONE).to_u64()
+        n.peers[i].net.set_shared(true)
+        if k == 3 { noticed(mut n, vector_net(), keys[3]) }
+        settle_peers(mut n)
+        assert n.peers[i].live == (k == 2)
+    }
+}
+
 test "someone we expect and cannot let in is reported" {
     let l = settled_lab(47, 1)
     let closed = l.w.hosts[LAB_CONTROLLER.to_u64()].node.host("closed", 0x0a4e_0000, 24, false, l.w.clock()) ?? l.net

@@ -122,8 +122,6 @@ pub fn NetConfig.is_void(c: NetConfig, x: [u8; 16]) -> bool { has_number(c.void,
 /// The part of one member, as far as the head stands for it.
 priv struct Share {
     addr: Addr
-    /// Those who see the same others: see [[Shares.kinds]].
-    class: u32
     salt: [u8; 16]
     own: [u8; 32]
     list: [u8; 32]
@@ -135,6 +133,11 @@ priv struct Share {
 pub struct Shares {
     /// By address, for all who are on the network.
     priv rows: Vec<Share>
+    /// For each of them those who see the same others: see [[Shares.kinds]].
+    priv classes: Vec<u32>
+    /// The places of all rows, one class after the other, and where each class begins and the last one ends. Whoever sees a few needs no look at everybody.
+    priv by_class: Vec<u32>
+    priv begins: Vec<u64>
     /// What the rules can be about for the members of each class, and the rules. Which classes see each other follows from these. A table of that would have
     /// a hundred million places if ten thousand members were all of another kind.
     priv kinds: Vec<Sight>
@@ -173,8 +176,8 @@ fn Shares.new(c: NetConfig, addrs: Vec<Addr>, order: Vec<u64>, each: Vec<[u8; 32
     let known = kinds.clone()
     known.sort()
     known.dedup()
-    let s = Shares { rows: Vec.with_capacity(order.len()), kinds: known.clone(), sieve: c.sieve(), counts: [], salt: salt_for(secret, c, nobody), leaf: KeyBytes { b: [0; 32] }, tree: [], places: no_pieces() }
     let class_of: Vec<u64> = [place_of_sight(known, k) for k in kinds]
+    let s = Shares { rows: Vec.with_capacity(order.len()), classes: [k.to_u32() for k in class_of], by_class: [], begins: [], kinds: known.clone(), sieve: c.sieve(), counts: [], salt: salt_for(secret, c, nobody), leaf: KeyBytes { b: [0; 32] }, tree: [], places: no_pieces() }
     let lists: Vec<[u8; 32]> = Vec.with_capacity(known.len())
     let list = std.bytes.Bytes.with_capacity(32 * order.len())
     for k in 0..known.len() {
@@ -191,8 +194,9 @@ fn Shares.new(c: NetConfig, addrs: Vec<Addr>, order: Vec<u64>, each: Vec<[u8; 32
         let salt = salt_for(secret, c, addr)
         let leaf = KeyBytes { b: hash_leaf(if s.sieve.sees(known[k], known[k]) { PROOF_AMONG } else { PROOF_BESIDE }, addr, salt, each[j], lists[k]) }
         leaves.push(leaf)
-        s.rows.push(Share { addr, class: k.to_u32(), salt, own: each[j], list: lists[k], leaf })
+        s.rows.push(Share { addr, salt, own: each[j], list: lists[k], leaf })
     }
+    s.sort_classes()
     s.leaf = KeyBytes { b: hash_leaf(PROOF_ALL, nobody, s.salt, [0; 32], all) }
     leaves.push(s.leaf)
     leaves.sort()
@@ -210,6 +214,34 @@ fn Shares.new(c: NetConfig, addrs: Vec<Addr>, order: Vec<u64>, each: Vec<[u8; 32
         s.tree.push(move next)
     }
     s
+}
+
+/// Works out where the members of each class are.
+priv fn Shares.sort_classes(mut s: Shares) {
+    let next: Vec<u64> = Vec.filled(s.kinds.len() + 1, 0)
+    for k in s.classes { next[k.to_u64() + 1] += 1 }
+    for k in 1..next.len() { next[k] += next[k - 1] }
+    s.begins = next.clone()
+    s.by_class = Vec.filled(s.classes.len(), 0u32)
+    for i in 0..s.classes.len() {
+        let k = s.classes[i].to_u64()
+        s.by_class[next[k]] = i.to_u32()
+        next[k] += 1
+    }
+}
+
+/// The places of the member at place `i` and of all that it sees, rising.
+priv fn Shares.seen_places(s: Shares, i: u64) -> Vec<u64> {
+    let classes = s.seen_from(s.classes[i].to_u64())
+    // To put many in order again takes longer than to look at everybody.
+    if s.counts[s.classes[i].to_u64()] * 16 > s.rows.len() { return [j for j in 0..s.classes.len() if j == i || classes[s.classes[j].to_u64()]] }
+    let list: Vec<u64> = [i]
+    for k in 0..classes.len() {
+        if !classes[k] { continue }
+        for j in s.by_class[s.begins[k]..s.begins[k + 1]] { if j.to_u64() != i { list.push(j.to_u64()) } }
+    }
+    list.sort()
+    list
 }
 
 /// The parts of the signed config `signed`, which `c` was read from: it has all members.
@@ -260,13 +292,13 @@ fn Shares.proof_of_all(s: Shares) -> Vec<u8> { s.proof(PROOF_ALL, Addr { b: [0; 
 priv fn Shares.find(s: Shares, who: Addr) -> Option<u64> { (try s.rows.view_of().binary_search_by({ r => r.addr.cmp(who) })).ok() }
 
 /// Whether the members at places `a` and `b` see each other.
-priv fn Shares.sees(s: Shares, a: u64, b: u64) -> bool { s.sieve.sees(s.kinds[s.rows[a].class.to_u64()], s.kinds[s.rows[b].class.to_u64()]) }
+priv fn Shares.sees(s: Shares, a: u64, b: u64) -> bool { s.sieve.sees(s.kinds[s.classes[a].to_u64()], s.kinds[s.classes[b].to_u64()]) }
 
 /// Which classes those of class `k` see.
 priv fn Shares.seen_from(s: Shares, k: u64) -> Vec<bool> { [s.sieve.sees(s.kinds[k], x) for x in s.kinds] }
 
 /// Whose class it is, or nothing for somebody who is not on the network.
-fn Shares.class_of(s: Shares, who: Addr) -> Option<u64> { if s.find(who) is .Some(i) { .Some(s.rows[i].class.to_u64()) } else { .None } }
+fn Shares.class_of(s: Shares, who: Addr) -> Option<u64> { if s.find(who) is .Some(i) { .Some(s.classes[i].to_u64()) } else { .None } }
 
 /// What the rules can be about for `who`, or nothing for somebody who is not on the network.
 fn Shares.kind_of(s: Shares, who: Addr) -> Option<Sight> { if s.class_of(who) is .Some(k) { .Some(s.kinds[k]) } else { .None } }
@@ -292,15 +324,14 @@ fn Shares.least_for(s: Shares, who: Addr, each: Vec<(u64, u64)>) -> u64 {
 /// How many others the members see, all of them together.
 fn Shares.seen_in_all(s: Shares) -> u64 {
     let sum: u64 = 0
-    for i in 0..s.rows.len() { sum += s.counts[s.rows[i].class.to_u64()] - (if s.sees(i, i) { 1u64 } else { 0 }) }
+    for i in 0..s.rows.len() { sum += s.counts[s.classes[i].to_u64()] - (if s.sees(i, i) { 1u64 } else { 0 }) }
     sum
 }
 
 /// The addresses of those that `who` sees, without itself.
 pub fn Shares.seen_by(s: Shares, who: Addr) -> Vec<Addr> {
     let .Some(i) = s.find(who) else { return [] }
-    let seen = s.seen_from(s.rows[i].class.to_u64())
-    [s.rows[j].addr for j in 0..s.rows.len() if j != i && seen[s.rows[j].class.to_u64()]]
+    [s.rows[j].addr for j in s.seen_places(i) if j != i]
 }
 
 /// Whether `who` gets the same certificates in `s` as in `before`. The charter is another matter.
@@ -318,8 +349,7 @@ fn Shares.part(s: Shares, signed: [u8], who: Addr) -> Option<Vec<u8>> {
     let out = std.bytes.Bytes.with_capacity(LASTING_LEN + 8192)
     // The signature and the charter are the same for all.
     out.push_bytes(held[..s.places.charter.to])
-    let classes = s.seen_from(s.rows[i].class.to_u64())
-    let seen = [j for j in 0..s.rows.len() if j == i || classes[s.rows[j].class.to_u64()]]
+    let seen = s.seen_places(i)
     out.push_u16_be(seen.len().to_u16())
     for j in seen { push_entry(mut out, held, s.places.entries[j]) }
     out.push_bytes(s.proof_for(i))
@@ -330,7 +360,7 @@ fn Shares.part(s: Shares, signed: [u8], who: Addr) -> Option<Vec<u8>> {
 fn Shares.length_of(s: Shares, who: Addr) -> u64 {
     let .Some(i) = s.find(who) else { return 0 }
     let start = s.places.charter.to
-    start + (s.places.proof.from - start) * (s.counts[s.rows[i].class.to_u64()] + 1) / s.rows.len()
+    start + (s.places.proof.from - start) * (s.counts[s.classes[i].to_u64()] + 1) / s.rows.len()
 }
 
 /// The proof for the part of the member at place `i`.
@@ -353,7 +383,7 @@ fn Shares.part_since(s: Shares, signed: [u8], who: Addr, charter: bool, list: Ve
     if s.places.entries.len() != s.rows.len() { return .None }
     let held = signed[HEAD_LEN..]
     let all = s.places.charter
-    let mine = s.kinds[s.rows[i].class.to_u64()]
+    let mine = s.kinds[s.classes[i].to_u64()]
     let out = std.bytes.Bytes.with_capacity(LASTING_LEN + 8192)
     out.push_bytes(held[..LASTING_LEN])
     push_charter(mut out, held[all.from..(if charter { all.to } else { all.from })])

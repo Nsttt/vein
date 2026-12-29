@@ -406,6 +406,35 @@ test "everybody is found at their place, whoever has gone, and also if somebody 
     for i in 0..48u64 { assert h.is_noted(h.applicants[i].key) }
 }
 
+test "the place of whoever spoke last is a shortcut, and what counts is the whole key" {
+    let by = vector_identity()
+    let h = large_office(50, "", by)?
+    let (who, next) = (numbered_key(20), numbered_key(21))
+    h.listen(who, who.addr())
+    assert seat_of(h, who) == .Some(19) && h.is_member(who) && h.is_noted(who) && h.find(who.addr()) == .Some(19)
+    // Others are found as ever, and nobody with a key that differs in one part: that is somebody else, whatever address they name.
+    assert seat_of(h, next) == .Some(20)
+    for fake in [Public { ed: [9; 32], ..who }, Public { lasting: [9; 32], ..who }, Public { x: [9; 32], ..who }] {
+        h.listen(fake, who.addr())
+        assert seat_of(h, fake) is .None && !h.is_noted(fake) && !h.is_member(fake) && h.standing(fake) == .Pending && h.length_for(fake, by) == 0
+    }
+    // It is out, and so is no member at the same place.
+    h.deauthorize(who.addr(), by, OFFICE_DAY)?
+    assert seat_of(h, who) == .Some(19) && !h.is_member(who) && !h.is_noted(who)
+    // Somebody else is at its place by now, and it may be the last one that has gone.
+    let _ = h.take_off(19)
+    assert seat_of(h, who) is .None && h.find(who.addr()) is .None && seat_of(h, next) == .Some(19) && h.is_member(next)
+    let last = numbered_key(50)
+    h.listen(last, last.addr())
+    let _ = h.take_off(48)
+    assert seat_of(h, last) is .None && !h.is_noted(last)
+    // One that has come since the last revision is not noted, also if it speaks.
+    let new = numbered_key(77)
+    let _ = h.ask(new, .None, by, OFFICE_DAY)
+    h.listen(new, new.addr())
+    assert seat_of(h, new) == .Some(48) && !h.is_noted(new)
+}
+
 test "a network that hides its members can have many of them, as long as they do not all see each other" {
     let by = vector_identity()
     let closed = "accept tcp from @laptops to @servers dport 443\ndrop"

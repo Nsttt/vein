@@ -59,6 +59,34 @@ test "each member gets itself and those that it sees, and nobody else" {
     }
 }
 
+test "among many, whoever sees a few gets the same as by a look at everybody" {
+    let by = vector_identity()
+    let (few, many): (u64, u64) = (0, 0)
+    for rules in ["accept from @laptops to @servers\ndrop", "accept from @servers to @servers\naccept from @guests to @servers\naccept from 10.77.0.9 to 10.77.0.40\ndrop", "drop", "accept from @laptops\ndrop"] {
+        let c = hiding(rules)
+        // One in twenty is a server, and one in twenty a guest.
+        for k in 8..200u64 {
+            let m = numbered_member(1000 + (k * 37) % 200, 0x0a4d_0001 + k.to_u32())
+            m.groups = [if k % 20 == 0 { 2u16 } else if k % 20 == 7 { 3 } else { 1 }]
+            m.number = .Some(number_of(k + 1))
+            c.members.push(move m)
+        }
+        let signed = c.sign(by)
+        assert !signed.is_empty()
+        let whole = open_config_of(signed, .Some(vector_net()), by.public)?
+        let s = shares_in(signed, by)?
+        for i in 0..whole.members.len() {
+            let who = whole.members[i].key.addr()
+            let want = [whole.members[k].key.addr() for k in 0..whole.members.len() if k != i && whole.why_seen(whole.members[i], whole.members[k]) is .Some(_)]
+            assert s.seen_by(who) == want
+            if want.len() * 16 > whole.members.len() { many += 1 } else { few += 1 }
+            let .Some(part) = opened(signed, s.part(signed, who) ?? [], by) else { std.test.fail_msg("the part of $i does not open"); continue }
+            assert part.part_of == .Some(who) && part.members.len() == want.len() + 1
+        }
+    }
+    assert few > 200 && many > 200
+}
+
 test "a part with somebody missing, added or changed does not fit, and nor does one with another proof" {
     let by = vector_identity()
     let c = hiding("accept tcp from @laptops to @servers\naccept udp from @servers to @servers\ndrop")
