@@ -121,8 +121,8 @@ step("without the heart, direct pairs talk and relayed pairs do not", () => {
   d.run(10);
   assert.equal(d.ping(phone, tablet).end, "answered");
 });
-step("a removed member is cut off, and can be let back in", () => {
-  assert.equal(d.e.vein_deny(d.d, office), 1);
+step("a revoked member is cut off, and its access can be restored", () => {
+  assert.equal(d.e.vein_revoke(d.d, office), 1);
   d.run(2);
   const o = d.host(office);
   assert.equal(o.member, false);
@@ -130,18 +130,18 @@ step("a removed member is cut off, and can be let back in", () => {
   assert.equal(d.ping(office, laptop).end, "off-network");
   assert.equal(d.ping(laptop, office).end, "no-such-member");
   assert.equal(d.path(laptop, office), undefined);
-  assert.equal(d.e.vein_allow(d.d, office), 1);
+  assert.equal(d.e.vein_approve(d.d, office), 1);
   d.run(3);
   assert.equal(d.host(office).v4, "10.77.0.2", "it keeps its address");
   assert.equal(d.ping(laptop, office).end, "answered");
 });
-step("a newcomer waits when the controller does not admit everyone", () => {
+step("a newcomer is pending when the network is not open", () => {
   d.e.vein_admit_all(d.d, 0);
   const cam = d.add("Camera", NAT.full);
   d.e.vein_join(d.d, cam);
   d.run(4);
   assert.deepEqual([d.host(cam).asked, d.host(cam).listed, d.host(cam).member], [true, false, false]);
-  assert.equal(d.e.vein_allow(d.d, cam), 1);
+  assert.equal(d.e.vein_approve(d.d, cam), 1);
   d.run(2);
   assert.equal(d.host(cam).member, true);
   assert.equal(d.ping(cam, laptop).end, "answered");
@@ -177,7 +177,7 @@ step("the same seed gives the same history, another seed other keys", () => {
 });
 step("bad calls are refused without a trap", () => {
   const { e } = d;
-  for (const h of [HEART, 99, NOBODY]) for (const f of ["vein_join", "vein_remove", "vein_allow", "vein_deny"]) assert.equal(e[f](d.d, h), 0, `${f} ${h}`);
+  for (const h of [HEART, 99, NOBODY]) for (const f of ["vein_join", "vein_remove", "vein_approve", "vein_revoke"]) assert.equal(e[f](d.d, h), 0, `${f} ${h}`);
   assert.equal(e.vein_ping(d.d, laptop, laptop), 0);
   assert.equal(e.vein_ping(d.d, laptop, 77), 0);
   assert.equal(e.vein_power(d.d, 77, 1), 0);

@@ -33,13 +33,13 @@ pub fn vein_join(demo: u64, host: u32) -> bool { std.hot.try_with_box_mut<Demo, 
 @export("vein_remove")
 pub fn vein_remove(demo: u64, host: u32) -> bool { std.hot.try_with_box_mut<Demo, bool>(demo) { mut d => d.remove(host) } ?? false }
 
-@export("vein_allow")
-pub fn vein_allow(demo: u64, host: u32) -> bool { std.hot.try_with_box_mut<Demo, bool>(demo) { mut d => d.allow(host) } ?? false }
+@export("vein_approve")
+pub fn vein_approve(demo: u64, host: u32) -> bool { std.hot.try_with_box_mut<Demo, bool>(demo) { mut d => d.approve(host) } ?? false }
 
-@export("vein_deny")
-pub fn vein_deny(demo: u64, host: u32) -> bool { std.hot.try_with_box_mut<Demo, bool>(demo) { mut d => d.deny(host) } ?? false }
+@export("vein_revoke")
+pub fn vein_revoke(demo: u64, host: u32) -> bool { std.hot.try_with_box_mut<Demo, bool>(demo) { mut d => d.revoke(host) } ?? false }
 
-/// Whether the controller admits anyone who asks.
+/// Whether the network is open, so that the controller approves anyone who asks.
 @export("vein_admit_all")
 pub fn vein_admit_all(demo: u64, on: bool) -> bool {
     std.hot.try_with_box_mut<Demo, bool>(demo) { mut d => { d.admit_all(on); true } } ?? false
