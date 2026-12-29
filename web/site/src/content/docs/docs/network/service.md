@@ -101,6 +101,9 @@ docker compose exec vein vein leave NETWORK
 
 A network that you left stays left, though `VEIN_JOIN` still names it.
 
+With `network_mode: host`, the interface of a network stays on the machine when the container is gone, so that what you have built on it
+goes on with the next container. `vein leave` removes it, and so does a restart of the machine.
+
 ## What the log says
 
 | line | what to do |

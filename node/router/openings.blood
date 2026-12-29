@@ -81,9 +81,10 @@ pub fn Opening.text(o: Opening) -> str { "UDP port ${o.outside} to ${o.inside}:$
 /// How long `vein take-back` tries.
 priv const TAKE_BACK: u64 = 6 * vein.SECOND
 
-/// Removes the openings that a node in `dir` left in the router of this network, while no node runs there. Answers what to print,
-/// and fails when some are left.
+/// Removes the openings that a node in `dir` left in the router of this network, while no node runs there, and the interfaces that nodes
+/// left on this machine. Answers what to print, and fails when some openings are left.
 pub fn take_back(dir: str) -> str needs { Native } fails { StateError } {
+    linux_clear()
     // Before anything that would make the directory.
     if load_openings(dir)?.is_empty() { return "no router keeps an opening of this node\n" }
     open_dir(dir)?

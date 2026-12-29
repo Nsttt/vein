@@ -24,6 +24,22 @@ pub struct LinkConfig {
     pub dns: Option<vein.Dns>
     /// Broadcasts and multicasts of programs that name no interface go here.
     pub games: bool = false
+    /// See [[link_mark]]. Without one the interface goes away with the process.
+    pub mark: str = ""
+}
+
+/// What every [[link_mark]] starts with.
+priv const LINK_MARK: str = "vein/"
+
+/// Says whose an interface is, for the next run to know it by: that of node `who`, on the network where it has the address `mac`. It is the
+/// interface's alias on Linux. Everybody on the machine can read that, so it does not name the network: whoever has the ID of an open one gets in.
+pub fn link_mark(mac: vein.Mac, who: vein.Addr) -> str { "$LINK_MARK${mac.text().replace(":", "")}/$who" }
+
+/// An interface that may be there from an earlier run, and that this one will use.
+pub struct KeptLink {
+    pub name: str
+    pub mark: str
+    pub mac: vein.Mac
 }
 
 /// Why a TAP interface could not be opened or configured.
@@ -121,15 +137,15 @@ pub fn TapEnds.close(move e: TapEnds) needs { Fitting } {
 }
 
 /// Creates the interface, which can take seconds. `name` is what we would like to call it, and [[Tap.name]] is what
-/// the system made of it. It is down and has no address until [[TapSetup.configure]].
-pub fn open_tap(name: str, mac: vein.Mac) -> TapEnds needs { Fitting } fails { TapError } {
+/// the system made of it. It has no address until [[TapSetup.configure]]. For `mark` see [[link_mark]].
+pub fn open_tap(name: str, mac: vein.Mac, mark: str = "") -> TapEnds needs { Fitting } fails { TapError } {
     let t = Tap { linux: Vec.new_linear<LinuxTap>(), mac: Vec.new_linear<MacTap>(), windows: Vec.new_linear<WindowsTap>() }
     let s = TapSetup { linux: Vec.new_linear<LinuxSetup>(), mac: Vec.new_linear<MacSetup>(), windows: Vec.new_linear<WindowsSetup>() }
     let made = try {
         match std.os.target() {
             .Linux => {
-                t.linux.push_linear(LinuxTap.open(name)?)
-                s.linux.push_linear(LinuxSetup.new(name))
+                t.linux.push_linear(LinuxTap.open(name, mark)?)
+                s.linux.push_linear(LinuxSetup.new(t.linux[0], mark))
             }
             .MacOs => {
                 s.mac.push_linear(MacSetup.open(name)?)
@@ -148,8 +164,12 @@ pub fn open_tap(name: str, mac: vein.Mac) -> TapEnds needs { Fitting } fails { T
 }
 
 /// Removes what a node that was killed left behind. Call it once at the start, before the first [[open_tap]]. Only
-/// macOS needs it: the others remove an interface with the process that opened it.
+/// macOS needs it: Windows removes an interface with the process that opened it, and for Linux there is [[Tap.tidy]].
 pub fn Tap.sweep() needs { Fitting } { if std.os.target() is .MacOs { MacTap.sweep() } }
+
+/// Interfaces stay on Linux while no node runs. This takes the addresses and routes off those that are `wanted` again, and removes the
+/// others that node `who` has made. Call it once at the start, before anything looks at the addresses of this machine.
+pub fn Tap.tidy(who: vein.Addr, wanted: Vec<KeptLink>) needs { Fitting } { if std.os.target() is .Linux { linux_tidy(who.text(), wanted) } }
 
 /// What the system calls the interface.
 pub fn Tap.name(t: Tap) -> str {
@@ -255,10 +275,10 @@ pub fn TapSetup.configure(mut s: TapSetup, c: LinkConfig) needs { Fitting } fail
 /// Puts the way around the tunnel right after the machine's own network changed.
 pub fn TapSetup.follow(mut s: TapSetup) needs { Fitting } { if std.os.target() is .MacOs { s.mac[0].follow() } }
 
-/// Removes the interface, and everything that was set for it.
-pub fn TapSetup.close(move s: TapSetup) needs { Fitting } {
+/// Removes the interface, and everything that was set for it. One that `stays` is there for the next run, where the system can do that.
+pub fn TapSetup.close(move s: TapSetup, stays: bool = false) needs { Fitting } {
     let TapSetup { linux, mac, windows } = move s
-    Vec.drain_with(move linux) { move x => LinuxSetup.close(move x) }
+    Vec.drain_with(move linux) { move x => LinuxSetup.close(move x, stays) }
     Vec.drain_with(move mac) { move x => MacSetup.close(move x) }
     Vec.drain_with(move windows) { move x => WindowsSetup.close(move x) }
 }

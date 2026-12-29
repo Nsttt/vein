@@ -260,6 +260,7 @@ priv fn serve(o: Options) -> bool needs { Native }
     let grafts = load_vessels(o.dir, o.conf.own_hearts_only, mut n)?
     let links = load_networks(o.dir, mut n, read_clock(), mut out)?
     rest_networks(permits, mut links, mut n, mut out)
+    Tap.tidy(n.address(), kept_links(links, n))
     let remembered = load_remembered(o.dir)
     n.remember(remembered)
 
@@ -343,7 +344,7 @@ priv fn serve(o: Options) -> bool needs { Native }
         // When strangers were last heard, or the time until now would not count for them.
         store_all(mut d, n)
         keep_remembered(mut d, n, true, read_clock().mono)
-        // The last way to the fitter: it takes every interface away, and ends.
+        // The last way to the fitter: it closes every interface, and ends.
         close_ports(move ports)
         jobs.close()
         std.tasks.Task.join_ok(move fitter)
@@ -936,11 +937,17 @@ priv fn raise(d: Desk, n: vein.Node, id: vein.NetId, setup: LinkSetup, mut ports
         let v4: Option<(u32, u8)> = if setup.v4 == 0 { .None } else { .Some((setup.v4, setup.v4_prefix)) }
         let config = LinkConfig {
             mac: id.mac(n.address()), mtu: setup.mtu, v4, v6: id.v6(n.address()),
-            routes: setup.routes.clone(), dns: setup.dns.clone(), underlay: setup.outside.clone(), games: setup.games,
+            routes: setup.routes.clone(), dns: setup.dns.clone(), underlay: setup.outside.clone(), games: setup.games, mark: link_mark(id.mac(n.address()), n.address()),
         }
         ports.ask(.Raise, id, d.links[l].name, .Some(move config), Vec.new_linear<Tap>())
         return
     }
+}
+
+/// The interfaces that the networks in `links` have once the node runs. One that is not up at the start has none.
+priv fn kept_links(links: Vec<Link>, n: vein.Node) -> Vec<KeptLink> {
+    let infos = n.network_infos()
+    [KeptLink { name: l.name.clone(), mark: link_mark(l.net.mac(n.address()), n.address()), mac: l.net.mac(n.address()) } for l in links if infos.any({ w => w.id == l.net && w.up })]
 }
 
 /// Whether two setups differ at most in the addresses to keep outside.
@@ -1080,7 +1087,7 @@ priv fn open_doors(port: u16) -> Doors needs { Native } fails { StateError, UdpE
     }
 }
 
-/// Gives every interface back to the fitter, which removes them.
+/// Gives every interface back to the fitter, which closes them.
 priv fn close_ports(move p: Ports) needs { Native } {
     p.names.close()
     let Ports { open, jobs, tunnel, .. } = move p
@@ -1089,7 +1096,7 @@ priv fn close_ports(move p: Ports) needs { Native } {
         let Port { id, tap, .. } = move o
         let taps = Vec.new_linear<Tap>()
         taps.push_linear(move tap)
-        give_job(jobs, Job { what: .Lower, id, name: "", config: .None, tap: move taps })
+        give_job(jobs, Job { what: .Close, id, name: "", config: .None, tap: move taps })
     }
     std.sync.Sink.release(move jobs)
 }
