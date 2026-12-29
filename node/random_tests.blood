@@ -658,15 +658,16 @@ test "no file makes a program trap that reads it, whoever wrote it" (seed: u64) 
         let r = std.rand.seeded(seed)
         let read: Vec<u64> = Vec.filled(SAVED.len(), 0u64)
         let dir = t.path()
-        // It takes long to make either, so each is made once.
+        // It takes long to make any of these, so each is made once.
         let n = node(1)
         let key = identity(3).public.text()
+        let lasting = hex_key([7; 32])
         let ask = ask_line(parse_network("0123456789abcdefgh00")?, 1, identity(3).public)
         // As they are, all of them are good.
         for round in 0..25u64 {
             for i in 0..SAVED.len() {
                 let file = SAVED[i]
-                let text = std.bytes.of_str(file.1.replace("0123456789abcdefghjkmnpqrstvwxyz", key).replace("KEY", hex_key([7; 32])))
+                let text = std.bytes.of_str(file.1.replace("0123456789abcdefghjkmnpqrstvwxyz", key).replace("KEY", lasting))
                 if round > 0 { if r.below(3) == 0 { text = std.bytes.of_str(swollen(std.bytes.to_str(text) ?? "", mut r)) } else { bend(mut text, 2, mut r) } }
                 let path = std.path.join(dir, file.0)
                 put_file(path, text)?
@@ -728,13 +729,14 @@ test "a damaged artery.json is signed or refused, and never traps" (seed: u64) {
     let next = next_key(mut [8; 32])
     let good = draft_vessel(.Artery, identity(3).public, ["192.0.2.1:9797"], mut [7; 32], next.signing_key)?
     let spare = pretty(next)
+    let fresh = hex_key([9; 32])
     let signed: u64 = 0
     for _k in 0..40u64 {
         let read = try std.json.decode<Draft>(bent(good, 2, mut r))
         let .Ok(d) = read else { continue }
         // Sometimes the next version is due.
         let key: Option<NextKey> = try std.json.decode<NextKey>(bent(spare, 1, mut r))
-        let turned = try turn_key(d, r.below(2) == 0, key, hex_key([9; 32]), "artery-next.json")
+        let turned = try turn_key(d, r.below(2) == 0, key, fresh, "artery-next.json")
         let .Ok(d) = turned else { continue }
         let places: Vec<Vec<vein.Endpoint>> = []
         for h in d.hearts {
