@@ -622,11 +622,16 @@ async function main() {
       }
     })();
     await until("the stranger has to wait", () => held > 20);
+    // The console counts in 16,384 places, and a secret key says who has which. Once in 400 runs a guest shares one with the stranger and has to wait too, but not two of
+    // them. It is said when that happens, since it should stay rare.
+    let shared = 0;
     for (let i = 0; i < 10; i++) {
       const r = await guest().ask("POST", "/console/login", { user: "bob", password: "bob password" }, from(`203.0.113.${i}`));
-      assert.equal(r.status, 200, r.text);
+      if (r.status === 429) { shared++; console.log(`    guest ${i} had to wait ${r.headers["retry-after"]} s: ${r.text} The stranger had ${tries} tries, and ${held} had to wait`); }
+      else assert.equal(r.status, 200, r.text);
       await sleep(50);
     }
+    assert(shared <= 1, `${shared} of 10 guests had to wait`);
     going = false;
     await attack;
     // The log names the one who guesses, and not the web server.
