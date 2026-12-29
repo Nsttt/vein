@@ -167,43 +167,58 @@ priv fn groups_due(n: Node, k: u64, t: u64) -> u64 {
 /// What a node said last about its next tick, and how things stood then.
 pub struct Promise {
     priv due: u64 = 0
-    priv marks: Vec<u64> = []
+    /// See [[timer_marks]]. Nothing if nobody is to compare it.
+    priv marks: Option<u64> = .None
 }
 
 /// From a node that was not asked yet: it has to tick at once.
 pub fn Promise.none() -> Promise { Promise {} }
 
 /// Asks node `n` when it has to tick next. Call it after everything that it does. Only a promise with `marks` can be checked.
-pub fn Node.promise(n: Node, now: Now, marks: bool) -> Promise {
+pub fn Node.promise(n: Node, now: Now, marks: bool) -> Promise { promise_with(n, now, marks, .None) }
+
+/// The same when it is known how things stand: nothing has happened since `known` was worked out.
+priv fn promise_with(n: Node, now: Now, marks: bool, known: Option<u64>) -> Promise {
     let due = n.next_due(now)
     // A tick that is due may do anything, so there is nothing to compare. That is most of the time while packets come.
-    Promise { due, marks: if marks && due > now.mono { timer_marks(n) } else { [] } }
+    Promise { due, marks: if !marks || due <= now.mono { .None } else if known is .Some(_) { known } else { .Some(timer_marks(n)) } }
 }
 
 pub fn Promise.is_due(p: Promise, now: Now) -> bool { p.due <= now.mono }
 
 /// The same as [[Node.tick]], and stops when the node broke its promise `p`: when it had not to tick before a later moment, and this
-/// tick does something all the same, or it says now that it has to.
-pub fn Node.tick_checked(mut n: Node, p: Promise, now: Now, mut out: Outbox) {
-    if p.is_due(now) || p.marks.is_empty() { n.tick(now, mut out); return }
+/// tick does something all the same, or it says now that it has to. Answers what the node promises after it.
+pub fn Node.tick_checked(mut n: Node, p: Promise, now: Now, mut out: Outbox) -> Promise {
+    if p.is_due(now) || p.marks is .None { n.tick(now, mut out); return n.promise(now, true) }
     let marks = timer_marks(n)
     // A test may have changed something by hand since.
-    let rests = marks == p.marks
+    let rests = p.marks == .Some(marks)
     let sent = (out.datagrams.len(), out.events.len())
     if rests { assert n.next_due(now) > now.mono }
     n.tick(now, mut out)
-    if rests { assert (out.datagrams.len(), out.events.len()) == sent && timer_marks(n) == marks && n.streams_wanted(now).is_empty() }
+    if !rests { return n.promise(now, true) }
+    assert (out.datagrams.len(), out.events.len()) == sent && timer_marks(n) == marks && n.streams_wanted(now).is_empty()
+    promise_with(n, now, true, .Some(marks))
 }
 
-/// Everything that a tick can change, in numbers.
-priv fn timer_marks(n: Node) -> Vec<u64> {
-    let m: Vec<u64> = [
+/// Takes `x` into `marks`. For the same `marks` no two numbers give the same, so if one number has changed it always shows. If several have, that stays hidden once in 2^64 times.
+@overflow(wrap)
+@inline
+priv fn mark(mut marks: u64, x: u64) {
+    marks = (marks ^ x) * 0x9e37_79b9_7f4a_7c15
+    marks ^= marks >> 32
+}
+
+/// Everything that a tick can change, as one number. The simulator asks for it after each packet, so it keeps no list.
+priv fn timer_marks(n: Node) -> u64 {
+    let m: u64 = 0
+    for x in [
         n.probes.len(), n.wanted.len(), n.notices.len(), n.free_slots.len(), n.slots.len(),
         n.asks.len(), n.free_peers.len(), n.peers.len(), n.hearts.len(), n.grafts.len(), n.networks.len(), n.outside.code().to_u64(), n.joins_second, if n.moved { 1 } else { 0 }, if n.tells_links { 1 } else { 0 },
-        n.alone_since, n.next_call, n.next_round, n.calls.len(), n.sources.len(), n.victims.len(), n.tolls.places.len(), n.tolls.places_before.len(), n.shelves.held(),
-    ]
-    for h in n.hosted { for x in [h.awake, h.kept, h.turned, h.revision, h.changes, h.applicants.len(), h.heard.len(), h.told.len(), h.stranger_hours, if h.open { 1 } else { 0 }, if h.has_rival() { 1 } else { 0 }, h.claims.len()] { m.push(x) } }
-    for w in n.networks { for x in [w.asked, w.answered, w.reported, w.links_due, w.fetch.len(), w.config.len(), w.over, if w.settled { 1 } else { 0 }, w.gossip.tell_at, w.gossip.mute, w.gossip.asked_at, w.gossip.offers.len(), if w.gossip.asked { 1 } else { 0 }, if is_stale(w) { 1 } else { 0 }] { m.push(x) }; for e in w.ears { m.push(e.told()) } }
+        n.alone_since, n.next_call, n.next_round, n.calls.len(), n.sources.len(), n.victims.len(), n.tolls.places.len(), n.tolls.places_before.len(), n.shelves.held(), n.hosted.len(),
+    ] { mark(mut m, x) }
+    for h in n.hosted { for x in [h.awake, h.kept, h.turned, h.revision, h.changes, h.applicants.len(), h.heard.len(), h.told.len(), h.stranger_hours, if h.open { 1 } else { 0 }, if h.has_rival() { 1 } else { 0 }, h.claims.len()] { mark(mut m, x) } }
+    for w in n.networks { for x in [w.asked, w.answered, w.reported, w.links_due, w.fetch.len(), w.config.len(), w.over, if w.settled { 1 } else { 0 }, w.gossip.tell_at, w.gossip.mute, w.gossip.asked_at, w.gossip.offers.len(), if w.gossip.asked { 1 } else { 0 }, if is_stale(w) { 1 } else { 0 }, w.ears.len()] { mark(mut m, x) }; for e in w.ears { mark(mut m, e.told()) } }
     for p in n.peers {
         for x in [
             p.line.current.to_u64(), p.line.previous.to_u64(), p.line.next.to_u64(), p.line.pending.to_u64(), p.line.pending_sent, p.line.tries, p.path.via.to_u64(), p.line.waiting.len(), p.post.probed, p.post.other_probed,
@@ -211,7 +226,7 @@ priv fn timer_marks(n: Node) -> Vec<u64> {
             p.net.seek_tries.to_u64(), p.post.homes.len(), if p.post.home is .Some(e) { e.ip[15].to_u64() << 16 | e.port.to_u64() } else { 0 }, if p.path.direct is .Some(_) { 1 } else { 0 }, if p.post.fallen { 1 } else { 0 }, if p.post.reoffer { 1 } else { 0 },
             p.path.doubt, p.path.sent, p.path.talk.to_u64(), p.path.apart, p.path.moved_at, p.path.spare_sought, p.path.spare.ack, p.path.spare.probed, p.path.spare.missed, p.path.spare.wins, if p.path.spare.at is .Some(_) { 1 } else { 0 },
             p.exchange.number, p.exchange.sent, p.exchange.proven.id.to_u64(), p.exchange.fresh.id.to_u64(), if p.exchange.again { 1 } else { 0 },
-        ] { m.push(x) }
+        ] { mark(mut m, x) }
     }
     m
 }

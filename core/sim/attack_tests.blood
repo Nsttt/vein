@@ -131,8 +131,8 @@ priv fn pass(mut r: Rig, span: u64, who: Vec<u64>) {
         for i in who {
             while r.promises.len() <= i { r.promises.push(Promise {}) }
             let out = Outbox.new()
-            r.nodes[i].tick_checked(r.promises[i], r.now, mut out)
-            carry(mut r, i, move out)
+            r.promises[i] = r.nodes[i].tick_checked(r.promises[i], r.now, mut out)
+            if !out.datagrams.is_empty() || !out.deliveries.is_empty() || !out.events.is_empty() { carry(mut r, i, move out) }
         }
     }
 }
