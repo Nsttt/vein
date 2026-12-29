@@ -8,12 +8,14 @@ cd "$(dirname "$0")/../../.."
 # Its ID, because there may be one with the same name for each iOS. Without a name it is the last iPhone of the newest.
 phone=$(xcrun simctl list devices available | sed -nE 's/^ *(iPhone.*) \(([0-9A-F-]{36})\) .*/\2 \1/p' | grep -E " ${1:-iPhone.*}\$" | tail -1 | cut -d' ' -f1)
 [ -n "$phone" ] || { echo "there is no simulator of an iPhone: xcodebuild -downloadPlatform iOS" >&2; exit 1; }
-# It starts while the app is built. The first start of a simulator takes minutes, and Xcode gives up on a test that has to wait for it.
 mkdir -p out/ios
-xcrun simctl bootstatus "$phone" -b >out/ios/boot 2>&1 & boot=$!
-app/phone/ios/build.sh simulator
 blood build veind.main -o out/ios/vein
 blood build veind --emit cdylib -o out/ios/libvein.dylib
+# It starts while Xcode builds the app. The first start of a simulator takes minutes, and Xcode gives up on a test that has to wait for it. But it also takes
+# all processors of a small Mac, and beside it `blood` needs four times as long. So this waits until the library is there.
+rm -f out/ios/iphonesimulator/libvein.a
+(until [ -e out/ios/iphonesimulator/libvein.a ]; do sleep 1; done; exec xcrun simctl bootstatus "$phone" -b) >out/ios/boot 2>&1 & boot=$!
+app/phone/ios/build.sh simulator || { kill $boot; exit 1; }
 card=$(route -n get default | awk '/interface:/ { print $2 }')
 python3 -u app/android/test/library.py out/ios/libvein.dylib serve out/ios/vein "$(ipconfig getifaddr "$card")" 47915 >out/ios/heart 2>&1 &
 heart=$!; trap 'kill $heart 2>/dev/null || true' EXIT
