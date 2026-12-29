@@ -15,21 +15,29 @@ priv fn knock_at(mut g: Gate, mut poll: std.sys.Poller, port: u16) -> (str, bool
     (said.to_str() ?? "", false)
 }
 
+/// A gate on a port that somebody has until just after the first try, and where that is. Then its problem at that try, a moment later, and after five seconds.
+/// Another test that runs beside this one can take the port as soon as it is free. That does not happen `tries` times in a row.
+priv fn open_late(mut poll: std.sys.Poller, tries: u64) -> (Gate, vein.Endpoint, str, str, str) needs { Native } fails { std.sys.IoError } {
+    let first = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    let at = near_end(first) ?? vein.Endpoint { ip: HERE, port: 1 }
+    let g = Gate.new(Conf { api_listen: .Some(at), allow_from: [vein.Cidr { ip: vein.Endpoint.v4(192, 0, 2, 0, 0).ip, prefix: 120 }], ..default_conf() }, [])
+    g.tick(mut poll, 5, 1)
+    let before = g.problem()
+    std.sys.Net.close_quiet(move first)
+    // Not again at once.
+    g.tick(mut poll, 5, 2)
+    let soon = g.problem()
+    g.tick(mut poll, 5, 6 * vein.SECOND)
+    let after = g.problem()
+    if after != "" && tries > 1 { Gate.close(move g); return open_late(mut poll, tries - 1)? }
+    (move g, at, before, soon, after)
+}
+
 test "the gate waits for its address, and answers no one it does not know" {
     provide { Native } {
         let poll = std.sys.Poll.open()?
         // Somebody has the port, as when the address is not there yet.
-        let first = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
-        let at = near_end(first) ?? vein.Endpoint { ip: HERE, port: 1 }
-        let g = Gate.new(Conf { api_listen: .Some(at), allow_from: [vein.Cidr { ip: vein.Endpoint.v4(192, 0, 2, 0, 0).ip, prefix: 120 }], ..default_conf() }, [])
-        g.tick(mut poll, 5, 1)
-        let before = g.problem()
-        std.sys.Net.close_quiet(move first)
-        // Not again at once.
-        g.tick(mut poll, 5, 2)
-        let soon = g.problem()
-        g.tick(mut poll, 5, 6 * vein.SECOND)
-        let after = g.problem()
+        let (g, at, before, soon, after) = open_late(mut poll, 5)?
         let stranger = try knock_at(mut g, mut poll, at.port)
         g.from.push(vein.Cidr { ip: HERE, prefix: 128 })
         let known = try knock_at(mut g, mut poll, at.port)
