@@ -48,7 +48,8 @@ side by side.
 | A network of 10,000 machines that are hidden from each other, and [what a change costs there](SPEED.md#thousands-of-members) | `large.sh`, in `lab/speed/` |
 
 To run them, build with `lab/build.sh`, then run a script as root. They need iptables, iperf3, arping and python3 as well. On a Mac,
-`lab/docker.sh` does all of that in a container, and takes the names of labs, such as `lab/docker.sh basic`.
+`lab/docker.sh` does all of that in a container, and takes the names of labs, such as `lab/docker.sh basic`. Runs from several
+checkouts take turns, since their labs would slow each other down until some of them fail: the later one says that it waits.
 
 ## The page, the apps and the packages
 
