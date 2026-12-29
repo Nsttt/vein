@@ -1,7 +1,10 @@
 # Can the tests fail?
 
-`tools/mutate.py` breaks `core/` or `node/` in one small way at a time, runs `blood check`, then all tests of that
-directory with `--release`, and records whether a test noticed. The mutants are chosen by hand and listed in `tools/mutants.py`.
+`tools/mutate.py` breaks `core/` or `node/` in one small way at a time, runs `blood check`, then tests of that
+directory with `--release`, and records whether one noticed. The mutants are chosen by hand and listed in `tools/mutants.py`.
+
+First come the nearest tests: those that call something in the file that was changed. Only if none of them notices, all tests of the directory run. So a mutant that
+survives has survived all of them. Until December 2026 all of them ran for each mutant.
 
     tools/mutate.py                     # all of them
     tools/mutate.py --only E01,S03
@@ -10,6 +13,9 @@ It works on copies in a temporary directory, at most four side by side. The unch
 will meet. A mutant
 whose text no longer occurs exactly once in its file stops the run, so the list cannot go stale unnoticed. The exit
 status is 0 when the only survivors are the ones marked equivalent.
+
+A mutant can also make a test hang, and then it is caught when time runs out. But a busy machine lets time run out as well. So where nothing but time was against
+a mutant, it gets another run at the end, alone, and only that one counts.
 
 ## Result
 
@@ -101,7 +107,7 @@ The 67 HD mutants are for networks that hide their members, and LM01 to LM42 for
 E67, HD06, HD30, HM03, HM04, HO16, J04, J12, J22 and OF07 were run again, since their text had moved. All are caught.
 
 A full run took seven minutes on ten cores once. With Blood 0.0.24 a single mutant takes two to four minutes, four of them at a time, since each has nearly everything compiled anew. So
-name the ones that you want with `--only`. The slow tests run only for mutants the others miss.
+name the ones that you want with `--only`. The slow tests run only for mutants the others miss, and the others only for those that the nearest tests miss.
 
 FZ01 to FZ10 each take away a check that bytes from others would get past. FZ03 was caught, but not by the random input that it is about, and FZ06 survived. Both
 tests have better input now. All are caught. FZ08 is the expiry date of a config that stopped whoever took the network over: [THREATS.md](THREATS.md#whoever-runs-a-controller).
@@ -122,7 +128,7 @@ All of these are fixed now.
 E: engine, C: controller, L: switch, R: rules, S: session, N: handshake, W: messages, F: config, P: vessels, M: simulated internet, T: routes,
 G: files and programs of other users, A: the local API and text, H: what a network may take,
 K: TCP connections, Q: the queue behind the Windows driver.
-"(+n)" means that n more tests fail.
+"(+n)" means that n more tests fail, of all in the directory. For a mutant that was tried since the nearest tests come first, it is n more of those.
 
 | id | file | mutant | first run | now | caught by |
 |---|---|---|---|---|---|
