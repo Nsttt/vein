@@ -115,7 +115,7 @@ fn Head.hides(h: Head) -> bool { h.members == 0 }
 fn NetConfig.is_news(c: NetConfig) -> bool { c.part_of == .Some(Addr { b: [0; 10] }) }
 
 /// Whether the certificate with number `x` counts no more.
-pub fn NetConfig.is_void(c: NetConfig, x: [u8; 16]) -> bool { (try c.void.view_of().binary_search_by({ v => std.bytes.cmp(v, x) })).is_ok() }
+pub fn NetConfig.is_void(c: NetConfig, x: [u8; 16]) -> bool { has_number(c.void, x) }
 
 // ---- The controller ----
 
@@ -162,9 +162,9 @@ priv fn salt_for(secret: [u8; 32], c: NetConfig, who: Addr) -> [u8; 16] {
     out
 }
 
-/// Works out the parts. `order` has the places of the members in `c`, by address, `each` the hash of the certificate of each of them, and `all` the hash of those. Before a part
+/// Works out the parts. `addrs` are the [[NetConfig.addresses]] of `c`, `order` has the places of the members in there, by address, `each` the hash of the certificate of each of them, and `all` the hash of those. Before a part
 /// can be cut it has to know its [[Shares.places]], and what is signed has the root.
-fn Shares.new(c: NetConfig, order: Vec<u64>, each: Vec<[u8; 32]>, all: [u8; 32], by: Identity) -> Shares {
+fn Shares.new(c: NetConfig, addrs: Vec<Addr>, order: Vec<u64>, each: Vec<[u8; 32]>, all: [u8; 32], by: Identity) -> Shares {
     let secret = by.secret_of(b"hidden members")
     defer std.mem.volatile_zero(mut secret)
     let nobody = Addr { b: [0; 10] }
@@ -186,7 +186,7 @@ fn Shares.new(c: NetConfig, order: Vec<u64>, each: Vec<[u8; 32]>, all: [u8; 32],
     }
     let leaves: Vec<KeyBytes> = Vec.with_capacity(order.len() + 1)
     for j in 0..order.len() {
-        let addr = c.members[order[j]].key.addr()
+        let addr = addrs[order[j]]
         let k = class_of[j]
         let salt = salt_for(secret, c, addr)
         let leaf = KeyBytes { b: hash_leaf(if s.sieve.sees(known[k], known[k]) { PROOF_AMONG } else { PROOF_BESIDE }, addr, salt, each[j], lists[k]) }
@@ -219,7 +219,7 @@ fn Shares.of(c: NetConfig, signed: [u8], by: Identity) -> Option<Shares> {
     let p = read_pieces(held)?
     if p.entries.len() != c.members.len() { return .None }
     let each = [std.crypto.blake2s_256(held[e.from..e.to]) for e in p.entries]
-    let s = Shares.new(c, [i for i in 0..c.members.len()], each, list_hash(held, p), by)
+    let s = Shares.new(c, c.addresses(), [i for i in 0..c.members.len()], each, list_hash(held, p), by)
     s.places = move p
     .Some(move s)
 }

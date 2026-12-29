@@ -204,13 +204,16 @@ pub fn NetConfig.sign(c: NetConfig, by: Identity) -> Vec<u8> { c.sign_after([], 
 
 /// The same, and takes over each piece of the signed config `before` that still says the same. So those keep their bytes, and
 /// members have nothing to fetch.
-pub fn NetConfig.sign_after(c: NetConfig, before: [u8], by: Identity) -> Vec<u8> { c.sign_with_parts(before, by).0 }
+pub fn NetConfig.sign_after(c: NetConfig, before: [u8], by: Identity) -> Vec<u8> { c.sign_with_parts(c.addresses(), before, by).0 }
 
-/// The same, with what the parts of its members are if it hides them.
-fn NetConfig.sign_with_parts(c: NetConfig, before: [u8], by: Identity) -> (Vec<u8>, Vec<Shares>) {
+/// The address of each member. That is a hash of all its keys, so whoever needs them more than once works them out once.
+fn NetConfig.addresses(c: NetConfig) -> Vec<Addr> { [m.key.addr() for m in c.members] }
+
+/// The same, with what the parts of its members are if it hides them. `addrs` are the [[NetConfig.addresses]] of `c`.
+fn NetConfig.sign_with_parts(c: NetConfig, addrs: Vec<Addr>, before: [u8], by: Identity) -> (Vec<u8>, Vec<Shares>) {
     // What we cannot read we cannot sign.
-    if !c.barred.is_empty() || (try c.check()) is .Err(_) { return ([], []) }
-    let (signed, parts) = sign_and_cut(c, before, by)
+    if !c.barred.is_empty() || (try check_with(c, addrs)) is .Err(_) { return ([], []) }
+    let (signed, parts) = sign_and_cut(c, addrs, before, by)
     if signed.len() > MAX_CONFIG_LEN { return ([], []) }
     (move signed, move parts)
 }
@@ -436,7 +439,10 @@ priv fn pieces_of(signed: [u8], charter: bool, move touched: Vec<Addr>) -> Vec<u
 }
 
 /// Whether a config keeps to every limit. A controller calls it before it signs.
-pub fn NetConfig.check(c: NetConfig) fails { BadInput } {
+pub fn NetConfig.check(c: NetConfig) fails { BadInput } { check_with(c, c.addresses())? }
+
+/// The same with the [[NetConfig.addresses]] of `c`.
+priv fn check_with(c: NetConfig, own: Vec<Addr>) fails { BadInput } {
     if c.members.len() + c.barred.len() > c.most_members() || c.rules.len() > MAX_RULES || c.name.len() > MAX_NAME { fail .Length }
     if c.routes.len() > MAX_ROUTES { fail .Length }
     if c.mtu < MIN_MTU || c.mtu > MAX_MTU || c.v4_prefix > 32 { fail .Value }
@@ -452,11 +458,12 @@ pub fn NetConfig.check(c: NetConfig) fails { BadInput } {
     let addrs: Vec<Addr> = Vec.with_capacity(c.members.len())
     let macs: Vec<Mac> = Vec.with_capacity(c.members.len())
     let v4s: Vec<u32> = Vec.with_capacity(c.members.len())
-    for m in c.members {
+    for i in 0..c.members.len() {
+        let m = c.members[i]
         if m.name.len() > MAX_NAME { fail .Length }
         // Two encodings of one X25519 key would slip past the duplicate check below.
         if !x_canonical(m.key.x) { fail .Value }
-        let addr = m.key.addr()
+        let addr = own[i]
         xs.push(KeyBytes { b: m.key.x })
         eds.push(KeyBytes { b: m.key.ed })
         addrs.push(addr)
@@ -599,9 +606,9 @@ pub fn Cidr.canonical(c: Cidr) -> bool {
 }
 
 /// `NetConfig.sign_after` without the check. Tests use it to forge what an honest controller never signs.
-priv fn sign_unchecked(c: NetConfig, before: [u8], by: Identity) -> Vec<u8> { sign_and_cut(c, before, by).0 }
+priv fn sign_unchecked(c: NetConfig, before: [u8], by: Identity) -> Vec<u8> { sign_and_cut(c, c.addresses(), before, by).0 }
 
-priv fn sign_and_cut(c: NetConfig, before: [u8], by: Identity) -> (Vec<u8>, Vec<Shares>) {
+priv fn sign_and_cut(c: NetConfig, addrs: Vec<Addr>, before: [u8], by: Identity) -> (Vec<u8>, Vec<Shares>) {
     let held: [u8] = if before.len() > HEAD_LEN && before[0] == CONFIG_VERSION { before[HEAD_LEN..] } else { before[..0] }
     let old = read_pieces(held) ?? no_pieces()
     let pieces = std.bytes.Bytes.with_capacity(1024 + c.members.len() * 200)
@@ -612,7 +619,7 @@ priv fn sign_and_cut(c: NetConfig, before: [u8], by: Identity) -> (Vec<u8>, Vec<
     push_charter(mut pieces, one)
     pieces.push_u16_be(c.members.len().to_u16())
     let order: Vec<(Addr, u64)> = []
-    for i in 0..c.members.len() { order.push((c.members[i].key.addr(), i)) }
+    for i in 0..c.members.len() { order.push((addrs[i], i)) }
     order.sort()
     let hashes = std.bytes.Bytes.with_capacity(32 * order.len())
     let each: Vec<[u8; 32]> = Vec.with_capacity(order.len())
@@ -632,7 +639,7 @@ priv fn sign_and_cut(c: NetConfig, before: [u8], by: Identity) -> (Vec<u8>, Vec<
     if c.hides {
         // How many there are is nobody's business either.
         count = 0
-        let s = Shares.new(c, [i.1 for i in order], each, list, by)
+        let s = Shares.new(c, addrs, [i.1 for i in order], each, list, by)
         list = s.root()
         pieces.push_bytes(s.proof_of_all())
         parts.push(move s)
@@ -671,9 +678,12 @@ priv fn push_start(mut out: std.bytes.Bytes, id: NetId) {
 }
 
 /// Writes the charter. What is not set has no field.
-priv fn write_charter(mut out: std.bytes.Bytes, c: NetConfig) {
+priv fn write_charter(mut out: std.bytes.Bytes, c: NetConfig) { write_charter_as(mut out, c, c.issued_at, c.void) }
+
+/// The same with another date, and with these numbers of certificates that count no more.
+priv fn write_charter_as(mut out: std.bytes.Bytes, c: NetConfig, issued_at: u64, void: Vec<[u8; 16]>) {
     push_start(mut out, c.id)
-    out.push_u64_be(c.issued_at)
+    out.push_u64_be(issued_at)
     if !c.name.is_empty() { push_field(mut out, CHARTER_NAME, std.bytes.of_str(c.name)) }
     if !c.routes.is_empty() {
         push_field_head(mut out, CHARTER_ROUTES, c.routes.len() * ROUTE_LEN)
@@ -720,9 +730,9 @@ priv fn write_charter(mut out: std.bytes.Bytes, c: NetConfig) {
         out.push_u32_be(c.limit)
     }
     if c.hides { push_field_head(mut out, CHARTER_HIDES, 0) }
-    if !c.void.is_empty() {
-        push_field_head(mut out, CHARTER_VOID, 16 * c.void.len())
-        for x in c.void { out.push_bytes(x) }
+    if !void.is_empty() {
+        push_field_head(mut out, CHARTER_VOID, 16 * void.len())
+        for x in void { out.push_bytes(x) }
     }
     if c.oldest != 0 {
         push_field_head(mut out, CHARTER_OLDEST, 8)
