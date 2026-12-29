@@ -365,6 +365,8 @@ priv fn whisper(mut r: Rig, i: u64, mut s: vein.session.Session, from: Endpoint,
 priv fn cut_up(plain: [u8]) -> Vec<Vec<u8>> {
     if plain.len == 0 || !is_too_long(plain) { return [plain.to_vec()] }
     let size = MESSAGE_HEADER + std.bytes.load_u16_be(plain, 2).to_u64()
+    // One that says it is longer than it is stays whole, and the node has to refuse it.
+    if size > plain.len { return [plain.to_vec()] }
     let number = std.bytes.load_u32_be(std.crypto.blake2s_256(plain[..size]), 0)
     let all: Vec<Vec<u8>> = []
     for k in 0..(size + LONG_PIECE - 1) / LONG_PIECE {
