@@ -21,6 +21,8 @@
 ///                                             this key only a Linux does that is not known to damage them: see [[sends_rows_well]]
 ///       "newerFrom": "https://example.com/vein-release.txt",    where to ask for the list of the newest release, for whoever makes packages
 ///                                             of their own. The keys for that go into the file release-signers beside this one
+///       "interfacePrefix": "tapvein",         what the names of our interfaces start with: vein, or tapvein for a system that takes the
+///                                             addresses from interfaces that it does not know, as TrueNAS does
 ///       "interfacePrefixBlacklist": ["docker"],   never reach peers through interfaces with these names
 ///       "interfacePrefixEmergency": ["wwan"],     use interfaces with these names only when no other works
 ///       "backupDirectory": "/mnt/nas/vein",   where the encrypted backups of a controller go. Another disk is a good place
@@ -55,6 +57,7 @@ priv struct ConfFile {
     report_links: bool = true
     send_rows: Option<bool> = .None
     newer_from: str = ""
+    interface_prefix: str = "vein"
     interface_prefix_blacklist: Vec<str> = []
     interface_prefix_emergency: Vec<str> = []
     backup_directory: Option<str> = .None
@@ -88,6 +91,8 @@ pub struct Conf {
     pub send_rows: Option<bool> = .None
     /// Where to ask for the list of the newest release, or empty for our own.
     pub newer_from: str = ""
+    /// What the names of our interfaces start with.
+    pub interface_prefix: str = "vein"
     pub ignored: Vec<str>
     /// The starts of the names of interfaces to use only when nothing else works.
     pub emergency: Vec<str> = []
@@ -180,6 +185,8 @@ priv fn read_conf(text: str) -> Conf fails { BadText } {
     }
     if !f.newer_from.is_empty() && !is_web_place(f.newer_from) { fail BadText { message: "newerFrom: \"${shown(f.newer_from)}\" is not an address that starts with https://" } }
     c.newer_from = f.newer_from.clone()
+    if !link_prefixes().contains(f.interface_prefix) { fail BadText { message: "interfacePrefix: \"${shown(f.interface_prefix)}\" is not one of ${std.text.join(link_prefixes(), " and ")}" } }
+    c.interface_prefix = f.interface_prefix.clone()
     for a in f.advertise {
         let at = parse_endpoint(a)
         if at is .Some(e) && vein.may_probe(e) { c.advertise.push(e) } else { fail BadText { message: "advertise: \"${shown(a)}\" is not the IP:PORT of a machine" } }

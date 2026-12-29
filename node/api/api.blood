@@ -395,7 +395,7 @@ priv fn change_network(id: vein.NetId, b: JoinBody, off: bool, mut d: Desk, mut 
         fail Refusal { status: 409, message: "this machine is on network $id already, with another controller than ${key.addr()}. If whoever runs it says that it has moved there, leave it first: vein leave $id" }
     }
     if joins && d.links.len() >= MAX_JOINED { fail Refusal { status: 409, message: "this machine is on $MAX_JOINED networks already: leave one first" } }
-    let name = free_name(d.links)
+    let name = free_name(d.links, d.interface_prefix)
     // First, because removing a file works when writing one does not.
     if joins { save_joined(d.dir, n, id, name)? }
     if new.managed != was.managed || new.global != was.global || new.default != was.default || new.dns != was.dns || games != had_games || wake != had_wake || off != is_off(d.permits, id) {

@@ -4,7 +4,7 @@ namespace veind
 /// One joined network and its interface.
 pub struct Link {
     pub net: vein.NetId
-    /// `vein` and a number. It stays the same for as long as the network is joined.
+    /// The prefix from vein.conf and a number. It stays the same for as long as the network is joined, unless the prefix changes.
     pub name: str
     /// Why the interface is missing, or empty.
     pub problem: str
@@ -16,28 +16,36 @@ pub struct Link {
     pub called: str = ""
 }
 
-/// Whether `name` is one this program gives out.
-priv fn is_link_name(name: str) -> bool {
-    if name.len() < 5 || name.len() > 9 || !name.starts_with("vein") || (name.len() > 5 && name.byte(4) == '0') { return false }
-    for i in 4..name.len() { if name.byte(i) < '0' || name.byte(i) > '9' { return false } }
+/// What the name of an interface may start with. The second one is for systems such as TrueNAS, which take the addresses from every
+/// interface that they do not know, but leave those alone that are called like a tunnel.
+pub fn link_prefixes() -> Vec<str> { ["vein", "tapvein"] }
+
+/// Whether `name` is one this program gives out, with either prefix.
+priv fn is_link_name(name: str) -> bool { link_prefixes().any({ p => is_numbered(name, p) }) }
+
+/// Whether `name` is `prefix` and a number.
+priv fn is_numbered(name: str, prefix: str) -> bool {
+    let from = prefix.len()
+    if name.len() < from + 1 || name.len() > from + 5 || !name.starts_with(prefix) || (name.len() > from + 1 && name.byte(from) == '0') { return false }
+    for i in from..name.len() { if name.byte(i) < '0' || name.byte(i) > '9' { return false } }
     true
 }
 
-/// The lowest name no link has.
-pub fn free_name(links: Vec<Link>) -> str {
+/// The lowest name with `prefix` that no link has.
+pub fn free_name(links: Vec<Link>, prefix: str) -> str {
     let i: u64 = 0
-    while links.any({ l => l.name == "vein$i" }) { i += 1 }
-    "vein$i"
+    while links.any({ l => l.name == "$prefix$i" }) { i += 1 }
+    "$prefix$i"
 }
 
 /// Gives a name to every link that has none, or one it should not have.
-pub fn settle_names(mut links: Vec<Link>) {
+pub fn settle_names(mut links: Vec<Link>, prefix: str) {
     for i in 0..links.len() {
-        let bad = !is_link_name(links[i].name)
+        let bad = !is_numbered(links[i].name, prefix)
         for j in 0..i { if links[j].name == links[i].name { bad = true } }
         if bad { links[i].name = "" }
     }
-    for i in 0..links.len() { if links[i].name.is_empty() { links[i].name = free_name(links) } }
+    for i in 0..links.len() { if links[i].name.is_empty() { links[i].name = free_name(links, prefix) } }
 }
 
 /// The position of network `id` in `links`.

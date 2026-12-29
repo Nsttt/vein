@@ -661,8 +661,8 @@ fn put_back(text: str, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) ->
 
 /// Puts saved networks back into a new node, and answers which interface each joined one had. A damaged joined
 /// network is reported and skipped, since its controller will send it again. A damaged hosted one is an error,
-/// because nobody else has it.
-pub fn load_networks(dir: str, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) -> Vec<Link>
+/// because nobody else has it. The names of the interfaces start with `prefix`.
+pub fn load_networks(dir: str, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox, prefix: str = "vein") -> Vec<Link>
     needs { std.sys.Fs, std.sys.Stdio } fails { StateError } {
     load_handed(dir, mut n)?
     for path in files_in(std.path.join(dir, "hosted"), ".json")? {
@@ -684,6 +684,6 @@ pub fn load_networks(dir: str, mut n: vein.Node, now: vein.Now, mut out: vein.Ou
             if !put_back(text, mut n, now, mut out)? { std.sys.Stdio.eprintln("vein: $path: what it says about the controller is damaged") }
         } catch { _ => std.sys.Stdio.eprintln("vein: $path is damaged: join the network again if it is missing") }
     }
-    settle_names(mut links)
+    settle_names(mut links, prefix)
     links
 }
