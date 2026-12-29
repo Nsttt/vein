@@ -707,12 +707,12 @@ pub fn own_domain(name: str) -> str {
 }
 
 /// Fills in what finds `v` in DNS. `shared` is what [[vein.Hosted.shared_labels]] says.
-priv fn named(h: vein.Hosted, shared: Vec<str>, v: MemberView) -> MemberView {
-    let .Some(d) = h.dns else { return v.clone() }
+priv fn named(h: vein.Hosted, shared: Vec<str>, move v: MemberView) -> MemberView {
+    let .Some(d) = h.dns else { return v }
     let label = vein.dns_label(v.name)
-    if !v.authorized || label.is_empty() || !h.id.answers(h.dns) { return v.clone() }
-    if shared.contains(label) { return MemberView { dns_name_shared: true, ..v.clone() } }
-    MemberView { dns_name: "$label.${d.domain}", ..v.clone() }
+    if !v.authorized || label.is_empty() || !h.id.answers(h.dns) { return v }
+    if shared.contains(label) { v.dns_name_shared = true } else { v.dns_name = "$label.${d.domain}" }
+    v
 }
 
 /// Makes a network and answers where it is in `n.hosted`.

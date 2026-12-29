@@ -59,7 +59,7 @@ test "members with an older version than two others have are behind, and one alo
 
 test "the list for people names who is behind, and says how many" {
     let m = MemberView { id: "a", address: "a", nwid: "n", identity: "", name: "nas", authorized: true, active_bridge: false, ip_assignments: [], creation_time: 0, claimed_name: "nas", claimed_system: "Linux", claimed_version: "0.1.0" }
-    assert claim_text(m) == "nas (Linux, vein 0.1.0)" && claim_text(dated(m, "0.2.0")) == "nas (Linux, vein 0.1.0: old)" && claim_text(dated(m, "0.1.0")) == claim_text(m)
+    assert claim_text(m) == "nas (Linux, vein 0.1.0)" && claim_text(dated(m.clone(), "0.2.0")) == "nas (Linux, vein 0.1.0: old)" && claim_text(dated(m.clone(), "0.1.0")) == claim_text(m)
     provide { std.sys.Host, std.os.Libc } {
         let b = bench("/nowhere")
         let _ = b.n.host("lab", 0x0a4d_0000, 24, false, NOW)?
