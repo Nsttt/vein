@@ -4,7 +4,7 @@
  */
 export const SIDEBAR = [
   ["Start", "start", ["install", "first-network", "laptop-to-server", "troubleshooting"]],
-  ["On your machine", "machine", ["app", "android", "permissions"]],
+  ["On your machine", "machine", ["app", "android", "unifi", "permissions"]],
   ["Reach more", "reach", ["routes", "exit", "bridge", "names", "games", "wake"]],
   ["Run a network", "network", ["console", "members", "rules", "lost-controller", "service", "own-page"]],
   ["Hearts", "hearts", ["", "run-a-heart", "what-a-heart-learns"]],

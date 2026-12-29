@@ -12,6 +12,7 @@ Install Vein on each machine that is to be on your network. The package starts a
 | [macOS](/docs/start/install/#macos) | macOS 15 or later, on Apple silicon |
 | [Windows](/docs/start/install/#windows) | Windows 10 or 11, on x86-64 with AVX2, which most processors have had since 2013 |
 | [Android](/docs/machine/android/) | Android 9 or later. It has a page of its own |
+| [UniFi gateways](/docs/machine/unifi/) | a recent UniFi OS. They have a page of their own |
 
 Download the package for your system from [Get Vein](/get/). In the commands below, put its
 version in the place of `VERSION`.

@@ -13,6 +13,7 @@ A node keeps everything in one directory:
 | system | directory |
 |---|---|
 | Linux, and the container | `/var/lib/vein` |
+| A UniFi gateway | `/data/vein/state` |
 | macOS | `/Library/Application Support/Vein` |
 | Windows | `C:\ProgramData\Vein` |
 

@@ -150,6 +150,29 @@ check "a damaged one stops nobody" "echo damaged | tee /root/vein-*-linux-$arch/
 in_box 'dpkg -P vein' >/dev/null 2>&1
 unchanged "nothing is left behind"
 
+echo "== a UniFi gateway"
+# What install.sh knows one by, and /data on a disk of its own, as the larger ones have it. A firmware update makes the system anew but for /etc and
+# /data. This is what we know of it from others, so a real one may do more.
+in_box "printf '#!/bin/sh\\necho UniFi\\n' >/usr/bin/ubnt-device-info && chmod 755 /usr/bin/ubnt-device-info && mkdir -p /ssd1/.data && ln -s /ssd1/.data /data"
+snapshot "$before"
+check "installs" "$sh_in"
+check "all of it is in /data" "$running && [ -s /data/vein/state/identity ] && ! [ -e /var/lib/vein ] && systemctl show vein -p ExecStart | grep -q /ssd1/.data/vein/vein"
+check "its disk has to be there first" "systemctl show vein -p RequiresMountsFor | grep -q /ssd1/.data/vein/state"
+check "makes a network and joins it" "$start_network"
+wait_for 5 "$up"
+check "no app there" "! ($sh_in app)"
+check "a firmware update" 'rm -r /usr/local/bin && ! command -v vein'
+docker restart -t 20 $box >/dev/null; boot
+wait_for 10 "$up"
+check "still joined after it, as the same node and with the command" "$up && $same && $running"
+check "an update that takes the units too, and the script that is still there" "rm -rf /usr/local/bin /etc/tmpfiles.d/vein.conf /etc/systemd/system/vein.service /etc/systemd/system/*/vein.service && systemctl daemon-reload && systemctl kill vein; sh /data/vein/install.sh && $running && $same"
+wait_for 5 "$up"
+check "installing again keeps it joined" "$sh_in && sleep 1 && $running && $same"
+check "uninstalls, and the identity stays" "sh /data/vein/install.sh uninstall && ! systemctl is-active vein && [ \"\$(ls /data/vein)\" = state ] && [ -s /data/vein/state/identity ]"
+check "installs again as the same node" "$sh_in && $running && $same"
+check "purges" "vein app allow ann && $sh_in purge && ! [ -e /data/vein ]"
+unchanged "nothing is left behind"
+
 rm -f "$before" "$after"
 echo "$passed passed, $failed failed"
 [ $failed = 0 ]

@@ -19,6 +19,8 @@ Description=Vein virtual Ethernet switch
 Wants=network-online.target
 After=network-online.target systemd-resolved.service
 StartLimitIntervalSec=0
+# Either may be on a disk of its own, which can come late.
+RequiresMountsFor="@EXE@" "@DIR@"
 
 [Service]
 Type=exec

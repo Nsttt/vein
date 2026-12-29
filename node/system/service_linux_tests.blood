@@ -8,6 +8,7 @@ test "the unit names the program and lets it write its state, wherever that is" 
     let other = linux_unit_text("/opt/my vein", "/srv/v x").lines()
     assert other.contains("ExecStart=\"/opt/my vein\" --dir \"/srv/v x\" up")
     assert other.contains("ReadWritePaths=\"/srv/v x\"") && other.contains("ReadWritePaths=\"-/srv/v x-app\"")
+    assert other.contains("RequiresMountsFor=\"/opt/my vein\" \"/srv/v x\"")
     assert !linux_unit_text("/a", "/var/lib/a/b").contains("StateDirectory")
     for l in other { assert !l.contains("@EXE@") && !l.contains("@DIR@") && !l.contains("@STATE@") }
 }
