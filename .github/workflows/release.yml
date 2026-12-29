@@ -5,6 +5,8 @@ name: release
 on:
   workflow_dispatch:
 permissions:
+  # build.yml asks which of its jobs have passed before.
+  actions: read
   contents: read
 jobs:
   ready:

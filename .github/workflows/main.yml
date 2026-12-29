@@ -24,6 +24,8 @@ on:
       - '!docs/THREATS.md'
       - web/site/src/content/docs/docs/network/own-page.md
 permissions:
+  # build.yml asks which of its jobs have passed before.
+  actions: read
   contents: read
 jobs:
   passed:
