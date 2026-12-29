@@ -18,10 +18,13 @@ priv fn vector_vessel() -> Vessel {
 priv fn signing_key(n: u8) -> [u8; 32] { hand_public([n; 32]) }
 
 /// `Vessel.sign` without its checks, to forge what it refuses.
-priv fn sign_anything(w: Vessel, n: u8) -> Vec<u8> {
+priv fn sign_anything(w: Vessel, n: u8) -> Vec<u8> { sign_with(w, HandKey.new([n; 32])) }
+
+priv fn sign_with(w: Vessel, k: HandKey) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
-    push_vessel(mut out, w, signing_key(n))
-    reseal(out, n)
+    push_vessel(mut out, w, k.public)
+    out.push_bytes(k.sign(VESSEL_CONTEXT, out))
+    out.into_vec()
 }
 
 /// Signs any body as the holder of key `n` would.
@@ -176,7 +179,8 @@ priv const OTHER_ARTERY: Addr = Addr { b: [0x78; 10] }
 /// Vessel `id` with the nodes in `who` as its hearts, signed by key `by`, with `next` to sign the one after.
 priv fn vessel_of(r: Rig, kind: VesselType, id: Addr, stamp: u64, who: Vec<u64>, by: u8, next: u8) -> Vec<u8> {
     let hearts = [VesselHeart { key: r.nodes[i].identity.public, endpoints: [rig_endpoint(i)] } for i in who]
-    sign_anything(Vessel { kind, id, timestamp: stamp, next: signing_key(next), hearts }, by)
+    let k = HandKey.new([by; 32])
+    sign_with(Vessel { kind, id, timestamp: stamp, next: if next == by { k.public } else { signing_key(next) }, hearts }, k)
 }
 
 priv fn artery_of(r: Rig, stamp: u64, who: Vec<u64>) -> Vec<u8> { vessel_of(r, .Artery, ARTERY, stamp, who, 50, 50) }
@@ -531,7 +535,8 @@ test "random vessels come and go, and the tables stay whole" (seed: u64) {
     let t = std.rand.seeded(seed)
     let stamp: u64 = 100
     let revision: u64 = 5
-    // Every list takes a tenth of a second to sign.
+    // Every list takes a tenth of a second to sign, and so only those are signed that somebody gets.
+    let own = HandKey.new([50; 32])
     for _k in 0..80u64 {
         stamp += 1
         let hearts: Vec<u64> = []
@@ -542,7 +547,11 @@ test "random vessels come and go, and the tables stay whole" (seed: u64) {
         let a = t.below(6)
         let b = t.below(6)
         let what = t.below(8)
-        let signed: Vec<u8> = if what < 2 || what == 5 { vessel_of(r, kind, id, stamp, hearts, 50, 50) } else { [] }
+        let signed: Vec<u8> = []
+        if what < 2 || (what == 5 && peer_no(r, a, b) != NONE) {
+            let list = [VesselHeart { key: r.nodes[i].identity.public, endpoints: [rig_endpoint(i)] } for i in hearts]
+            signed = sign_with(Vessel { kind, id, timestamp: stamp, next: own.public, hearts: list }, own)
+        }
         // Some of these change a node by hand.
         r.promises.clear()
         match what {

@@ -156,6 +156,7 @@ priv enum Case {
     Renewal
 }
 
+/// To get there takes longer than most of what follows, so whoever needs the same start many times makes it once and clones it.
 priv fn stage(c: Case) -> Line {
     let l = line(rig(2))
     if c == .Start { return l }
@@ -175,8 +176,9 @@ priv fn stage(c: Case) -> Line {
 /// Has each of the first `count` packets after `c` meet with `fate`, one in each run, and returns the longest that the pair took to meet.
 priv fn worst_of(c: Case, fate: Luck, count: u64) -> u64 needs { std.test.Asserts } {
     let worst: u64 = 0
+    let start = stage(c)
     for k in 0..count {
-        let l = stage(c)
+        let l = start.clone()
         l.victims = [l.count + k]
         l.fate = fate
         let took = time_to_meet(mut l, 30_000)
@@ -216,8 +218,9 @@ test "the same after either side or the heart has started again" {
 }
 
 test "a renewal gives a new key and costs no frame, whatever packet of it is lost, comes twice, is overtaken or late" {
+    let start = stage(.Renewal)
     for fate in [Luck.Lost, .Twice, .Overtaken, .Late] { for k in 0..30u64 {
-        let l = stage(.Renewal)
+        let l = start.clone()
         let before = seal_of(l, 1, 2)
         l.r.taps.clear()
         l.victims = [l.count + 2 * k]
@@ -230,8 +233,9 @@ test "a renewal gives a new key and costs no frame, whatever packet of it is los
 }
 
 test "a pair meets with many packets lost at random, and both opening at once" {
+    let starts = [stage(c) for c in [Case.Start, .First, .OneRestarts]]
     for seed in 0..60u64 {
-        let l = stage(if seed % 3 == 0 { Case.Start } else if seed % 3 == 1 { Case.First } else { Case.OneRestarts })
+        let l = starts[seed % 3].clone()
         let d = random_from(seed.to_u8())
         l.victims = [l.count + k for k in 0..200u64 if d.u32() % 3 == 0]
         l.fate = [Luck.Lost, .Twice, .Overtaken, .Late][seed % 4]
@@ -330,8 +334,9 @@ test "a pair that never stops gets a new key for each session, and none is older
 
 test "a renewal waits for its new key also when a packet of the exchange is lost, and opens no session with the old one" {
     // The renewal is somewhere in these. When nothing is lost, the new key comes before the old one could be used again.
+    let start = stage(.Renewal)
     for k in 0..40u64 {
-        let l = stage(.Renewal)
+        let l = start.clone()
         l.victims = [l.count + k]
         let seen: Vec<(u32, u16)> = []
         for _s in 0..8u64 {

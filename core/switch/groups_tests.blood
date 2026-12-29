@@ -292,7 +292,8 @@ priv struct Load {
 
 /// A network with `count` members, of which one sends `frames` frames to a group that five of the others listen to. With `say` they say so. Each of the
 /// others has a config with only itself and the sender in it, or a thousand of them would not fit into memory.
-priv fn stream_in(count: u64, say: bool, frames: u64) -> Load {
+/// To sign a thousand of them takes seconds, so whoever wants the same network twice gives `signed` back.
+priv fn stream_in(count: u64, say: bool, frames: u64, mut signed: Vec<Vec<u8>>) -> Load {
     let w = vein.sim.World.new(77)
     // To check each tick that has nothing to do takes most of the time with many nodes. The stream among 100 has them all checked.
     w.rests = count > 100
@@ -303,14 +304,16 @@ priv fn stream_in(count: u64, say: bool, frames: u64) -> Load {
     let owner = identity_of(200)
     let net = NetId { controller: owner.public.addr(), number: 1 }
     let list = [member_of(w.hosts[i].node.identity.public, i.to_u32()) for i in 1..=count]
-    for i in 1..=count {
+    for i in signed.len() + 1..count + 1 {
         let c = config_of(net, 1, if i == 1 { list.clone() } else { [list[0].clone(), list[i - 1].clone()] })
         c.v4_net = 0x0a4d_0000
         c.v4_prefix = 16
-        let signed = c.sign(owner)
+        signed.push(c.sign(owner))
+    }
+    for i in 1..=count {
         w.with_node(i.to_u32()) { mut n, now, mut out =>
             let _ = n.join(net)
-            let _ = n.restore(signed, owner.public, now, mut out)
+            let _ = n.restore(signed[i - 1], owner.public, now, mut out)
             if say { n.set_groups(0, .Some(if i > 1 && i <= 6 { [mac_of_group(MDNS)] } else { [] }), now, mut out) }
         }
     }
@@ -328,8 +331,9 @@ priv fn stream_in(count: u64, say: bool, frames: u64) -> Load {
 }
 
 test "a stream to five listeners among 100 members leaves 1688 copies instead of 29700" {
-    let before = stream_in(100, false, 300)
-    let after = stream_in(100, true, 300)
+    let signed: Vec<Vec<u8>> = []
+    let before = stream_in(100, false, 300, mut signed)
+    let after = stream_in(100, true, 300, mut signed)
     assert before.copies == 300 * 99 && before.wanted == 1500 && before.vain == 300 * 94
     // The first frame goes to all, and one more after three minutes, when the sessions with those who do not listen are over.
     assert after.copies == 300 * 5 + 2 * 94 && after.wanted == 1500 && after.vain == 2 * 94
@@ -337,10 +341,11 @@ test "a stream to five listeners among 100 members leaves 1688 copies instead of
 }
 
 test "among 1000 members it is less than 6000 copies instead of 299700" {
-    let after = stream_in(1000, true, 300)
+    let signed: Vec<Vec<u8>> = []
+    let after = stream_in(1000, true, 300, mut signed)
     // Up to four or five for each who does not listen: a thousand key exchanges at once are more than a heart passes on for one key in a second, and the next
     // frame waits for those too. How many that are depends on the length of each message.
     assert after.copies == 300 * 5 + after.vain && after.wanted == 1500 && after.vain >= 2 * 994 && after.vain < 4400
-    let before = stream_in(1000, false, 10)
+    let before = stream_in(1000, false, 10, mut signed)
     assert before.copies == 10 * 999 && before.vain == 10 * 994
 }
