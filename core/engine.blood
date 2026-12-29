@@ -395,6 +395,9 @@ priv struct Notice {
     wake: bool
 }
 
+/// Whether it is not needed any more. The next tick drops it, with all others like it: to close the gap after each one would take far longer when a large network confirms.
+fn is_done(w: Notice) -> bool { w.next == std.u64.MAX }
+
 /// One joined network.
 priv struct Network {
     id: NetId
@@ -1975,6 +1978,8 @@ priv fn settle_peers(mut n: Node) {
         }
     }
     for i in 0..marks.len() { n.peers[i].net.set_shared(marks[i]) }
+    // Only one that still has something to hear keeps its session because of that.
+    drop_done(mut n)
     for i in 0..was.len() {
         // One that has yet to hear that its network is gone can only hear it in the session we have.
         if was[i] && n.peers[i].live && !is_needed(n.peers[i]) && !n.is_heart && n.hosted.is_empty() && !n.notices.any({ w => w.key.x == n.peers[i].x }) {
@@ -2195,6 +2200,8 @@ priv fn put_gone(mut n: Node, net: NetId) {
     put_net_status(mut n.message, net, .Unknown)
 }
 
+priv fn drop_done(mut n: Node) { n.notices.retain({ w => !is_done(w) }) }
+
 priv fn add_notice(mut n: Node, move w: Notice) {
     n.notices.push(move w)
     n.notices_sorted = false
@@ -2209,22 +2216,28 @@ priv fn notices_for(mut n: Node, key: Public) -> u64 {
     n.notices.view_of().partition_point({ w => std.bytes.cmp(w.key.x, key.x) is .Less })
 }
 
-/// Drops the notice for `key`, which has said that it knows.
+/// The notice for `key` is done with: it has said that it knows.
 priv fn noticed(mut n: Node, net: NetId, key: Public) {
     let at = notices_for(mut n, key)
-    while at < n.notices.len() && n.notices[at].key.x == key.x { if n.notices[at].net == net && n.notices[at].key == key { let _ = n.notices.try_remove(at) } else { at += 1 } }
+    while at < n.notices.len() && n.notices[at].key.x == key.x {
+        if n.notices[at].net == net && n.notices[at].key == key { n.notices[at].next = std.u64.MAX }
+        at += 1
+    }
 }
 
 /// `key` has begun to fetch the present revision, because of a notice or because it has asked.
 priv fn begins_fetch(mut n: Node, net: NetId, key: Public, now: u64) {
     let at = notices_for(mut n, key)
     let has = false
+    let done: Option<u64> = .None
     while at < n.notices.len() && n.notices[at].key.x == key.x {
-        if n.notices[at].net == net && n.notices[at].key == key { n.notices[at].next = now + NOTICE_FETCH; has = true }
+        if n.notices[at].net == net && n.notices[at].key == key { if is_done(n.notices[at]) { done = .Some(at) } else { n.notices[at].next = now + NOTICE_FETCH; has = true } }
         at += 1
     }
-    // This is its place among the others.
-    if !has { n.notices.insert(at, Notice { net, key, next: now + NOTICE_FETCH, sent: 1, wake: false }) ?? {} }
+    if has { return }
+    let fresh = Notice { net, key, next: now + NOTICE_FETCH, sent: 1, wake: false }
+    // In place of one that is done with, or at its place among the others.
+    if done is .Some(old) { n.notices[old] = fresh } else { n.notices.insert(at, fresh) ?? {} }
 }
 
 /// After an absence: asks about every network we joined, and tells the members of every network we host.
@@ -2264,7 +2277,7 @@ priv fn tick_notices(mut n: Node, now: Now, mut out: Outbox) {
         if hosted_at(n, net) is .Some(h) { put_standing(mut n, h, n.hosted[h].standing(key)) } else { put_gone(mut n, net) }
         send_message(mut n, i, .None, now, mut out)
     }
-    n.notices.retain({ w => w.next != std.u64.MAX })
+    drop_done(mut n)
 }
 
 /// Counts a change to hosted network `h`, and has it saved.
@@ -2331,6 +2344,7 @@ priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, f
         answer_unhosted(mut n, i, route, net, now, mut out)
         return
     }
+    if n.peers[i.to_u64()].addr is .Some(a) { n.hosted[h].listen(who, a) }
     if !n.hosted[h].is_noted(who) && !n.peers[i.to_u64()].dues.may_knock(now.mono) { return }
     // First, so that it does not wait like a stranger. One that has stopped does not know the tickets of the controller that goes on.
     if !n.hosted[h].has_rival() && field_of(fields, FIELD_TICKET) is .Some(secret) { hear_ticket(mut n, i, route, h, who, secret, now, mut out) }
@@ -2371,8 +2385,13 @@ priv fn on_net_hello(mut n: Node, i: u32, route: Route, net: NetId, have: u64, f
 priv fn on_net_fetch(mut n: Node, i: u32, route: Route, net: NetId, from: u64, to: u64, chunk: u16, now: Now, mut out: Outbox) {
     let .Some(who) = n.peers[i.to_u64()].public else { return }
     let hosted = hosted_at(n, net)
-    let all = if hosted is .Some(h) && n.hosted[h].is_noted(who) { n.hosted[h].length_for(who, n.identity) / CHUNK } else { 0 }
-    if !n.peers[i.to_u64()].dues.may_fetch(all, CHUNK / chunk_span(chunk).0, now.mono) { return }
+    let a = n.peers[i.to_u64()].addr ?? who.addr()
+    if hosted is .Some(h) { n.hosted[h].listen(who, a) }
+    // How much there is for it matters only once it has asked for more than anybody may have at once.
+    if !n.peers[i.to_u64()].dues.may_fetch(0, CHUNK / chunk_span(chunk).0, now.mono) {
+        let all = if hosted is .Some(h) && n.hosted[h].is_noted(who) { n.hosted[h].length_for(who, n.identity) / CHUNK } else { 0 }
+        if !n.peers[i.to_u64()].dues.may_fetch(all, CHUNK / chunk_span(chunk).0, now.mono) { return }
+    }
     let .Some(h) = hosted else {
         if !give_part(mut n, i, route, net, from, to, chunk, now, mut out) { answer_unhosted(mut n, i, route, net, now, mut out) }
         return
@@ -2387,7 +2406,6 @@ priv fn on_net_fetch(mut n: Node, i: u32, route: Route, net: NetId, from: u64, t
     n.hosted[h].note_seen(who, place_of(route), now.wall)
     if n.hosted[h].revision == to && chunk_span(chunk).1 == 0 { begins_fetch(mut n, net, who, now.mono) }
     n.message.clear()
-    let a = who.addr()
     let has = if n.hosted[h].gets_part(a) { n.hosted[h].put_share(Wish { who: a, from, to, chunk }, n.identity, now.mono, mut n.message) }
         else { n.hosted[h].put_part(a, if n.hosted[h].has_only_part(a) { 0 } else { from }, to, chunk, now.mono, mut n.message) }
     if has { n.hosted[h].note_given(who, to) } else { put_standing(mut n, h, .Ok) }

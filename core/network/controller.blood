@@ -97,6 +97,8 @@ pub struct Hosted {
     pub applicants: Vec<Applicant>
     /// Where each of them is in there, by address, as it was when the last revision was signed.
     priv seats: Vec<(Addr, u64)> = []
+    /// Where the one is that spoke last. See [[Hosted.listen]].
+    priv speaker: u64 = 0
     /// Nobody is here and among the applicants at once.
     pub expected: Vec<Expected> = []
     /// The operator's own note. It is not in the signed config.
@@ -247,10 +249,18 @@ pub fn Hosted.new(id: NetId, name: str, v4_net: u32, v4_prefix: u8, open: bool) 
     }
 }
 
-priv fn seat_of(h: Hosted, who: Public) -> Option<u64> { if h.find(who.addr()) is .Some(i) && h.applicants[i].key == who { .Some(i) } else { .None } }
+priv fn seat_of(h: Hosted, who: Public) -> Option<u64> { if h.speaks(who) { .Some(h.speaker) } else if h.find(who.addr()) is .Some(i) && h.applicants[i].key == who { .Some(i) } else { .None } }
+
+/// `who` is about to say something, and its address is `addr`. Several things are looked up then, for each kilobyte that a member fetches too. The address is a hash of the
+/// whole key, so to work that out and to search for it each time would be a quarter of all the work when everybody on a large network gets something new.
+fn Hosted.listen(mut h: Hosted, who: Public, addr: Addr) { if noted_seat(h, addr) is .Some(i) && h.applicants[i].key == who { h.speaker = i } }
+
+/// Whether `who` is the one that spoke last, and still at the same place.
+priv fn Hosted.speaks(h: Hosted, who: Public) -> bool { h.speaker < h.applicants.len() && h.applicants[h.speaker].key == who }
 
 /// Where applicant `who` is, if it was there when somebody last [[Hosted.sort_seats]], and is at the same place still. This does not look at all of them.
 priv fn noted_seat(h: Hosted, who: Addr) -> Option<u64> {
+    if h.speaker < h.applicants.len() && h.applicants[h.speaker].addr == who { return .Some(h.speaker) }
     let from = h.seats.view_of().partition_point({ s => s.0 < who })
     if from < h.seats.len() && h.seats[from].0 == who && h.seats[from].1 < h.applicants.len() && h.applicants[h.seats[from].1].addr == who { .Some(h.seats[from].1) } else { .None }
 }
@@ -262,7 +272,7 @@ fn Hosted.find(h: Hosted, who: Addr) -> Option<u64> {
 }
 
 /// Whether `who` is a member as far as that is known without a look at all applicants. One who has come since the last revision is not, and is asked to wait like a stranger.
-fn Hosted.is_noted(h: Hosted, who: Public) -> bool { noted_seat(h, who.addr()) is .Some(i) && h.applicants[i].key == who && h.applicants[i].authorized && !h.applicants[i].unsigned }
+fn Hosted.is_noted(h: Hosted, who: Public) -> bool { (if h.speaks(who) { Option<u64>.Some(h.speaker) } else { noted_seat(h, who.addr()) }) is .Some(i) && h.applicants[i].key == who && h.applicants[i].authorized && !h.applicants[i].unsigned }
 
 /// Takes applicant `i` off the list. All who stood behind it move up.
 pub fn Hosted.take_off(mut h: Hosted, i: u64) -> Option<Applicant> {
