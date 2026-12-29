@@ -56,16 +56,14 @@ priv fn close_ends(move e: Ends) needs { Native } {
     Streams.close(move dials)
 }
 
-/// Runs one end for a tick. Datagrams over UDP go nowhere. With `comes`, or when only a part of a packet has come, it waits until something is
-/// there. Answers whether something goes to the other end.
+/// Runs one end for a tick. Datagrams over UDP go nowhere. With `comes` it waits until something is there. Answers whether something goes to the
+/// other end.
 priv fn turn(mut n: vein.Node, mut s: Streams, mut poll: std.sys.Poller, t: u64, comes: bool) -> bool needs { Native } fails { std.sys.IoError } {
     let out = vein.Outbox.new()
     let events: Vec<std.sys.PollEvent> = []
     n.tick(clock(t), mut out)
     s.tick(mut n, mut poll, clock(t))
-    let more = comes
-    for i in 0..s.pipes.len_linear() { if !s.pipes[i].rest.is_empty() { more = true } }
-    let _ = std.sys.Poll.wait(mut poll, mut events, .Some(if more { ON_THE_WAY } else { 0 }))?
+    let _ = std.sys.Poll.wait(mut poll, mut events, .Some(if comes { ON_THE_WAY } else { 0 }))?
     for e in events {
         if e.token.raw >= TOKEN_DOOR { s.knock((e.token.raw - TOKEN_DOOR).to_i32(), mut n, mut poll, t) }
             else { s.ready((e.token.raw - TOKEN_PIPE).to_i32(), e, mut n, mut poll, clock(t), mut out) }
@@ -77,14 +75,22 @@ priv fn turn(mut n: vein.Node, mut s: Streams, mut poll: std.sys.Poller, t: u64,
     goes
 }
 
+/// How many connections have only a part of a packet.
+priv fn halves(s: Streams) -> u64 {
+    let count: u64 = 0
+    for i in 0..s.pipes.len_linear() { if !s.pipes[i].rest.is_empty() { count += 1 } }
+    count
+}
+
 /// Lets `span` pass for both ends. The timers need no real time, but the kernel does for what is between the two. So each waits for what the other has sent: if
 /// time went on without that, a moment in which the machine has other things to do would be seconds to them, and a connection would count for dead.
+/// Both send whole packets, so the rest of a half one is on its way too.
 priv fn pass_time(mut e: Ends, span: u64) needs { Native } fails { std.sys.IoError } {
     let end = e.now + span
     while e.now < end {
         e.now += 100 * vein.MILLI
-        e.to_heart = turn(mut e.client, mut e.dials, mut e.at_client, e.now, e.to_client || is_calling(e))?
-        e.to_client = turn(mut e.heart, mut e.serves, mut e.at_heart, e.now, e.to_heart)?
+        e.to_heart = turn(mut e.client, mut e.dials, mut e.at_client, e.now, e.to_client || is_calling(e) || halves(e.dials) > 0)?
+        e.to_client = turn(mut e.heart, mut e.serves, mut e.at_heart, e.now, e.to_heart || halves(e.serves) > 0)?
         // For whatever nobody can know to be on its way, such as a second packet behind the first.
         std.sys.Clock.sleep(std.time.nanos(200_000))
     }
@@ -96,7 +102,7 @@ priv fn is_calling(e: Ends) -> bool {
     false
 }
 
-/// Runs the heart alone, with somebody else's connections.
+/// Runs the heart alone, with somebody else's connections. It waits for nothing, since a stranger may never send the rest of a packet.
 priv fn pass_heart(mut e: Ends, span: u64) needs { Native } fails { std.sys.IoError } {
     let end = e.now + span
     while e.now < end {
@@ -134,6 +140,12 @@ priv fn await_pipes(mut e: Ends, count: u64) needs { Native } fails { std.sys.Io
 priv fn await_closed(mut e: Ends, fd: std.os.Fd) needs { Native } fails { std.sys.IoError } {
     let end = std.perf.now_ns() + 5 * vein.SECOND
     while !is_closed(fd) && std.perf.now_ns() < end { pass_moment(mut e)? }
+}
+
+/// The same until the heart has a part of a packet from `count` connections.
+priv fn await_halves(mut e: Ends, count: u64) needs { Native } fails { std.sys.IoError } {
+    let end = std.perf.now_ns() + 5 * vein.SECOND
+    while halves(e.serves) != count && std.perf.now_ns() < end { pass_moment(mut e)? }
 }
 
 priv fn pass_moment(mut e: Ends) needs { Native } fails { std.sys.IoError } {
@@ -244,6 +256,8 @@ test "strangers lose their connections: too many, no key, or rubbish" {
         pass_heart(mut e, 500 * vein.MILLI)?
         await_closed(mut e, calls[kept[1]])?
         await_closed(mut e, calls[kept[2]])?
+        await_halves(mut e, 1)?
+        assert halves(e.serves) == 1
         assert !is_closed(calls[kept[0]]) && is_closed(calls[kept[1]]) && is_closed(calls[kept[2]]) && !is_closed(calls[kept[3]])
         pass_heart(mut e, 16 * vein.SECOND)?
         assert e.serves.pipes.len_linear() == 0
