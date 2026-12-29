@@ -362,13 +362,13 @@ priv fn apply(mut r: Rig, move who: Identity, at: Endpoint, net: NetId) -> Optio
         r.now.mono += 100 * MILLI
         r.now.wall += 100 * MILLI
         // Its own packets come from `at`, and the answers go back to it.
-        n.tick_checked(promise, r.now, mut out)
+        let _ = n.tick_checked(promise, r.now, mut out)
         let queue: Vec<Parcel> = []
         for d in out.datagrams { queue.push(Parcel { from: at, to: d.to, bytes: out.datagram(d).to_vec() }) }
         out.clear()
         for i in 0..r.nodes.len() {
             let own = Outbox.new()
-            r.nodes[i].tick_checked(r.promises[i], r.now, mut own)
+            let _ = r.nodes[i].tick_checked(r.promises[i], r.now, mut own)
             collect(mut r, i, own, mut queue)
         }
         let k: u64 = 0

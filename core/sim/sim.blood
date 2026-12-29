@@ -533,15 +533,19 @@ priv fn take_out(mut w: World, host: u32) -> vein.Outbox {
 }
 
 priv fn absorb(mut w: World, host: u32, move out: vein.Outbox) {
-    let i = host.to_u64()
+    send_out(mut w, host, move out)
+    w.hosts[host.to_u64()].promise = w.hosts[host.to_u64()].node.promise(w.clock_of(host), !w.rests)
+}
+
+/// Sends what the node of `host` asked for, and hands over the rest.
+priv fn send_out(mut w: World, host: u32, move out: vein.Outbox) {
     for d in out.datagrams { transmit(mut w, host, d.to, d.short, out.datagram(d)) }
     for d in out.deliveries {
         w.arrivals.push(Arrival { at: w.now, host, net: d.net, frame: out.frame(d).to_vec() })
     }
     for e in out.events { w.events.push((w.now, host, e)) }
     out.clear()
-    w.hosts[i].out = move out
-    w.hosts[i].promise = w.hosts[i].node.promise(w.clock_of(host), !w.rests)
+    w.hosts[host.to_u64()].out = move out
 }
 
 priv fn chance(mut w: World, per_mille: u64) -> bool { per_mille > 0 && w.random.below(1000) < per_mille }
@@ -812,8 +816,10 @@ priv fn tick_host(mut w: World, host: u32) {
     if w.rests && !promise.is_due(now) { w.hosts[host.to_u64()].promise = move promise; return }
     w.ticks += 1
     let out = take_out(mut w, host)
-    if w.rests { w.hosts[host.to_u64()].node.tick(now, mut out) } else { w.hosts[host.to_u64()].node.tick_checked(promise, now, mut out) }
-    absorb(mut w, host, move out)
+    if w.rests { w.hosts[host.to_u64()].node.tick(now, mut out); absorb(mut w, host, move out); return }
+    let next = w.hosts[host.to_u64()].node.tick_checked(promise, now, mut out)
+    send_out(mut w, host, move out)
+    w.hosts[host.to_u64()].promise = move next
 }
 
 priv fn land(mut w: World) {
