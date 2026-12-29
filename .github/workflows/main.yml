@@ -24,6 +24,8 @@ on:
       - '!docs/THREATS.md'
       - web/site/src/content/docs/docs/network/own-page.md
 permissions:
+  # build.yml asks which of its jobs have passed before.
+  actions: read
   contents: read
 concurrency:
   # One at a time, and none is broken off. Of those that wait GitHub keeps only the newest, which has the changes of the others too.

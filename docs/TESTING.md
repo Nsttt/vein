@@ -3,6 +3,9 @@
 Expected values come from outside the code: from RFCs, from separate Python programs in `lab/vectors/`, or from slow and simple models of the same
 thing. GitHub runs nearly all of this for every pull request, and `.github/workflows/build.yml` has the list.
 
+A job is left out there when it has passed before with the very files that it reads. `tools/ci/unchanged.py` has a list for each job of what it does not read, and the job
+deletes those files first, so a wrong list fails and hides nothing. After a week everything runs again, and for a release always.
+
 ## The protocol
 
 - **Unit tests.** `tools/test.sh` runs them, for the protocol and the program.

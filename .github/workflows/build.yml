@@ -11,18 +11,45 @@ defaults:
   run:
     shell: bash
 jobs:
+  # A job whose files are the same as in a run that it has passed need not run again. For a release everything runs.
+  plan:
+    name: what has passed already
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      passed: ${{ steps.look.outputs.passed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: look
+        # Not left out as a job, since GitHub may then leave out those after it too.
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # If this cannot tell, everything runs.
+        run: |
+          if passed=$(tools/ci/unchanged.py "$GITHUB_SHA" 2>said); then echo "passed=$passed" >>"$GITHUB_OUTPUT"; fi
+          tee -a "$GITHUB_STEP_SUMMARY" <said
+
   unit:
     name: unit
+    needs: plan
+    if: ${{ !cancelled() && !contains(needs.plan.outputs.passed, ' unit ') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      - run: tools/ci/unchanged.py --remove unit
       - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood" && echo "$RUNNER_TEMP/blood" >>"$GITHUB_PATH"
       - run: blood pkg fetch
       - run: tools/test.sh
       - run: tools/release_test.sh
       - run: python3 lab/speed/compare_test.py
+      - run: python3 tools/ci/unchanged_test.py
 
   # The program has the page as it was built. Anybody who builds it from the same files has to get the same.
   page-files:
@@ -42,11 +69,14 @@ jobs:
   # One after the other, since both want the same program. Together they take six minutes, and `unit` takes longer.
   page:
     name: page, console and users
+    needs: plan
+    if: ${{ !cancelled() && !contains(needs.plan.outputs.passed, ' page ') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      - run: tools/ci/unchanged.py --remove page
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22 }
       - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood" && echo "$RUNNER_TEMP/blood" >>"$GITHUB_PATH"
@@ -60,6 +90,8 @@ jobs:
 
   labs:
     name: labs ${{ matrix.part }}
+    needs: plan
+    if: ${{ !cancelled() && !contains(needs.plan.outputs.passed, ' labs ') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -76,6 +108,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      - run: tools/ci/unchanged.py --remove labs
       - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood"
       - run: SERIAL=1 BLOOD_LINUX=$RUNNER_TEMP/blood lab/docker.sh ${{ matrix.labs }}
 
@@ -141,6 +174,8 @@ jobs:
 
   macos-tests:
     name: macOS tests ${{ matrix.part }}
+    needs: plan
+    if: ${{ !cancelled() && !contains(needs.plan.outputs.passed, ' macos-tests ') }}
     runs-on: macos-26
     timeout-minutes: 30
     strategy:
@@ -150,6 +185,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      - run: tools/ci/unchanged.py --remove macos-tests
       - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood" && echo "$RUNNER_TEMP/blood" >>"$GITHUB_PATH"
       - run: blood pkg fetch
       - run: tools/test.sh ${{ matrix.part }}
@@ -223,20 +259,26 @@ jobs:
 
   windows-app:
     name: Windows app in Wine
+    needs: plan
+    if: ${{ !cancelled() && !contains(needs.plan.outputs.passed, ' windows-app ') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      - run: tools/ci/unchanged.py --remove windows-app
       - run: app/windows/test.sh
 
   android:
     name: Android app
+    needs: plan
+    if: ${{ !cancelled() && !contains(needs.plan.outputs.passed, ' android ') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      - run: tools/ci/unchanged.py --remove android
       - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood" && echo "$RUNNER_TEMP/blood" >>"$GITHUB_PATH"
       - run: blood pkg fetch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -254,11 +296,14 @@ jobs:
 
   ios:
     name: iOS app
+    needs: plan
+    if: ${{ !cancelled() && !contains(needs.plan.outputs.passed, ' ios ') }}
     runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      - run: tools/ci/unchanged.py --remove ios
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24 }
       - run: corepack enable
