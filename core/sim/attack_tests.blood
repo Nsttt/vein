@@ -896,7 +896,8 @@ priv fn check_tables(n: Node) needs { std.test.Asserts } {
 priv const GOOD_TICKET: [u8; 16] = [5; 16]
 
 /// A message whose fields are mostly real values from the rig, so that it gets past the first checks.
-priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
+/// `lists` keeps the signed lists of hearts by number, since to sign one takes a tenth of a second and most numbers come again.
+priv fn plausible(r: Rig, mut t: std.rand.Rng, mut lists: Map<u64, Vec<u8>>) -> std.bytes.Bytes {
     let m = std.bytes.Bytes.new()
     let who = r.nodes[t.below(r.nodes.len())].address()
     let net = if t.below(4) == 0 { NetId { controller: r.nodes[t.below(r.nodes.len())].address(), number: 1 } } else { r.net }
@@ -921,15 +922,17 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
         9 => if t.below(2) == 0 { put_question(mut m, net, number) } else { put_net_hello(mut m, net, number, Claim { name: who.text(), system: "x", version: "" }, []) }
         10 => if t.below(2) == 0 { put_net_status(mut m, net, state) } else {
             // The true head, one of another revision by the same controller, or noise.
-            let c = config_of(net, number, [member_of(r.nodes[1].identity.public, 1)]).sign(r.controller)
-            put_net_head(mut m, if t.below(3) == 0 || r.nodes[1].hosted.is_empty() { c[..std.num.min(c.len(), HEAD_LEN)] } else { r.nodes[1].hosted[0].head() })
+            if t.below(3) == 0 || r.nodes[1].hosted.is_empty() { put_net_head(mut m, head_by_controller(r, net, number)) } else { put_net_head(mut m, r.nodes[1].hosted[0].head()) }
         }
         11 => put_net_fetch(mut m, net, number, t.next(), (number & 0xffff).to_u16())
         12 => put_net_part(mut m, net, number, t.next(), (number & 0x7ffff).to_u32(), (number & 0xffff).to_u16(), noise)
         13 => put_frame(mut m, r.net.tag(), noise)
         14 => put_frame(mut m, r.net.tag(), rig_frame(r, 2, Mac.BROADCAST, 3))
         15 => put_vessels(mut m, [VesselRef { kind: .Artery, id: who, timestamp: number }, VesselRef { kind: .Aorta, id: ARTERY, timestamp: number }])
-        16 => put_vessel(mut m, if t.below(6) == 0 { vessel_of(r, .Artery, ARTERY, number, [0, 2], 50, 50) } else { noise })
+        16 => if t.below(6) == 0 {
+            if !lists.contains(number) { lists.insert(number, vessel_of(r, .Artery, ARTERY, number, [0, 2], 50, 50)) }
+            put_vessel(mut m, lists.lookup(number) ?? [])
+        } else { put_vessel(mut m, noise) }
         // Of a network that node 1 hosts, or it would go no further than that.
         17 => put_net_report(mut m, if r.nodes[1].hosted.is_empty() { net } else { r.nodes[1].hosted[0].id }, Forwarding { v4: .Some(number > 3), v6: if number == 0 { .None } else { .Some(true) } })
         18 => put_wake(mut m, net, number, if t.below(4) == 0 { Mac.BROADCAST } else { CARD_OF_PC })
@@ -962,13 +965,18 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng) -> std.bytes.Bytes {
         26 => put_net_ask(mut m, net, [0u32, 0, 0, 1, 0xffff_ffff][t.below(5)], number)
         27 => {
             // A true head that the controller never announced, the one in force, or noise.
-            let c = config_of(net, number, [member_of(r.nodes[1].identity.public, 1)]).sign(r.controller)
-            let head: Vec<u8> = match t.below(3) { 0 => c[..std.num.min(c.len(), HEAD_LEN)].to_vec(), 1 => [(t.next() & 255).to_u8() for _k in 0..HEAD_LEN], _ => { let b = r.nodes[1].config_blob(r.net) ?? []; b[..std.num.min(b.len(), HEAD_LEN)].to_vec() } }
+            let head: Vec<u8> = match t.below(3) { 0 => head_by_controller(r, net, number), 1 => [(t.next() & 255).to_u8() for _k in 0..HEAD_LEN], _ => { let b = r.nodes[1].config_blob(r.net) ?? []; b[..std.num.min(b.len(), HEAD_LEN)].to_vec() } }
             put_net_news(mut m, [0u32, 0, 0, 1, 0xffff_ffff][t.below(5)], head)
         }
         _ => m.push_bytes(noise)
     }
     m
+}
+
+/// The head of a config with node 1 alone, or nothing where there can be none.
+priv fn head_by_controller(r: Rig, net: NetId, revision: u64) -> Vec<u8> {
+    let c = config_of(net, revision, [member_of(r.nodes[1].identity.public, 1)]).sign(r.controller)
+    c[..std.num.min(c.len(), HEAD_LEN)].to_vec()
 }
 
 @tag("random")
@@ -986,8 +994,9 @@ test "nothing a member, a heart or a stranger can say in a session stops a node"
     let guest = stranger(9)
     let revision: u64 = 2
     let (read, sent): (u64, u64) = (0, 0)
+    let lists: Map<u64, Vec<u8>> = Map.new()
     for step in 0..1500u64 {
-        let m = plausible(r, mut t)
+        let m = plausible(r, mut t, mut lists)
         // Some of them with a few bytes changed, which gets further than noise does.
         if t.below(3) == 0 && !m.is_empty() { for _k in 0..1 + t.below(3) { m.set(t.below(m.len()), [0u8, 1, 127, 255, (t.next() & 255).to_u8()][t.below(5)]) } }
         if read_message(m) is .Some(_) { read += 1 }

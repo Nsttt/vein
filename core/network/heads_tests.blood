@@ -752,6 +752,7 @@ test "random and damaged pieces of a config are refused or mean exactly their by
     let r = std.rand.seeded(seed)
     let key = vector_identity().public
     let scratch = std.bytes.Bytes.new()
+    let without = config_vec(VEC_WITHOUT)
     let texts = [VEC_CONFIG, VEC_RENAMED, VEC_WITHOUT, VEC_SKIPPABLE, VEC_NEW_CHARTER, VEC_NEW_MEMBER, VEC_OTHER_KEYS, VEC_NEW_RULE, VEC_NEW_ACTION, VEC_GROUPED, VEC_KEYED, VEC_UNTIL, VEC_LIMITED]
     for text in texts {
         let whole = config_vec(text)
@@ -781,7 +782,7 @@ test "random and damaged pieces of a config are refused or mean exactly their by
             for b in pieces { under.push(b) }
             assert refused_or_whole(under, whole, key)
             // As news for somebody who has something else.
-            for base in [whole.clone(), config_vec(VEC_WITHOUT), under.clone()] {
+            for base in [whole.clone(), without.clone(), under.clone()] {
                 if patch_config(base, whole[..HEAD_LEN], pieces) is .Some(made) { assert refused_or_whole(made, whole, key) }
             }
         }
@@ -846,11 +847,12 @@ test "a controller that knows no quarters is not flooded with requests for them"
 }
 
 test "whole chunks and quarters make the same pieces, in any order" {
+    let .Some(ready) = fetch_of(0) else { std.test.fail_msg("no network"); return }
     verify.property(seed: 135, trials: 200) { mut t =>
         let size = 1 + t.pick(5000)
         let all = Vec.filled(size, 0u8)
         for i in 0..size { all[i] = t.pick(256).to_u8() }
-        let .Some(f) = fetch_of(0) else { return false }
+        let f = ready.clone()
         let list: Vec<u16> = []
         for j in 0..(size + CHUNK - 1) / CHUNK { list.push(j.to_u16()) }
         for q in 0..(size + QUARTER - 1) / QUARTER { list.push(QUARTERS | q.to_u16()) }

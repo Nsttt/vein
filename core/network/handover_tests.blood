@@ -17,7 +17,12 @@ priv fn lab_with_key(seed: u64, count: u64) -> vein.sim.Lab {
 
 /// Handover `number` to `host`, signed with `seed`, which stays the key for the next one.
 priv fn handover_to(l: vein.sim.Lab, host: u32, number: u32, seed: [u8; 32]) -> Vec<u8> {
-    (Handover { id: l.net, number, by: ed_of(seed), to: key_of(l, host), next: ed_of(seed) }).sign(seed)
+    handover_by(l, host, number, HandKey.new(seed))
+}
+
+/// The same with a key that is there already, for tests that sign very often.
+priv fn handover_by(l: vein.sim.Lab, host: u32, number: u32, k: HandKey) -> Vec<u8> {
+    (Handover { id: l.net, number, by: k.public, to: key_of(l, host), next: k.public }).sign_with(k)
 }
 
 priv fn takes_over(mut l: vein.sim.Lab, host: u32, number: u32) needs { std.test.Asserts } {
@@ -284,12 +289,13 @@ test "false handovers cost a node a bounded number of checks, and do not use up 
 test "a member that is several handovers behind asks for what it misses, and a node keeps the last 64" {
     let l = lab_with_key(610, 2)
     let all = std.bytes.Bytes.new()
-    let r = Reign { heir: .Some(Heir { number: 1, key: ed_of(OWNER) }) }
-    for number in 1..81u32 { r.follow(handover_to(l, if number % 2 == 0 { LAB_CONTROLLER } else { LAB_A }, number, OWNER)) }
+    let k = HandKey.new(OWNER)
+    let r = Reign { heir: .Some(Heir { number: 1, key: k.public }) }
+    for number in 1..81u32 { r.follow(handover_by(l, if number % 2 == 0 { LAB_CONTROLLER } else { LAB_A }, number, k)) }
     assert r.steps.len() == MAX_STEPS && r.number() == 80 && r.is_sound(l.net)
     // One of twelve, and the right one.
-    let short = Reign { heir: .Some(Heir { number: 1, key: ed_of(OWNER) }) }
-    for number in 1..13u32 { short.follow(handover_to(l, LAB_A, number, OWNER)) }
+    let short = Reign { heir: .Some(Heir { number: 1, key: k.public }) }
+    for number in 1..13u32 { short.follow(handover_by(l, LAB_A, number, k)) }
     for (after, first, count) in [(Option<u32>.None, 12u32, 1u64), (.Some(0), 1, 1), (.Some(10), 11, 1), (.Some(12), 0, 0)] {
         all.clear()
         put_steps(mut all, l.net, short, after)
@@ -330,9 +336,9 @@ test "the bytes of a handover, from a program that is not ours" {
 test "whatever handovers come, a node follows only those that the key of the owner leads to" (seed: u64) {
     let r = std.rand.seeded(seed)
     let l = lab_with_key(700 + seed % 1000, 2)
-    let seeds: Vec<[u8; 32]> = [OWNER, THIEF, [9; 32]]
     // Each takes a while to make.
-    let names: Vec<[u8; 32]> = [ed_of(s) for s in seeds]
+    let keys = [HandKey.new(OWNER), HandKey.new(THIEF), HandKey.new([9; 32])]
+    let names: Vec<[u8; 32]> = [k.public for k in keys]
     let hosts = [LAB_B, LAB_CONTROLLER]
     let steps: u64 = 0
     for k in 0..25u64 {
@@ -346,11 +352,10 @@ test "whatever handovers come, a node follows only those that the key of the own
         for j in 0..1 + r.below(MAX_HANDOVERS) {
             let own = names.find_index({ s => s == heir }) ?? 0
             let who = if r.below(4) == 0 { r.below(3) } else { own }
-            let by = seeds[who]
             let next = names[r.below(3)]
             let to = [key_of(l, LAB_A), key_of(l, LAB_B), key_of(l, LAB_CONTROLLER), numbered_key(1 + r.below(9))][r.below(4)]
             let n = if r.below(6) == 0 { [0u64, 1, number + j + 1, 0xffff_ffff][r.below(4)] } else { number + j }
-            let one = (Handover { id: if r.below(12) == 0 { NetId { number: 1, ..l.net } } else { l.net }, number: n.to_u32(), by: names[who], to, next }).sign(by)
+            let one = (Handover { id: if r.below(12) == 0 { NetId { number: 1, ..l.net } } else { l.net }, number: n.to_u32(), by: names[who], to, next }).sign_with(keys[who])
             if r.below(8) == 0 { one[r.below(HANDOVER_LEN)] = (r.next() & 255).to_u8() }
             raw.push_bytes(one)
             heir = next

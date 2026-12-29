@@ -145,8 +145,10 @@ test "after a move without a snag every rule means the same machines, and the co
         let to = bases[t.pick(bases.len())]
         let base = std.bytes.load_u32_be(from.ip, 12)
         let h = Hosted.new(vector_net(), "lab", base, from.prefix - 96, true) ?? { return false }
+        // They come at once, so that one signature is enough for them.
+        for n in 1..=4u64 { let _ = h.ask(applicant(n), .None, by, WALL) }
+        let _ = h.turn(by, WALL)
         for n in 1..=4u64 {
-            let _ = h.admit(applicant(n), by, WALL)
             if t.bool() { let _ = try h.authorize(applicant(n).addr(), base + 1 + t.pick(300).to_u32(), by, WALL) }
         }
         for _i in 0..t.pick(3) { h.rules.push(Rule { from: .Some(near(mut t)), to: .Some(near(mut t)), ..any[0] }) }
