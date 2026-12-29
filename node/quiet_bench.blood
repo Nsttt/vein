@@ -1,0 +1,57 @@
+/// What a node does again and again while nothing changes, on a network of a thousand members, and what it costs at the limit of one that hides them.
+namespace veind
+
+priv const QUIET_NOW: vein.Now = vein.Now { mono: vein.SECOND, wall: 1_790_000_000 * vein.SECOND }
+
+priv fn quiet_identity(n: u8) -> vein.Identity {
+    let secret: [u8; 96] = [n; 96]
+    vein.Identity.from_secret(mut secret)
+}
+
+/// Member number 1 of a network with `count` members, and what its program has noted of it. With more than a thousand it is a server on one that hides them, and
+/// has the whole list.
+priv fn quiet_member(count: u64) -> (vein.Node, Vec<Link>) fails { vein.HostError } {
+    let me = quiet_identity(8)
+    let seed: [u8; 32] = [9; 32]
+    let by = vein.Node.new(quiet_identity(7), vein.Drbg.new(mut seed), false, QUIET_NOW)
+    let id = by.host("quiet", 0x0a4d_0000, 16, false, QUIET_NOW)?
+    let h = by.hosted[0].clone()
+    if count > 1000 {
+        h.hides = true
+        h.groups = [vein.NamedGroup { number: 1, name: "laptops" }, vein.NamedGroup { number: 2, name: "servers" }]
+        h.rules = vein.l2.parse_rules("accept tcp from @laptops to @servers dport 443\ndrop", h.groups) ?? []
+    }
+    for i in 0..count {
+        let key = if i == 0 { me.public } else { large_key(i + 1) }
+        h.applicants.push(vein.Applicant { key, addr: key.addr(), name: "machine-$i", v4: 0x0a4d_0001 + i.to_u32(), bridge: false, authorized: true, asked_at: 0, known: vein.own_known(), whole: i == 0 && h.hides, groups: if !h.hides { [] } else if i == 0 { [2] } else { [1] } })
+    }
+    h.publish(by.identity, QUIET_NOW.wall)?
+    let other: [u8; 32] = [10; 32]
+    let n = vein.Node.new(move me, vein.Drbg.new(mut other), false, QUIET_NOW)
+    let out = vein.Outbox.new()
+    let _ = n.join(id)
+    let _ = n.restore(h.signed, by.identity.public, QUIET_NOW, mut out)
+    (n, [Link { net: id, name: "vein0", problem: "" }])
+}
+
+/// Every five seconds: how each interface should be.
+priv fn bench_quiet_setups(mut b: std.perf.Bencher, count: u64) -> u64 {
+    let .Ok((n, links)) = try quiet_member(count) else { return 0 }
+    let none = vein.Underlay { hosts: [], links: [] }
+    let done: u64 = 0
+    while b.step() { done += all_setups(links, [], n, none, []).len() }
+    done
+}
+pub fn bench_quiet_setups_1000(mut b: std.perf.Bencher) -> u64 { bench_quiet_setups(mut b, 1000) }
+pub fn bench_quiet_setups_10000(mut b: std.perf.Bencher) -> u64 { bench_quiet_setups(mut b, 10_000) }
+
+/// Every two seconds while an app is open: the networks of this machine.
+priv fn bench_quiet_views(mut b: std.perf.Bencher, count: u64) -> u64 {
+    let .Ok((n, links)) = try quiet_member(count) else { return 0 }
+    let d = Desk.new("", 9797, move links)
+    let size: u64 = 0
+    while b.step() { size = std.json.encode(network_views(n, d)).len() }
+    size
+}
+pub fn bench_quiet_views_1000(mut b: std.perf.Bencher) -> u64 { bench_quiet_views(mut b, 1000) }
+pub fn bench_quiet_views_10000(mut b: std.perf.Bencher) -> u64 { bench_quiet_views(mut b, 10_000) }

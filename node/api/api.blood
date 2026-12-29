@@ -163,7 +163,7 @@ priv fn problems(n: vein.Node, d: Desk, peers: Vec<vein.PeerInfo>, online: u64, 
     if d.hearts_unfound > 0 { list.push("The name of ${if d.hearts_unfound == 1 { "a heart" } else { "${d.hearts_unfound} hearts" }} does not resolve. Check the DNS settings of this machine.") }
     for w in n.network_infos() {
         if w.long_at == 0 || w.long_at + LONG_NEWS < now.mono { continue }
-        if n.config(w.number) is .Some(c) { list.push(too_long_text(w.id, c.mtu, w.drops.of(.Oversize))) }
+        if n.config_view(w.number) is .Some(c) { list.push(too_long_text(w.id, c.mtu, w.drops.of(.Oversize))) }
     }
     for u in d.unwelcome { if still_expected(n, u.0, u.1) { list.push(unwelcome_text(u.0, u.1)) } }
     for h in n.hosted { if h.is_holding() { list.push(rush_text(h)) } }
@@ -191,7 +191,7 @@ priv fn twice_places(t: vein.Twice, d: Desk) -> Vec<str> { [if p is .Some(e) && 
 /// What is wrong when two machines have one key, and what to do.
 pub fn twice_text(t: vein.Twice, d: Desk, n: vein.Node) -> str {
     let name = ""
-    for w in n.network_infos() { if name.is_empty() && n.config(w.number) is .Some(c) { for m in c.members { if m.key.addr() == t.who { name = m.name.clone() } } } }
+    for w in n.network_infos() { if name.is_empty() && n.config_view(w.number) is .Some(c) { for m in c.members { if m.key.addr() == t.who { name = m.name.clone() } } } }
     for h in n.hosted { if name.is_empty() { for a in h.applicants { if a.addr == t.who { name = a.name.clone() } } } }
     let at = [if p.is_empty() { "through a heart" } else { "at $p" } for p in twice_places(t, d)]
     "Two machines use the key of ${if name.is_empty() { "" } else { "$name, " }}${t.who}: one ${at[0]} and one ${at[1]}. Their connections are unstable. If one is a clone of the other, stop it, delete the file identity from its state directory and restart it, which gives it a key of its own. If you know only one of them, the key may be stolen: revoke it, and give the machine a new one."
@@ -264,7 +264,7 @@ priv fn name_peers(n: vein.Node, mut rows: Vec<PeerView>) {
     if order.is_empty() { return }
     order.sort_by { a, b => a.0.cmp(b.0) }
     for w in n.network_infos() {
-        let .Some(c) = n.config(w.number) else { continue }
+        let .Some(c) = n.config_view(w.number) else { continue }
         for m in c.members {
             let who = m.key.addr().text()
             let .Ok(at) = try order.view_of().binary_search_by({ x => x.0.cmp(who) }) else { continue }
@@ -313,7 +313,7 @@ priv fn network_views(n: vein.Node, d: Desk) -> Vec<NetworkView> {
             if w.state is .Ok && d.links[l].device.is_empty() { v.status = "PORT_STARTING" }
             if w.state is .Ok && !v.port_error.is_empty() { v.status = "PORT_ERROR" }
         }
-        if n.config(w.number) is .Some(c) {
+        if n.config_view(w.number) is .Some(c) {
             v.name = c.name.clone()
             v.mtu = c.mtu
             v.netconf_revision = c.revision
