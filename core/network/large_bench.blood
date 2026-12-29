@@ -103,3 +103,84 @@ pub fn bench_stranger(mut b: std.perf.Bencher) -> u64 {
     }
     n
 }
+
+/// Everybody gets a new part: other rules, signed, with who sees whom worked out anew.
+pub fn bench_rules(mut b: std.perf.Bencher) -> u64 {
+    let by = large_controller()
+    let h = large_network(by)
+    let n: u64 = 0
+    while b.step() {
+        n += 1
+        let rules = vein.l2.parse_rules("accept tcp from @laptops to @servers dport ${1000 + n % 2}\naccept icmp from @laptops to @servers\ndrop", h.groups) ?? []
+        let _ = try h.set_rules(move rules, by, LARGE_WALL)
+    }
+    n
+}
+
+/// A laptop gets its part, which has the servers and itself.
+pub fn bench_small_part(mut b: std.perf.Bencher) -> u64 {
+    let by = large_controller()
+    let h = large_network(by)
+    let who = large_key(LARGE - 1).addr()
+    let n: u64 = 0
+    while b.step() { n += (h.shares[0].part(h.signed, who) ?? []).len() }
+    n
+}
+
+/// A controller with the network, and nobody has a session with it.
+priv fn large_node() -> Node {
+    let seed: [u8; 32] = [3; 32]
+    let n = Node.new(large_controller(), Drbg.new(mut seed), false, Now { mono: 100 * SECOND, wall: LARGE_WALL })
+    n.hosted.push(large_network(n.identity))
+    n
+}
+
+/// All members have been told of a revision, and each says that it has it. The controller drops what it had noted to tell them again.
+pub fn bench_confirmed(mut b: std.perf.Bencher) -> u64 {
+    let n = large_node()
+    let net = n.hosted[0].id
+    let keys = [a.key for a in n.hosted[0].applicants]
+    let now = Now { mono: 100 * SECOND, wall: LARGE_WALL }
+    let out = Outbox.new()
+    let sum: u64 = 0
+    while b.step() {
+        for key in keys { add_notice(mut n, Notice { net, key, next: now.mono + SECOND, sent: 1, wake: false }) }
+        for key in keys { noticed(mut n, net, key) }
+        tick_notices(mut n, now, mut out)
+        sum += n.notices.len()
+    }
+    sum
+}
+
+/// A tenth of a second in which nothing happens: the controller runs its timers, and says when it has to do so again.
+pub fn bench_quiet_tick(mut b: std.perf.Bencher) -> u64 {
+    let n = large_node()
+    let now = Now { mono: 100 * SECOND, wall: LARGE_WALL }
+    let out = Outbox.new()
+    let sum: u64 = 0
+    while b.step() {
+        now.mono += 100 * MILLI
+        n.tick(now, mut out)
+        out.clear()
+        sum += n.next_due(now) & 1
+    }
+    sum
+}
+
+/// The same on a heart that ten thousand machines know, without a network of its own.
+pub fn bench_heart_tick(mut b: std.perf.Bencher) -> u64 {
+    let seed: [u8; 32] = [3; 32]
+    let now = Now { mono: 100 * SECOND, wall: LARGE_WALL }
+    let n = Node.new(large_controller(), Drbg.new(mut seed), true, now)
+    n.set_room(LARGE)
+    for i in 0..LARGE { if peer_for(mut n, large_key(i + 1).x) is .Some(k) { n.peers[k.to_u64()].line.hear(now.mono + 1000 * 3600 * SECOND) } }
+    let out = Outbox.new()
+    let sum: u64 = 0
+    while b.step() {
+        now.mono += 100 * MILLI
+        n.tick(now, mut out)
+        out.clear()
+        sum += n.next_due(now) & 1
+    }
+    sum + n.peers.len()
+}
