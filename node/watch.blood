@@ -125,11 +125,10 @@ priv fn Asking.close(move a: Asking) needs { std.sys.Process } {
 priv fn look_at(dir: str) -> (WatchView, bool) needs { Native } {
     let due = false
     let view = try {
-        let status = std.json.decode<StatusView>(watch_ask(dir, "/status")?)?
-        due = newer_due(status.newer, status.clock / 1000)
-        let v = watch_view(status, std.json.decode<Vec<NetworkView>>(watch_ask(dir, "/network")?)?)
-        // If the node does not say, there are none.
-        v.machines = watch_machines(dir) ?? []
+        let l = std.json.decode<LookView>(watch_ask(dir)?)?
+        due = newer_due(l.status.newer, l.status.clock / 1000)
+        let v = watch_view(l.status, l.networks)
+        v.machines = [m.name.clone() for m in l.machines]
         v
     } catch {
         AskError { message, why } => match why {
@@ -137,17 +136,18 @@ priv fn look_at(dir: str) -> (WatchView, bool) needs { Native } {
             .Off => WatchView { state: "off", line: "Vein is not running", help: "It normally starts with the machine. To start it now, in a terminal: ${admin_command("vein service start")}" }
             .Other => WatchView { state: "off", line: "Vein does not answer", help: sentence_of(message) }
         }
-        std.json.Bad { .. } => WatchView { state: "off", line: "Vein gave an answer that cannot be read", help: "If Vein was just updated, restart the machine." }
+        std.json.Bad { .. } => WatchView { state: "off", line: "Vein gave an answer that cannot be read", help: JUST_UPDATED }
     }
     (view, due)
 }
 
-priv fn watch_machines(dir: str) -> Vec<str> needs { Native } fails { AskError, std.json.Bad } {
-    [m.name.clone() for m in std.json.decode<Vec<Machine>>(watch_ask(dir, "/machine")?)?]
-}
+/// What to do when the node that runs is of another version than this program.
+priv const JUST_UPDATED: str = "If Vein was just updated, restart the machine."
 
-priv fn watch_ask(dir: str, path: str) -> str needs { Native } fails { AskError } {
-    let (status, text) = ask(dir, "GET", path, "")?
+/// All in one question. Each costs a connection, and a user without rights has the node prove itself before every one.
+priv fn watch_ask(dir: str) -> str needs { Native } fails { AskError } {
+    let (status, text) = ask(dir, "GET", "/watch", "")?
+    if status == 404 { fail AskError { message: JUST_UPDATED } }
     if status != 200 { fail AskError { message: "the node answered with status $status" } }
     text
 }

@@ -512,7 +512,7 @@ test "whatever a controller signs, a member shows it, takes the network over wit
             b.d.links.push(Link { net, name: "vein0", problem: "" })
             let now = NOW
             for step in 0..6u64 {
-                for line in ["GET /status", "GET /network", "GET /network/$net", "GET /peer", "GET /controller", "GET /controller/network", "GET /controller/network/$net", "GET /controller/network/$net/member", "GET /controller/network/$net/member/${identity(3).public.addr()}/sees", "GET /controller/change"] {
+                for line in ["GET /status", "GET /watch", "GET /network", "GET /network/$net", "GET /peer", "GET /controller", "GET /controller/network", "GET /controller/network/$net", "GET /controller/network/$net/member", "GET /controller/network/$net/member/${identity(3).public.addr()}/sees", "GET /controller/change"] {
                     let words = line.split(" ")
                     let s = serve_request(words[0], words[1], "", .Full, mut b.d, mut b.n, now, mut b.out).status
                     assert s == 200 || s == 404 || (s == 409 && line.ends_with("/sees"))
