@@ -109,7 +109,7 @@ Two kinds of keys protect everything: those of today, X25519 and Ed25519, and tw
 somebody who records it today, and shows in each session who is there. SLH-DSA signs what a controller says, the lists of hearts, and who takes a network over. Somebody has to break
 both kinds. What stays open to a quantum computer: who talks to whom, and where the machines are on the internet.
 
-Vein is at version 0.1, and nobody outside has audited it yet. The same is true of [Blood](https://github.com/anomalyco/blood), the young
+Vein is young, and nobody outside has audited it yet. The same is true of [Blood](https://github.com/anomalyco/blood), the young
 language that it is written in, and of its cryptography. The ML-KEM and the SLH-DSA are our own code. Weigh that before you trust Vein with something that matters.
 [SECURITY.md](SECURITY.md) says how to report a hole in private.
 

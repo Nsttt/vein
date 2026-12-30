@@ -26,7 +26,7 @@ Node, network, member, peer and controller mean the same in both.
 - **Take another address range while both run.** Vein sees ZeroTier's subnet as a network of this machine and does not take
   it over. `vein networks` then says that the interface got no IPv4 address. Once ZeroTier is gone you can use the old range,
   and `vein net approve NETWORK MEMBER IP` gives each machine its old address. `vein net subnet NETWORK SUBNET` moves a network to it.
-- **Look at what is [not there yet](/docs/reference/limits/#not-there-yet),** such as phones and Intel Macs. ZeroTier also has years of use by many people
+- **Look at what is [not there yet](/docs/reference/limits/#not-there-yet),** such as iPhones and Intel Macs. ZeroTier also has years of use by many people
   behind it.
 
 ## What is different

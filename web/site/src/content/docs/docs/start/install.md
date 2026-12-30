@@ -109,7 +109,7 @@ already, `vein check FILE` says whether the package is ours.
 
 | system | keep the machine's identity | remove everything |
 |---|---|---|
-| Debian and Ubuntu | `sudo apt remove vein` | `sudo apt purge vein vein-app` |
+| Debian and Ubuntu | `sudo apt remove vein` | `sudo apt purge vein`, on a desktop `sudo apt purge vein vein-app` |
 | Other Linux, in the unpacked `.tar.gz` | `sudo ./install.sh uninstall` | `sudo ./install.sh purge` |
 | macOS | `sudo vein-uninstall` | `sudo vein-uninstall --purge` |
 | Windows, with the `.msi` | *Vein* under *Installed apps* in the settings of Windows | `uninstall.ps1 -Purge` in `C:\Program Files\Vein` first, then the same |

@@ -66,7 +66,7 @@ For a network admin, `GET /api/controller/network` has only theirs, and `GET /ap
 `GET /console/session` answers this:
 
 ```json
-{ "user": "admin", "role": "admin", "node": true, "version": "0.1.0" }
+{ "user": "admin", "role": "admin", "node": true, "version": "0.2.0" }
 ```
 
 | field | |
