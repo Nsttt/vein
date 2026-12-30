@@ -62,7 +62,7 @@ const checks = {
   },
   "a command is copied": async p => {
     await p.context().grantPermissions(["clipboard-read", "clipboard-write"]); await p.goto(base + "/get/"); await p.click('[data-system="windows"] .copy');
-    assert.equal(await p.evaluate(() => navigator.clipboard.readText()), "powershell -ExecutionPolicy Bypass -File install.ps1");
+    assert.equal(await p.evaluate(() => navigator.clipboard.readText()), "irm https://vein.nstlopez.com/install.ps1 | iex");
   },
   "a wrong address says so": async p => { const r = await p.goto(base + "/nowhere/"); assert.equal(r.status(), 404); assert.match(await p.textContent("h1"), /leads nowhere/); },
 };
