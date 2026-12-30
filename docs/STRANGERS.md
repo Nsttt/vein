@@ -2,7 +2,14 @@
 
 This is for whoever reviews a change, mostly another model. It is for changes to anything that a row in [THREATS.md](THREATS.md#everything-that-reads-bytes-from-others)
 reads, or that decides who may do what: `core/` but for its tests and `core/sim/`, and `node/net/`, `node/router/`, `node/api/`, `node/console/` and `node/networks/`.
-It comes after the general review, and does not take its place. With `$autoreview`, add `--prompt-file docs/STRANGERS.md`.
+It comes after the general review, and does not take its place. With `$autoreview`:
+
+```sh
+autoreview --mode branch --base origin/main --max-priority P2 --prompt-file docs/STRANGERS.md --dataset docs/THREATS.md --source-context core/engine.blood
+```
+
+It sees only the change and what you give it, so name the files that call the changed code with `--source-context`, once for each. Without `--max-priority` it keeps to itself all
+but the worst.
 
 Take the side of somebody who wants to do harm. You have read the code. You are one of those that THREATS.md names: a stranger on the internet, a member, a heart, a
 controller, a program or a user on the machine, or a web page. Read the part of THREATS.md about each one that this change concerns. Then ask of the change, and of the code that calls it:
