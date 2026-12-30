@@ -19,7 +19,8 @@ What Vein cannot do, or not yet. If something fails and is not here, see [When s
 
 ## Not there yet
 
-- iPhones, FreeBSD and NAS systems, Intel Macs, and Windows on ARM.
+- iPhones, FreeBSD, Intel Macs, and Windows on ARM.
+- NAS systems other than [TrueNAS](/docs/machine/truenas/), and an app in its catalog.
 - More than one path at once for the same connection.
 - Capabilities in rules, and single sign-on.
 - Signed installers.

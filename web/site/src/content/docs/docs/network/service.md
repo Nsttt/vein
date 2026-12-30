@@ -75,6 +75,11 @@ From another member, open `http://10.77.0.2`, or `http://web.home.internal` if i
 machine each time. With a copy of it, two containers push each other off the network again and again. So never put `/var/lib/vein` into an image.
 :::
 
+## Put the whole server on the network
+
+The container can also use the network of its host. Then members reach everything on that machine, as if Vein were [installed](/docs/start/install/) there. It is for
+systems where you cannot install it, and takes other settings than the ones above: [Put a TrueNAS on a network](/docs/machine/truenas/) has them.
+
 ## Use an invite that is no secret
 
 With a plain invite, somebody has to approve the container. Do that before, or `docker compose up` gives up on `web` while it waits. This makes the
