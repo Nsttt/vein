@@ -29,8 +29,8 @@ TOOLS = ["tools/", "!tools/ci/get-blood.sh", "!tools/ci/unchanged.py"]
 LABS = ["lab/", "!lab/checks/"]
 PAGE = ["web/console/", "web/example/"]
 UNREAD = {
-    # tools/release_test.sh reads what a release is made with.
-    "unit": ["*.md", "docs/", "!docs/RELEASING.md", "!docs/release-signers", ".impeccable/", ".repos", "web/site/", "web/example/", "app/", "!app/android/",
+    # tools/release_test.sh reads what a release is made with, and tools/api_names.py the docs of the local API.
+    "unit": ["*.md", "docs/", "!docs/RELEASING.md", "!docs/release-signers", ".impeccable/", ".repos", "web/site/", "!web/site/src/content/docs/docs/reference/api.md", "web/example/", "app/", "!app/android/",
              "packaging/", "!packaging/macos/", "lab/cases/", "lab/vectors/"],
     "labs": WORDS + TOOLS + PAGE + ["app/", "packaging/"],
     "page": WORDS + LABS + ["!docs/release-signers", "!web/site/src/content/docs/docs/network/own-page.md", "app/", "packaging/"],

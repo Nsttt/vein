@@ -18,7 +18,6 @@ inputs() {
 }
 tools/page.sh --check || exit 1
 tools/release_keys.sh --check || exit 1
-python3 tools/api_names.py || exit 1
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
 # `blood test` keeps others off its store until it is done. So each group gets a copy of this one, and all are gone afterwards. On a Mac they share their blocks on disk.
 export BLOOD_DB=$out/store
@@ -34,6 +33,8 @@ for f in said.get("findings", [said]):
 }
 # A mutant that has lost its place keeps all others from running. The parts of CI on a Mac do not have them.
 [ "$part" != 1/1 ] || python3 tools/mutate.py --check || exit 1
+# Neither do they have the docs.
+[ "$part" != 1/1 ] || python3 tools/api_names.py || exit 1
 # This makes what the copies have in common.
 blood test core/types_tests.blood --release >/dev/null 2>&1
 took "check" $start
