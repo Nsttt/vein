@@ -87,7 +87,8 @@ checkouts take turns, since their labs would slow each other down until some of 
 - **Broadcasts on a Mac.** `tools/ci/broadcast-mac.sh` runs in CI. A program that asks everybody at the interface of a network reaches the network, and
   one that names no interface does not.
 - **The container.** `packaging/container/test.sh` builds the image, logs in, joins a second container to a network, looks at log and health in
-  each state, restarts everything, and looks at what the console may do.
+  each state, restarts everything, and looks at what the console may do. It also gives one container the network of the host, with the YAML of the
+  guide for TrueNAS, and looks at what is on the host then, and afterwards. Nobody has tried that on a TrueNAS yet.
 - **The packages.** `packaging/linux/test.sh` installs, upgrades, kills, reboots and purges those for Linux in a container that runs systemd, and
   looks for what is left behind. It also imitates a UniFi gateway and a firmware update there. The rest was tried by hand on a real one, but no real update yet. `packaging/linux/app/test.sh` does so for the app, and `packaging/windows/test.ps1` for Windows, on a machine that
   you can throw away.

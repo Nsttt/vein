@@ -1,9 +1,10 @@
 #!/bin/bash
 # Builds the image from out/linux and uses it as somebody who has never seen Vein would: a network made in the browser, a
 # machine that joins it through the heart in the container, one that joins by itself, restarts, and a console of its own for a node
-# elsewhere.
+# elsewhere. A last one gets the network of the host, as on a NAS.
 #   packaging/container/test.sh        needs docker, curl and out/linux
-# It takes two minutes. Everything it makes is called vein-container-test, listens on 127.0.0.1 and is gone afterwards.
+# It takes two minutes. Everything it makes is called vein-container-test, listens on 127.0.0.1 and is gone afterwards. Only the machine with the
+# network of the host is on the host itself, with an interface tapvein0, and that is gone afterwards too.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 name=vein-container-test
@@ -19,11 +20,16 @@ export COMPOSE_PROJECT_NAME=$name COMPOSE_FILE=$here/compose.yaml
 # Not what somebody has set for their own.
 export COMPOSE_DISABLE_ENV_FILE=1; unset VEIN_HEART VEIN_UI VEIN_JOIN
 compose() { docker compose "$@"; }
+nas() { docker compose -p $name-nas -f "$work/nas.yaml" "$@"; }
+no_card() { docker run --rm --network host --cap-add NET_ADMIN --entrypoint ip $name link del tapvein0 >/dev/null 2>&1; }
 clean() {
+  if [ -e "$work/nas.yaml" ]; then nas down -t 5 >/dev/null 2>&1; fi
+  # The interface outlasts its container. It is ours only if there was none before.
+  if [ -e "$work/ours" ]; then no_card; fi
   # First, since these are on the network of the others.
-  docker rm -fv $name-member $name-squatter $name-far $name-alone $name-self $name-denied $name-lost $name-bad $name-plain $name-dead $name-listed >/dev/null 2>&1
+  docker rm -fv $name-member $name-squatter $name-far $name-alone $name-self $name-denied $name-lost $name-bad $name-plain $name-dead $name-listed $name-share >/dev/null 2>&1
   compose down -v -t 2 --remove-orphans >/dev/null 2>&1
-  docker volume rm $name-alone $name-far $name-self $name-listed >/dev/null 2>&1; docker network rm $name-far >/dev/null 2>&1; docker image rm -f $name >/dev/null 2>&1
+  docker volume rm $name-alone $name-far $name-self $name-listed $name-nas >/dev/null 2>&1; docker network rm $name-far >/dev/null 2>&1; docker image rm -f $name >/dev/null 2>&1
   rm -rf "$work"
 }
 clean; mkdir -p "$work"
@@ -126,6 +132,43 @@ check "no heart: the log says so once, and it is not healthy" 'wait_for 30 "heal
 check "the container is the node: a dead one ends it" '[ "$(inside self cat /proc/1/comm)" = vein ] && joins dead "" --init && wait_for 10 "health_is dead healthy ok" &&
   inside dead sh -c "for p in /proc/[0-9]*; do [ \"\$(cat \$p/comm)\" != vein ] || kill -9 \${p#/proc/}; done"; wait_for 5 "[ \"\$(docker inspect -f \"{{.State.Status}} {{.State.ExitCode}}\" $name-dead)\" = \"exited 137\" ]" || { docker inspect -f "{{.State.Status}} {{.State.ExitCode}}" $name-dead; false; }'
 docker rm -fv $name-denied $name-lost $name-bad $name-plain $name-dead >/dev/null 2>&1
+
+echo "== a machine that gives the container its own network"
+# The YAML that people paste into TrueNAS. Only what is different here changes: the image, a volume in place of the dataset, a port that is free, and the name of our heart.
+# That one is behind a bridge of Docker, which the YAML rules out.
+heart_at=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(compose ps -q net)") nas_invite=$(in_node vein net invite home once nas 2>/dev/null | grep -o 'vein1-secret/[^ ]*' | tr -d '\r')
+awk '/^```yaml$/ { on = 1; next } /^```$/ { on = 0 } on' "$here/../../web/site/src/content/docs/docs/machine/truenas.md" |
+  sed -e "s|ghcr.io/nsttt/vein|$name|" -e "s|/mnt/tank/vein|$name-nas|" -e "s|vein1-secret/\.\.\.|$nas_invite|" -e "s|\"interfacePrefix\":|\"port\": $(free_port), &|" \
+    -e 's|, "br-"||' -e "s|network_mode: host|&\n    extra_hosts: [\"node:$heart_at\"]|" >"$work/nas.yaml"
+printf 'volumes: { %s-nas: { external: true } }\n' $name >>"$work/nas.yaml"; docker volume create $name-nas >/dev/null
+# What the host itself has.
+on_host() { docker run --rm --network host --entrypoint sh $name -c "$1"; }
+in_nas() { nas exec -T vein "$@"; }
+nas_up() { nas up -d "$@" && wait_for 25 "in_nas vein health" || { nas logs --no-color; in_nas vein health; return 1; }; }
+nothing_left() { local left; left=$(on_host "ip -o addr; ip -o link; ip route show table all; ip -6 route show table all; ip rule; ip -6 rule" | grep -E "tapvein|10\.77\.0\."); [ -z "$left" ] || { echo "$left"; return 1; }; }
+# The interface stays, for what others have built on it, but nothing goes into it.
+card() { on_host "cat /sys/class/net/tapvein0/ifindex"; }
+only_card() { card >/dev/null && [ -z "$(on_host "ip -o addr show dev tapvein0 scope global; ip route show table all; ip -6 route show table all" | grep -E "10\.77\.0\.|inet|proto 118")" ]; }
+check "nothing of ours is on it before" 'nothing_left && : >"$work/ours"'
+check "it joins with the YAML of the guide, and nothing else" '[ -n "$nas_invite" ] && nas_up'
+nas_ip=$(on_host "ip -o -4 addr show dev tapvein0" | sed -n 's/.* inet \([0-9.]*\).*/\1/p') nas_id=$(in_nas vein id)
+check "interface, address and route are on the host, and no member can pose as a router" '[ -n "$nas_ip" ] && on_host "ip route" | grep -q "^10.77.0.0/24 dev tapvein0" && [ "$(on_host "cat /proc/sys/net/ipv6/conf/tapvein0/accept_ra")" = 0 ]'
+share=$(free_port)
+check "a member reaches what the host serves" 'docker run -d --name $name-share --network host --entrypoint perl $name -MIO::Socket::INET -e "\$s = IO::Socket::INET->new(Listen => 5, LocalPort => $share, ReuseAddr => 1) or die; while (\$c = \$s->accept) { print \$c qq(a share\n); close \$c }" &&
+  wait_for 20 "member ping -c1 -W1 $nas_ip" && wait_for 10 "member timeout 3 bash -c \"head -n 1 </dev/tcp/$nas_ip/$share\" | grep -qx \"a share\""'
+docker rm -f $name-share >/dev/null 2>&1
+check "a new container is the same machine, with the same address" 'nas_up --force-recreate -t 5 && [ "$(in_nas vein id)" = "$nas_id" ] && on_host "ip -o -4 addr show dev tapvein0" | grep -qF " $nas_ip/24 " && wait_for 20 "member ping -c1 -W1 $nas_ip"'
+first=$(card)
+check "when it stops its interface stays, without addresses and routes" 'nas stop -t 10 && wait_for 5 only_card'
+check "after a kill the next start goes on with the same interface" 'nas start && wait_for 25 "in_nas vein health" && nas kill && nas start && wait_for 25 "in_nas vein health" && [ -n "$first" ] && [ "$(card)" = "$first" ] &&
+  [ "$(on_host "ip -o -4 addr show dev tapvein0" | grep -c " $nas_ip/24 ")" = 1 ] && wait_for 20 "member ping -c1 -W1 $nas_ip"'
+# On an interface that is there the setting is off already.
+nas stop -t 10 >/dev/null 2>&1; no_card
+# A host that has the setting off for each new interface needs no mount.
+[ "$(on_host "cat /proc/sys/net/ipv6/conf/default/accept_ra")" = 0 ] || check "without the settings of the host the interface stays down, and it says why" 'grep -v vein-ipv6 "$work/nas.yaml" >"$work/less.yaml" && docker compose -p $name-nas -f "$work/less.yaml" up -d -t 5 &&
+  wait_for 25 "nas logs --no-color | grep -q \"cannot turn off accept_ra on tapvein0.*/run/vein-ipv6\"" && ! on_host "ip -o link show tapvein0 up" | grep tapvein0 && ! in_nas vein health'
+check "nothing is left once it has left the network" 'nas_up -t 5 && in_nas vein leave $net && wait_for 5 nothing_left'
+nas down -t 5 >/dev/null 2>&1; docker volume rm $name-nas >/dev/null 2>&1
 # It takes a node half a minute to be sure that its heart is gone. The next section is as long.
 docker network disconnect ${name}_default $name-self
 
