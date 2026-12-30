@@ -40,11 +40,7 @@ const steps = [
           <span><b><span class="hidden">Send a message from the </span>{name}</b><small>{where}</small></span>
         </button>
       ))}
-      <div class="desk" data-keep>
-        <p data-said data-keep>Connecting your machines…</p>
-        <p class="hidden" data-heard role="status"></p>
-        <p class="keys"><button type="button" class="pill quiet" data-power disabled>Stop the heart</button><button type="button" class="pill quiet" data-pause>Pause</button></p>
-      </div>
+      <p class="hidden" data-heard role="status"></p>
     </section>
 
     <section class="gains drenched pad part">
@@ -68,8 +64,7 @@ const steps = [
 </Base>
 <script>
   import { startHero } from "../scripts/hero";
-  const $ = <T extends HTMLElement>(name: string) => document.querySelector<T>(`[data-${name}]`)!;
-  startHero(document.getElementById("hero")!).catch(e => { console.error(e); $("said").textContent = "The demo could not start in this browser."; });
+  startHero(document.getElementById("hero")!).catch(console.error);
 </script>
 <style>
   .hero { position: relative; margin-top: -5.5rem; height: max(46rem, min(100svh, 64rem)); overflow: hidden; }
@@ -88,10 +83,7 @@ const steps = [
   .s1 { left: 38%; bottom: 2rem; } .s1 svg { width: 4.375rem; }
   .s2 { right: max(var(--gutter), 5%); bottom: 2rem; } .s2 svg { width: 7rem; }
   .s3 { right: max(var(--gutter), 5%); top: 6.5rem; } .s3 svg { width: 7rem; }
-  .desk { position: absolute; right: var(--gutter); top: 50%; width: 18rem; padding: 1rem; text-align: right; }
-  .desk [data-said] { text-wrap: balance; font-weight: 600; min-height: 4.8em; display: grid; align-items: end; }
-  .keys { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-top: .75rem; }
-  .hero[data-plain] :is(.desk, .seat, canvas) { display: none; }
+  .hero[data-plain] :is(.seat, canvas) { display: none; }
 
   .show { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(2.5rem, 5vw, 4.5rem); }
   dl > div { padding-block: clamp(1.5rem, 2.6vw, 2.25rem); border-top: 1px solid rgb(255 255 255 / .4); } dl > div:first-child { padding-top: 0; border-top: 0; } dl > div:last-child { padding-bottom: 0; }
@@ -107,17 +99,14 @@ const steps = [
   @media (min-width: 62rem) and (max-height: 51rem) {
     .hero { height: max(43rem, 100svh); } .words { padding-top: 5.5rem; } h1 { font-size: min(8.05vw, 13.2svh, 7.25rem); }
     .say { margin-top: .875rem; max-width: 31rem; } .say .lead { font-size: 1.125rem; } .act { margin-top: .875rem; }
-    .s0, .s1, .s2 { bottom: 1rem; } .desk { top: 44%; }
+    .s0, .s1, .s2 { bottom: 1rem; }
   }
   @media (max-width: 61.99rem) {
-    .hero { height: auto; margin-top: -4.5rem; padding-bottom: 40rem; }
+    .hero { height: auto; margin-top: -4.5rem; padding-bottom: 32rem; }
     .words { padding-top: 5.25rem; } h1 { font-size: clamp(2.5rem, 13.4vw, 6rem); }
     .seat b { font-size: 1.0625rem; } .seat small { display: none; }
-    .s0 { bottom: 15.5rem; left: var(--gutter); } .s0 svg { width: 5.25rem; } .s1 { left: var(--gutter); bottom: 6.25rem; } .s1 svg { width: 3.25rem; }
-    .s2 { right: var(--gutter); bottom: 6.25rem; } .s2 svg { width: 5.25rem; } .s3 { right: var(--gutter); top: auto; bottom: 22rem; } .s3 svg { width: 5.25rem; }
-    .desk { top: auto; bottom: 0; right: 0; left: 0; width: auto; height: 5.5rem; padding: .5rem var(--gutter); }
-    .desk [data-said] { position: absolute; bottom: 34.5rem; left: var(--gutter); right: var(--gutter); text-align: left; min-height: 3.2em; align-items: start; }
-    .keys { justify-content: center; }
+    .s0 { bottom: 10.75rem; left: var(--gutter); } .s0 svg { width: 5.25rem; } .s1 { left: var(--gutter); bottom: 1.5rem; } .s1 svg { width: 3.25rem; }
+    .s2 { right: var(--gutter); bottom: 1.5rem; } .s2 svg { width: 5.25rem; } .s3 { right: var(--gutter); top: auto; bottom: 17.25rem; } .s3 svg { width: 5.25rem; }
   }
   @media (max-width: 80rem) { ol li { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 42rem) { .yours figure { margin-right: 0; } .yours img { border-radius: var(--round); } }
