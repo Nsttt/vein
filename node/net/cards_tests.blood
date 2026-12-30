@@ -57,10 +57,10 @@ test "a socket that is bound to a card reaches nothing beyond it" {
             assert receive_some(mut near, 1, 10 * vein.SECOND) == 1 && near.datagram(0) == b"hello"[..] && near.source(0).port == bound.local_port()
         }
         // The internet is not there, whatever other routes this machine has. The kernel says so at once.
-        let before = bound.dropped()
+        let before = bound.dropped
         bound.queue(vein.Endpoint.v4(192, 0, 2, 1, 9), b"lost")
         bound.flush()
-        assert bound.dropped() == before + 1 || std.os.target() is .Linux
+        assert bound.dropped == before + 1 || std.os.target() is .Linux
     }
 }
 

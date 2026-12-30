@@ -23,6 +23,14 @@ out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
 export BLOOD_DB=$out/store
 start=$SECONDS
 blood check || exit 1
+# Either a rule holds or it is off, in blood-lint.json. What is only advice is not shown.
+blood lint --format=json >"$out/lint" || {
+  python3 -c 'import json, sys
+said = json.load(open(sys.argv[1]))
+for f in said.get("findings", [said]):
+    if f.get("severity") != "advice": print("{file}:{line}: ".format(**f["span"]) + f["rule"] + ": " + f["message"] if "span" in f else f)' "$out/lint"
+  echo "blood lint warns: mend it" >&2; exit 1
+}
 # A mutant that has lost its place keeps all others from running. The parts of CI on a Mac do not have them.
 [ "$part" != 1/1 ] || python3 tools/mutate.py --check || exit 1
 # This makes what the copies have in common.

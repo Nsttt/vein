@@ -252,7 +252,9 @@ pub linear struct Udp {
     /// Shorter ways to busy peers, on macOS.
     priv links: UdpLinks
     priv queued: u64
+    /// Datagrams given to `queue` that the kernel did not take.
     priv dropped: u64
+    /// The errno behind the latest drop or failed receive, 0 if there was none.
     priv last_errno: i32
 }
 
@@ -354,12 +356,6 @@ pub fn Udp.local_port(u: Udp) -> u16 { u.port }
 
 /// The descriptor, for a poller. It stays owned by `u`.
 pub fn Udp.fd(u: Udp) -> i32 { std.os.Fd.borrow(u.fd).raw_fd() }
-
-/// Datagrams given to `queue` that the kernel did not take.
-pub fn Udp.dropped(u: Udp) -> u64 { u.dropped }
-
-/// The errno behind the latest drop or failed receive, 0 if there was none.
-pub fn Udp.last_errno(u: Udp) -> i32 { u.last_errno }
 
 /// Closes the socket. Packets queued and not flushed are lost.
 pub fn Udp.close(move u: Udp) needs { std.sys.Net } {

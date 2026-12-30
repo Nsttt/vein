@@ -218,7 +218,7 @@ test "any text parses or is refused, and never traps" (seed: u64) {
         }
         let rules = parse_rules(text, groups) ?? []
         // What it means is what it says when it is written again.
-        rules.len() <= 8 && rules.all({ r => (parse_rules(rule_text(r, groups), groups) ?? []) == [r.clone()] })
+        rules.len() <= 8 && rules.all({ r => (parse_rules(rule_text(r, groups), groups) ?? []) == [r] })
     }
 }
 

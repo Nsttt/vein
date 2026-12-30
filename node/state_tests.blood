@@ -121,9 +121,9 @@ test "the controller token is another one, made and kept the same way" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
-        assert (try load_controller_token(t.path())).is_err()
+        assert (try read_token(t.join(CONTROLLER_TOKEN)?)).is_err()
         let token = make_controller_token(t.path())?
-        assert token.len() == 48 && make_controller_token(t.path())? == token && load_controller_token(t.path())? == token && make_token(t.path())? != token
+        assert token.len() == 48 && make_controller_token(t.path())? == token && read_token(t.join(CONTROLLER_TOKEN)?)? == token && make_token(t.path())? != token
         assert mode_of(t.join("controllertoken.secret")?)? == 384
         std.sys.write_text(t.join("controllertoken.secret")?, "short")?
         assert (try make_controller_token(t.path())).is_err() && (try load_token(t.path())).is_ok()

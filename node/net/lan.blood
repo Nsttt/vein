@@ -60,7 +60,8 @@ pub fn look_outside() -> vein.Underlay needs { Native } {
 priv fn table_text(path: str) -> str needs { std.os.Libc } {
     let bytes: Vec<u8> = Vec.zeroed_u8(65_536)
     let filled: u64 = 0
-    try {
+    // Where it cannot be read, what came before that has to do.
+    let _ = try {
         let fd = std.os.open(path, std.os.O_RDONLY | std.os.O_NONBLOCK, 0)?
         defer std.os.close_quiet(move fd)
         while filled < MAX_TABLE {
@@ -69,7 +70,7 @@ priv fn table_text(path: str) -> str needs { std.os.Libc } {
             if got == 0 { break }
             filled += got
         }
-    } catch { std.os.Errno { .. } => {} }
+    }
     std.bytes.to_str(bytes.view_of()[..filled]) ?? ""
 }
 

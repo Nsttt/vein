@@ -148,7 +148,7 @@ test "one that has no list is not waited for, one that has not said is, and one 
     h.deauthorize(a, by, wall)?
     assert late(h, 0) == 3 && h.unaware(h.revoked[0]).contains(new.addr())
     // As soon as it asks, that is known.
-    let next = start.clone()
+    let next = start
     let _ = says_has(mut next, new, 0, wall)
     let given = next.clone()
     next.deauthorize(a, by, wall)?

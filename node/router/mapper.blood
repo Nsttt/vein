@@ -675,7 +675,6 @@ priv fn ask_and_wait(mut m: Mapper, at: vein.Endpoint, ask: str) -> (u16, str) n
 }
 
 priv fn say_goodbye(mut m: Mapper, h: Mapping) needs { Native } {
-    let start = std.sys.Clock.now()
     let .Some(router) = m.router else { return }
     if h.way is .Upnp {
         let .Some(s) = h.service else { return }
