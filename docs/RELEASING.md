@@ -66,7 +66,8 @@ change what is offered, and cannot sign it.
   check a signature that would last against a quantum computer. [The list](#the-list) has the sum of the file, and a signature of each kind.
 - **For the Mac** you need two certificates of Apple's developer program: *Developer ID Application* and *Developer ID Installer*. Without
   them the package works only from a terminal. They show your name to everybody who installs it.
-- **On Windows** `install.ps1` is not signed, and Windows warns of it. Nothing here does that yet.
+- **On Windows** neither the `.msi` nor `install.ps1` is signed. So Windows warns before it opens the `.msi`, and names no publisher when it asks for the rights of an
+  administrator. A certificate for that costs money each year, and nothing here signs with one yet.
 
 ## Each time
 
@@ -160,7 +161,7 @@ macos-arm64 4567...  vein-0.1.0.pkg
   renew it, or that somebody keeps the newer ones back.
 - **It is the only list.** There is no `SHA256SUMS` beside it: the sums are in it, and two lists could say different things.
 - **The systems** are `debian-amd64`, `debian-arm64`, `debian-app` (the app in the tray), `linux-amd64`, `linux-arm64`, `macos-arm64`,
-  `windows-amd64` and `android-arm64`. `tools/release.sh` refuses a file that belongs to none, or that has another version in its name.
+  `windows-amd64` (the `.zip`), `windows-msi` and `android-arm64`. `tools/release.sh` refuses a file that belongs to none, or that has another version in its name.
 - **The signature** is Ed25519, as `ssh-keygen -Y sign` makes it (`SSHSIG`, with the name space `vein-release`). Behind it, in the same file, is one of SLH-DSA-SHA2-128s
   (FIPS 205) with the context `vein-release`, once `docs/release-signers` has a key for that. It rests on SHA-256 alone, so a quantum computer is not known to forge it.
   `vein check`, `vein newer` and `tools/release.sh` want both. The command with `ssh-keygen` below looks at the first one only, and so do `tools/apt.sh` and the workflow for the image.
@@ -308,7 +309,8 @@ the new program, so the network is away for a second or two. Identity, networks 
 | Other Linux with systemd | unpack the `.tar.gz`, then `sudo ./install.sh`, and `sudo ./install.sh app` if the app is there | `packaging/linux/test.sh` |
 | UniFi gateways | unpack the `.tar.gz` for arm64, then `./install.sh`, which keeps everything in `/data/vein` there | `packaging/linux/test.sh`, on a system that imitates one |
 | macOS | `sudo installer -pkg vein-VERSION.pkg -target /` | `tools/ci/update-mac.sh`, in CI only, since it installs Vein |
-| Windows | unpack the `.zip`, then `powershell -ExecutionPolicy Bypass -File install.ps1` as administrator | `packaging/windows/test.ps1` |
+| Windows | open the new `.msi` | `packaging/windows/msi_test.ps1` |
+| Windows, with the `.zip` | unpack it, then `powershell -ExecutionPolicy Bypass -File install.ps1` as administrator | `packaging/windows/test.ps1` |
 | The container | `docker compose pull`, or build the new image, then `docker compose up -d`. The keys are in its volumes | `packaging/container/test.sh` |
 
 Not all machines have to be updated at once. `lab/cases/mixed.sh` has the last release and the new one on one network, first with a new member among old ones, and then
@@ -336,6 +338,7 @@ it says:
 | `.deb` for both processors, `vein-app` | the same, byte for byte. CI looks at one of them for every change |
 | `.tar.gz` for both processors | the same, byte for byte |
 | `.zip` for Windows | the same, byte for byte |
+| `.msi` for Windows | every file in it is the one of the `.zip`, and `msi.ps1`. The file around them is not the same: `wixl` writes the time and an ID that it draws into it |
 | `.pkg` for the Mac | every file in it is the same, with its rights. The file around them is not: `pkgbuild` and `productbuild` write the time of the build into it, and nothing tells them another one. With certificates of Apple there are also signatures with a time that Apple gives |
 | the image of the container | not the same, and not on the signed list. It takes the newest packages of Debian on the day when it is built. The program in it is the one of the `.tar.gz` |
 

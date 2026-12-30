@@ -37,6 +37,7 @@ system_of() { # NAME
   "vein-$v-linux-amd64.tar.gz" | "vein-$v-linux-arm64.tar.gz") v=${1##*-}; echo "linux-${v%.tar.gz}" ;;
   "vein-$v.pkg") echo macos-arm64 ;;
   "vein-$v-windows-x86_64.zip") echo windows-amd64 ;;
+  "vein-$v.msi") echo windows-msi ;;
   "vein-$v.apk") echo android-arm64 ;;
   *) echo "$1 is no package of $tag" >&2; return 1 ;;
   esac

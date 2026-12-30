@@ -14,6 +14,7 @@ open_up() { # PACKAGE DIR
   mkdir -p "$2"
   case $1 in
   *.pkg) rmdir "$2"; pkgutil --expand-full "$1" "$2" ;;
+  *.msi) msiextract -C "$2" "$1" >/dev/null ;;
   *.zip) unzip -q "$1" -d "$2" ;;
   *.tar.gz) tar -C "$2" -xzf "$1" ;;
   *.deb) if command -v dpkg-deb >/dev/null; then dpkg-deb -R "$1" "$2"; else tar -C "$2" -xf "$1"; for t in control data; do mkdir "$2/$t"; tar -C "$2/$t" -xf "$2/$t.tar.xz"; rm "$2/$t.tar.xz"; done; fi ;;
