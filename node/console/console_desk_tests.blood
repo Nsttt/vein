@@ -212,18 +212,25 @@ test "the token comes from the best place that has one" {
         std.sys.Fs.remove(std.path.join(c, "token"))?
         let f = Front.open(c, t.join("node")?, t.join("cred")?)?
         assert token_now(mut f) == ""
+        // The full token opens more than the console needs, so it takes that only from a file that its owner names.
+        std.sys.Fs.write(t.join("node/authtoken.secret")?, std.bytes.of_str("full-token-of-the-node"))?
+        assert token_now(mut f) == ""
         // From the last resort to the best.
-        for (name, text) in [("node/authtoken.secret", "full-token-of-the-node"), ("node/controllertoken.secret", "small-token-of-the-node"), ("c/token", "token-in-our-own-place"), ("cred/token", "token-of-the-service")] {
+        for (name, text) in [("node/controllertoken.secret", "small-token-of-the-node"), ("c/token", "token-in-our-own-place"), ("cred/token", "token-of-the-service")] {
             std.sys.Fs.write(t.join(name)?, std.bytes.of_str(text))?
             f.news.clear()
             assert token_now(mut f) == text && token_now(mut f) == text && f.news.len() == 1 && f.news[0].contains(name)
-            assert f.news[0].contains("join networks") == (name == "node/authtoken.secret")
+            assert !f.news[0].contains("join networks")
         }
         std.sys.Fs.write(t.join("c/console.conf")?, std.bytes.of_str("{ \"token\": \"elsewhere\" }"))?
         let g = Front.open(c, t.join("node")?, t.join("cred")?)?
         assert token_now(mut g) == ""
         std.sys.Fs.write(t.join("c/elsewhere")?, std.bytes.of_str("token-that-was-named"))?
         assert token_now(mut g) == "token-that-was-named"
+        std.sys.Fs.write(t.join("c/console.conf")?, std.bytes.of_str("{ \"token\": \"authtoken.secret\" }"))?
+        std.sys.Fs.write(t.join("c/authtoken.secret")?, std.bytes.of_str("full-token-that-was-named"))?
+        let w = Front.open(c, t.join("node")?, t.join("cred")?)?
+        assert token_now(mut w) == "full-token-that-was-named" && w.news.len() == 1 && w.news[0].contains("join networks")
     }
 }
 
