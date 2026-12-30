@@ -42,7 +42,8 @@ jobs:
     uses: ./.github/workflows/site.yml
 
   green:
-    name: all checks
+    # Only for main. Whoever moves a pull request to main from another branch keeps its checks, and they were for other changes. So there it lacks this one.
+    name: ${{ github.base_ref == 'main' && 'all checks' || 'all checks, but not for main' }}
     needs: [look, build, site]
     # Always, since GitHub takes a job that was left out for one that has passed.
     if: ${{ always() }}

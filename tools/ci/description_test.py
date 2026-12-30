@@ -24,6 +24,12 @@ class Description(unittest.TestCase):
         self.assertEqual(self.lacks(GOOD.replace("The test", "### On a Mac\nThe test")), 0)
         self.assertEqual(self.lacks(GOOD.replace("- Windows", "```sh\n## Why\n```\nWindows")), 0)
 
+    def test_the_title_has_a_type(self):
+        for title in ("Prevent two sessions", "Fix: a thing", "fix a thing", "fix:"):
+            self.assertEqual(self.lacks(GOOD, title=title), 1, title)
+        for title in ("feat!: a thing", "fix(core): a thing", "docs: a thing"):
+            self.assertEqual(self.lacks(GOOD, title=title), 0, title)
+
     def test_a_picture_where_something_can_be_seen(self):
         for f in ("web/console/page/views/a.tsx", "app/linux/vein_app.py", "app/macos/Menu.swift", "web/site/src/pages/index.astro", "app/phone/src/Home.tsx"):
             self.assertEqual(self.lacks(GOOD, [f]), 1, f)
