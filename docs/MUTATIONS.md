@@ -8,6 +8,7 @@ survives has survived all of them. Until December 2026 all of them ran for each 
 
     tools/mutate.py                     # all of them
     tools/mutate.py --only E01,S03
+    tools/mutate.py --check             # only whether each still finds its place in the code, as tools/test.sh does
 
 It works on copies in a temporary directory, at most four side by side. The unchanged code must first pass the tests that these mutants
 will meet. A mutant
