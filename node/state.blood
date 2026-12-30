@@ -400,9 +400,6 @@ priv const CONTROLLER_TOKEN: str = "controllertoken.secret"
 /// Reads DIR/authtoken.secret. Whoever knows it can use the local API.
 pub fn load_token(dir: str) -> str needs { std.sys.Fs } fails { StateError } { read_token(std.path.join(dir, FULL_TOKEN))? }
 
-/// Reads DIR/controllertoken.secret. It is good for the networks this node controls and nothing else.
-pub fn load_controller_token(dir: str) -> str needs { std.sys.Fs } fails { StateError } { read_token(std.path.join(dir, CONTROLLER_TOKEN))? }
-
 priv fn read_token(path: str) -> str needs { std.sys.Fs } fails { StateError } {
     let .Some(text) = read_if_there(path)? else { fail StateError { message: "$path is missing: restart the node to make a new one" } }
     let token = text.trim()
@@ -415,7 +412,7 @@ priv fn read_token(path: str) -> str needs { std.sys.Fs } fails { StateError } {
 /// Like [[load_token]], making a token first if there is none.
 pub fn make_token(dir: str) -> str needs { std.sys.Fs, std.sys.Random, std.os.Libc } fails { StateError } { ensure_token(dir, FULL_TOKEN)? }
 
-/// Like [[load_controller_token]], making a token first if there is none.
+/// Reads DIR/controllertoken.secret, making a token first if there is none. It is good for the networks this node controls and nothing else.
 pub fn make_controller_token(dir: str) -> str needs { std.sys.Fs, std.sys.Random, std.os.Libc } fails { StateError } { ensure_token(dir, CONTROLLER_TOKEN)? }
 
 priv fn ensure_token(dir: str, name: str) -> str needs { std.sys.Fs, std.sys.Random, std.os.Libc } fails { StateError } {

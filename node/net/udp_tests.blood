@@ -37,7 +37,7 @@ test "Udp carries exact bytes over IPv4 and IPv6, and IPv4 senders appear as map
         assert b.datagram(0) == b"over six"
         assert b.source(0) == vein.Endpoint { ip: LOOP6, port: a.local_port() }
         assert b.receive() == 0
-        assert a.dropped() == 0
+        assert a.dropped == 0
     }
 }
 
@@ -88,7 +88,7 @@ test "Udp keeps order and content across batches larger than 64" {
             }
         }
         assert seen == 129
-        assert a.dropped() == 0
+        assert a.dropped == 0
     }
 }
 
@@ -112,7 +112,7 @@ test "rows of datagrams to several places arrive whole and in order" {
             a.queue(vein.Endpoint.v4(127, 0, 0, 1, if plan[i].0 { b.local_port() } else { c.local_port() }), packet[0..plan[i].1])
         }
         a.flush()
-        assert a.dropped() == 0
+        assert a.dropped == 0
         // The kernel of any Linux since 2018 takes rows.
         assert a.rows.works == (std.os.target() is .Linux) && (a.rows.gone > 0) == a.rows.works
         for first in [true, false] {
@@ -145,7 +145,7 @@ test "where the system refuses a row its datagrams go one by one" {
         if a.rows.works { a.rows.control[4] = 17 | 9999 << 32 }
         for i in 0..20u64 { a.queue(vein.Endpoint.v4(127, 0, 0, 1, b.local_port()), [i.to_u8(); 300]) }
         a.flush()
-        assert !a.rows.works && a.dropped() == 0
+        assert !a.rows.works && a.dropped == 0
         a.queue(vein.Endpoint.v4(127, 0, 0, 1, b.local_port()), [20u8; 300])
         a.queue(vein.Endpoint.v4(127, 0, 0, 1, b.local_port()), [21u8; 300])
         a.flush()
@@ -168,7 +168,7 @@ test "no row goes while something waits in the machine, or before anybody has sa
             a.rows.quiet = quiet
             for _i in 0..20u64 { a.queue(vein.Endpoint.v4(127, 0, 0, 1, b.local_port()), [7u8; 300]) }
             a.flush()
-            assert receive_some(mut b, 20) == 20 && a.dropped() == 0
+            assert receive_some(mut b, 20) == 20 && a.dropped == 0
             assert (a.rows.gone > 0) == (allowed && quiet == QUIET && std.os.target() is .Linux)
         }
     }
@@ -188,14 +188,14 @@ test "Udp drops what it cannot send, counts it, and still sends the rest" {
         let good = vein.Endpoint.v4(127, 0, 0, 1, b.local_port())
         let long: [u8; 2049] = [1; 2049]
         a.queue(good, long)
-        assert a.dropped() == 1 && a.last_errno() == std.os.EMSGSIZE
+        assert a.dropped == 1 && a.last_errno == std.os.EMSGSIZE
         a.queue(good, b"one")
         // Broadcast without SO_BROADCAST is refused on every system.
         a.queue(vein.Endpoint.v4(255, 255, 255, 255, 9), b"refused")
         a.queue(good, b"two")
         a.queue(vein.Endpoint.v4(255, 255, 255, 255, 9), b"refused")
         a.flush()
-        assert a.dropped() == 3
+        assert a.dropped == 3
         let texts: Vec<str> = []
         let end = std.perf.now_ns() + 1_000_000_000
         while texts.len() < 2 && std.perf.now_ns() < end {
@@ -330,13 +330,12 @@ test "a short datagram reaches this machine, and the next one has its usual hop 
         a.queue(vein.Endpoint.v4(127, 0, 0, 1, b.local_port()), "usual")
         a.flush()
         let seen: Vec<str> = []
-        for _i in 0..200u64 {
+        let end = std.perf.now_ns() + vein.SECOND
+        while !seen.contains("usual") && std.perf.now_ns() < end {
             for k in 0..b.receive() { seen.push(std.bytes.to_str(b.datagram(k))?) }
-            if seen.contains("usual") { break }
-            std.sys.Clock.sleep(std.time.millis(5))
         }
         assert seen == (if std.os.target() is .Linux | .MacOs { ["short", "usual"] } else { ["usual"] })
-        assert a.dropped() == 0
+        assert a.dropped == 0
     }
 }
 

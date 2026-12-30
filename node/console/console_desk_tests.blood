@@ -143,7 +143,7 @@ test "a password that changed while it was being checked lets nobody in" {
         let v = ask_front(mut f, "POST /console/login", FROM_PAGE, "{\"user\":\"ann\",\"password\":\"ann password\"}", 1)?
         let _ = change_users(f.dir, .Password { name: "ann", password: some_hash("aaaa") }, .Command)?
         assert v is .Hash { job, errand } && (f.hashed(errand, do_hash(job), "x", 2) is .Say { reply } && reply.status == 401)
-        assert f.sessions.count() == 0
+        assert f.sessions.list.len() == 0
     }
 }
 
@@ -366,7 +366,7 @@ test "after an expiry date nobody gets in, and a session ends at that moment" {
         for who in [vic.clone(), bob.clone()] { for path in ["/console/session", "/api/status", "/console/user"] { assert full_answer(mut f, "GET $path", who, "", 3)?.status == 401 } }
         assert full_answer(mut f, "POST /api/controller/network", bob, "{}", 3)?.status == 401
         f.tick(3)
-        assert f.sessions.count() == 1
+        assert f.sessions.list.len() == 1
         let late = full_answer(mut f, "POST /console/login", FROM_PAGE, "{\"user\":\"vic\",\"password\":\"vic password\"}", 4)?
         assert late.status == 403 && said(late).contains("has expired") && !late.more.contains("Set-Cookie")
         // Only who knows the password hears that.
@@ -403,7 +403,7 @@ test "what the command line changes counts at once" {
         let _ = change_users(f.dir, .Drop { name: "bob" }, .Command)?
         assert full_answer(mut f, "GET /console/session", bob, "", 2)?.status == 401
         f.tick(3)
-        assert f.sessions.count() == 1
+        assert f.sessions.list.len() == 1
         // A file that nobody can read lets nobody in, and ends nothing.
         let path = users_path(f.dir)
         let good = std.sys.Fs.read(path)?

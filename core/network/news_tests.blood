@@ -258,7 +258,7 @@ test "a list that is known to be old is good enough to take over, and no part of
     takes_over(mut l, heir, 1)
     let h = l.w.hosts[heir.to_u64()].node.hosted[0].clone()
     // The laptop with the new rights has to be let in again. It is known by its name.
-    assert h.applicants.len() == 4 && [a.name.clone() for a in h.applicants if !a.authorized] == [before.clone()] && h.find(changed) is .Some(_)
+    assert h.applicants.len() == 4 && [a.name.clone() for a in h.applicants if !a.authorized] == [before] && h.find(changed) is .Some(_)
     l.w.run(30 * SECOND)
     assert works_in(l, 1) == [2, 3] && works_in(l, 2) == [1]
     // The server has heard of the new controller, or not yet. Once it has, it works with nobody until it reaches that one.

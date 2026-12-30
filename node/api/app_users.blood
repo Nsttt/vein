@@ -328,10 +328,7 @@ priv fn open_app_dir(app: str) needs { Native } fails { StateError } {
         if windows_make_dir(app, APP_SDDL) || is_app_dir(app) { return }
         fail StateError { message: "$app: it cannot be made, or another user made it or can write in it: use an elevated prompt (Run as administrator), and remove it if it is there" }
     }
-    try { std.os.mkdir(app, 0o755)? } catch {
-        std.os.Errno { code } if code == std.os.EEXIST => {}
-        std.os.Errno { code } => fail os_message(code, app)
-    }
+    if (try std.os.mkdir(app, 0o755)) is .Err(e) && e.code != std.os.EEXIST { fail os_message(e.code, app) }
     if !is_app_dir(app) { fail StateError { message: "$app: other users can change it, or it is a link: remove it" } }
     // The umask may have taken something away.
     set_mode(app, 0o755)?

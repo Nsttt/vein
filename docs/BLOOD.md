@@ -11,7 +11,7 @@ new one by hand. Every day the workflow *blood* looks for a newer release, and o
 1. `tools/blood_update.sh` changes the pin, the lock, the checksums for CI and the version in `THIRD-PARTY.md`.
 2. Read the notes of **every** release since ours, not only the last. Each has `UPGRADE.md` with what breaks, and `api-diff.txt` with every
    signature that came or went.
-3. `tools/test.sh`, and `blood lint` for warnings that are new. Then measure the packet path with both versions, one after the other:
+3. `tools/test.sh`, which also fails for a new warning of `blood lint`. Look whether the rules that are off in `blood-lint.json` have become better. Then measure the packet path with both versions, one after the other:
    `blood bench core/session/session_bench.blood`, here and in a copy of the commit before.
 4. Add the version to the list below: what we got without doing anything, and what we changed. What we could use goes under *To adopt*, with
    the place in our code that would get better. What does not concern us stays out.

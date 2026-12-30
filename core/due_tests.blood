@@ -49,7 +49,6 @@ priv fn busy_history(seed: u64, rests: bool) -> Tale {
     l.w.log_wire = true
     let second = l.w.add_host(.None, true, 25 * vein.MILLI)
     l.w.use_heart(second)
-    let now = l.w.clock()
     l.w.hosts[CONTROLLER.to_u64()].node.hosted[0].stranger_hours = 1
     for m in l.members { l.w.hosts[m.to_u64()].tcp = true }
     l.w.run(5 * vein.SECOND)

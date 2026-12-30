@@ -41,6 +41,8 @@ priv fn bent(text: str, most: u64, mut r: std.rand.Rng) -> str {
     std.bytes.to_str(b) ?? text.clone()
 }
 
+priv fn perhaps_bent(text: str, mut r: std.rand.Rng) -> str { if r.below(2) == 0 { text.clone() } else { bent(text, 2, mut r) } }
+
 /// `text`, which is JSON, with one of its numbers as large as its type goes, or nearly. What is added to it or multiplied would not fit.
 priv fn swollen(text: str, mut r: std.rand.Rng) -> str {
     let starts: Vec<u64> = []
@@ -448,7 +450,7 @@ test "no request makes a node trap, and whatever it took, it starts again with t
             } else if path == "/controller/restore" {
                 "{\"key\":${odd_text([age_secret_text([9; 32])], mut r)}}"
             } else if path == "/newer" {
-                let said = if r.below(2) == 0 { list.clone() } else { bent(list, 2, mut r) }
+                let said = perhaps_bent(list, mut r)
                 "{\"on\":${odd_bool(mut r)},\"list\":${std.json.encode(said)},\"signature\":${std.json.encode(if r.below(4) == 0 { "x" } else { sign_as(7, said) })}}"
             } else if path.ends_with("/subnet") {
                 object_of([("subnet", odd_text(["10.79.0.0/24", "192.168.0.0/30", "10.0.0.0/8"], mut r))], mut r)

@@ -705,7 +705,7 @@ priv fn run_net(dir: str, words: Vec<str>, json: bool, leaves: bool) -> str need
             }
             let _ = fetch(dir, "POST", "$path/member/$who", std.json.encode(b))?
             // That is done, so what follows can only add to it.
-            if !json && (words[1] == "revoke" || words[1] == "deny" || words[1] == "replace") { return "ok\n${missed_by(dir, path, who.text()) catch { _ => "" }}" }
+            if !json && (words[1] == "revoke" || words[1] == "deny" || words[1] == "replace") { return "ok\n${missed_by(dir, path, who.text()) ?? ""}" }
         }
     }
     "ok\n"

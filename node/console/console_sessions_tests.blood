@@ -10,7 +10,7 @@ test "a session is found by its cookie, and only that" {
     assert s.find(["junk", "", "bb"], 2) is .Some(k) && (s.at(k) is .Some(o) && o.user == "bob")
     assert s.find([], 2) is .None && s.find(["AA", "a", "aab"], 2) is .None && s.at(9) is .None
     s.end(["aa", "zz"])
-    assert s.count() == 1 && s.find(["aa"], 2) is .None && s.find(["bb"], 2) is .Some(_)
+    assert s.list.len() == 1 && s.find(["aa"], 2) is .None && s.find(["bb"], 2) is .Some(_)
     s.touch(7, 9)
     s.renew(7, "x")
 }
@@ -22,7 +22,7 @@ test "a session ends after half a day of silence, and after a week whatever happ
     for h in 1..168u64 { let i = s.find(["aa"], h * HOUR); assert i is .Some(_); s.touch(i ?? 0, h * HOUR) }
     assert s.find(["aa"], 168 * HOUR) is .None
     s.sweep(168 * HOUR, [("ann", "h")])
-    assert s.count() == 0
+    assert s.list.len() == 0
 }
 
 test "sessions go with the password or the user they were made for" {
@@ -31,21 +31,21 @@ test "sessions go with the password or the user they were made for" {
     s.start("b", "ann", "new", 0)
     s.start("c", "bob", "b", 0)
     s.sweep(1, [("ann", "new"), ("eve", "b")])
-    assert s.count() == 1 && s.find(["b"], 1) is .Some(_)
+    assert s.list.len() == 1 && s.find(["b"], 1) is .Some(_)
     s.renew(0, "newer")
     s.sweep(1, [("ann", "newer")])
-    assert s.count() == 1
+    assert s.list.len() == 1
 }
 
 test "one user has at most sixteen sessions, and a new one ends the quietest" {
     let s = Sessions.new()
     s.start("other", "bob", "h", 0)
     for i in 0..16u64 { s.start("s$i", "ann", "h", i) }
-    assert s.count() == 17
+    assert s.list.len() == 17
     let first = s.find(["s0"], 20)
     s.touch(first ?? 99, 20)
     s.start("s16", "ann", "h", 21)
-    assert s.count() == 17 && s.find(["s1"], 22) is .None && s.find(["s0"], 22) is .Some(_) && s.find(["s16"], 22) is .Some(_) && s.find(["other"], 22) is .Some(_)
+    assert s.list.len() == 17 && s.find(["s1"], 22) is .None && s.find(["s0"], 22) is .Some(_) && s.find(["s16"], 22) is .Some(_) && s.find(["other"], 22) is .Some(_)
 }
 
 priv const STRANGER: str = "192.0.2.1"

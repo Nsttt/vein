@@ -493,11 +493,10 @@ fn v4_net_at(l: Lab, m: u64) -> u32 { if l.w.hosts[l.members[m].to_u64()].node.c
 
 test "a network that moves to the range of a LAN, or away from it, keeps the paths on that LAN" {
     let there = vein.Cidr { ip: vein.Endpoint.v4(10, 77, 0, 0, 0).ip, prefix: 120 }
-    let nowhere: Vec<vein.Cidr> = []
     for comes in [true, false] {
         let (from, to): (u32, u32) = if comes { (0x0a4d_0000, HOME_NET) } else { (HOME_NET, 0x0a4d_0000) }
         let l = homes(65, from, [.Symmetric], [(0, 2), (0, 3)])
-        for m in l.members.clone() { l.w.use_ranges(m, if comes { [there] } else { nowhere.clone() }) }
+        for m in l.members.clone() { l.w.use_ranges(m, if comes { [there] } else { [] }) }
         l.w.run(5 * vein.SECOND)
         chatter(mut l, 0, 1, 20, 1)
         assert on_lan(l, 0, 1) && on_lan(l, 1, 0)
@@ -508,7 +507,7 @@ test "a network that moves to the range of a LAN, or away from it, keeps the pat
         // Until the old address is gone both may be there. The range of the LAN itself is never used.
         for m in l.members.clone() { l.w.use_ranges(m, [there]) }
         chatter(mut l, 0, 1, 20, 3)
-        for m in l.members.clone() { l.w.use_ranges(m, if comes { nowhere.clone() } else { [there] }) }
+        for m in l.members.clone() { l.w.use_ranges(m, if comes { [] } else { [there] }) }
         chatter(mut l, 0, 1, 20, 4)
         assert on_lan(l, 0, 1) && on_lan(l, 1, 0) && l.w.looped == 0
         assert !l.w.events.any({ e => e.2 is .PathRelayed(_) })
