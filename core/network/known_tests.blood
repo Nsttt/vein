@@ -163,7 +163,7 @@ test "a member that comes back with a newer Vein says so before it has what has 
         assert had != 0
         l.w.hosts[m].online = false
         vein.sim.change(mut l) { mut h, by, wall =>
-            // As an older Vein would have left it.
+            // It says that it knows nothing at all.
             h.applicants[0].known = [0, 0, 0, 0]
             let _ = try h.set_name("office", by, wall)
         }

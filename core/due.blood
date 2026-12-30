@@ -2,12 +2,12 @@
 ///
 /// [[Node.tick]] runs every timer, and most of the time none has run out. [[Node.next_due]] says when the first one will. Each function
 /// here goes with one that ticks and has the same conditions, and what is under way counts as due at once. A timer that is missing here
-/// would be up to a second late, so whoever adds one to a tick adds it here too. The tests stop when one was forgotten: there every tick
+/// would be late, so whoever adds one to a tick adds it here too. The tests stop when one was forgotten: there every tick
 /// runs through [[Node.tick_checked]], also those that were not due.
 namespace vein
 
 /// When [[Node.tick]] has to run next if no packet, frame or change comes before that. At or before `now` means at once. The caller
-/// ticks once a second all the same, and soon after anything that comes.
+/// ticks now and then all the same, and soon after anything that comes.
 pub fn Node.next_due(n: Node, now: Now) -> u64 {
     let t = now.mono
     if n.moved || !n.forgotten.is_empty() || !n.probes.is_empty() || !n.wanted.is_empty() || !n.notices.is_empty() { return t }

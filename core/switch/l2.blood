@@ -94,7 +94,7 @@ pub fn Switch.may_copy(mut s: Switch, count: u64, now: u64) -> bool { spend(mut 
 
 /// A sorted table row: a MAC or IPv4 address in `lo`, or an IPv6 address in both words.
 ///
-/// Sorted tables instead of hash tables: a lookup in a full table takes 13 steps whatever
+/// Sorted tables instead of hash tables: a lookup in a full table takes at most 15 steps whatever
 /// MACs an attacker picks, with no hash key to keep secret.
 @derive(Copy, Eq, Ord)
 priv struct Row {

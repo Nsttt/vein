@@ -335,7 +335,7 @@ test "one that is denied is told so, keeps its place and does not wait" {
     assert (try h.authorize(who.addr(), 0, by, WALL)) is .Err(_) && h.standing(who) == .Denied
 }
 
-/// What [[next_v4]] has to answer, one address at a time. That was the code until a large subnet made it take seconds.
+/// What [[next_v4]] has to answer, one address at a time. It is slow on a large subnet.
 priv fn next_v4_model(h: Hosted) -> Option<u32> {
     let last = h.v4_net | ~mask_of(h.v4_prefix)
     let ip = h.v4_net + 1

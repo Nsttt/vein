@@ -277,7 +277,7 @@ test "every reason comes out as it went in, and what a later version may say is 
     put_links_report(mut m, vector_net(), 17, links)
     assert links_said(m) is .Some((17, back)) && back == links
     for code in 0..=255u8 { let l = Link { peer: numbered_key(1).addr(), why: why_of(code) }; assert l.is_up() == (code < 128) && (l.why == .Nothing) == (code == 0) }
-    // Both kinds in one message, each read by itself. Older controllers read only the first.
+    // Both kinds in one message, each read by itself.
     let one: [u8; 17] = [0, 1, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 99, 0, 5, 10, 11]
     let both = reporting([(1, [1, 2]), (2, one)])
     assert said_in(both) is .Some(f) && f.v4 == .Some(true)

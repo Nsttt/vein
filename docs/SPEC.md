@@ -1719,5 +1719,6 @@ Tools of the system are run from the system's directories only, whatever the `PA
   values an attacker controls.
 - Hot paths (seal, open, frame parse, switch lookup, rule match) allocate nothing once warm. Prove it with a test.
 - Compare secrets and tags in constant time, and wipe secrets when they retire.
-- Comments are short, plain and about why. Every public item has a one-line `///` doc.
+- Comments are short, plain and about why. What a name, a signature or the next line says already gets none, also when it is public. No headings between functions, and no telling in a test what
+  the next line does. Before you write one, see whether a better name, a type or an assertion could say it.
 - Tests check behavior with exact expected values from a source outside the code (an RFC, a reference program, a naive model).

@@ -1,4 +1,4 @@
-/// The choice between UDP and TCP, in the simulator. Hosts and gateways are those of sim_tests.blood.
+/// The choice between UDP and TCP, in the simulator.
 namespace vein.sim
 
 /// `count` members of a [[lab]] that may use TCP, behind gateways that can be punched.

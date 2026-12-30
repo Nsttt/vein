@@ -14,7 +14,7 @@ priv const QUIET_RENEW: u64 = 3000 * vein.SECOND
 const LEAVE_IT: u64 = 3 * vein.SECOND
 /// How long we wait for the lasting key of a peer before we ask again.
 priv const KEY_PATIENCE: u64 = vein.SECOND / 2
-/// Offers of one peer that we answer, and key pairs that we draw for it: four at once, then one a second.
+/// Offers of one peer that we answer, key pairs that we draw for it, and how often we send it our lasting key: four at once, then one a second.
 priv const OFFER_COST: u64 = vein.SECOND
 priv const OFFER_BURST: u64 = 4 * OFFER_COST
 

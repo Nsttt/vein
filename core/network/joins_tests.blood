@@ -224,7 +224,7 @@ test "the numbers of a heart tell places apart and nothing else" {
     let one = tagged_origin(place_tags(heart, asker, six_at(1, 2, 0, 4)))
     let two = tagged_origin(place_tags(heart, asker, six_at(1, 2, 1, 4)))
     assert one.wide == two.wide && one.near != two.near && one.near != one.wide
-    // On the wire a field like any other, which older nodes pass over.
+    // On the wire a field like any other.
     let m = std.bytes.Bytes.new()
     put_whois_ok(mut m, heart.card(), .Some(tags))
     assert read_message(m) is .Some(.WhoisOk { fields }) && field_of(fields, FIELD_PLACE) is .Some(p) && std.bytes.eq(p, tags) && field_of(fields, FIELD_CARD) is .Some(_)

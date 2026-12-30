@@ -147,7 +147,7 @@ pub fn IpCard.take(mut c: IpCard, frame: [u8], now: u64) -> Option<u64> {
     .Some(14)
 }
 
-/// Where neighbour discovery starts in a packet, whatever headers come before it: what routers say too, and redirects.
+/// Where neighbour discovery starts in a packet, behind the headers that may come before it: what routers say too, and redirects.
 priv fn discovery_in(packet: [u8]) -> Option<u64> {
     if packet[0] >> 4 != 6 { return .None }
     let next = packet[6]
