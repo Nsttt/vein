@@ -239,7 +239,16 @@ jobs:
           tools/ci/get-blood.sh "$RUNNER_TEMP/blood"
           # One by one, since a plain wait forgets who failed.
           wait $sdk; wait $lab; wait $dotnet
-      - run: BLOOD_LINUX=$RUNNER_TEMP/blood WINDOWS_SDK=$RUNNER_TEMP/sdk packaging/windows/build.sh && tools/ci/built.sh out/windows/*
+      - run: BLOOD_LINUX=$RUNNER_TEMP/blood WINDOWS_SDK=$RUNNER_TEMP/sdk packaging/windows/build.sh
+      - run: |
+          zip=$(ls out/windows/vein-*.zip); version=$(sed -n 's/^ *version: "\(.*\)"$/\1/p' node/package.blood)
+          packaging/windows/msi.sh "$zip" "out/windows/vein-$version.msi"
+          # The same once more as a version that is still to come, for the test of an update. It is in no release.
+          mkdir out/later && cp "$zip" out/later/vein-99.0.0-windows-x86_64.zip && packaging/windows/msi.sh out/later/vein-99.0.0-windows-x86_64.zip out/later/vein-99.0.0.msi
+          rm out/later/*.zip
+      - run: tools/ci/built.sh out/windows/*
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { key: "later-${{ github.run_id }}-${{ github.run_attempt }}", path: out/later, enableCrossOsArchive: true }
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { key: "windows-${{ github.run_id }}-${{ github.run_attempt }}", path: out/windows, enableCrossOsArchive: true }
 
@@ -262,6 +271,12 @@ jobs:
       - shell: powershell
         run: |
           & .\packaging\get\test.ps1 (Get-Item out\windows\vein-*.zip).FullName
+          exit $LASTEXITCODE
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { key: "later-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "later-${{ github.run_id }}-", path: out/later, enableCrossOsArchive: true, fail-on-cache-miss: true }
+      - shell: powershell
+        run: |
+          & .\packaging\windows\msi_test.ps1 (Get-Item out\windows\vein-*.msi).FullName (Get-Item out\later\vein-*.msi).FullName
           exit $LASTEXITCODE
 
   windows-app:

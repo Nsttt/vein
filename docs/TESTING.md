@@ -91,7 +91,7 @@ checkouts take turns, since their labs would slow each other down until some of 
   guide for TrueNAS, and looks at what is on the host then, and afterwards. Nobody has tried that on a TrueNAS yet.
 - **The packages.** `packaging/linux/test.sh` installs, upgrades, kills, reboots and purges those for Linux in a container that runs systemd, and
   looks for what is left behind. It also imitates a UniFi gateway and a firmware update there. The rest was tried by hand on a real one, but no real update yet. `packaging/linux/app/test.sh` does so for the app, and `packaging/windows/test.ps1` for Windows, on a machine that
-  you can throw away.
+  you can throw away. `packaging/windows/msi_test.ps1` does so for the `.msi`, as Windows runs it, but nobody clicks there.
 - **The scripts that install Vein.** `packaging/get/test.sh` pipes `install.sh` from a web server into a shell, on a Debian, on what looks like another Linux and like a UniFi
   gateway, and has it refuse releases that somebody changed. `test-mac.sh` and `test.ps1` beside it do the same in CI, on a Mac and on Windows.
 - **The apt repository.** `packaging/linux/apt_test.sh` makes one, installs Vein from it, updates it, and has apt refuse repositories and packages that
