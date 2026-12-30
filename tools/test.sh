@@ -18,6 +18,7 @@ inputs() {
 }
 tools/page.sh --check || exit 1
 tools/release_keys.sh --check || exit 1
+python3 tools/api_names.py || exit 1
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
 # `blood test` keeps others off its store until it is done. So each group gets a copy of this one, and all are gone afterwards. On a Mac they share their blocks on disk.
 export BLOOD_DB=$out/store

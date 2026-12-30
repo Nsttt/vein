@@ -6,9 +6,7 @@ namespace veind
 
 @derive(std.Json, Eq)
 pub struct ShiftView {
-    /// `member`, `expected`, `away` for one who is not in now and keeps an address, `route`, `nameServer` or `rule`.
     pub kind: str
-    /// For the first three, whose address it is.
     pub address: str = ""
     pub name: str = ""
     pub from: str
@@ -18,11 +16,9 @@ pub struct ShiftView {
 /// What POST /controller/network/ID/subnet answers. It changes nothing.
 @derive(std.Json)
 pub struct SubnetView {
-    /// The range now, and the one that was asked for.
     pub from: str
     pub to: str
     pub revision: u64
-    /// What to send along to make this change and no other. Empty while there are problems.
     pub plan: str
     pub problems: Vec<str>
     /// What gets another address. What is not here stays as it is.

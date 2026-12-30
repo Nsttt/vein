@@ -1,5 +1,8 @@
 /// What the local API says, as JSON. Most names are ZeroTier's where the meaning is the same. The command line reads
 /// the same shapes back.
+///
+/// What each field means is in web/site/src/content/docs/docs/reference/api.md, and tools/api_names.py checks that it is. A comment here is for whoever
+/// changes the code.
 namespace veind
 
 pub const API_VERSION: u32 = 2
@@ -17,49 +20,35 @@ pub struct StatusView {
     pub is_heart: bool
     pub hearts: u64
     pub hearts_online: u64
-    /// Only hearts of its arteries and those set by hand, and none of the aorta: `ownHeartsOnly` in vein.conf.
     pub own_hearts_only: bool = false
-    /// The ID of the aorta that this node uses, or empty.
     pub aorta: str = ""
-    /// Peers of our networks, by how they are reached.
     pub direct: u64
     pub relayed: u64
     pub networks: u64
     /// Packets that were not for us, or false.
     pub refused: u64
-    /// As a heart: nodes that are here now, bytes passed on since the start, and bytes that were dropped because strangers have limits.
     pub clients: u64 = 0
     pub relayed_bytes: u64 = 0
     pub relay_refused_bytes: u64 = 0
-    /// How many places for machines are taken, also by some that are only just coming or have gone, how many there are, and how many strangers
-    /// had to make room for others.
     pub places: u64 = 0
     pub max_clients: u64 = 0
     pub pushed_out: u64 = 0
-    /// Ranges that the owner has blocked, and how many packets came from there. `GET /blocked` says which.
     pub blocked_ranges: u64 = 0
     pub blocked_packets: u64 = 0
     pub port: u16
     /// Unix time in milliseconds.
     pub clock: u64
-    /// UDP is blocked here, and hearts are reached over TCP.
     pub tcp_fallback_active: bool = false
-    /// How the router sends our port to us, or why it does not, and our address there or empty.
     pub port_mapping: str = ""
     pub mapped_endpoint: str = ""
-    /// What this node opened in routers that keep an opening until somebody removes it, one sentence each.
     pub kept_openings: Vec<str> = []
-    /// What the owner of this machine should look at, one line each.
     pub problems: Vec<str> = []
-    /// Every network card that leads out of this machine, if there is more than one.
     pub cards: Vec<CardView> = []
-    /// Members that this machine is talking to through a heart, because no direct path was found. At most 8: `relayed` counts them all.
     pub slow: Vec<SlowView> = []
     /// Whether there is a newer Vein, as far as this machine knows. It asks nobody by itself.
     pub newer: NewerView = NewerView {}
     /// Rises when a field or a path goes away or changes its meaning. New ones do not count.
     pub api_version: u32 = API_VERSION
-    /// What the token of this request may do: `full`, `controller` or `user`.
     pub access: str = ""
 }
 
@@ -69,7 +58,6 @@ pub struct SlowView {
     pub address: str
     /// What a network calls it, or empty.
     pub name: str
-    /// Why there is no direct path, in one sentence, and what would help or empty.
     pub reason: str
     pub help: str
 }
@@ -88,10 +76,8 @@ pub struct PathView {
     /// IP:PORT.
     pub address: str
     pub active: bool
-    /// In use. The other one takes over when this one dies.
     pub preferred: bool
     pub tcp: bool = false
-    /// The network card, if it is not the one that the system uses.
     pub card: str = ""
 }
 
@@ -100,14 +86,12 @@ pub struct PathView {
 @std.Json(rename_all: "camelCase")
 pub struct PeerView {
     pub address: str
-    /// AORTA, ARTERY or HEART for hearts, NODE for everyone else.
     pub role: str
     pub member: bool
     /// What a network we share calls it, or empty, and its IPv4 address in each of those.
     pub name: str
     pub ip_assignments: Vec<str>
     pub online: bool
-    /// The last round trip in milliseconds, or -1.
     pub latency: f64
     pub relayed: bool
     pub paths: Vec<PathView>
@@ -115,14 +99,10 @@ pub struct PeerView {
     pub last_receive: u64
     pub rx_bytes: u64
     pub tx_bytes: u64
-    /// Which side has a Vein too old for the other, so that nothing passes: `peer`, `self`, or empty when neither.
     pub outdated: str = ""
-    /// What we passed on for it as a heart.
     pub relayed_bytes: u64 = 0
-    /// Why a member is not reached directly, in one sentence, and what would help. Empty when it is, or when there is nothing to say.
     pub reason: str = ""
     pub help: str = ""
-    /// Where we looked for it: IP:PORT each. And which addresses that it named we do not use.
     pub tried: Vec<str> = []
     pub left_out: Vec<LeftOutView> = []
 }
@@ -165,12 +145,9 @@ pub struct DropsView {
 @derive(std.Json, Eq)
 pub struct GatewayView {
     pub via: str
-    /// Whether its system passes packets on, or `null` if that is not known: it has not said so in the last three minutes, or no
-    /// member has this address.
     pub forwards: Option<bool>
 }
 
-/// The name servers of a network. No domain means none, and a domain without servers that each node answers for it itself.
 @derive(std.Json, Eq)
 @std.Json(deny_unknown_fields)
 pub struct DnsView {
@@ -194,7 +171,6 @@ pub struct NetworkView {
     pub status: str
     pub mtu: u16
     pub bridge: bool
-    /// Ethernet broadcasts other than ARP pass.
     pub broadcast_enabled: bool
     pub netconf_revision: u64
     pub port_device_name: str
@@ -212,21 +188,13 @@ pub struct NetworkView {
     /// Frames the switch refused, all of them and by reason.
     pub dropped: u64
     pub dropped_by: DropsView = DropsView {}
-    /// Broadcasts and multicasts of programs that name no interface go to this network.
     pub prefer_for_games: bool = false
-    /// Members of this network may have this machine wake others on its LANs.
     pub allow_wake: bool = false
-    /// Its controller asks how members reach each other, and whether this machine tells it.
     pub ask_links: bool = false
     pub tells_links: bool = false
-    /// It hides its members from each other, so `members` counts only this machine, those that the rules let it talk to and those that may talk to it.
     pub hides: bool = false
-    /// Routes that the network lists and that are not in `routes`, and why.
     pub refused_routes: Vec<RefusedRouteView> = []
-    /// The address of the node that controls it.
     pub controller: str = ""
-    /// What came of an invite that lets in by itself: ASKING, GONE, NOT_FOR_THIS_MACHINE, NO_ROOM, or empty without one and once this
-    /// machine is in.
     pub invite: str = ""
     pub on: bool = true
 }
@@ -252,7 +220,6 @@ pub struct ArteryHeartView {
 @std.Json(rename_all: "camelCase")
 pub struct ArteryView {
     pub id: str
-    /// Unix time in milliseconds of the version in force, or 0.
     pub timestamp: u64
     /// It has not arrived yet.
     pub waiting: bool
@@ -270,15 +237,12 @@ pub struct ControllerView {
     /// Unix time in milliseconds.
     pub clock: u64
     pub arteries: Vec<SeedView>
-    /// Networks that this node controlled until somebody handed them over.
     pub handed_over: Vec<HandedView> = []
 }
 
-/// An artery that a new machine can graft to, to find this node.
 @derive(std.Json)
 pub struct SeedView {
     pub id: str
-    /// KEY@HOST:PORT of each of its hearts.
     pub seeds: Vec<str>
 }
 
@@ -294,67 +258,41 @@ pub struct HostedView {
     pub subnet: str
     pub mtu: u16
     pub revision: u64
-    /// One rule per line, as `vein net rules` writes them.
     pub rules: Vec<str>
     pub routes: Vec<RouteView>
-    /// The groups that rules can name, as `@NAME`.
     pub groups: Vec<GroupView> = []
-    /// A rule is a bare `drop`, which ends them, so only what a rule allows passes, with the answers to it.
     pub closed: bool = false
-    /// Each address that `routes` lead through, once.
     pub gateways: Vec<GatewayView> = []
     pub dns: DnsView
-    /// Members may send Ethernet broadcasts other than ARP.
     pub enable_broadcast: bool
     /// Members are asked how they reach each other. They all see this.
     pub ask_links: bool = false
-    /// After how many hours without news from the network members stop, or 0 for never.
     pub limit_hours: u64 = 0
-    /// Two members see each other only if the rules let one of them talk to the other.
     pub hides: bool = false
-    /// What they say. Only when one network is asked for that has `ask_links`.
     @std.Json(omit_empty)
     pub links: Option<LinksView> = .None
     pub authorized_members: u64
-    /// Asked to join, and nobody has decided yet.
     pub waiting_members: u64
     /// Authorized or not.
     pub total_members: u64
-    /// Only the controller has these two. The time is Unix milliseconds, or 0.
     pub description: str = ""
     pub creation_time: u64 = 0
-    /// Rises with every change, also with those members do not see. 0 before the first one.
     pub changes: u64 = 0
-    /// How many hours a machine that nobody let in or named keeps its place while it is not heard of and the network is open. 0 is
-    /// for ever.
     pub stranger_hours: u64 = 0
-    /// How many strangers had to wait since this node started, because others from the same place hold all that one place can have, and
-    /// when that last happened, in Unix milliseconds, or 0. They are not on the list of members.
     pub turned_away: u64 = 0
     pub last_turned_away: u64 = 0
-    /// From how many places strangers hold all that one place can have. 0 while the network is private.
     pub full_shares: u64 = 0
-    /// Whether the network asks for approval by itself when strangers fill it up quickly while it is open, and since when it does so now, in
-    /// Unix milliseconds, or 0. Until the operator ends that, whoever is new waits.
     pub approval_in_rush: bool = false
     pub approval_since: u64 = 0
-    /// The version that members should have, and how many say that they have an older one: see behind.blood.
     pub newest_version: str = ""
     pub behind_members: u64 = 0
-    /// What a new machine needs to get here, in one line: see invite.blood. Empty while this node is on no artery and has no aorta.
     pub invite: str = ""
-    /// The key that may hand the network over to another controller, or empty, and how often that has happened.
     pub handover_key: str = ""
     pub handovers: u32 = 0
-    /// Members that have not followed the last handover yet, which made this node the controller.
     pub not_followed: u64 = 0
-    /// Invites that let machines in by themselves and are still good. See tickets.blood.
     pub tickets: Vec<TicketView> = []
-    /// What another controller with the same key has signed, if that is newer. Then nothing can be changed here. See backups.blood.
     pub rival: Option<RivalView> = .None
-    /// When the backup was made that the network comes from, in Unix milliseconds, as long as no member has said that it knows nothing newer. Or 0.
     pub backed_up_at: u64 = 0
-    /// Who was revoked, as long as a member has not said that it knows.
     pub revoked: Vec<RevokedView> = []
 }
 
@@ -363,7 +301,6 @@ pub struct HostedView {
 pub struct RevokedView {
     pub address: str
     pub name: str
-    /// The first revision of the network without it, and when that was, in Unix milliseconds.
     pub revision: u64
     pub time: u64
     /// Those who have not said yet that they know. One that cannot reach this controller may have heard it from another member.
@@ -373,7 +310,6 @@ pub struct RevokedView {
     pub missed_by: Option<Vec<str>> = .None
 }
 
-/// GET /controller/network/ID/member/ADDRESS/sees: whom a member sees in revision `revision`, on a network that hides its members.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 pub struct SightView {
@@ -386,9 +322,7 @@ pub struct SightView {
 pub struct SeenView {
     pub address: str
     pub name: str
-    /// The first rule that lets something pass between the two, or empty if none stops it.
     pub rule: str
-    /// The machine may send that to the other one. Otherwise only the other way round.
     pub sends: bool
 }
 
@@ -398,16 +332,11 @@ pub struct SeenView {
 pub struct LinksView {
     pub direct: u64 = 0
     pub relayed: u64 = 0
-    /// Both are online, and there is no connection between them.
     pub unconnected: u64 = 0
-    /// The two say different things.
     pub mixed: u64 = 0
-    /// Members that have said something, also if that was that they talk to nobody, and those that are online and have not.
     pub telling: u64 = 0
     pub silent: u64 = 0
-    /// How many others the members left out, since each names 64 at most.
     pub unnamed: u64 = 0
-    /// At most 1000, those with a trouble first.
     pub pairs: Vec<PairView>
 }
 
@@ -417,20 +346,15 @@ pub struct PairView {
     /// Their addresses, and what to call them.
     pub members: Vec<str>
     pub names: Vec<str>
-    /// DIRECT, RELAYED, NONE, or MIXED if the two do not agree.
     pub path: str
-    /// What each of the two says, in the same order. `null` for one that has not said anything about the other.
     pub says: Vec<Option<LinkSideView>>
 }
 
 @derive(std.Json, Eq)
 pub struct LinkSideView {
     pub path: str
-    /// Why there is no direct path, in one sentence, or empty.
     pub reason: str
-    /// The round trip in milliseconds, or `null` if it is not known.
     pub latency: Option<f64>
-    /// How many of its last questions along the direct path count, 64 at most, and how many of them had no answer.
     pub asked: u8
     pub lost: u8
 }
@@ -449,53 +373,35 @@ pub struct MemberView {
     pub ip_assignments: Vec<str>
     /// When it first asked to join, in Unix milliseconds, or 0.
     pub creation_time: u64
-    /// Only the controller has these two: a note, and who answers for the machine.
     pub description: str = ""
     pub owner: str = ""
-    /// Nobody wants to hear of it. It is told that it may not join.
     pub denied: bool = false
-    /// It was let in before it asked, and has not come yet. Its key is not known then.
     pub expected: bool = false
-    /// The network was open and let it in by itself, and nobody has done anything about it since.
     pub stranger: bool = false
-    /// When it is revoked by itself, in Unix milliseconds, or 0. It is a member until then.
     pub until: u64 = 0
     pub ipv6: str = ""
-    /// What finds it in DNS, such as `nas.home.internal`. Empty if nodes do not answer for names here, if nothing in its name can be in
-    /// DNS, or if another member has the same one, which `dnsNameShared` says.
     pub dns_name: str = ""
     pub dns_name_shared: bool = false
-    /// When we last heard from it, in Unix milliseconds, or 0, and whether that was in the last three minutes.
     pub last_seen: u64 = 0
     pub online: bool = false
-    /// IP:PORT it was last heard from, or empty if that was through a heart.
     pub physical_address: str = ""
     /// What the machine says it is called, its system and its version of Vein, each empty if it does not say. Anybody can say
     /// anything. `name` is what the operator calls it.
     pub claimed_name: str = ""
     pub claimed_system: str = ""
     pub claimed_version: str = ""
-    /// What the network uses that the Vein of this machine is too old for, in words. The network is off for it if `cutOff` says so, and
-    /// otherwise it only cannot reach the members who have that.
     pub too_old_for: Vec<str> = []
     pub cut_off: bool = false
     /// The groups that it is in.
     pub groups: Vec<str> = []
-    /// That version is older than what others have: see behind.blood.
     pub behind: bool = false
-    /// Two machines use its key: the IP:PORT of each, or an empty text for one that comes through a heart. Nothing while there is only one.
     pub used_twice: Vec<str> = []
-    /// It has not heard yet that the network was handed over to this node.
     pub not_followed: bool = false
-    /// The first revision of the network that it may not know, or 0. It may still talk to whoever was revoked in that one or later.
     pub may_miss: u64 = 0
-    /// It gets the whole list of members whatever it sees, so that it can take the network over one day, and has said that it has it, so it could now.
     pub whole: bool = false
     pub can_take_over: bool = false
-    /// How many others it sees, on a network that hides its members.
     @std.Json(omit_empty)
     pub sees: Option<u64> = .None
-    /// Who made the invite that let it in, or empty.
     pub invited_by: str = ""
 }
 
@@ -508,10 +414,8 @@ pub struct JoinBody {
     pub allow_default: Option<bool>
     @std.Json(rename: "allowDNS")
     pub allow_dns: Option<bool>
-    /// Turning it on turns it off for every other network.
     pub prefer_for_games: Option<bool>
     pub allow_wake: Option<bool>
-    /// Turns the network off here without leaving it, or on again.
     pub on: Option<bool> = .None
     /// The key of who controls it, from an invite, if the ID does not say.
     pub controller: Option<str> = .None
@@ -528,7 +432,6 @@ pub struct MachineBody {
     pub via: str = ""
 }
 
-/// The body of POST /wake. Without `via` the packet goes behind every bridge.
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
 pub struct WakeBody {
@@ -550,9 +453,7 @@ pub struct WayView {
     pub network: str
     pub network_name: str = ""
     pub bridge: bool
-    /// ASKING until it is one of SENT, BRIDGED, NOT_ALLOWED, TOO_OFTEN, NO_LAN, AWAY, NO_BROADCAST, RULE and UNKNOWN.
     pub state: str
-    /// With SENT, on how many LANs.
     pub lans: u64
 }
 
@@ -560,7 +461,6 @@ pub struct WayView {
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
 pub struct GraftBody {
-    /// ADDRESS or KEY@HOST:PORT.
     pub seed: Option<str>
 }
 
@@ -580,27 +480,23 @@ pub struct HostBody {
     pub enable_broadcast: Option<bool>
     pub description: Option<str> = .None
     pub mtu: Option<u64> = .None
-    /// Goes with a new subnet for a network that is there: what [[SubnetView]] said about it.
     pub plan: Option<str> = .None
     @std.Json(rename: "strangerHours")
     pub stranger_hours: Option<u64> = .None
     @std.Json(rename: "approvalInRush")
     pub approval_in_rush: Option<bool> = .None
-    /// 0 says that the rush is over. Nobody can set anything else.
     @std.Json(rename: "approvalSince")
     pub approval_since: Option<u64> = .None
     /// The names of all groups. One that is missing here goes, unless a rule names it.
     pub groups: Option<Vec<str>> = .None
     @std.Json(rename: "renameGroup")
     pub rename_group: Option<RenameBody> = .None
-    /// Makes the change also if some members are too old for it.
     @std.Json(rename: "leaveBehind")
     pub leave_behind: Option<bool> = .None
     @std.Json(rename: "askLinks")
     pub ask_links: Option<bool> = .None
     @std.Json(rename: "limitHours")
     pub limit_hours: Option<u64> = .None
-    /// A new network that only lets pass what a rule allows does so unless this says otherwise.
     pub hides: Option<bool> = .None
 }
 
@@ -611,15 +507,12 @@ pub struct MemberBody {
     pub name: Option<str>
     pub authorized: Option<bool>
     pub active_bridge: Option<bool>
-    /// One IPv4 address, or none to have one picked.
     pub ip_assignments: Option<Vec<str>>
     pub description: Option<str> = .None
     pub denied: Option<bool> = .None
-    /// All groups that it should be in.
     pub groups: Option<Vec<str>> = .None
     pub until: Option<u64> = .None
     pub leave_behind: Option<bool> = .None
-    /// The address of the node that gets the place of this one, which is out from then on. It goes with nothing else.
     pub replaced_by: Option<str> = .None
     pub owner: Option<str> = .None
     pub whole: Option<bool> = .None
@@ -629,7 +522,6 @@ pub struct MemberBody {
 @std.Json(rename_all: "camelCase")
 pub struct ErrorView {
     pub error: str
-    /// The addresses of the members that would be left behind, if that is why. The same request with `"leaveBehind": true` does it.
     @std.Json(omit_empty)
     pub left_behind: Option<Vec<str>> = .None
 }

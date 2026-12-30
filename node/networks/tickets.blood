@@ -14,13 +14,11 @@ priv const JOIN_PATIENCE: u64 = 5 * vein.SECOND
 pub struct TicketView {
     /// The start of its hash.
     pub id: str
-    /// For one machine, or for as many as come until the end.
     pub once: bool
     /// Unix milliseconds.
     pub until: u64
     pub made: u64
     pub by: str
-    /// What the machine that comes with it will be called, or empty.
     pub name: str
     pub used: u64
 }
