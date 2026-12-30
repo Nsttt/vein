@@ -82,7 +82,7 @@ test "a backup of a controller with one name twice can be restored" {
     }
 }
 
-/// Both controllers expect identity 5 at 10.77.0.50. Then the newer one does `more`, and the older one goes on with that.
+/// Both controllers expect identity 5 at 10.77.0.50. Then the newer one does what `kind` says, and the older one goes on with that.
 priv fn after_rival(here: str, there: str, kind: str) -> str needs { std.sys.Fs, std.os.Libc, std.sys.Stdio } fails { StateError, std.json.Bad } {
     let b = small_lab(here)?
     let c = small_lab(there)?

@@ -99,7 +99,7 @@ priv fn mac_u16_at(b: [u8], at: u64) -> u16 { if at + 2 > b.len { 0 } else { b[a
 
 priv fn u32_at(b: [u8], at: u64) -> u32 { mac_u16_at(b, at).to_u32() | (mac_u16_at(b, at + 2).to_u32() << 16) }
 
-/// Reads the routing table (`what` 1) or the interfaces and their addresses (`what` 3).
+/// Reads the routing table (`what` 1) the interfaces and their addresses (`what` 3), or also the groups that they listen to (`what` 6).
 priv fn kernel_table(what: i32) -> Vec<u8> needs { MacSys } {
     if !(std.os.target() is .MacOs) { return [] }
     let room: u64 = 131_072

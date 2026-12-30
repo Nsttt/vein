@@ -201,7 +201,7 @@ priv fn line_at(b: [u8], at: u64) -> Option<str> {
     (try std.bytes.to_str(b[at..end])).ok()
 }
 
-/// Exactly `N` bytes in base64, as age writes it.
+/// Exactly 32 bytes in base64, as age writes it.
 priv fn read_32(text: str) -> Option<[u8; 32]> {
     let v = (try std.enc.base64_decode_vec(std.bytes.of_str(text), .StandardNoPad)).ok()?
     if v.len() != 32 { return .None }

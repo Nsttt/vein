@@ -19,7 +19,7 @@ pub struct RenameBody {
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
 pub struct TestBody {
-    /// Addresses of members, or of machines that wait or are expected.
+    /// Addresses of members, or of machines that wait.
     pub from: str
     pub to: str
     /// tcp, udp or ping.

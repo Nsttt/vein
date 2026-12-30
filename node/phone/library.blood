@@ -1,4 +1,4 @@
-/// Vein as a library, for a system where an app cannot run other programs: Android now, and iOS later. The app hands over one end of a pair of
+/// Vein as a library, for a system where an app cannot run other programs: Android and iOS. The app hands over one end of a pair of
 /// sockets and says what it wants in one line of JSON. The answer comes back the same way, so nothing but a number crosses between the
 /// two languages.
 namespace veind

@@ -120,7 +120,7 @@ test "who wakes a machine is saved with it, and a file from before has nobody" {
         let who = identity(2).public.addr().text()
         assert status(mut b, "POST /machine/pc", "{\"mac\":\"02:11:22:33:44:55\",\"via\":\"nas\"}") == 400 && b.d.machines.is_empty()
         assert status(mut b, "POST /machine/pc", "{\"mac\":\"02:11:22:33:44:55\",\"via\":\"$who\"}") == 200 && load_machines(t.path())?[0].via == who
-        // Without one the file looks as it always did, so an older Vein reads it too.
+        // Without one the file looks as if there were no such setting.
         assert status(mut b, "POST /machine/pc", "{\"mac\":\"02:11:22:33:44:55\"}") == 200
         let path = t.join("machines.json")?
         assert !std.sys.Fs.read_text(path)?.contains("via")

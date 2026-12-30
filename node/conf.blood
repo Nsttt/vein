@@ -83,7 +83,7 @@ pub struct Conf {
     pub reports: bool = true
     /// Where backups of this controller go, or empty for the state directory. See backups.blood.
     pub backup_directory: str = ""
-    /// The same for how it reaches others. See [[may_report_links]].
+    /// Whether to tell the controller how this machine reaches others. See [[may_report_links]].
     pub report_links: bool = true
     /// Whether to send rows of datagrams. `.None` leaves it to the version of Linux. See [[may_send_rows]].
     pub send_rows: Option<bool> = .None

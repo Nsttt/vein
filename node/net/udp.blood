@@ -1,4 +1,4 @@
-/// One UDP socket for both IP versions, moving up to 64 packets per system call on Linux.
+/// One UDP socket for both IP versions, moving many packets per system call where the system can.
 namespace veind
 
 pub const UDP_BATCH: u64 = 64

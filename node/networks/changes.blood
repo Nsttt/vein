@@ -32,7 +32,7 @@ pub enum Author {
 pub struct ChangeRow {
     /// Unix milliseconds.
     pub at: u64 = 0
-    /// `user`, `command`, `program`, `invite` or `date`, and for the first the name of the user, and for the last who made the invite.
+    /// `user`, `command`, `program`, `invite` or `date`. `by` is the name of the user for `user`, and who made the invite for `invite`.
     pub from: str = ""
     pub by: str = ""
     /// The network, with the name that it had after the change. Empty for a change to the users of the console.
