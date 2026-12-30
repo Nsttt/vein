@@ -1,9 +1,12 @@
 # Builds the site, and looks at its links into the repository, those of the repository into its docs, and the pages that the packages bring. A heading that one of
-# them names can go away with any change to a document, and nothing else here notices. ci.yml leaves out the site and most documents.
+# them names can go away with any change to a document, and nothing else here notices. build.yml leaves out the site and most documents.
+# ci.yml calls it for a pull request, and tools/ci/needed.py reads its list of paths for that.
 name: site
 on:
-  pull_request:
-    paths: &read
+  workflow_call:
+  push:
+    branches: [main]
+    paths:
       - web/site/**
       - web/demo/index.html
       - web/console/page/icon.svg
@@ -11,9 +14,6 @@ on:
       - '**/*.md'
       - packaging/linux/docs.sh
       - .github/workflows/site.yml
-  push:
-    branches: [main]
-    paths: *read
 permissions:
   contents: read
 concurrency:

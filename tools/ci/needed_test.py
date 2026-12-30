@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Tests needed.py with the lists that the workflows really have, and that ci.yml asks for each part."""
+import sys
+import unittest
+
+sys.dont_write_bytecode = True
+import needed as n  # noqa: E402
+
+
+def text(name):
+    return (n.ROOT / ".github/workflows" / name).read_text()
+
+
+class Needed(unittest.TestCase):
+    def test_what_each_change_needs(self):
+        for files, want in (
+            (["core/engine.blood"], {"build"}),
+            (["AGENTS.md"], {"site"}),
+            (["docs/THREATS.md"], {"site"}),
+            (["docs/SPEC.md"], {"build", "site"}),
+            (["web/site/src/styles/a.css"], {"site"}),
+            (["web/site/src/content/docs/docs/network/own-page.md"], {"build", "site"}),
+            (["web/console/DESIGN.md", "core/engine.blood"], {"build", "site"}),
+            (["something/new"], {"build"}),
+            ([".github/workflows/ci.yml"], {"build"}),
+            ([".github/workflows/site.yml"], {"build", "site"}),
+            ([], set()),
+        ):
+            got = {part for part, w in n.PARTS.items() if n.needed(files, n.paths_of(text(w)))}
+            self.assertEqual(got, want, files)
+
+    def test_patterns(self):
+        self.assertTrue(n.fits("README.md", "**/*.md") and n.fits("a/b/c.md", "**/*.md") and n.fits("a/b", "a/**") and n.fits("a/b", "a/*"))
+        self.assertFalse(n.fits("a/b/c", "a/*") or n.fits("ab", "a/**") or n.fits("aXb", "a.b"))
+        with self.assertRaises(ValueError):
+            n.fits("a", "[ab]")
+        with self.assertRaises(ValueError):
+            n.paths_of("on: push\n")
+
+    def test_ci_asks_for_each(self):
+        ci = text("ci.yml")
+        for part in n.PARTS:
+            self.assertIn(f"if: ${{{{ needs.look.outputs.{part} == 'yes' }}}}", ci)
+        self.assertIn(f"needs: [look, {', '.join(n.PARTS)}]", ci)
+        self.assertNotIn("paths:", ci)
+
+
+unittest.main()

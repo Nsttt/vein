@@ -1,27 +1,8 @@
 name: ci
+# Whether a pull request may be merged. Its last job, "all checks", is what main asks for: docs/TESTING.md, "Before a merge".
 # The commit at the end is the one that is tested: the pull request, merged. tools/ci/already-passed.sh reads it.
 run-name: ${{ github.event.pull_request.title }} ${{ github.sha }}
-on:
-  pull_request:
-    # Nothing that is built or tested here reads those with a !, but for one page of the site: a test of the console copies its example. The packages bring the pages
-    # of the site too, and site.yml looks at those. main.yml has the same list.
-    paths:
-      - '**'
-      - '!.impeccable/**'
-      - '!web/site/**'
-      - '!AGENTS.md'
-      - '!web/console/.impeccable/**'
-      - '!web/console/DESIGN.md'
-      - '!web/console/PRODUCT.md'
-      - '!SECURITY.md'
-      - '!docs/ARCHITECTURE.md'
-      - '!docs/BLOOD.md'
-      - '!docs/MUTATIONS.md'
-      - '!docs/NETMAKER.md'
-      - '!docs/RELEASING.md'
-      - '!docs/TESTING.md'
-      - '!docs/THREATS.md'
-      - web/site/src/content/docs/docs/network/own-page.md
+on: pull_request
 permissions:
   # build.yml asks which of its jobs have passed before.
   actions: read
@@ -30,6 +11,47 @@ concurrency:
   # Only the last commit counts.
   group: ci-${{ github.event.pull_request.number }}
   cancel-in-progress: true
+# With this name it stops when the first program of a pipe fails.
+defaults:
+  run:
+    shell: bash
 jobs:
+  look:
+    name: what this can change
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.look.outputs.build }}
+      site: ${{ steps.look.outputs.site }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 2 }
+      # Here and not in `unit`, which does not run for every change.
+      - run: python3 tools/ci/needed_test.py && python3 tools/ci/description_test.py
+      - id: look
+        run: tools/ci/needed.py | tee -a "$GITHUB_OUTPUT"
+
   build:
+    needs: look
+    if: ${{ needs.look.outputs.build == 'yes' }}
     uses: ./.github/workflows/build.yml
+
+  site:
+    needs: look
+    if: ${{ needs.look.outputs.site == 'yes' }}
+    uses: ./.github/workflows/site.yml
+
+  green:
+    name: all checks
+    needs: [look, build, site]
+    # Always, since GitHub takes a job that was left out for one that has passed.
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        # What was needed has passed, and only what was not needed was left out. If nobody has said which, that is a failure.
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e '. as $n | $n.look.result == "success" and all("build", "site"; $n[.].result == {yes: "success", no: "skipped"}[$n.look.outputs[.] // ""])' <<<"$NEEDS"
