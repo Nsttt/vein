@@ -83,7 +83,8 @@ They **can** keep a machine from talking, for as long as they do it: with its X2
 members fetch, or a controller look whether somebody else has its key, and both then find that the other signature is false (`core/network/spare_tests.blood`).
 
 **What is not protected against them:** [encrypted backups](CERTIFICATES.md#replace-a-controller) of a controller, whose format has only X25519: whoever gets one can open it on that day, and has the controller. The
-connection of a browser to the console, which is TLS as the browser has it. The apt repository, whose signatures are OpenPGP with Ed25519. And an address has 80 bits, which was chosen against the computers of
+connection of a browser to the console, which is TLS as the browser has it. The apt repository, whose signatures are OpenPGP with Ed25519. The scripts that
+install Vein, `install.sh` and `install.ps1`, which check a release with `ssh-keygen` and so by its Ed25519 signature alone. And an address has 80 bits, which was chosen against the computers of
 today: finding another set of keys with the same one takes about 2^80 tries, and a quantum computer needs fewer, though nobody knows how to build one that could do that many one after the other.
 
 **Our ML-KEM and our SLH-DSA are our own code, and nobody outside has reviewed them.** The ML-KEM passes the test vectors of NIST, and both agree with OpenSSL. If one has a hole, X25519 and
@@ -334,6 +335,7 @@ They may sit between you and the release, or have taken over the repository. The
 | cannot | shown by |
 |---|---|
 | Give you another file, if you [check it](RELEASING.md#how-people-check-it) with a `release-signers` that you did not get from them | `tools/release_test.sh` |
+| Give you another file through `install.sh` or `install.ps1` of our site, a list that is older than 90 days, or a release before the one that the site offers. Those know the keys, so this holds unless they have the site too | `packaging/get/test.sh`, `packaging/get/test.ps1` |
 | Pass off an old release as a new one: the list of files has the version, and is signed as one piece | `tools/release_test.sh` |
 | Have us sign a file that our own builds did not make | `tools/release_test.sh` |
 | Make a node call an old version the newest, once it has seen a newer list, or take a list that we have not signed | `node/system/newer_tests.blood`, `tools/newer_test.mjs` |

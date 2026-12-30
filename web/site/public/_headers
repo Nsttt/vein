@@ -25,6 +25,11 @@
   Link: <https://vein.nstlopez.com/docs/:splat>; rel="canonical"
 /.well-known/agent-skills/vein/SKILL.md
   Content-Type: text/markdown; charset=utf-8
+# As text, so that a browser shows them to who wants to read them first, and PowerShell takes them for text.
+/install.sh
+  Content-Type: text/plain; charset=utf-8
+/install.ps1
+  Content-Type: text/plain; charset=utf-8
 /llms.txt
   Content-Type: text/plain; charset=utf-8
 /llms-full.txt

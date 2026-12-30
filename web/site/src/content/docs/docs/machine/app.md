@@ -10,9 +10,9 @@ leaves networks. It does not manage networks: that is what [the container](/docs
 | | how to get it | where it is |
 |---|---|---|
 | macOS | it comes with the package | in the menu bar, and in *Applications* |
-| Windows | it comes with `install.ps1` | in the tray. Windows hides new icons: click the arrow in the taskbar and drag it out. Also in the Start menu |
-| Debian, Ubuntu | `sudo apt install ./vein_*.deb ./vein-app_*.deb` | in the tray, on [most desktops](/docs/machine/app/#linux-desktops-with-and-without-a-tray). Always in the menu of applications |
-| Other Linux | `sudo ./install.sh`, then `sudo ./install.sh app` | the same |
+| Windows | it comes with Vein | in the tray. Windows hides new icons: click the arrow in the taskbar and drag it out. Also in the Start menu |
+| Debian, Ubuntu | [the command for desktops](/docs/start/install/#linux) | in the tray, on [most desktops](/docs/machine/app/#linux-desktops-with-and-without-a-tray). Always in the menu of applications |
+| Other Linux | [the command for desktops](/docs/start/install/#linux) | the same |
 
 It starts when you log in. If you have quit it, or cannot see the icon, open *Vein* like any other program: a window comes up.
 

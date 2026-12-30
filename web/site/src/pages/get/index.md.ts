@@ -12,7 +12,7 @@ description: "Packages of Vein for Linux, macOS and Windows."
 
 # Get Vein
 
-${RELEASE.out ? `Version ${RELEASE.version}.` : `Version ${RELEASE.version} is on its way, and cannot be downloaded yet.`} Each package starts a service that comes back after a restart.
+${RELEASE.out ? `Version ${RELEASE.version}.` : `Version ${RELEASE.version} is on its way, and cannot be downloaded yet.`} One command loads the package for the machine, checks the signature and installs it. It starts a service that comes back after a restart. The files are here too, for an installation by hand.
 
 ${SYSTEMS.map(s => `## ${s.name}
 

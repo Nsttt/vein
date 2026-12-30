@@ -3,63 +3,57 @@ title: Install
 description: Put Vein on Linux, macOS or Windows, update it, and take it off again.
 ---
 
-Install Vein on each machine that is to be on your network. The package starts a service, which comes back after a restart.
+Install Vein on each machine that is to be on your network. One command does it, and starts a service that comes back after a restart.
 
 | system | what it needs |
 |---|---|
-| [Debian and Ubuntu](/docs/start/install/#debian-and-ubuntu) | Debian 12, Ubuntu 24.04 or later, on x86-64 or arm64 |
-| [Other Linux](/docs/start/install/#other-linux) | systemd, on x86-64 or arm64 |
+| [Linux](/docs/start/install/#linux) | Debian 12, Ubuntu 24.04 or later, or another Linux with systemd, on x86-64 or arm64 |
 | [macOS](/docs/start/install/#macos) | macOS 15 or later, on Apple silicon |
 | [Windows](/docs/start/install/#windows) | Windows 10 or 11, on x86-64 with AVX2, which most processors have had since 2013 |
+| [Docker](/docs/network/console/) | for the controller, with or without its page. It has a page of its own |
 | [Android](/docs/machine/android/) | Android 9 or later. It has a page of its own |
 | [UniFi gateways](/docs/machine/unifi/) | a recent UniFi OS. They have a page of their own |
+| [TrueNAS](/docs/machine/truenas/) | it takes Vein as an app. It has a page of its own |
 
-Download the package for your system from [Get Vein](/get/). In the commands below, put its
-version in the place of `VERSION`.
-
-## Debian and Ubuntu
+## Linux
 
 On a server:
 
 ```sh
-sudo apt install ./vein_VERSION_amd64.deb
+curl -fsSL https://vein.nstlopez.com/install.sh | sudo sh
 ```
 
-On a desktop, install [the app in the tray](/docs/machine/app/) with it:
+On a desktop, this installs [the app in the tray](/docs/machine/app/) with it:
 
 ```sh
-sudo apt install ./vein_VERSION_amd64.deb ./vein-app_VERSION_all.deb
+curl -fsSL https://vein.nstlopez.com/install.sh | sudo sh -s -- app
 ```
 
 Not every Linux desktop shows icons in a tray. [The app](/docs/machine/app/#linux-desktops-with-and-without-a-tray) says which ones do, and what to
 do on the others.
 
-## Other Linux
-
-Unpack the `.tar.gz`, and run this in its directory:
-
-```sh
-sudo ./install.sh
-sudo ./install.sh app      # only on a desktop: the app in the tray
-```
-
 ## macOS
 
+In the Terminal:
+
 ```sh
-sudo installer -pkg vein-VERSION.pkg -target /
+curl -fsSL https://vein.nstlopez.com/install.sh | sudo sh
 ```
 
-The app in the menu bar comes with it. The package is not signed, so the Finder refuses to open it. The command works.
+The app in the menu bar comes with it.
 
 ## Windows
 
-Unpack the `.zip`. Open PowerShell with *Run as administrator*, go to the unpacked directory, and run:
+Open PowerShell with *Run as administrator*, and run:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File install.ps1
+irm https://vein.nstlopez.com/install.ps1 | iex
 ```
 
 The app in the tray comes with it. Windows hides new icons: click the arrow in the taskbar and drag it out.
+
+The command checks our signature with the OpenSSH client of Windows, version 8.1 or later. The first releases of Windows 10 have an older one, or none.
+[Install the package by hand](/docs/start/install/#install-a-package-by-hand) there.
 
 ## See whether it runs
 
@@ -74,7 +68,7 @@ gave you an invite.
 
 ## Update
 
-Install the new package over the old one, with the same command. The machine keeps its identity, its networks and its settings.
+Run the command for your system again. The machine keeps its identity, its networks and its settings.
 
 **Hear of new versions.** Nothing asks for them until you turn it on, and nothing ever installs itself:
 
@@ -85,15 +79,34 @@ sudo vein newer on      # have the app in the tray ask once a day
 
 If you run a network, its page and `vein net members NETWORK` also show which members have an older version than the others.
 
-**Check a package before you install it.** Download `vein-release.txt` and `vein-release.txt.sig` of the same release into the same
-directory. Then `vein check FILE` says whether the package is ours.
+## What the command does
+
+It loads the list of the newest release from GitHub and checks our signature on it. Then it loads the package for your system, compares it with that
+list, and installs it. If something does not fit, it says so and installs nothing.
+
+To read the script first, open [install.sh](https://vein.nstlopez.com/install.sh) or [install.ps1](https://vein.nstlopez.com/install.ps1) in the browser.
+
+## Install a package by hand
+
+Download the package for your system from [Get Vein](/get/), and put its version in the place of `VERSION`. A machine without internet takes it the
+same way.
+
+| system | command |
+|---|---|
+| Debian and Ubuntu | `sudo apt install ./vein_VERSION_amd64.deb`, on a desktop with `./vein-app_VERSION_all.deb` behind it |
+| Other Linux | unpack the `.tar.gz`, then `sudo ./install.sh` in its directory, and `sudo ./install.sh app` on a desktop |
+| macOS | `sudo installer -pkg vein-VERSION.pkg -target /` |
+| Windows | unpack the `.zip`, then `powershell -ExecutionPolicy Bypass -File install.ps1` in its directory, as administrator |
+
+**Check it first.** Download `vein-release.txt` and `vein-release.txt.sig` of the same release into the same directory. On a machine that has Vein
+already, `vein check FILE` says whether the package is ours.
 
 ## Remove
 
 | system | keep the machine's identity | remove everything |
 |---|---|---|
 | Debian and Ubuntu | `sudo apt remove vein` | `sudo apt purge vein vein-app` |
-| Other Linux | `sudo ./install.sh uninstall` | `sudo ./install.sh purge` |
+| Other Linux, in the unpacked `.tar.gz` | `sudo ./install.sh uninstall` | `sudo ./install.sh purge` |
 | macOS | `sudo vein-uninstall` | `sudo vein-uninstall --purge` |
 | Windows, in `C:\Program Files\Vein` | `uninstall.ps1` | `uninstall.ps1 -Purge` |
 

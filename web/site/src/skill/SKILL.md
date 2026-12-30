@@ -26,7 +26,7 @@ These change nothing. Run them before you propose anything:
 Add `--json` to read the answer with a program. On Linux and macOS put `sudo` before a command. On Windows use a PowerShell that was opened as administrator. In the container, put
 `docker compose exec node` before it.
 
-If there is no `vein` on the machine, follow [Install](https://vein.nstlopez.com/docs/start/install/index.md), with the packages from [Get Vein](https://vein.nstlopez.com/get/index.md).
+If there is no `vein` on the machine, follow [Install](https://vein.nstlopez.com/docs/start/install/index.md). It takes one command on each system.
 
 ## Create a network
 

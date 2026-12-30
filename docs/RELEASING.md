@@ -4,7 +4,7 @@ GitHub builds and tests the packages. A person signs them, with a key that GitHu
 change what is offered, and cannot sign it.
 
 **A release can also go out without a signature,** as 0.1.0 did. Its packages and its image work like any other. But `vein check` and `vein newer` have nothing to go by,
-`tools/apt.sh` takes no such release, and nobody can tell its files from others that somebody put there who broke into the repository. Then leave out step 4 below.
+`tools/apt.sh` takes no such release, [the scripts that install Vein](#the-scripts-that-install-vein) refuse it, and nobody can tell its files from others that somebody put there who broke into the repository. Then leave out step 4 below.
 
 | | who | what |
 |---|---|---|
@@ -122,7 +122,7 @@ change what is offered, and cannot sign it.
 
 **At least every two months,** also when there is nothing to release: `tools/release.sh renew v0.1.0 KEY`, with the newest tag. It signs the
 list again with the date of today, and changes nothing else. Then load the release and make the apt repository again. Without that nobody can tell a quiet time from somebody who keeps the news
-from them.
+from them. After 90 days the scripts that install Vein refuse the list too, so nobody could install it with one command then.
 
 ## The image of the container
 
@@ -242,6 +242,20 @@ come from us. Whoever gets it for the first time from the same repository as the
 the repository would change both. So publish the fingerprints of both keys, which `ssh-keygen -lf vein-release.pub` prints, in a second place that
 has nothing to do with GitHub, such as your own site, and name that place in the README.
 
+## The scripts that install Vein
+
+`curl -fsSL https://vein.nstlopez.com/install.sh | sudo sh`, and `irm https://vein.nstlopez.com/install.ps1 | iex` on Windows. They are in `packaging/get/`, and
+`web/site/scripts/sources.mjs` puts the lines of `docs/release-signers` into them when it builds the site.
+
+- **They ask GitHub for the newest release**, so a new one needs no change to them. It has to be signed, less than 90 days ago, and no older than the one in
+  `web/site/src/data/release.json`. So put the site online after the release is published, and not before.
+- **The keys come from the site and the packages from GitHub.** So whoever takes over the repository alone cannot pass off a package as ours. Whoever takes over the site can.
+- **They look at the first signature only,** as `ssh-keygen` does. A system has nothing that could check the quantum-safe one. `vein check` does, on a machine that has Vein.
+- **After a change of the keys** put the site online again, or the scripts refuse what the new key has signed.
+
+`packaging/get/test.sh` installs with it on Linux and has it refuse releases that somebody changed. `packaging/get/test-mac.sh` and `packaging/get/test.ps1` do so in CI, on machines that
+can be thrown away.
+
 ## The apt repository
 
 `tools/apt.sh` makes one for Debian and Ubuntu, for amd64 and arm64, with the app in the tray. It is a directory of plain files, for any web server or any
@@ -285,7 +299,7 @@ and has apt refuse one that a stranger signed, one that has run out, and one wit
 
 ## Updating on the other systems
 
-There is nothing that updates by itself. Load the new package, `vein check FILE`, and install it over the old one. The service starts again with
+There is nothing that updates by itself. [The scripts](#the-scripts-that-install-vein) update, too. By hand, load the new package, `vein check FILE`, and install it over the old one. The service starts again with
 the new program, so the network is away for a second or two. Identity, networks and settings are in the state directory, which no package touches.
 
 | | update | tested by |
