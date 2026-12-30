@@ -25,6 +25,7 @@ on:
       - '!docs/TESTING.md'
       - '!docs/THREATS.md'
       - web/site/src/content/docs/docs/network/own-page.md
+      - web/site/src/content/docs/docs/reference/api.md
 permissions:
   # build.yml asks which of its jobs have passed before.
   actions: read

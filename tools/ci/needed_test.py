@@ -20,6 +20,7 @@ class Needed(unittest.TestCase):
             (["docs/SPEC.md"], {"build", "site"}),
             (["web/site/src/styles/a.css"], {"site"}),
             (["web/site/src/content/docs/docs/network/own-page.md"], {"build", "site"}),
+            (["web/site/src/content/docs/docs/reference/api.md"], {"build", "site"}),
             (["web/console/DESIGN.md", "core/engine.blood"], {"build", "site"}),
             (["something/new"], {"build"}),
             ([".github/workflows/ci.yml"], {"build", "site"}),
