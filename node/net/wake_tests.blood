@@ -33,7 +33,6 @@ test "names of machines are kept, changed and forgotten, and only good ones are 
         assert status(mut b, "DELETE /machine/pc", "") == 404 && status(mut b, "GET /machine/pc", "") == 404 && status(mut b, "DELETE /machine", "") == 405
         assert status(mut b, "DELETE /machine/desktop", "") == 200 && status(mut b, "DELETE /machine/a.nas-2", "") == 200
         assert load_machines(t.path())?.is_empty() && !std.sys.Fs.exists(t.join("machines.json")?)?
-        // The file has a limit too, and a mistake in it is said.
         for i in 0..MAX_MACHINES { b.d.machines.push(Machine { name: "m$i", mac: "02:11:22:33:44:55" }) }
         assert status(mut b, "POST /machine/more", "{\"mac\":\"02:11:22:33:44:55\"}") == 409 && status(mut b, "POST /machine/m1", "{\"mac\":\"02:11:22:33:44:56\"}") == 200
         for bad in ["", "[]", "{\"machines\":[{\"name\":\"pc\",\"mac\":\"x\"}]}", "{\"machines\":[{\"name\":\"a b\",\"mac\":\"02:11:22:33:44:55\"}]}"] {
@@ -62,13 +61,10 @@ test "who may wake is set for each network, kept, and told to the node" {
         let id = vein.NetId { controller: identity(9).public.addr(), number: 1 }
         assert !view<NetworkView>(mut b, "POST /network/$id", "")?.allow_wake && !b.n.lets_wake(id)
         assert view<NetworkView>(mut b, "POST /network/$id", "{\"allowWake\":true}")?.allow_wake && b.n.lets_wake(id) && may_wake(load_permits(t.path())?, id)
-        // Another setting leaves it alone.
         assert view<NetworkView>(mut b, "POST /network/$id", "{\"allowDNS\":true}")?.allow_wake && b.n.lets_wake(id)
         assert !view<NetworkView>(mut b, "POST /network/$id", "{\"allowWake\":false}")?.allow_wake && !b.n.lets_wake(id)
-        // Joined again, it starts without.
         assert status(mut b, "POST /network/$id", "{\"allowWake\":true}") == 200 && status(mut b, "DELETE /network/$id", "") == 200
         assert !view<NetworkView>(mut b, "POST /network/$id", "")?.allow_wake && !b.n.lets_wake(id)
-        // Joining with it works in one step.
         let other = vein.NetId { controller: identity(9).public.addr(), number: 2 }
         assert view<NetworkView>(mut b, "POST /network/$other", "{\"allowWake\":true}")?.allow_wake && b.n.lets_wake(other)
     }
@@ -88,7 +84,6 @@ test "a request that nobody can carry out says why" {
         for bad in ["{}", "{\"mac\":\"x\"}", "{$mac,\"via\":\"x\"}"] { assert status(mut b, "POST /wake", bad) == 400 }
         assert status(mut b, "GET /wake", "") == 405 && status(mut b, "POST /wake/0011223344556677", "") == 405
         for gone in ["0011223344556677", "xyz", "00"] { assert status(mut b, "GET /wake/$gone", "") == 404 }
-        // The token for controlling networks is not for this.
         for line in ["GET /machine", "GET /wake/0011223344556677", "POST /wake", "POST /machine/pc"] { assert by(mut b, .Controller, line, "{$mac}").status == 403 }
     }
 }
@@ -110,11 +105,9 @@ test "a user wakes what an administrator has saved, that way and no other" {
             let r = by(mut b, .User, "POST /wake", not)
             assert r.status == 403 && r.body.contains("an administrator")
         }
-        // They see the names, and change none.
         assert by(mut b, .User, "GET /machine", "").body == say(mut b, "GET /machine", "").body && by(mut b, .User, "GET /machine/shed", "").status == 200
         for line in ["POST /machine/new", "POST /machine/desk", "DELETE /machine/desk"] { assert by(mut b, .User, line, "{$shed}").status == 403 }
         assert b.d.machines.len() == 2 && load_machines(t.path())? == b.d.machines
-        // Once it is forgotten they cannot wake it either.
         assert status(mut b, "DELETE /machine/desk", "") == 200 && by(mut b, .User, "POST /wake", "{$desk}").status == 403
     }
 }

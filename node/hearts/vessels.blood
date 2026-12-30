@@ -6,7 +6,6 @@
 ///     DIR/grafts.json           the arteries somebody asked for, and where to get each
 namespace veind
 
-/// An artery somebody asked for.
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
 pub struct Graft {
@@ -23,13 +22,11 @@ priv struct GraftsFile {
     grafts: Vec<Graft>
 }
 
-/// Where an artery comes from.
 pub enum Seed {
     /// The file, or nowhere yet.
     None
     /// A node that the hearts know.
     Node(vein.Addr)
-    /// A node at an address we were told.
     At { line: HeartLine }
 }
 
@@ -105,7 +102,6 @@ priv fn load_older(dir: str, mut n: vein.Node) needs { std.sys.Fs, std.sys.Stdio
     }
 }
 
-/// Saves the vessel that is in force, or removes the file of one that is gone.
 pub fn store_vessel(dir: str, n: vein.Node, kind: vein.VesselType, id: vein.Addr) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
     let path = vessel_path(dir, kind, id)
     if n.vessel_blob(kind, id) is .Some(signed) {
@@ -115,7 +111,6 @@ pub fn store_vessel(dir: str, n: vein.Node, kind: vein.VesselType, id: vein.Addr
     save_older(dir, n, kind, id)?
 }
 
-/// Removes the file of artery `id`.
 pub fn forget_artery(dir: str, id: vein.Addr) needs { std.sys.Fs } fails { StateError } {
     remove_file(artery_path(dir, id))?
     remove_file(older_path(dir, .Artery, id))?

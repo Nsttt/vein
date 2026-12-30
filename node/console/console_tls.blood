@@ -8,9 +8,7 @@ namespace veind
 
 priv const DAY_NS: i64 = 86_400_000_000_000
 priv const CERT_DAYS: i64 = 365
-/// How long before its end a certificate is replaced.
 priv const CERT_SPARE_DAYS: i64 = 30
-/// The largest certificate or key file.
 priv const PEM_MOST: u64 = 65_536
 
 priv fn tls_error(e: tls.ServerConfigError) -> str {
@@ -26,7 +24,6 @@ priv fn tls_error(e: tls.ServerConfigError) -> str {
     }
 }
 
-/// Gets ready to serve HTTPS as the settings `c` say, for a console in `dir`. `.None` when it serves none of its own.
 pub fn open_tls(c: ConsoleConf, dir: str) -> Option<tls.TlsServer> needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.os.Libc, OwnerSys } fails { StateError } {
     match c.https {
         .Off | .Proxy => .None
@@ -65,7 +62,6 @@ priv fn tls_from(cert: [u8], key: [u8]) -> tls.TlsServer fails { StateError } {
     } catch { e => fail StateError { message: tls_error(e) } }
 }
 
-/// Whether the certificate in `pem` has exactly these names and lasts for a while.
 priv fn usable_cert(pem: [u8], names: Vec<str>, now: std.time.Timestamp) -> bool {
     let chain = tls.cfg_chain_pem(pem) catch { _ => return false }
     if chain.is_empty() { return false }
@@ -79,7 +75,6 @@ priv fn usable_cert(pem: [u8], names: Vec<str>, now: std.time.Timestamp) -> bool
 /// The SHA-256 of the certificate that a console in `dir` made, as browsers show it, so that its owner can compare.
 pub fn own_mark(dir: str) -> str needs { std.sys.Fs } { cert_mark(read_pem(std.path.join(dir, "self-signed.pem")) ?? []) }
 
-/// The same for the first certificate in `pem`.
 priv fn cert_mark(pem: [u8]) -> str {
     let chain = tls.cfg_chain_pem(pem) catch { _ => return "" }
     if chain.is_empty() { return "" }

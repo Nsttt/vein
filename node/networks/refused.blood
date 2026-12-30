@@ -1,7 +1,5 @@
-/// What this machine leaves out of its networks, in words: frames that the switch drops, and routes that it does not use.
 namespace veind
 
-/// Why this machine does not use a route.
 pub fn refusal_text(why: vein.RouteRefusal) -> str {
     match why {
         .Managed => "allowManaged is off"
@@ -15,7 +13,6 @@ pub fn refusal_text(why: vein.RouteRefusal) -> str {
     }
 }
 
-/// The routes in `list` as the API has them.
 pub fn refused_views(list: Vec<vein.RefusedRoute>) -> Vec<RefusedRouteView> {
     let rows: Vec<RefusedRouteView> = []
     for r in list {
@@ -32,7 +29,6 @@ pub fn drops_view(d: vein.l2.Drops) -> DropsView {
     }
 }
 
-/// The reasons that dropped something on a network that carries packets of `mtu` bytes, each with its number.
 priv fn drops_text(d: DropsView, mtu: u16) -> str {
     let list: Vec<str> = []
     for (count, what) in [
@@ -46,7 +42,6 @@ priv fn drops_text(d: DropsView, mtu: u16) -> str {
 /// The longest packet that a network with this MTU carries, in words that go after "longer than".
 pub fn longest_text(mtu: u16) -> str { "${vein.l2.carried(mtu)} bytes" }
 
-/// What people should see below the list of networks: routes left out, and frames dropped.
 priv fn refused_text(networks: Vec<NetworkView>) -> str {
     let out: str = ""
     for n in networks {

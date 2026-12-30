@@ -1,4 +1,3 @@
-/// Backups of a controller: what is in one, who can read it, and that a new machine goes on from it.
 namespace veind
 
 priv const BACKUP_SECRET: [u8; 32] = [9; 32]
@@ -6,7 +5,6 @@ priv const BACKUP_SECRET: [u8; 32] = [9; 32]
 priv fn secret_of(b: u8) -> [u8; 96] { [b; 96] }
 priv fn backup_key() -> str { age_public_text(std.crypto.x25519_public(BACKUP_SECRET)) }
 
-/// Node 1 as it is on a disk, with a network that has one member and one who is expected.
 priv fn controller_in(dir: str) -> Bench needs { std.sys.Fs, std.os.Libc } fails { StateError } {
     let b = bench(dir)
     write_file(std.path.join(dir, "identity"), std.enc.hex_str(secret_of(1)))?
@@ -46,7 +44,6 @@ test "a backup has what makes the controller, and neither tokens nor what belong
         let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
         let b = controller_in(t.path())?
-        // Nothing is made before there is a key.
         tick_backups(mut b.d, b.n, NOW)
         assert b.d.backups.last == 0 && status(mut b, "POST /controller/backup/now", "") == 409
         let v = view<BackupsView>(mut b, "POST /controller/backup", "{\"key\":\"${backup_key()}\",\"hours\":12}")?
@@ -57,7 +54,6 @@ test "a backup has what makes the controller, and neither tokens nor what belong
         assert list.len() == 1 && made_at(std.path.file_name(list[0]) ?? "") == b.d.backups.last / 1000 * 1000
         assert std.sys.Fs.stat(list[0])?.mode & 0o777 == 0o600 && std.sys.Fs.stat(b.d.backups.folder)?.mode & 0o777 == 0o700
         let sealed = std.sys.Fs.read(list[0])?
-        // Without the key there is nothing to see: neither the network, nor the member, nor the identity.
         for word in ["home", "a note", identity(2).public.text(), std.enc.hex_str(secret_of(1)), "hosted/"] { assert !std.enc.hex_str(sealed).contains(std.enc.hex_str(std.bytes.of_str(word))) }
         let (note, files) = open_backup(sealed, age_secret_text(BACKUP_SECRET))?
         let names = [f.name.clone() for f in files]
@@ -85,7 +81,6 @@ test "backups come on time, the last seven stay, and one that fails is tried aga
         assert backups_in(b.d.backups.folder, b.n.address())?.len() == 7
         // After a restart it knows when the last one was.
         assert load_backups(t.path(), "", b.n.address())?.last == b.d.backups.last / 1000 * 1000
-        // A place that is none.
         b.d.backups.folder = std.path.join(t.path(), "identity")
         tick_backups(mut b.d, b.n, now)
         assert !b.d.backups.problem.is_empty() && backup_problems(b.d, b.n).len() == 1
@@ -117,7 +112,6 @@ test "the secret key and a wrong one are refused, and nobody writes anywhere wit
     }
 }
 
-/// Sends bytes `from` to `to` of a backup that is to be restored.
 priv fn send_piece(mut b: Bench, sealed: Vec<u8>, from: u64, to: u64) -> u16 needs { std.sys.Fs, std.os.Libc } {
     status(mut b, "POST /controller/restore/piece", std.json.encode(PieceBody { at: from, data: std.enc.base64_str(sealed[from..to], .Standard) }))
 }
@@ -155,7 +149,6 @@ test "only an administrator of the machine names the key for backups, and all el
         tick_backups(mut b.d, b.n, NOW)
         let sealed = fetched(mut b)?
         assert as_console(mut b, "ann", .Controller, "GET /controller/backup/piece/0", "").status == 200
-        // Whoever has that has nothing without the owner's secret key.
         assert (try open_backup(sealed, age_secret_text([1u8; 32]))).is_err() && (try open_backup(sealed, age_secret_text(BACKUP_SECRET))).is_ok()
         assert as_console(mut b, "", .Full, "POST /controller/backup", "{\"key\":\"\"}").status == 200 && b.d.backups.key.is_empty()
     }
@@ -185,7 +178,6 @@ test "with the token of the controller a backup brings no network that the machi
     }
 }
 
-/// The newest backup of `b`, fetched over the API in pieces.
 priv fn fetched(mut b: Bench) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { std.json.Bad, std.Malformed } {
     let out: Vec<u8> = []
     while true {
@@ -205,7 +197,6 @@ test "a new machine is the controller again, says how old the backup is, and wha
         tick_backups(mut b.d, b.n, NOW)
         let sealed = fetched(mut b)?
         let id = b.n.hosted[0].id
-        // Another machine, with an identity of its own.
         let there = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move there)
         let c = Bench { n: node(4), d: Desk.new(there.path(), 9797, []), out: vein.Outbox.new() }
@@ -219,7 +210,6 @@ test "a new machine is the controller again, says how old the backup is, and wha
         assert send_piece(mut c, sealed, 0, sealed.len()) == 200
         let v = view<RestoredView>(mut c, "POST /controller/restore", "{\"key\":\"${age_secret_text(BACKUP_SECRET)}\"}")?
         assert v.address == b.n.address().text() && v.networks == 1 && v.made == NOW.wall / vein.MILLI && c.d.backups.restart_at != 0
-        // What the next start does.
         assert finish_restore(there.path())? && !finish_restore(there.path())?
         assert std.sys.Fs.read_text(std.path.join(there.path(), "before-restore/identity"))? == std.enc.hex_str(secret_of(4)) && !std.sys.Fs.exists(std.path.join(there.path(), "restore"))?
         let n = vein.Node.new(load_identity(there.path())?, vein.Drbg.new(mut [3u8; 32]), false, NOW)
@@ -347,7 +337,6 @@ test "going on after another controller changes nothing when it cannot be saved,
             // They end when it goes on, since the other one may have let somebody in with one.
             assert b.n.hosted[0].tickets.len() == 1
             assert b.out.events.is_empty() && b.out.datagrams.is_empty() && b.d.log.rows.len() == changes
-            // With room again it works.
             b.d.dir = move dir
             assert view<HostedView>(mut b, "POST $path", "{\"with\":\"$with\"}")?.revision > other.revision
             assert !b.n.hosted[0].has_rival() && b.n.hosted[0].tickets.is_empty() && b.out.events.contains(vein.Event.HostedChanged(other.id))
@@ -365,7 +354,6 @@ test "whatever another controller has signed as a date, this one shows it, goes 
             c.revision += 1000
             c.issued_at = odd
             for i in 0..c.members.len() { c.members[i].until = odd }
-            // One that this controller does not have, too.
             c.members.push(vein.Member { key: identity(5).public, v4: 0x0a4d_0009, bridge: false, name: "far", until: odd })
             let signed = c.sign(b.n.identity)
             let .Some(rival) = vein.Rival.read(signed[..vein.HEAD_LEN + vein.LASTING_LEN], c.id, b.n.identity.public) else { std.test.fail_msg("no rival"); return }

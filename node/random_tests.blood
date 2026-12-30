@@ -81,7 +81,6 @@ priv fn odd_list(good: [str], most: u64, mut r: std.rand.Rng) -> str {
     "[${std.text.join([odd_text(good, mut r) for _k in 0..r.below(most)], ",")}]"
 }
 
-/// Some of `fields` as one object, in any order, and now and then one of them twice.
 priv fn object_of(fields: [(str, str)], mut r: std.rand.Rng) -> str {
     let parts: Vec<str> = []
     for _k in 0..1 + r.below(3) {
@@ -120,7 +119,6 @@ test "whatever a head says, nothing that looks at it traps, and nobody gets in w
         let _ = try admit_proof(h, r.below(2) == 0)
         if asks_proof(h) { let _ = try proof_text(tokens, 9797, h.nonce.clone()) }
         if (try author_of(h.by.clone())) is .Ok(.User(name)) { assert shown(name) == name && !name.is_empty() }
-        // What the console makes of it.
         let _ = try admit_site(h, ["localhost", "127.0.0.1", "[::1]"])
         for https in [Https.Off, .Proxy, .SelfSigned] {
             let who = asker_of(h, https, "192.0.2.1")
@@ -168,12 +166,10 @@ test "no answer in the place of a node makes a program trap, and none proves wha
         let _ = try std.json.decode<Vec<NetworkView>>(a.1)
         let _ = try std.json.decode<Vec<PeerView>>(a.1)
         let _ = try std.json.decode<ErrorView>(a.1)
-        // Somebody with one network sees that one, and of the others nothing.
         if narrowed(a.1, .Own, ["0123456789abcdefgh00"]) is .Some(text) {
             let v = std.json.Value.parse(text)?
             for k in 0..v.len() { assert v.at_view(k) is .Some(x) && x.get_view("id") is .Some(id) && id.as_str() == .Some("0123456789abcdefgh00") }
         }
-        // And of the status only the fields that are named for that.
         if narrowed(a.1, .Status, []) is .Some(text) {
             let v = std.json.Value.parse(text)?
             let .Object { keys, .. } = v else { assert false; return }
@@ -185,7 +181,6 @@ test "no answer in the place of a node makes a program trap, and none proves wha
 
 // ---- The console ----
 
-/// The sessions that these lines of a head name.
 priv fn cookies_in(lines: str) -> Vec<str> fails { Refusal } { cookie_ids(read_head("GET / HTTP/1.1\r\n$lines\r\n")?, .Off) }
 
 @tag("random")
@@ -261,14 +256,12 @@ test "no request makes the console trap, and each user gets only as far as their
             f.tick(now)
         }
         assert seed > 7 || (good > 5 && asked > 5)
-        // Whatever was changed, the console starts again with it.
         assert Front.open(f.dir, "/nowhere", "")?.has_users()
     }
 }
 
 // ---- TLS ----
 
-/// A browser that trusts the certificate `root`, with one handshake to make.
 priv fn browser_for(root: [u8], n: u8) -> tls.TlsHandshake fails { tls.CertRejected } {
     let store = tls.TrustStore.new()
     store.insert_der(root)?
@@ -381,7 +374,6 @@ test "no request makes a node trap, and whatever it took, it starts again with t
         let b = bench(t.path())
         let id = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\"}")?.id
         let who = [identity(k).public.addr().text() for k in 2..5u8]
-        // Two that wait, and one that came while the network was open.
         for k in 2..4u8 { let _ = b.n.hosted[0].admit(identity(k).public, b.n.identity, NOW.wall) }
         assert status(mut b, "POST /controller/network/$id", "{\"private\":false,\"groups\":[\"laptops\",\"servers\"]}") == 200
         // Without an artery there are no invites.
@@ -544,7 +536,6 @@ test "whatever is in a backup, a node refuses it or starts with it" (seed: u64) 
         let r = std.rand.seeded(seed)
         let t = std.test.TempDir.with_prefix("vein-random")?
         defer std.test.TempDir.close_quiet(move t)
-        // A controller that is on its own network, with somebody who is a member and an invite.
         let b = controller_in(t.path())?
         let id = b.n.hosted[0].id
         assert status(mut b, "POST /network/$id", "") == 200 && status(mut b, "POST /controller/backup", "{\"key\":\"${backup_key()}\"}") == 200
@@ -566,7 +557,6 @@ test "whatever is in a backup, a node refuses it or starts with it" (seed: u64) 
             let there = std.test.TempDir.with_prefix("vein-random")?
             defer std.test.TempDir.close_quiet(move there)
             let sealed = age_seal(std.crypto.x25519_public(BACKUP_SECRET), [k.to_u8(); 64], tar_of(files, NOW.wall / vein.MILLI)) ?? []
-            // Over the API, as the page sends it. A program with the token of the controller does the same.
             let c = Bench { n: node(4), d: Desk.new(there.path(), 9797, []), out: vein.Outbox.new() }
             assert send_piece(mut c, sealed, 0, sealed.len()) == 200
             let s = serve_request("POST", "/controller/restore", "{\"key\":\"${age_secret_text(BACKUP_SECRET)}\"}", [Access.Full, .Controller][r.below(2)], mut c.d, mut c.n, NOW, mut c.out)
@@ -577,7 +567,6 @@ test "whatever is in a backup, a node refuses it or starts with it" (seed: u64) 
             }
             taken += 1
             assert finish_restore(there.path())?
-            // It starts, or says which file is damaged.
             let me = load_identity(there.path())?
             assert me.public == b.n.identity.public
             let n = node(1)
@@ -624,7 +613,6 @@ test "whatever a router says of an opening, only what leads where ours did is ta
 
 // ---- Files and invites ----
 
-/// A good file of each kind: how it is called in its directory, and what is in it.
 priv const SAVED: [(str, str); 17] = [
     ("openings.json", "{\"openings\":[{\"router\":\"192.168.1.1\",\"device\":\"uuid:1\",\"outside\":30000,\"inside\":\"192.168.1.2\",\"port\":9797,\"name\":\"Vein 0a\"}]}"),
     ("changes.json", "{\"changes\":[{\"at\":1800000000000,\"from\":\"user\",\"by\":\"ann\",\"network\":\"a\",\"networkName\":\"lab\",\"member\":\"b\",\"what\":\"name\",\"was\":\"x\",\"now\":\"y\"}],\"gone\":[7]}"),
@@ -665,7 +653,6 @@ test "no file makes a program trap that reads it, whoever wrote it" (seed: u64) 
         let key = identity(3).public.text()
         let lasting = hex_key([7; 32])
         let ask = ask_line(parse_network("0123456789abcdefgh00")?, 1, identity(3).public)
-        // As they are, all of them are good.
         for round in 0..25u64 {
             for i in 0..SAVED.len() {
                 let file = SAVED[i]
@@ -727,7 +714,6 @@ test "no file makes a program trap that reads it, whoever wrote it" (seed: u64) 
 @tag("random")
 test "a damaged artery.json is signed or refused, and never traps" (seed: u64) {
     let r = std.rand.seeded(seed)
-    // The key of the first version and that of the next, in two files.
     let next = next_key(mut [8; 32])
     let good = draft_vessel(.Artery, identity(3).public, ["192.0.2.1:9797"], mut [7; 32], next.signing_key)?
     let spare = pretty(next)
@@ -748,7 +734,6 @@ test "a damaged artery.json is signed or refused, and never traps" (seed: u64) {
         }
         if (try sign_draft(d, places, 1_800_000_000_000)) is .Ok(bytes) {
             signed += 1
-            // What this node signs, others can read.
             let _ = vein.open_vessel(bytes)?
         }
     }
@@ -802,7 +787,6 @@ test "a saved network that is damaged is refused or read, and never traps" (seed
             if (try load_networks(t.path(), mut n, NOW, mut b.out)) is .Ok(_) {
                 read += 1
                 for s in 1..5u64 { n.tick(vein.Now { mono: NOW.mono + s * 20 * vein.SECOND, wall: NOW.wall + s * 20 * vein.SECOND }, mut b.out) }
-                // What people see of it, what is written into the log, and one change, which makes a new revision.
                 let d = Desk.new(t.path(), 9797, [])
                 for line in ["GET /status", "GET /controller/network", "GET /controller/network/$id/member", "POST /controller/network/$id/member/${identity(2).public.addr()}", "POST /controller/network/$id"] {
                     let words = line.split(" ")
@@ -832,16 +816,13 @@ test "no text that people pass on makes its reader trap, and an invite means the
         if (try read_invite(text)) is .Ok(i) {
             read += 1
             assert read_invite(i.text())?.text() == i.text()
-            // The secret does not stay in what is remembered of it.
             assert i.ticket.is_empty() || !i.mark().contains(i.ticket)
         }
-        // The lines with which a network is handed over.
         if (try read_key_line(bent(line, 2, mut r))) is .Ok(k) { assert k == public }
         if (try read_signed_line(bent(signed_line(handover), 2, mut r))) is .Ok(s) { let _ = vein.handover_holds(s) }
         let (some, _) = read_invites("$text, ${bent(good[0], 2, mut r)}\n")
         assert some.len() <= 2 + text.len()
         let _ = try parse_seed(bent("$key@203.0.113.7:9797", 2, mut r))
-        // Places, ranges and names, as people type them.
         let place = bent(one_of(["10.77.0.0/24", "2001:db8::/32", "[2001:db8::7]:9797", "192.0.2.1:9797", "vein.example.com:443", "02:11:22:33:44:55", "::ffff:192.0.2.1", "é:1"], mut r), 2, mut r)
         if (try parse_cidr(place)) is .Ok(c) { places += 1; assert parse_cidr(cidr_text(c))? == c }
         let _ = try parse_subnet(place)
@@ -859,7 +840,6 @@ test "no text that people pass on makes its reader trap, and an invite means the
 
 // ---- What the system says ----
 
-/// An interface with two addresses.
 priv fn mac_cards() -> Vec<u8> {
     let card = std.bytes.Bytes.new()
     push_card(mut card, "feth10", [2, 0, 0, 0, 0, 9])
@@ -902,7 +882,6 @@ test "no table of the system makes its reader trap" (seed: u64) {
         for route in linux_listed_routes(bent(LINUX_ROUTES_6, 4, mut r), true) { let _ = linux_route_words("add", route) }
         let _ = linux_listed_links(bent("1: lo: <LOOPBACK>\n2: eth0: <UP>\n", 3, mut r))
         let _ = read_dev_mcast("vein0", bent("0x1003", 1, mut r), bent("3    vein0           2     0     01005e000001\n", 2, mut r))
-        // Binary ones, of Linux and of macOS.
         let answer: Vec<u8> = wire.view_of().to_vec()
         bend(mut answer, 3, mut r)
         // With its length right, more of it gets read.

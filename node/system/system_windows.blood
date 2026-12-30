@@ -142,13 +142,11 @@ pub fn WindowsSetup.open(name: str, mac: vein.Mac) -> WindowsSetup needs { WinSy
     WindowsSetup { name: name.clone(), guid: move guid, luid, no_v6: false, rule: "", used: false, helper: Vec.new_linear<std.sys.IoChild>() }
 }
 
-/// The GUID of the adapter.
 pub fn WindowsSetup.guid(l: WindowsSetup) -> str { l.guid.clone() }
 
 /// Notes that the adapter could be opened, so it goes when this closes.
 pub fn WindowsSetup.in_use(mut l: WindowsSetup) { l.used = true }
 
-/// `ip` as Windows takes it.
 priv fn inet(ip: [u8; 16]) -> WinInet {
     if is_mapped(ip) {
         return WinInet { family: V4, port: 0, v4: [ip[12], ip[13], ip[14], ip[15]], v6: [0; 16], scope: 0 }
@@ -156,7 +154,6 @@ priv fn inet(ip: [u8; 16]) -> WinInet {
     WinInet { family: V6, port: 0, v4: [0; 4], v6: ip, scope: 0 }
 }
 
-/// The address in `a`, with IPv4 mapped into IPv6.
 priv fn octets(a: WinInet) -> [u8; 16] {
     if a.family == V6 { return a.v6 }
     [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, a.v4[0], a.v4[1], a.v4[2], a.v4[3]]
@@ -164,7 +161,6 @@ priv fn octets(a: WinInet) -> [u8; 16] {
 
 priv fn inet_text(a: WinInet) -> str { ip_text(octets(a)) }
 
-/// One route as we compare them: an address, how many of its bits count, and the next hop.
 @derive(Copy, Eq)
 priv struct Way {
     target: WinInet
@@ -182,10 +178,8 @@ priv fn way_to(target: vein.Cidr, via: Option<[u8; 16]>) -> Way {
     Way { target: to, prefix: if to.family == V4 && target.prefix >= 96 { target.prefix - 96 } else { target.prefix }, via: hop }
 }
 
-/// Whether `way` leads to `ip`.
 priv fn leads_to(w: Way, ip: WinInet) -> bool { covers(octets(w.target), w.prefix.saturating_add(if w.target.family == V4 { 96 } else { 0 }), octets(ip)) }
 
-/// Every route of this machine.
 priv fn all_routes() -> Vec<WinRoute> needs { WinSys } {
     if !(std.os.target() is .Windows) { return [] }
     let table: u64 = 0
@@ -201,7 +195,6 @@ priv fn all_routes() -> Vec<WinRoute> needs { WinSys } {
     rows
 }
 
-/// Every address of this machine.
 priv fn all_addresses() -> Vec<WinAddress> needs { WinSys } {
     if !(std.os.target() is .Windows) { return [] }
     let table: u64 = 0
@@ -217,7 +210,6 @@ priv fn all_addresses() -> Vec<WinAddress> needs { WinSys } {
     rows
 }
 
-/// The subnets, gateways and name servers of this machine that are not ours.
 priv fn windows_lan() -> vein.Underlay needs { WinSys } {
     let u = vein.Underlay { hosts: [], links: [] }
     if !(std.os.target() is .Windows) { return u }
@@ -400,7 +392,6 @@ priv fn no_dhcp(l: WindowsSetup, v4: Option<(u32, u8)>) needs { std.sys.Process,
     if !tool("netsh.exe", args) { fail TapError.Link { command: "netsh ${std.text.join(args, " ")}", reason: "DHCP is still on" } }
 }
 
-/// Gives the adapter its name in Windows.
 priv fn set_name(l: WindowsSetup) needs { std.sys.Process, WinSys } fails { TapError } {
     if !(std.os.target() is .Windows) { return }
     let units: [u16; 260] = [0; 260]
@@ -435,7 +426,6 @@ priv fn set_addresses(l: WindowsSetup, wanted: Vec<(WinInet, u8)>) needs { WinSy
     }
 }
 
-/// Sets the routes through the adapter.
 priv fn set_ways(l: WindowsSetup, ways: Vec<Way>) needs { WinSys } fails { TapError } {
     if !(std.os.target() is .Windows) { return }
     let have: Vec<Way> = []
@@ -464,7 +454,6 @@ priv struct HostWay {
     way: Way
 }
 
-/// Whether interface `luid` is one of ours.
 priv fn is_ours(luid: u64) -> bool needs { WinSys } {
     if !(std.os.target() is .Windows) { return false }
     let g = WinGuid { a: 0, b: 0, c: 0, d: [0; 8] }
@@ -498,7 +487,6 @@ priv fn around(l: WindowsSetup, ways: Vec<Way>, underlay: Vec<vein.Endpoint>) ->
     found
 }
 
-/// The metric that marks host routes made for interface `name`.
 priv fn host_metric(name: str) -> u32 { HOST_METRIC | (our_guid(0, name).d[7].to_u32() << 16) | (our_guid(0, name).d[6].to_u32() << 8) | our_guid(0, name).d[5].to_u32() }
 
 /// Adds the host routes in `hosts` (`add`), or removes those of this interface that are not in it.
@@ -526,7 +514,6 @@ priv fn set_hosts(l: WindowsSetup, hosts: Vec<HostWay>, add: bool) needs { WinSy
     }
 }
 
-/// The name of the rule that sends one domain to the network's name servers.
 priv fn dns_rule(name: str) -> str { "$DNS_RULES\\${guid_text(our_guid(0x6e72, name))}" }
 
 /// Sends names in the network's domain to its servers, with a rule of the Name Resolution Policy Table.

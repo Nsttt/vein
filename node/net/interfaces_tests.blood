@@ -23,7 +23,7 @@ test "Linux: only IPv6 addresses that last, and none of ours" {
 }
 
 test "macOS: only IPv6 addresses that last" {
-    // By hand, from a router, from a router and made from a key, from DHCPv6.
+    // By hand, not checked for a twin, from a router, from a router and made from a key, from DHCPv6.
     for good in [0u32, 0x20, 0x40, 0x440, 0x100] { assert mac_lasts(good) }
     // Anycast, being checked, taken by another, left behind by a router, on its way out, temporary, in use before the check is
     // over, for the translation of IPv4.

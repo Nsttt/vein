@@ -1,4 +1,3 @@
-/// The `vein` program.
 namespace veind
 
 priv const DEFAULT_PORT: u64 = 9797
@@ -234,7 +233,6 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
     let leaves = false
     let console_dir: Option<str> = .None
     let ui: Option<str> = .None
-    // The last option seen that only `up` takes.
     let for_up: str = ""
     let words: Vec<str> = []
     let i: u64 = 0
@@ -314,7 +312,6 @@ priv fn start(args: Vec<str>) -> u8 needs { Native } fails { Usage, CommandError
         if words[0] == "up" || by_manager {
             open_dir(dir)?
             hearts.append_move(load_hearts(dir)?)
-            // What was typed wins over the file.
             let conf = load_conf(dir)
             let from_file: Option<u64> = if conf.port is .Some(p) { .Some(p.to_u64()) } else { .None }
             if advertise.is_empty() { advertise = conf.advertise.clone() }

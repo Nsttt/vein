@@ -4,7 +4,6 @@
 /// not on our list, the cookie does not go along, and it cannot say that it comes from us.
 namespace veind
 
-/// One answer of the console.
 pub struct ConsoleReply {
     pub status: u16
     pub kind: str = "application/json"
@@ -13,13 +12,10 @@ pub struct ConsoleReply {
     pub body: Vec<u8>
 }
 
-/// Headers of an answer that is data.
 priv const DATA_GUARD: str = "Content-Security-Policy: default-src 'none'; frame-ancestors 'none'\r\nX-Content-Type-Options: nosniff\r\nCross-Origin-Resource-Policy: same-origin\r\nCache-Control: no-store\r\n"
 
-/// An answer in JSON.
 pub fn json_reply(status: u16, text: str) -> ConsoleReply { ConsoleReply { status, more: DATA_GUARD, body: std.bytes.of_str(text) } }
 
-/// A refusal in JSON, for pages.
 pub fn sorry(status: u16, message: str) -> ConsoleReply { json_reply(status, std.json.encode(ErrorView { error: message.clone() })) }
 
 /// A refusal as text, for the person who typed the address.
@@ -27,7 +23,6 @@ pub fn sorry_text(status: u16, message: str) -> ConsoleReply {
     ConsoleReply { status, kind: "text/plain; charset=utf-8", more: DATA_GUARD, body: std.bytes.of_str("$message\n") }
 }
 
-/// Tells somebody to come back in `seconds`.
 pub fn wait_reply(seconds: u64, message: str) -> ConsoleReply {
     let r = sorry(429, message)
     r.more.push("Retry-After: $seconds\r\n")
@@ -46,8 +41,6 @@ pub fn put_reply(mut out: std.bytes.Bytes, r: ConsoleReply) {
     out.push_str("Connection: close\r\n\r\n")
     out.push_bytes(r.body)
 }
-
-// ---- Who asks ----
 
 /// Lets in requests to a name from the list `names`. A name that somebody else made to point here is not on it.
 pub fn admit_site(h: RequestHead, names: Vec<str>) fails { Refusal } {
@@ -96,8 +89,6 @@ pub fn is_from_us(h: RequestHead, c: ConsoleConf) -> bool {
     c.https is .Proxy && c.hosts.any({ s => s.name == from.name && (s.port ?? port) == port })
 }
 
-// ---- Cookies ----
-
 /// The name of the cookie. With `__Host-` a browser takes it only over HTTPS, and from nobody but us.
 priv fn cookie_name(https: Https) -> str { if https is .Off { "vein-console" } else { "__Host-vein-console" } }
 
@@ -119,12 +110,8 @@ pub fn cookie_ids(h: RequestHead, https: Https) -> Vec<str> {
     out
 }
 
-/// A session ID nobody can guess, for [[cookie_line]].
 pub fn new_session_id() -> str needs { std.sys.Random } fails { std.os.Errno } { std.enc.hex_str(std.sys.Random.bytes(32)?) }
 
-// ---- Paths ----
-
-/// The path of a request and what follows its first `?`.
 pub fn split_query(target: str) -> (str, str) {
     let at = target.find("?") ?? target.len()
     (target[0..at].clone(), if at < target.len() { target[at + 1..].clone() } else { "" })

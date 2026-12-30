@@ -22,7 +22,6 @@ test "a network sets only what it may" {
     assert none.v4 == 0 && !none.withheld && none.routes.is_empty() && none.outside.is_empty()
     let all = link_setup(c, vein.Allow { default: true, dns: true }, me, no_machine(), outside)
     assert all.dns is .Some(_) && all.outside == outside
-    // Somebody who is not in the list has no address.
     let other = link_setup(c, vein.Allow {}, identity(3).public, no_machine(), [])
     assert other.v4 == 0 && !other.withheld
 }
@@ -35,7 +34,6 @@ test "the interface of a machine that bridges takes the frames of a LAN, and tha
             c.mtu = mtu
             c.members[0].bridge = bridge
             assert link_setup(c, vein.Allow {}, me, no_machine(), []).mtu == want
-            // Who else bridges does not matter.
             assert link_setup(c, vein.Allow {}, identity(3).public, no_machine(), []).mtu == mtu
         }
     }
@@ -99,11 +97,9 @@ test "one network at a time is the one for games, and only while it has an addre
     assert [s.1.games for s in all_setups(links, list, n, no_machine(), [])] == [false, false, false]
     assert put_permit(mut list, Permit { net: a, allow: vein.Allow { dns: true }, games: true }) == [a]
     assert [s.1.games for s in all_setups(links, list, n, no_machine(), [])] == [true, false, false]
-    // The other one takes over, and both hear of it. What else the first may do stays.
     assert put_permit(mut list, Permit { net: c, allow: vein.Allow {}, games: true }) == [a, c]
     assert [s.1.games for s in all_setups(links, list, n, no_machine(), [])] == [false, false, true]
     assert permit_of(list, a).dns && !is_for_games(list, a) && is_for_games(list, c) && list.len() == 2
-    // Any other change leaves it where it is.
     assert put_permit(mut list, Permit { net: a, allow: vein.Allow {} }) == [a] && is_for_games(list, c)
     assert put_permit(mut list, Permit { net: b, allow: vein.Allow {}, games: true }) == [c, b]
     assert [s.1.games for s in all_setups(links, list, n, no_machine(), [])] == [false, false, false]
@@ -118,7 +114,6 @@ test "local.json takes hand-written settings and names mistakes" {
         std.sys.write_text(t.join("local.json")?, "{ \"networks\": [ { \"nwid\": \"$id\", \"allowDNS\": true } ] }\n")?
         let a = permit_of(load_permits(t.path())?, id)
         assert a.managed && !a.global && !a.default && a.dns
-        // What is saved is there again.
         let other = vein.NetId { controller: identity(9).public.addr(), number: 2 }
         save_permits(t.path(), [Permit { net: id, allow: vein.Allow {} }, Permit { net: other, allow: vein.Allow {}, games: true }])?
         let kept = load_permits(t.path())?

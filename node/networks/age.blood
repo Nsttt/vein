@@ -16,7 +16,6 @@ priv const AGE_PUBLIC: str = "age"
 priv const AGE_SECRET: str = "age-secret-key-"
 priv const AGE_CHUNK: u64 = 65_536
 priv const AGE_TAG: u64 = 16
-/// Columns of the lines in a header.
 priv const AGE_COLUMNS: u64 = 64
 /// The longest header that we read. Ours has 200 bytes. One for many people has a few more for each.
 priv const AGE_HEADER_MOST: u64 = 65_536
@@ -24,15 +23,10 @@ priv const BECH32: str = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 
 @derive(Copy, Eq, Show)
 pub enum AgeError {
-    /// Not a file of this format.
     NotAge
-    /// It is for somebody else.
     OtherKey
-    /// Changed, or cut off.
     Damaged
 }
-
-// ---- Keys as text ----
 
 priv fn bech32_step(sum: u32, value: u32) -> u32 {
     let top = sum >> 25
@@ -133,8 +127,6 @@ pub fn read_age_secret(text: str) -> Option<[u8; 32]> {
     .None
 }
 
-// ---- Files ----
-
 priv fn derive(salt: [u8], secret: [u8], info: str) -> [u8; 32] {
     let prk = std.crypto.hkdf_sha256_extract(salt, secret)
     let out: [u8; 32] = [0; 32]
@@ -218,7 +210,6 @@ priv fn read_32(text: str) -> Option<[u8; 32]> {
     .Some(out)
 }
 
-/// Tries to get the key of a file out of one entry of its header.
 priv fn unwrap_file_key(secret: [u8; 32], share: [u8; 32], wrapped: [u8; 32]) -> Option<[u8; 16]> {
     let common = (try std.crypto.x25519_shared(secret, share)).ok()?
     let wrap = wrap_key(common, share, std.crypto.x25519_public(secret))

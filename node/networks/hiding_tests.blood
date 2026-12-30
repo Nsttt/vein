@@ -1,4 +1,3 @@
-/// Networks that hide their members, from the outside: what the API, the commands and the files say.
 namespace veind
 
 priv const OFFICE: str = "{\"name\":\"office\",\"subnet\":\"10.77.0.0/24\",\"groups\":[\"laptops\",\"servers\"],\"rules\":[\"accept tcp from @laptops to @servers dport 443\",\"drop\"]}"
@@ -26,7 +25,6 @@ test "a new network that is closed hides its members, unless somebody says other
             let h = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"n\",\"subnet\":\"10.77.0.0/24\",\"rules\":$rules,\"hides\":$hides}")?
             assert h.hides == all
         }
-        // One that is there keeps what it has when its rules change, and can change that too.
         let id = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"open\",\"subnet\":\"10.78.0.0/24\"}")?.id
         assert !view<HostedView>(mut b, "POST /controller/network/$id", "{\"rules\":[\"drop\"]}")?.hides
         let before = view<HostedView>(mut b, "GET /controller/network/$id", "")?.revision

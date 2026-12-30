@@ -10,7 +10,6 @@ priv linear struct Ends {
     at_heart: std.sys.Poller
     at_client: std.sys.Poller
     now: u64
-    /// Packets the client sent to the heart's made-up endpoint are counted by `heart.refused` when nobody can read them.
     port: u16
     /// Something is on its way to the client, or to the heart.
     to_client: bool = false
@@ -96,7 +95,6 @@ priv fn pass_time(mut e: Ends, span: u64) needs { Native } fails { std.sys.IoErr
     }
 }
 
-/// Whether the client waits for a connection to be made.
 priv fn is_calling(e: Ends) -> bool {
     for i in 0..e.dials.pipes.len_linear() { if e.dials.pipes[i].connecting { return true } }
     false
@@ -119,7 +117,6 @@ priv fn call(port: u16) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoErr
     fd
 }
 
-/// Whether the other side has closed `fd`.
 priv fn is_closed(fd: std.os.Fd) -> bool needs { std.sys.Net } {
     let rest = std.bytes.Bytes.new()
     loop {
@@ -136,13 +133,11 @@ priv fn await_pipes(mut e: Ends, count: u64) needs { Native } fails { std.sys.Io
     while e.serves.pipes.len_linear() != count && std.perf.now_ns() < end { pass_moment(mut e)? }
 }
 
-/// The same until the heart has closed the connection that `fd` is the other end of.
 priv fn await_closed(mut e: Ends, fd: std.os.Fd) needs { Native } fails { std.sys.IoError } {
     let end = std.perf.now_ns() + 5 * vein.SECOND
     while !is_closed(fd) && std.perf.now_ns() < end { pass_moment(mut e)? }
 }
 
-/// The same until the heart has a part of a packet from `count` connections.
 priv fn await_halves(mut e: Ends, count: u64) needs { Native } fails { std.sys.IoError } {
     let end = std.perf.now_ns() + 5 * vein.SECOND
     while halves(e.serves) != count && std.perf.now_ns() < end { pass_moment(mut e)? }
@@ -289,7 +284,6 @@ test "a full house takes from the crowd" {
         defer Vec.drain_with(move calls) { move c => std.sys.Net.close_quiet(move c) }
         for k in 0..4u64 { calls.push_linear(call(e.port)?); pass_heart(mut e, 200 * vein.MILLI)?; await_pipes(mut e, k + 1)? }
         assert e.serves.pipes.len_linear() == 4
-        // One more from the same address does not get in.
         calls.push_linear(call(e.port)?)
         pass_heart(mut e, 200 * vein.MILLI)?
         await_closed(mut e, calls[4])?
@@ -406,7 +400,6 @@ test "the next place of a heart is tried a moment after the first" {
     provide { Native } {
         let e = ends()?
         defer close_ends(move e)
-        // Nobody listens where the client looks.
         e.client.add_heart(e.heart.identity.public, vein.Endpoint.v4(127, 0, 0, 1, free_port()?))
         while e.dials.dialers.is_empty() && e.now < 1010 * vein.SECOND { pass_time(mut e, 100 * vein.MILLI)? }
         assert e.dials.dialers.len() == 1 && e.dials.dialers[0].step == 1
@@ -424,7 +417,6 @@ priv layer NoSix(why: i32): std.sys.Net needs { std.sys.Net } {
     ..
 }
 
-/// Why a door on every address does not open, or nothing.
 priv fn door_fault(why: i32) -> Option<std.sys.IoKind> needs { std.sys.Net } fails { std.sys.IoError } {
     let at = vein.Endpoint { ip: [0; 16], port: free_port()? }
     provide { NoSix(why) } {

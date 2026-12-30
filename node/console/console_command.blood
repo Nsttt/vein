@@ -34,7 +34,6 @@ pub fn run_console_user(dir: str, words: Vec<str>) -> str needs { Native } fails
 
 priv fn console_users_text(users: Vec<ConsoleUser>) -> str { table(["USER", "ROLE"], [[u.name.clone(), rights_text(u)] for u in users]) }
 
-/// The role, and what limits it.
 priv fn rights_text(u: ConsoleUser) -> str {
     "${u.role.text()}${if u.networks.is_empty() { "" } else { " ${std.text.join(u.networks, ", ")}" }}${if u.until == 0 { "" } else { ", until ${date_text(u.until)}" }}"
 }
@@ -50,7 +49,6 @@ priv fn ask_password(name: str) -> (str, bool) needs { Native } fails { CommandE
     (made_password() catch { _ => fail CommandError { message: "the system has no randomness" } }, true)
 }
 
-/// Asks the person at the terminal, twice, without showing what they type.
 priv fn type_password(name: str) -> str needs { Native } fails { CommandError } {
     try {
         let first = std.sys.Tty.prompt_no_echo("New password for $name (nothing makes one for you): ", 1024)?

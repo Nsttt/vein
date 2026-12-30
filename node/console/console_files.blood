@@ -26,7 +26,6 @@ priv fn file_parts(path: str) -> Option<Vec<str>> {
     let parts: Vec<str> = [p.clone() for p in rest.split("/")]
     if parts.len() > PARTS_MOST { return .None }
     for i in 0..parts.len() {
-        // A path may end in a slash.
         if parts[i].is_empty() && i + 1 == parts.len() { continue }
         if !is_plain_name(parts[i]) { return .None }
     }
@@ -80,7 +79,6 @@ pub fn own_file(root: str, path: str, known: Option<str>) -> ConsoleReply needs 
     ConsoleReply { status: 200, kind: file_kind(at), more, body: body.into_vec() }
 }
 
-/// The media type for the file at `path`. Text says that it is UTF-8.
 priv fn file_kind(path: str) -> str {
     let kind = std.mime.from_path(path) ?? "application/octet-stream"
     let text = kind.starts_with("text/") || ["application/json", "application/javascript", "application/manifest+json", "application/xml", "image/svg+xml"].any({ t => t == kind })

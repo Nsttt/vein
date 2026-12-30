@@ -1,7 +1,6 @@
 /// One UDP socket for both IP versions, moving up to 64 packets per system call on Linux.
 namespace veind
 
-/// Datagrams per batch, each way.
 pub const UDP_BATCH: u64 = 64
 
 /// Largest datagram either way. Longer ones are dropped.
@@ -44,7 +43,6 @@ pub struct BatchHeader {
     pub pad2: u32
 }
 
-/// A 32-bit flag for a Windows socket call.
 @derive(Copy)
 @repr(C)
 pub struct WinFlag { pub value: u32 }
@@ -54,7 +52,6 @@ pub struct WinFlag { pub value: u32 }
 @repr(C)
 pub struct Waiting { pub value: i32 }
 
-/// A length that a Windows socket call reads and writes.
 @derive(Copy)
 @repr(C)
 pub struct WinLength { pub value: i32 }
@@ -115,14 +112,12 @@ pub shareable extern service UdpSys {
     fn address_iov(@ptr mut of: [IoVec], fill: i32, count: std.ffi.CSize) -> std.ffi.MutPtr<u8> = "memset";
 }
 
-/// Why a UDP socket did not open.
 pub struct UdpError {
     pub step: str
     pub port: u16
     pub code: i32
 }
 
-/// One line for a person: what failed, on which port, and why.
 pub fn UdpError.message(e: UdpError) -> str {
     // The guess is about who most often has the port: the container on the same machine.
     let who = if e.code == std.os.EADDRINUSE { ". If that is Vein in a container, start the container with VEIN_PORT=9799 (https://vein.nstlopez.com/docs/network/console/)" } else { "" }
@@ -239,7 +234,6 @@ pub fn sends_rows_well(release: str) -> bool {
     !(numbers[0] == 7 && (numbers[1] == 0 || (numbers[1] == 1 && patch <= 4)))
 }
 
-/// A bound, non-blocking UDP socket with its receive and send batches.
 pub linear struct Udp {
     priv fd: std.os.Fd
     /// What Windows calls `fd`, and 0 elsewhere.
@@ -249,10 +243,8 @@ pub linear struct Udp {
     priv tx: Ring
     priv train: Train
     priv rows: Rows
-    /// Shorter ways to busy peers, on macOS.
     priv links: UdpLinks
     priv queued: u64
-    /// Datagrams given to `queue` that the kernel did not take.
     priv dropped: u64
     /// The errno behind the latest drop or failed receive, 0 if there was none.
     priv last_errno: i32
@@ -351,7 +343,6 @@ pub fn Udp.open(port: u16) -> Udp needs { std.sys.Net, std.os.Libc, UdpSys } fai
     Udp { fd, socket, port: bound, rx: new_ring(), tx: new_ring(), train: new_train(), rows: move rows, links: UdpLinks.new(), queued: 0, dropped: 0, last_errno: 0 }
 }
 
-/// The port the socket is bound to.
 pub fn Udp.local_port(u: Udp) -> u16 { u.port }
 
 /// The descriptor, for a poller. It stays owned by `u`.
@@ -415,7 +406,6 @@ priv fn passes(code: i32) -> bool {
 /// `source` before the next call, which overwrites them. Never waits.
 pub fn Udp.receive(mut u: Udp) -> u64 needs { std.os.Libc, UdpSys } { receive_batch(mut u, .None) }
 
-/// The same for the link with descriptor `raw`, which the poller reported. See [[Udp.tend]].
 pub fn Udp.receive_link(mut u: Udp, raw: i32) -> u64 needs { std.os.Libc, UdpSys } {
     let .Some(k) = link_of(u.links, raw) else { return 0 }
     receive_batch(mut u, .Some(k))
@@ -454,7 +444,6 @@ pub fn Udp.datagram(u: Udp, i: u64) -> [u8] {
     u.rx.data.view_of()[at..at + len]
 }
 
-/// Who sent datagram `i` of the last `receive`.
 pub fn Udp.source(u: Udp, i: u64) -> vein.Endpoint { name_at(u.rx.names, i) }
 
 /// Copies `packet` into the send batch, flushing first when the batch is full. A packet over
@@ -639,7 +628,6 @@ priv fn send_rows(mut u: Udp) -> u64 needs { std.os.Libc, UdpSys } {
     done
 }
 
-/// Sends the slots from `start` up to `end`, each as a datagram of its own.
 priv fn send_each(mut u: Udp, start: u64, end: u64) needs { std.os.Libc, UdpSys } {
     let sent = start
     while sent < end {

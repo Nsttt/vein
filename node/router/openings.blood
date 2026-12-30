@@ -16,7 +16,6 @@ pub const PLAIN_NAME: str = "Vein"
 /// UDP port `outside` of a router, which leads to `inside`:`port`.
 @derive(std.Json, Eq)
 pub struct Opening {
-    /// The address of the router on our side.
     pub router: str
     /// What the router calls itself (its UDN), or empty.
     pub device: str
@@ -53,7 +52,6 @@ pub fn whose(o: Opening, e: PortEntry, me: str, same: bool) -> Whose {
 /// Whether `o` was made in the router that calls itself `device`. Every router should have a name of its own.
 pub fn made_in(o: Opening, device: str) -> bool { !device.is_empty() && o.device == device }
 
-/// A name for a new opening.
 priv fn new_name() -> str needs { std.sys.Random } fails { StateError } {
     let bytes = std.sys.Random.bytes(6) catch { _ => fail StateError { message: "no randomness from the system" } }
     "$PLAIN_NAME ${std.enc.hex_str(bytes)}"
@@ -75,10 +73,8 @@ pub fn save_openings(dir: str, list: Vec<Opening>) needs { std.sys.Fs, std.os.Li
     write_file(openings_path(dir), std.json.encode(OpeningsFile { openings: list.clone() }))?
 }
 
-/// `o` in words.
 pub fn Opening.text(o: Opening) -> str { "UDP port ${o.outside} to ${o.inside}:${o.port}, called \"${o.name}\"" }
 
-/// How long `vein take-back` tries.
 priv const TAKE_BACK: u64 = 6 * vein.SECOND
 
 /// Removes the openings that a node in `dir` left in the router of this network, while no node runs there, and the interfaces that nodes

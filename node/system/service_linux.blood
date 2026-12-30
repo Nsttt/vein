@@ -1,14 +1,9 @@
-/// Vein as a service of systemd.
 namespace veind
 
-/// What systemd calls the node.
 priv const LINUX_NODE: str = "vein.service"
-/// The first line of a unit file that we wrote.
 priv const LINUX_UNIT_MARK: str = "# Written by vein service install."
 
-/// Where a unit goes that we write.
 priv fn linux_unit_file(unit: str) -> str { "/etc/systemd/system/$unit" }
-/// Where the .deb and .rpm of a distribution put it.
 priv fn linux_packaged_unit(unit: str) -> str { "/usr/lib/systemd/system/$unit" }
 
 /// The unit, with places for the program, the state directory, and how systemd grants the latter.
@@ -63,7 +58,6 @@ SystemCallFilter=@system-service
 WantedBy=multi-user.target
 """
 
-/// The unit that runs `exe` with its state in `dir`.
 priv fn linux_unit_text(exe: str, dir: str) -> str {
     // Given as StateDirectory, systemd makes it. Any other has to exist when the service starts.
     let name = dir.replace("/var/lib/", "")
@@ -97,7 +91,6 @@ priv fn linux_need_systemd() needs { Native } fails { ServiceError } {
     if !linux_exists("/run/systemd/system") { fail .Unsupported }
 }
 
-/// The same, for root only.
 priv fn linux_need_root() needs { Native } fails { ServiceError } {
     linux_need_systemd()?
     if std.os.current_euid() != .Some(0) { fail .Denied }
@@ -109,7 +102,6 @@ priv fn linux_own_unit(unit: str, mark: str) -> bool needs { Native } {
     text.starts_with(mark)
 }
 
-/// Fails when somebody else wrote a file for `unit`.
 priv fn linux_spare_unit(step: str, unit: str, mark: str) needs { Native } fails { ServiceError } {
     let file = linux_unit_file(unit)
     if linux_exists(file) && !linux_own_unit(unit, mark) { fail ServiceError.Failed { step: step.clone(), reason: "$file is there and is not ours: move it away first" } }

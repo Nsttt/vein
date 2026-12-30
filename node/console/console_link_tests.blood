@@ -63,7 +63,6 @@ test "proof_trouble says why somebody is not the node" {
         assert why.contains(word) && why.contains("node.example:9797") && !why.contains("less")
     }
     assert proof_trouble(.Some((200, good.clone())), here, "wrong", nonce) is .Some(why) && why.contains("does not know the token")
-    // It asks as a node takes it, wherever it is, and says no token.
     let sent = proof_request(9797, nonce)
     let h = read_head(sent)?
     admit_proof(h, false)?

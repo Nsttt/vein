@@ -10,7 +10,6 @@ priv const LINUX_OUR_PROTO: str = "118"
 /// Above what DHCP and NetworkManager use, so that an equal route of the user's wins.
 priv const LINUX_METRIC_BASE: u64 = 5000
 
-/// One line of `ip route`, or one we want there.
 @derive(Eq)
 priv struct LinuxRoute {
     to: vein.Cidr
@@ -81,7 +80,6 @@ priv fn linux_target(word: str, v6: bool) -> Option<vein.Cidr> {
     .Some(vein.Cidr { ip, prefix: (if v6 { prefix } else { prefix + 96 }).to_u8() })
 }
 
-/// The arguments that add or remove `r`.
 priv fn linux_route_words(verb: str, r: LinuxRoute) -> str {
     let s = "${if linux_cidr_v4(r.to) { "-4" } else { "-6" }} route $verb ${if r.dev.is_empty() { "unreachable " } else { "" }}${cidr_text(r.to)}"
     if !r.via.is_empty() { s.push(" via ${r.via}") }
@@ -92,7 +90,6 @@ priv fn linux_route_words(verb: str, r: LinuxRoute) -> str {
     s
 }
 
-/// The routes of `c` that go into interface `dev`.
 priv fn linux_tunnel_routes(c: LinkConfig, dev: str, metric: u64) -> Vec<LinuxRoute> {
     let list: Vec<LinuxRoute> = []
     for r in c.routes {
@@ -129,7 +126,6 @@ priv fn linux_halves(to: vein.Cidr) -> Vec<vein.Cidr> {
     [low, high]
 }
 
-/// Whether packets to `ip` can leave the machine by a route at all.
 priv fn linux_routable(ip: [u8; 16]) -> bool {
     if is_mapped(ip) { return !(ip[12] == 0 || ip[12] == 127 || ip[12] >= 224 || (ip[12] == 169 && ip[13] == 254)) }
     if ip[0] == 0 || ip[0] == 255 { return false }
@@ -165,7 +161,6 @@ priv fn linux_outer_routes(underlay: Vec<vein.Endpoint>, tunnel: Vec<LinuxRoute>
     list
 }
 
-/// The number and the whole line of each interface in `ip -o link show`.
 priv fn linux_listed_links(text: str) -> Vec<(u64, str)> {
     let list: Vec<(u64, str)> = []
     for line in text.lines() {
@@ -207,7 +202,6 @@ priv fn linux_set_routes(c: LinkConfig, dev: str, metric: u64, links: Vec<(u64, 
     if move failed is .Some(e) { fail e }
 }
 
-/// Removes the routes with `metric` that did not go away with the interface.
 priv fn linux_drop_routes(metric: u64) needs { std.sys.Process } {
     let left: Vec<LinuxRoute> = linux_routes() ?? []
     for r in left { if r.ours && r.metric == metric { let _ = try ip(linux_route_words("del", r)) } }

@@ -20,7 +20,6 @@
 /// is never believed, and it is replaced and not written to.
 namespace veind
 
-/// The name of the token in the state directory.
 priv const USER_TOKEN: str = "usertoken.secret"
 /// How long the node goes without looking whether there is a new token.
 priv const USER_TOKEN_AGE: u64 = vein.SECOND
@@ -39,7 +38,6 @@ pub struct Ticket {
 
 /// Where the copies for the users of the node in `dir` are.
 pub fn app_dir(dir: str) -> str {
-    // Without a slash at the end, however somebody typed it.
     let dir = std.path.normalize(dir)
     if dir != default_dir() { return "$dir-app" }
     match std.os.target() {
@@ -49,7 +47,6 @@ pub fn app_dir(dir: str) -> str {
     }
 }
 
-/// Like [[load_token]] for the token of users, making one first if there is none.
 pub fn make_user_token(dir: str) -> str needs { std.sys.Fs, std.sys.Random, std.os.Libc } fails { StateError } { ensure_token(dir, USER_TOKEN)? }
 
 /// Reads the token of users again if the last time is a while ago: `vein app forbid` makes a new one while the node runs. One that
@@ -127,9 +124,6 @@ priv fn read_ticket(path: str) -> TicketFile needs { std.sys.Fs } fails { StateE
     t
 }
 
-// ---- vein app ----
-
-/// Somebody with an account on this machine.
 priv struct Account {
     /// Windows has no numbers, and this is 0.
     number: u32
@@ -222,7 +216,6 @@ priv fn drop_ticket(path: str) needs { std.sys.Fs, std.sys.Process } fails { Sta
     remove_file(path)?
 }
 
-/// The start of the name of a file.
 priv fn file_stem(path: str) -> str { (std.path.file_name(path) ?? "").replace(".json", "") }
 
 /// For whom the file at `path` is, or `.None` if there is no such account any more. On other systems than Windows a file belongs to
@@ -260,7 +253,6 @@ priv fn check_account(name: str) fails { CommandError } {
     if !good { fail CommandError { message: "\"${shown(name)}\" is not the name of a user" } }
 }
 
-/// Runs `id`, and answers whether it was content and what it said.
 priv fn ask_id(words: Vec<str>) -> (bool, str) needs { std.sys.Process } {
     let cmd = std.sys.command("/usr/bin/id")
     for w in words { std.sys.arg(mut cmd, w) }
@@ -269,7 +261,6 @@ priv fn ask_id(words: Vec<str>) -> (bool, str) needs { std.sys.Process } {
     if out is .Ok(o) { (o.status == std.sys.Exit.Code(0), o.stdout.trim()) } else { (false, "") }
 }
 
-/// The account called `name`.
 priv fn find_account(name: str) -> Account needs { std.sys.Process, WinSys } fails { CommandError } {
     let nobody = CommandError { message: "there is no user \"${shown(name)}\" on this machine" }
     if std.os.target() is .Windows { return windows_account(name)? }
@@ -301,7 +292,6 @@ priv fn windows_account(name: str) -> Account needs { WinSys } fails { CommandEr
         if WinSys.name_account(.None, sid, mut own, mut own_room, mut domain, mut domain_room, mut kind) == 0 || WinSys.write_sid(sid, mut text) == 0 || text == 0 {
             fail CommandError { message: "cannot look up \"${shown(name)}\": ${windows_message(WinSys.last_error())}" }
         }
-        // S-1-, and digits and dashes.
         let raw: [u8; 400] = [0; 400]
         let file: str = ""
         let i: u64 = 0

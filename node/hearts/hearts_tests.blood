@@ -42,7 +42,6 @@ test "a heart whose name has IPv4 and IPv6 is known at one of each" {
             assert f.places() == want
         }
         assert n.streams_wanted(NOW).is_empty()
-        // It has only one now.
         f.answer.clear()
         f.answer.push_str("192.0.2.8\n")
         settle(mut f, mut n, NOW)
@@ -70,7 +69,6 @@ test "Finder looks up a seed that is a name, until nobody asks for its artery" {
         f.answer.push_str("192.0.2.8\n")
         settle(mut f, mut n, NOW)
         assert n.vessel_infos().any({ w => w.id == artery && w.waiting }) && f.seats[0].at is .Some(_)
-        // Another place for the same artery.
         f.follow([Graft { id: artery.text(), seed: "${identity(5).public.text()}@other.example:7" }])
         assert f.seats.len() == 1 && f.seats[0].line.host == "other.example" && !f.seats[0].told
         f.follow([])
@@ -78,7 +76,6 @@ test "Finder looks up a seed that is a name, until nobody asks for its artery" {
     }
 }
 
-/// The time `s` seconds after NOW.
 priv fn seconds_on(s: u64) -> vein.Now { vein.Now { mono: NOW.mono + s * vein.SECOND, wall: NOW.wall + s * vein.SECOND } }
 
 test "an artery that is severed while its seed is looked up takes the lookup along" {

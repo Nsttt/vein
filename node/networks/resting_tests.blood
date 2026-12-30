@@ -25,7 +25,6 @@ test "a network that is turned off keeps its name and settings, and the engine d
         assert b.out.events.any({ e => e is .NetworkDown(x) && x == id })
         let (gone, off) = standing(mut b, net)?
         assert gone == 0 && !off.on && off.status == "OFF" && off.name == "lab" && off.allow_dns && off.assigned_addresses.is_empty()
-        // Twice is once, and a setting can change meanwhile.
         assert status(mut b, "POST /network/$net", "{\"on\":false}") == 200 && status(mut b, "POST /network/$net", "{\"allowDNS\":false,\"allowGlobal\":true}") == 200
         assert !standing(mut b, net)?.1.on && b.n.network_infos().is_empty()
 
@@ -55,7 +54,6 @@ test "leaving a network that is off forgets it, and joining it anew has it on" {
         assert status(mut b, "POST /network/$net", "{\"ticket\":\"${vein.base32([7u8; 16])}\"}") == 200 && standing(mut b, net.text())?.1.on
         assert status(mut b, "POST /network/$net", "{\"on\":false}") == 200 && status(mut b, "DELETE /network/$net", "") == 200
         assert status(mut b, "GET /network/$net", "") == 404 && load_permits(t.path())?.is_empty()
-        // One with another controller than it has is refused, and stays off.
         assert status(mut b, "POST /network/$net", "{}") == 200 && status(mut b, "POST /network/$net", "{\"on\":false}") == 200
         assert status(mut b, "POST /network/$net", "{\"controller\":\"${identity(3).public.text()}\"}") == 409
         assert !standing(mut b, net.text())?.1.on && b.n.network_infos().is_empty()

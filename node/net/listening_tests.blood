@@ -58,7 +58,6 @@ test "the groups of an interface on macOS are read from the table of the kernel"
     assert texts(read_mac_groups("feth10", mac_table(0x8863))) == "01:00:5e:00:00:01 01:00:5e:00:00:03 01:00:5e:00:00:fb"
     for flags in [0x8963u32, 0x8a63] { assert texts(read_mac_groups("feth10", mac_table(flags))) == "everything" }
     assert texts(read_mac_groups("feth1", mac_table(0x8863))) == "everything" && texts(read_mac_groups("feth", mac_table(0x8863))) == "everything"
-    // Cut or changed anywhere, it reads as something, and never traps.
     let t = mac_table(0x8863)
     for i in 0..t.len() {
         let _ = read_mac_groups("feth10", t[..i])
@@ -84,7 +83,6 @@ test "the groups of an adapter on Windows are six bytes each, unless it takes ev
     assert oid_bytes(OID_GROUPS) == [3, 1, 1, 1] && oid_bytes(OID_FILTER) == [0x0e, 1, 1, 0]
 }
 
-/// A frame of this system with `kind` as its type and these bytes behind that.
 priv fn frame_of(to: u8, from: vein.Mac, kind: u16, rest: str) -> Vec<u8> {
     let b = std.bytes.Bytes.new()
     b.push_bytes([to, 0, 0x5e, 0, 0, 22])
@@ -105,6 +103,5 @@ test "a report of our own system that it joined a group is known by its kind alo
     assert !is_report(frame_of(1, me, 0x0800, igmp.replace("4000010200", "4000011100")), me) && !is_report(frame_of(1, me, 0x86dd, mld.replace("01008f00", "01008200")), me)
     assert !is_report(frame_of(1, me, 0x86dd, mld.replace("0024000100", "00243a0100")), me) && !is_report(frame_of(1, vein.Mac { b: [2, 9, 9, 9, 9, 9] }, 0x0800, igmp), me)
     assert !is_report(frame_of(0, me, 0x0800, igmp), me)
-    // Cut anywhere, it does not trap.
     for f in [frame_of(1, me, 0x0800, igmp), frame_of(1, me, 0x86dd, mld)] { for i in 0..f.len() { let _ = is_report(f[..i], me) } }
 }

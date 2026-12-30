@@ -24,7 +24,6 @@ priv struct Seat {
     told: bool
 }
 
-/// The names to look up and the one lookup that may be running.
 pub linear struct Finder {
     priv seats: Vec<Seat>
     priv asking: Vec<std.sys.IoChild>
@@ -37,13 +36,11 @@ pub linear struct Finder {
     priv heard: bool = false
 }
 
-/// How long a lookup may take.
 priv const HOST_TIME: u64 = 60 * vein.SECOND
 
 /// Has the app at the other end of `line` look up names from now on.
 pub fn Finder.ask_app(mut f: Finder, line: i32) { f.app = line }
 
-/// Takes what the app has found for `host`.
 pub fn Finder.hear(mut f: Finder, host: str, addresses: Vec<str>) {
     if f.until == 0 || f.seats[f.seat].line.host != host { return }
     f.answer.clear()
@@ -51,7 +48,6 @@ pub fn Finder.hear(mut f: Finder, host: str, addresses: Vec<str>) {
     f.heard = true
 }
 
-/// The endpoint `text` spells, if it is an address and not a name.
 pub fn endpoint_of(text: str, port: u16) -> Option<vein.Endpoint> {
     let ip = try std.sys.IpAddr.parse_bytes(text)
     if ip is .Ok(.V4(a)) {
@@ -69,7 +65,6 @@ pub fn print_addresses(host: str) -> u8 needs { std.sys.Dns, std.sys.Stdio, std.
     if found.is_empty() { 1 } else { 0 }
 }
 
-/// The endpoints in what [[print_addresses]] printed.
 priv fn read_addresses(text: [u8], port: u16) -> Vec<vein.Endpoint> {
     let list: Vec<vein.Endpoint> = []
     let whole = std.bytes.to_str(text) ?? ""
@@ -90,10 +85,8 @@ pub fn Finder.new(move lines: Vec<HeartLine>, mut n: vein.Node) -> Finder needs 
     f
 }
 
-/// How many configured hearts have no address yet.
 pub fn Finder.unfound(f: Finder) -> u64 { f.seats.filter({ s => s.artery is .None && s.at is .None }).len() }
 
-/// Where the configured hearts are, as far as known.
 pub fn Finder.places(f: Finder) -> Vec<vein.Endpoint> {
     let list: Vec<vein.Endpoint> = []
     for s in f.seats { if s.artery is .None { for e in both_places(s) { list.push(e) } } }
@@ -125,7 +118,6 @@ pub fn Finder.follow(mut f: Finder, grafts: Vec<Graft>) needs { std.sys.Process 
     }
 }
 
-/// The artery and the seed of `o`, if the seed has to be looked up.
 priv fn named_seed(o: Graft) -> Option<(vein.Addr, HeartLine)> {
     let id = (try vein.Addr.parse(o.id)).ok()?
     let seed = try parse_seed(o.seed)
@@ -135,7 +127,6 @@ priv fn named_seed(o: Graft) -> Option<(vein.Addr, HeartLine)> {
 
 priv fn same_line(a: HeartLine, b: HeartLine) -> bool { a.key == b.key && a.host == b.host && a.port == b.port }
 
-/// Whether no lookup is running.
 pub fn Finder.is_idle(f: Finder) -> bool { f.asking.len_linear() == 0 }
 
 /// Reads a finished lookup, or starts the next one that is due. Never waits.
@@ -184,7 +175,6 @@ pub fn Finder.tick(mut f: Finder, mut n: vein.Node, now: vein.Now) needs { std.s
 
 priv fn Finder.ask(mut f: Finder) needs { std.sys.Process, std.os.Libc } fails { std.sys.IoError, std.os.Errno } { f.asking.push_linear(start_lookup(f.seats[f.seat].line.host)?) }
 
-/// Starts the other copy, which finds the addresses of `host` and ends.
 pub fn start_lookup(host: str) -> std.sys.IoChild needs { std.sys.Process, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
     // The link itself, not what it reads: that works even after the program file was replaced.
     let cmd = std.sys.command(if std.os.target() is .Linux { "/proc/self/exe" } else { std.os.self_path()? })
@@ -218,13 +208,11 @@ priv fn settle(mut f: Finder, mut n: vein.Node, now: vein.Now) needs { std.sys.S
     log("$what $host is at ${std.text.join([endpoint_text(p) for p in both_places(f.seats[i])], " and ")}")
 }
 
-/// Ends the lookup that is running, if any.
 priv fn stop(mut f: Finder) needs { std.sys.Process } {
     let gone = f.asking.try_remove(0)
     if move gone is .Some(c) { std.sys.IoChild.abort(move c) }
 }
 
-/// Stops looking.
 pub fn Finder.close(move f: Finder) needs { std.sys.Process } {
     let Finder { asking, .. } = move f
     Vec.drain_with(move asking) { move c => std.sys.IoChild.abort(move c) }

@@ -14,26 +14,20 @@
 /// than none.
 namespace veind
 
-/// The port of the console, unless `listen` says otherwise.
 priv const CONSOLE_PORT: u16 = 9798
 /// Most entries of `listen`, and of `hosts`.
 priv const MAX_LISTEN: u64 = 8
 priv const MAX_HOSTS: u64 = 32
 
-/// Who does the encryption.
 @derive(Eq)
 pub enum Https {
-    /// Nobody.
     Off
     /// A web server in front of us.
     Proxy
-    /// We do, with a certificate that we made.
     SelfSigned
-    /// We do, with what is in these two files.
     Files { certificate: str, key: str }
 }
 
-/// A name or an address with the port that people type after it, if they do.
 @derive(Eq)
 pub struct SiteName {
     /// In small letters, and an IPv6 address in brackets, as browsers write it.
@@ -41,7 +35,6 @@ pub struct SiteName {
     pub port: Option<u16>
 }
 
-/// A machine by name or address, and a port of it.
 @derive(Eq)
 pub struct NodePlace {
     pub host: str
@@ -60,12 +53,10 @@ pub struct ConsoleConf {
     pub ui: Option<str>
 }
 
-/// What the console does without the file.
 pub fn default_console_conf() -> ConsoleConf {
     ConsoleConf { listen: [vein.Endpoint.v4(127, 0, 0, 1, CONSOLE_PORT)], hosts: [], https: .Off, node: NodePlace { host: "127.0.0.1", port: 9797 }, token: .None, ui: .None }
 }
 
-/// Where the console keeps its files if nobody says otherwise.
 pub fn default_console_dir() -> str {
     match std.os.target() {
         .MacOs => "/Library/Application Support/Vein Console"
@@ -85,12 +76,10 @@ pub fn load_console_conf(dir: str) -> ConsoleConf needs { std.sys.Fs } fails { S
     c
 }
 
-/// `path`, from `dir` on if it does not start at the root.
 priv fn beside(dir: str, path: str) -> str { std.path.join_in(std.path.host_flavor(), dir, path) }
 
 priv fn bad_key(key: str, what: str) -> BadText { BadText { message: "$key: $what" } }
 
-/// The text under `key`, which may not be empty.
 priv fn conf_text(v: std.json.Value, key: str) -> str fails { BadText } {
     let .Some(text) = v.as_str() else { fail bad_key(key, "expected text in quotes") }
     if text.is_empty() { fail bad_key(key, "it is empty: leave it out instead") }
@@ -99,7 +88,6 @@ priv fn conf_text(v: std.json.Value, key: str) -> str fails { BadText } {
     text
 }
 
-/// The texts under `key`.
 priv fn conf_list(v: std.json.Value, key: str, most: u64) -> Vec<str> fails { BadText } {
     if !v.is_array() { fail bad_key(key, "expected a list, such as [\"...\"]") }
     if v.len() > most { fail bad_key(key, "at most $most entries") }
@@ -149,7 +137,6 @@ priv fn read_console_conf(text: str) -> ConsoleConf fails { BadText } {
     c
 }
 
-/// Reads HOST:PORT, where HOST is a name or an address, IPv6 in brackets.
 priv fn read_node_place(text: str) -> Option<NodePlace> {
     if parse_endpoint(text) is .Some(e) { return if e.port == 0 { .None } else { .Some(NodePlace { host: ip_text(e.ip), port: e.port }) } }
     if text.byte(0) == '[' { return .None }
@@ -198,7 +185,6 @@ priv fn read_https(v: std.json.Value) -> Https fails { BadText } {
     .Files { certificate: conf_text(certificate, "https: certificate")?, key: conf_text(key, "https: key")? }
 }
 
-/// Whether only this machine can reach `ip`.
 pub fn is_loopback(ip: [u8; 16]) -> bool {
     if (vein.Endpoint { ip, port: 0 }).is_v4() { return ip[12] == 127 }
     for i in 0..15u64 { if ip[i] != 0 { return false } }

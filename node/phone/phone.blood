@@ -16,10 +16,8 @@ pub struct PhoneEnds {
     pub tunnel: i32
 }
 
-/// What an app calls the interface.
 pub const PHONE_DEVICE: str = "vpn"
 
-/// One line from the app.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 pub struct AppNews {
@@ -45,7 +43,6 @@ pub struct FoundView {
     pub addresses: Vec<str> = []
 }
 
-/// One line to the app: a host to look up.
 @derive(std.Json)
 pub struct AppWish { pub find: str }
 
@@ -122,7 +119,6 @@ pub fn PhoneLine.outside(p: PhoneLine) -> vein.Underlay {
     u
 }
 
-/// Why no name of a network is looked up, or nothing.
 pub fn PhoneLine.names_problem(p: PhoneLine, permits: Vec<Permit>) -> str {
     if p.around.provider.is_empty() || !permits.any({ x => x.allow.dns }) { return "" }
     "Names of your networks are not looked up: Private DNS in the settings of this phone sends every name to ${shown(p.around.provider)}. Set it to Automatic to use them."

@@ -9,7 +9,6 @@ namespace veind
 priv const WATCH_EVERY: u64 = 2 * vein.SECOND
 priv const WATCH_QUIET: u64 = 15 * vein.SECOND
 
-/// One line of `vein watch`.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 pub struct WatchView {
@@ -93,7 +92,6 @@ priv linear struct Asking {
     next: u64
 }
 
-/// How soon to ask again after no answer came.
 priv const ASK_NEWER_AGAIN: u64 = 3600 * vein.SECOND
 
 /// Never waits for it, since the app waits for us.
@@ -141,7 +139,6 @@ priv fn look_at(dir: str) -> (WatchView, bool) needs { Native } {
     (view, due)
 }
 
-/// What to do when the node that runs is of another version than this program.
 priv const JUST_UPDATED: str = "If Vein was just updated, restart the machine."
 
 /// All in one question. Each costs a connection, and a user without rights has the node prove itself before every one.
@@ -152,7 +149,6 @@ priv fn watch_ask(dir: str) -> str needs { Native } fails { AskError } {
     text
 }
 
-/// The name of who runs this, as a command takes it.
 priv fn own_name() -> str needs { std.sys.Env } {
     if std.os.target() is .Windows {
         // Names with spaces are common there, and one without the domain can mean somebody else.
@@ -162,7 +158,6 @@ priv fn own_name() -> str needs { std.sys.Env } {
     "USER"
 }
 
-/// `text` with a capital at the start and a full stop at the end.
 priv fn sentence_of(text: str) -> str {
     if text.is_empty() { return "" }
     let len = std.text.scalar_len(text.byte(0))
@@ -170,7 +165,6 @@ priv fn sentence_of(text: str) -> str {
     "${std.text.upper(first)}${text[len..]}${if text.ends_with(".") || text.ends_with("?") { "" } else { "." }}"
 }
 
-/// What to show for a node with this status and these networks.
 priv fn watch_view(s: StatusView, networks: Vec<NetworkView>) -> WatchView {
     let fresh = s.hearts == 0 && !s.is_heart && networks.is_empty()
     let v = WatchView {

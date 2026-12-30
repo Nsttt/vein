@@ -5,10 +5,8 @@
 /// owner of the directory, who has to read it. Only [[load_users]] knows what is in it.
 namespace veind
 
-/// What a user may do.
 @derive(Copy, Eq, Show)
 pub enum UserRole {
-    /// Everything.
     Admin
     /// Look, and change their own password.
     Viewer
@@ -23,7 +21,6 @@ pub fn UserRole.words(r: UserRole) -> str { if r is .Networks { "network admin" 
 
 pub fn UserRole.parse(text: str) -> Option<UserRole> { match text { "admin" => .Some(.Admin), "viewer" => .Some(.Viewer), "networks" => .Some(.Networks), _ => .None } }
 
-/// A password as Argon2id leaves it, and how it was used.
 @derive(Eq)
 pub struct PasswordHash {
     /// KiB, rounds and lanes.
@@ -48,7 +45,6 @@ pub struct ConsoleUser {
 /// Whether the time of `u` is over at `wall`, in Unix milliseconds.
 pub fn ConsoleUser.is_over(u: ConsoleUser, wall: u64) -> bool { u.until != 0 && wall >= u.until }
 
-/// What to change about a user. What is `.None` stays.
 pub struct UserSet {
     pub role: Option<UserRole> = .None
     pub password: Option<PasswordHash> = .None
@@ -106,7 +102,6 @@ pub shareable extern service OwnerSys {
     fn fchown(fd: i32, uid: u32, gid: u32) -> i32 fails { std.os.Errno } = "fchown";
 }
 
-/// Refuses a name that is not 1 to 32 of a-z, 0-9, `.`, `_` and `-`.
 pub fn check_user_name(name: str) fails { BadText } {
     let good = !name.is_empty() && name.len() <= 32
     for i in 0..name.len() {
@@ -130,7 +125,6 @@ pub fn hash_password(password: [u8], salt: [u8]) -> PasswordHash fails { std.cry
     PasswordHash { memory: HASH_MEMORY, passes: HASH_PASSES, lanes: HASH_LANES, salt: std.enc.hex_str(salt), hash: std.enc.hex_str(out) }
 }
 
-/// Whether `password` is the one that `h` was made from.
 pub fn is_password(password: [u8], h: PasswordHash) -> bool {
     let salt = std.enc.hex_decode_vec(h.salt) ?? []
     let want = std.enc.hex_decode_vec(h.hash) ?? []
@@ -155,8 +149,6 @@ pub fn made_password() -> str needs { std.sys.Random } fails { std.os.Errno } {
     }
     out
 }
-
-// ---- The list ----
 
 pub fn user_at(users: Vec<ConsoleUser>, name: str) -> Option<u64> { users.find_index({ u => u.name == name }) }
 
@@ -200,7 +192,6 @@ pub fn put_user(mut users: Vec<ConsoleUser>, name: str, set: UserSet) fails { Ba
     users = move next
 }
 
-/// Takes the user `name` off the list.
 pub fn drop_user(mut users: Vec<ConsoleUser>, name: str) fails { BadText } {
     let .Some(i) = user_at(users, name) else { fail no_user(name) }
     let had = has_admin(users)
@@ -213,8 +204,6 @@ pub fn drop_user(mut users: Vec<ConsoleUser>, name: str) fails { BadText } {
 priv fn no_user(name: str) -> BadText { BadText { message: "there is no user \"${shown(name)}\"" } }
 
 priv fn last_admin(name: str) -> BadText { BadText { message: "$name is the only admin without an expiry date: add another one first" } }
-
-// ---- The file ----
 
 priv fn users_path(dir: str) -> str { std.path.join(dir, "users.json") }
 
@@ -309,7 +298,6 @@ priv fn write_owned(dir: str, path: str, bytes: [u8]) needs { std.sys.Fs, std.os
     flush_dir(dir)
 }
 
-/// Gives a file that root made to whom `dir` belongs.
 priv fn give_to_owner(fd: std.os.Fd, dir: str) needs { std.os.Libc, OwnerSys } fails { std.os.Errno } {
     if std.os.target() is .Linux | .MacOs {
         if std.os.current_euid() != .Some(0) { return }

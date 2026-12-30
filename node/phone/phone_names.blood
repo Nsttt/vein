@@ -12,7 +12,6 @@ priv const NAME_TIME: u64 = 10 * vein.SECOND
 /// The longest answer that a phone can ask for.
 priv const NAME_ANSWER: u64 = 8192
 
-/// The names of one network.
 pub struct PhoneDomain {
     pub net: vein.NetId
     /// In small letters.
@@ -35,7 +34,6 @@ priv struct Asked {
     own_port: u16
 }
 
-/// What is to become of a packet for the resolver.
 pub enum NameStep {
     /// Nothing more.
     Done
@@ -47,7 +45,6 @@ pub enum NameStep {
     Waits(i32)
 }
 
-/// The name server that this phone is for itself.
 pub struct PhoneNames {
     pub domains: Vec<PhoneDomain> = []
     /// Of the network that the phone is on.
@@ -56,7 +53,6 @@ pub struct PhoneNames {
     priv turn: u64 = 0
 }
 
-/// Which of `with`, the networks whose names are used here, has the address where the phone asks.
 pub fn resolver_of(with: Vec<vein.NetId>) -> Option<[u8; 16]> {
     if with.is_empty() { return .None }
     let first = with[0]
@@ -89,7 +85,6 @@ priv fn PhoneNames.place(p: PhoneNames, name: str) -> Option<u64> {
     best
 }
 
-/// Takes a packet of the system for the resolver.
 pub fn PhoneNames.ask(mut p: PhoneNames, packet: [u8], now: u64) -> NameStep needs { std.sys.Net, std.sys.Random, std.os.Libc } {
     // The system tries TCP too, for encryption and for long answers. A refusal is quicker for it than silence.
     if vein.l2.refusal6(packet) is .Some(r) { return .Answer(r) }
@@ -151,7 +146,6 @@ pub fn PhoneNames.came(mut p: PhoneNames, fd: i32) -> Option<Vec<u8>> needs { st
     p.back(a, room)
 }
 
-/// Whether the packet from a network of ours is an answer that this waits for, and what the system gets of it.
 pub fn PhoneNames.hears(mut p: PhoneNames, packet: [u8]) -> Option<Vec<u8>> {
     if p.asked.is_empty() { return .None }
     let (from_port, to_port, body) = vein.l2.udp6_parts(packet)?
@@ -174,5 +168,4 @@ pub fn PhoneNames.forget(mut p: PhoneNames, now: u64) needs { std.os.Libc } {
     p.asked.retain({ a => a.until > now })
 }
 
-/// Drops all of them.
 pub fn PhoneNames.close(mut p: PhoneNames) needs { std.os.Libc } { p.forget(std.u64.MAX) }

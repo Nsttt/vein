@@ -24,7 +24,6 @@ priv const MAX_PIPES_EACH: u64 = 32
 priv const PROOF_TIME: u64 = 10 * vein.SECOND
 /// A client sends something every 20 s.
 priv const PIPE_IDLE: u64 = 60 * vein.SECOND
-/// How long the other end may take nothing of what waits for it.
 priv const PIPE_STALL: u64 = 20 * vein.SECOND
 priv const PROOF_EVERY: u64 = 5 * vein.SECOND
 /// How long one attempt to connect may take, and how soon the next place is tried beside it. A firewall that lets only the web out
@@ -46,13 +45,11 @@ pub const TOKEN_PIPE: u64 = 1 << 33
 /// See [[TOKEN_PIPE]].
 pub const TOKEN_DOOR: u64 = 1 << 34
 
-/// One listening socket.
 priv linear struct Door {
     fd: std.os.Fd
     at: vein.Endpoint
 }
 
-/// One connection.
 priv linear struct Pipe {
     fd: std.os.Fd
     /// What the engine calls it, and where the other end really is.
@@ -73,7 +70,6 @@ priv linear struct Pipe {
     moved: u64
 }
 
-/// Attempts to connect to one heart.
 @derive(Copy)
 priv struct Dialer {
     heart: [u8; 32]
@@ -83,7 +79,6 @@ priv struct Dialer {
     rest: u64
 }
 
-/// All connections of a node, and what it listens on.
 pub linear struct Streams {
     priv port: u16
     priv extra: Vec<u16>
@@ -114,17 +109,14 @@ pub fn Streams.new(port: u16, extra: Vec<u16>, on: bool) -> Streams needs { std.
     }
 }
 
-/// Closes everything.
 pub fn Streams.close(move s: Streams) needs { std.sys.Net } {
     let Streams { doors, pipes, .. } = move s
     Vec.drain_with(move doors) { move d => let Door { fd, .. } = move d; std.sys.Net.close_quiet(move fd) }
     Vec.drain_with(move pipes) { move p => let Pipe { fd, .. } = move p; std.sys.Net.close_quiet(move fd) }
 }
 
-/// Why a heart does not listen where it should, or empty.
 pub fn Streams.problem(s: Streams) -> str { s.problem.clone() }
 
-/// The made-up and the true endpoint of every connection.
 pub fn Streams.places(s: Streams) -> Vec<(vein.Endpoint, vein.Endpoint)> {
     let list: Vec<(vein.Endpoint, vein.Endpoint)> = []
     for i in 0..s.pipes.len_linear() { list.push((s.pipes[i].id, s.pipes[i].at)) }
@@ -144,8 +136,6 @@ priv fn split_frames(bytes: [u8], mut spans: Vec<(u64, u64)>) -> Option<u64> {
     }
     .Some(at)
 }
-
-// ---- Opening and closing ----
 
 priv fn pipe_fd(p: Pipe) -> i32 { std.os.Fd.borrow(p.fd).raw_fd() }
 
@@ -188,7 +178,6 @@ priv fn free_id(mut s: Streams, at: vein.Endpoint) -> vein.Endpoint {
     }
 }
 
-/// Has the poller watch a new connection and keeps it.
 priv fn add_pipe(mut s: Streams, move fd: std.os.Fd, at: vein.Endpoint, heart: Option<[u8; 32]>, connecting: bool, mut poll: std.sys.Poller)
     needs { std.sys.Net, std.sys.Poll, std.os.Libc } {
     let _ = option_set(fd, std.os.SOL_SOCKET, std.os.SO_SNDBUF, PIPE_KERNEL)
@@ -204,8 +193,6 @@ priv fn add_pipe(mut s: Streams, move fd: std.os.Fd, at: vein.Endpoint, heart: O
         since: s.now, heard: s.now, moved: s.now,
     })
 }
-
-// ---- Listening ----
 
 /// Where a heart should listen. A listener for every address at once would be simplest, and the local API has 127.0.0.1
 /// on our port already. Linux and macOS prefer the narrower one. Windows refuses, so there each address gets its own.
@@ -267,7 +254,6 @@ priv fn open_door(at: vein.Endpoint) -> std.os.Fd needs { std.sys.Net } fails { 
     fd
 }
 
-/// Stops listening at door `i`.
 priv fn close_door(mut doors: Vec<Door>, i: u64, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
     let gone = doors.try_remove(i)
     if move gone is .Some(d) {
@@ -299,7 +285,6 @@ priv fn victim(s: Streams, at: vein.Endpoint) -> Option<u64> {
     worst
 }
 
-/// Takes the connections that wait at the listener with descriptor `raw`.
 pub fn Streams.knock(mut s: Streams, raw: i32, mut n: vein.Node, mut poll: std.sys.Poller, now: u64) needs { Native } {
     s.now = now
     for d in 0..s.doors.len_linear() {
@@ -317,7 +302,6 @@ pub fn Streams.knock(mut s: Streams, raw: i32, mut n: vein.Node, mut poll: std.s
     }
 }
 
-/// Keeps a new connection, if there is room for it.
 priv fn greet(mut s: Streams, move fd: std.os.Fd, mut n: vein.Node, mut poll: std.sys.Poller) needs { Native } {
     let .Some(at) = far_end(fd) else { std.sys.Net.close_quiet(move fd); return }
     if n.turns_away(at) { std.sys.Net.close_quiet(move fd); return }
@@ -337,8 +321,6 @@ priv fn greet(mut s: Streams, move fd: std.os.Fd, mut n: vein.Node, mut poll: st
     add_pipe(mut s, move fd, at, .None, false, mut poll)
 }
 
-// ---- Connecting ----
-
 /// The places to try for a heart, in order: each of its own, and the same address at port 443.
 priv fn dial_places(homes: Vec<vein.Endpoint>) -> Vec<vein.Endpoint> {
     let list: Vec<vein.Endpoint> = []
@@ -348,7 +330,6 @@ priv fn dial_places(homes: Vec<vein.Endpoint>) -> Vec<vein.Endpoint> {
     list
 }
 
-/// Starts connecting to the hearts that the engine wants.
 priv fn dial(mut s: Streams, mut n: vein.Node, mut poll: std.sys.Poller, now: vein.Now) needs { Native } {
     let wants = if s.on { n.streams_wanted(now) } else { [] }
     let keep: Vec<[u8; 32]> = [w.heart for w in wants]
@@ -397,9 +378,6 @@ priv fn welcome(mut s: Streams, count: u64, mut n: vein.Node, mut poll: std.sys.
     }
 }
 
-// ---- Moving packets ----
-
-/// Descriptor `raw` is ready. Hands what came in to the engine.
 pub fn Streams.ready(mut s: Streams, raw: i32, e: std.sys.PollEvent, mut n: vein.Node, mut poll: std.sys.Poller, now: vein.Now, mut out: vein.Outbox)
     needs { Native } {
     s.now = now.mono
@@ -457,7 +435,6 @@ pub fn Streams.queue(mut s: Streams, to: vein.Endpoint, packet: [u8]) {
     }
 }
 
-/// Sends what is queued, as far as each connection takes it.
 pub fn Streams.flush(mut s: Streams, mut n: vein.Node, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
     let i: u64 = 0
     while i < s.pipes.len_linear() {
@@ -488,8 +465,6 @@ priv fn push_out(mut s: Streams, i: u64, mut poll: std.sys.Poller) -> bool needs
     (try std.sys.Poll.modify(mut poll, raw, std.sys.Token { raw: TOKEN_PIPE + raw.to_u64() }, interest)) is .Ok(_)
 }
 
-// ---- Time ----
-
 /// Whether connection `i` has had its time. `used` are the connections that clients have proven, or `.None` when nobody
 /// looked.
 priv fn is_over(s: Streams, i: u64, n: vein.Node, used: Option<Vec<vein.Endpoint>>, now: vein.Now) -> bool {
@@ -502,7 +477,6 @@ priv fn is_over(s: Streams, i: u64, n: vein.Node, used: Option<Vec<vein.Endpoint
     if used is .Some(list) { p.since + PROOF_TIME <= t && !list.contains(p.id) } else { false }
 }
 
-/// Whether there is no connection, and none is wanted.
 pub fn Streams.is_idle(s: Streams) -> bool { s.pipes.len_linear() == 0 && s.dialers.is_empty() }
 
 /// Runs every timer: call it about ten times a second.

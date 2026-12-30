@@ -5,10 +5,8 @@
 /// member, such as one of a machine behind a bridge, is nobody's here, so nobody complains about it.
 namespace veind
 
-/// Routes that one line names. The rest are only counted.
 priv const NAMED_ROUTES: u64 = 3
 
-/// The routes of one kind that a network leads through this machine, and whether its system passes on what they bring.
 pub struct Passage {
     pub net: vein.NetId
     pub v6: bool
@@ -50,7 +48,6 @@ priv fn forwards(own: [u8; 16], device: str) -> Option<bool> needs { Native } {
     }
 }
 
-/// Every network that has routes through this machine, once for each kind.
 pub fn passages(n: vein.Node, links: Vec<Link>) -> Vec<Passage> needs { Native } {
     let list: Vec<Passage> = []
     for w in n.network_infos() {
@@ -66,12 +63,10 @@ pub fn passages(n: vein.Node, links: Vec<Link>) -> Vec<Passage> needs { Native }
     list
 }
 
-/// A line for each of them where the system does not forward.
 pub fn not_forwarding(list: Vec<Passage>) -> Vec<str> {
     [forwarding_text(p.net, p.targets, p.v6, std.os.target()) for p in list.filter({ p => p.forwards == .Some(false) })]
 }
 
-/// Has the controllers of our networks hear it, or nothing at all if the owner does not want that.
 pub fn report_forwarding(mut n: vein.Node, list: Vec<Passage>, may: bool) {
     for w in n.network_infos() {
         let is = vein.Forwarding {}

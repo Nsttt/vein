@@ -71,7 +71,6 @@ test "a busy peer gets a link, and what it and strangers send arrives all the sa
         let port = a.local_port()
         let third = try { let u = Udp.open(port)?; Udp.close(move u); true } catch { UdpError { .. } => false }
         assert !third
-        // The network changed: the link goes, and nothing is lost on the way.
         b.queue(here(a), "in between")
         b.flush()
         // Loopback has a thread of its own.

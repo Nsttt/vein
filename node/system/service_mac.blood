@@ -1,7 +1,5 @@
-/// Vein as a service of launchd.
 namespace veind
 
-/// What launchd calls the service, and its file in /Library/LaunchDaemons.
 priv const MAC_LABEL: str = "vein.daemon"
 priv const MAC_PLIST: str = "/Library/LaunchDaemons/vein.daemon.plist"
 /// Longer than the `ExitTimeOut` below, after which launchd kills the node.
@@ -35,7 +33,6 @@ priv fn mac_plist(exe: str, dir: str) -> str {
     """
 }
 
-/// Runs `launchctl` with `args`, and returns its exit status and what it said.
 priv fn launchctl(args: Vec<str>) -> (i32, str) needs { std.sys.Process } fails { ServiceError } {
     let cmd = std.sys.command("/bin/launchctl")
     for a in args { std.sys.arg(mut cmd, a) }

@@ -1,4 +1,3 @@
-/// The thread that sets up interfaces, and what the node remembers about each.
 namespace veind
 
 priv fn some_setup(mtu: u16) -> LinkSetup { LinkSetup { mtu, v4: 0x0a4d_0002, v4_prefix: 24, routes: [], dns: .None, outside: [], withheld: false } }
@@ -89,7 +88,6 @@ test "a range counts from the moment the fitter is asked for it until it says th
     assert ranges_held([f.clone()]) == [range, other]
     f.settle()
     assert ranges_held([f.clone()]) == [other]
-    // None, because it was withheld.
     let bare = LinkSetup { v4: 0, withheld: true, ..some_setup(1320) }
     f.held = f.held_with(bare)
     f.setup = bare.clone()

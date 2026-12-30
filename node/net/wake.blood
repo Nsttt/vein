@@ -2,14 +2,12 @@
 /// `vein wake` says. Who may ask whom is in core/switch/wake.blood.
 namespace veind
 
-/// Most machines that one node remembers.
 pub const MAX_MACHINES: u64 = 256
 /// UDP port 9, "discard". Nobody has to listen: the network card looks for the packet in every frame.
 priv const WAKE_PORT: u16 = 9
 /// How long the command waits for the outcome. The node gives up before that.
 priv const WAKE_WAIT: u64 = 15 * vein.SECOND
 
-/// A machine to wake, by the name its owner gave it.
 @derive(Eq, std.Json)
 @std.Json(deny_unknown_fields)
 pub struct Machine {
@@ -67,7 +65,6 @@ priv fn save_machines(dir: str, list: Vec<Machine>) needs { std.sys.Fs, std.os.L
     write_file(machines_path(dir), std.json.encode(MachinesFile { machines: list.clone() }))?
 }
 
-/// What a user hears who wants more than to wake what is saved.
 priv fn only_saved() -> Refusal { Refusal { status: 403, message: "this takes an administrator of this machine. A user wakes machines that one has saved, with vein wake save NAME MAC via MEMBER" } }
 
 /// Runs a request for /machine. A user may only read.
@@ -147,7 +144,6 @@ priv fn wake_view(n: vein.Node, group: u64) -> Option<WakeView> {
     .Some(WakeView { id: std.enc.hex_str(id), ways })
 }
 
-/// What the API calls `w`.
 priv fn woken_word(w: vein.Woken) -> str {
     match w {
         .Asking => "ASKING"
@@ -180,7 +176,6 @@ priv fn wake_places(own: Vec<vein.Endpoint>, links: Vec<vein.Cidr>) -> Vec<(vein
     let list: Vec<(vein.Endpoint, vein.Endpoint)> = []
     for l in links {
         let .Some(ip) = broadcast_of(l) else { continue }
-        // One of our addresses there is enough.
         let .Some(i) = own.find_index({ e => l.contains(e.ip) }) else { continue }
         list.push((vein.Endpoint { ip: own[i].ip, port: 0 }, vein.Endpoint { ip, port: WAKE_PORT }))
     }
@@ -201,9 +196,6 @@ pub fn send_magic(mac: vein.Mac, own: Vec<vein.Endpoint>, links: Vec<vein.Cidr>)
     sent
 }
 
-// ---- The command ----
-
-/// Runs `vein wake`.
 priv fn run_wake(dir: str, words: Vec<str>, json: bool) -> str needs { Native } fails { CommandError, BadText } {
     match name_of(words) {
         "wake save" => {
@@ -247,7 +239,6 @@ priv fn run_wake(dir: str, words: Vec<str>, json: bool) -> str needs { Native } 
 
 priv fn way_worked(w: WayView) -> bool { w.state == "SENT" || w.state == "BRIDGED" }
 
-/// What came of one way, for people.
 priv fn wake_text(w: WayView) -> str {
     let who = if w.name.is_empty() { w.address.clone() } else { shown(w.name) }
     let net = if w.network_name.is_empty() { w.network.clone() } else { shown(w.network_name) }

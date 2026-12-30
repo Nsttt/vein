@@ -14,12 +14,10 @@ pub const CHANGES_ALL: u64 = 2000
 /// The longest text of what was there before, and of what is there now.
 priv const VALUE_MOST: u64 = 300
 
-/// Who asks for something.
 @derive(Eq)
 pub enum Author {
     /// Somebody who is signed in to the console, or to another UI that says so.
     User(str)
-    /// `vein`, on the machine of the node.
     Command
     /// A program with a token that does not say who uses it.
     Program
@@ -29,7 +27,6 @@ pub enum Author {
     Date
 }
 
-/// One change. The API shows it like this.
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
 pub struct ChangeRow {
@@ -64,13 +61,9 @@ pub struct ChangeLog {
     pub rows: Vec<ChangeRow> = []
     /// The numbers of networks that were deleted. A console may still have users who are admins of those, so they are not given out again.
     pub gone: Vec<u16> = []
-    /// The last ones are not on the disk yet.
     pub unsaved: bool = false
 }
 
-// ---- Who ----
-
-/// The header that says who asks, as a program of ours writes it.
 pub fn Author.header(a: Author) -> str { match a { .User(name) => "X-Vein-By: user $name\r\n", .Command => "X-Vein-By: command\r\n", _ => "" } }
 
 /// Reads what [[Author.header]] wrote. A name that nobody could show is refused.
@@ -82,8 +75,6 @@ pub fn author_of(said: Option<str>) -> Author fails { Refusal } {
     .User(name)
 }
 
-// ---- What ----
-
 /// `text`, or the start of it.
 priv fn cut(text: str) -> str {
     if text.len() <= VALUE_MOST { return text.clone() }
@@ -91,7 +82,6 @@ priv fn cut(text: str) -> str {
     "${text[..end]}..."
 }
 
-/// Whole lines of `lines` as long as there is room, and how many more there are.
 priv fn cut_lines(lines: Vec<str>) -> str {
     let out: str = ""
     for i in 0..lines.len() {
@@ -151,7 +141,6 @@ pub fn setting_changes(a: vein.Hosted, b: vein.Hosted, every: bool = false) -> V
     out
 }
 
-/// What the log looks at of somebody on the list of a network.
 priv struct Standing {
     /// `in`, `expected`, `out`, or empty for one that is not on the list.
     place: str = ""
@@ -172,7 +161,6 @@ priv fn standing_of(h: vein.Hosted, who: vein.Addr) -> Standing {
     Standing {}
 }
 
-/// How `who` differs between `a` and `b`.
 pub fn member_changes(a: vein.Hosted, b: vein.Hosted, who: vein.Addr) -> Vec<ChangeRow> {
     let (was, now) = (standing_of(a, who), standing_of(b, who))
     let out: Vec<ChangeRow> = []
@@ -212,7 +200,6 @@ pub fn dismissal(h: vein.Hosted, who: vein.Addr) -> Vec<ChangeRow> {
     [ChangeRow { what: if was.place == "expected" { "unexpected" } else { "removed" }, member: who.text(), member_name: was.name.clone(), was: was.place.clone() }]
 }
 
-/// Puts into the log that the expiry date of `who` has come in network `id`.
 pub fn log_end(mut d: Desk, n: vein.Node, id: vein.NetId, who: vein.Addr, wall: u64) needs { std.sys.Fs, std.os.Libc } {
     let .Some(h) = n.hosted.find_index({ h => h.id == id }) else { return }
     let asks = std.mem.replace(mut d.author, .Date)
@@ -220,7 +207,6 @@ pub fn log_end(mut d: Desk, n: vein.Node, id: vein.NetId, who: vein.Addr, wall: 
     d.author = move asks
 }
 
-/// How the users of the console differ between `a` and `b`.
 pub fn user_changes(a: Vec<ConsoleUser>, b: Vec<ConsoleUser>) -> Vec<ChangeRow> {
     let out: Vec<ChangeRow> = []
     for u in a { if user_at(b, u.name) is .None { out.push(ChangeRow { user: u.name.clone(), what: "userRemoved" }) } }
@@ -233,7 +219,6 @@ pub fn user_changes(a: Vec<ConsoleUser>, b: Vec<ConsoleUser>) -> Vec<ChangeRow> 
     out
 }
 
-/// Which networks somebody has, and until when they may come.
 priv fn note_limits(mut out: Vec<ChangeRow>, user: str, a: ConsoleUser, b: ConsoleUser) {
     let from = out.len()
     note_lines(mut out, "networks", a.networks, b.networks)
@@ -244,12 +229,8 @@ priv fn note_limits(mut out: Vec<ChangeRow>, user: str, a: ConsoleUser, b: Conso
 /// A time in Unix milliseconds for people and logs, in UTC, or nothing for 0. Any time after the year 2200 is shown as its end.
 pub fn date_text(ms: u64) -> str { if ms == 0 { "" } else { std.time.format_civil(std.time.utc(std.time.Timestamp { ns: std.num.min(ms, vein.END_LATEST * 1000).to_i64() * 1_000_000 }), "%Y-%m-%d %H:%M UTC") } }
 
-// ---- In words ----
-
-/// The name of who a change is about, or the address of one without.
 priv fn whom(r: ChangeRow) -> str { if !r.user.is_empty() { r.user.clone() } else if r.member_name.is_empty() { r.member.clone() } else { r.member_name.clone() } }
 
-/// From one value to another, where either may be nothing.
 priv fn from_to(r: ChangeRow) -> str { if r.was.is_empty() { "set to ${r.now}" } else if r.now.is_empty() { "removed (was ${r.was})" } else { "changed from ${r.was} to ${r.now}" } }
 
 /// What a change was, for people. The console and `vein net log` show this, so it is only in one place.
@@ -311,8 +292,6 @@ pub fn change_text(r: ChangeRow) -> str {
     }
 }
 
-// ---- The log ----
-
 /// Adds `rows`, which `author` caused at `at`, in Unix milliseconds. The oldest go when there are too many: of a network with too many
 /// its own, and otherwise those of the network that has the most.
 pub fn ChangeLog.add(mut l: ChangeLog, move rows: Vec<ChangeRow>, author: Author, at: u64) {
@@ -368,7 +347,6 @@ pub fn read_changes(text: str) -> ChangeLog fails { std.json.Bad } {
 /// Half of all numbers that a network can have. After that the first ones are given out again.
 priv const GONE_MOST: u64 = 32_768
 
-/// Remembers that the network with this number is no more.
 pub fn ChangeLog.retire(mut l: ChangeLog, number: u16) {
     if l.gone.contains(number) { return }
     l.gone.push(number)
@@ -392,7 +370,6 @@ pub fn store_changes(mut d: Desk) needs { std.sys.Fs, std.os.Libc } {
     if d.log.unsaved && (try write_file(changes_path(d.dir), changes_file(d.log))) is .Ok { d.log.unsaved = false }
 }
 
-/// Puts `rows` about hosted network `h` into the log, as changes by whoever asks now.
 pub fn log_changes(mut d: Desk, h: vein.Hosted, move rows: Vec<ChangeRow>, wall: u64) needs { std.sys.Fs, std.os.Libc } {
     if rows.is_empty() { return }
     for r in mut rows { r.network = h.id.text(); r.network_name = h.name.clone() }

@@ -6,7 +6,6 @@ namespace veind
 /// What the app asks for: words as on the command line of `vein`.
 @derive(std.Json)
 pub struct AppCall {
-    /// The state directory.
     pub dir: str
     pub words: Vec<str>
     /// For `up`: the other pair of sockets, what to call this machine, and its system. See phone.blood.
@@ -17,7 +16,6 @@ pub struct AppCall {
     pub heart: bool = false
 }
 
-/// The longest line that an app sends.
 priv const CALL_MOST: u64 = 65_536
 
 /// The next line that comes from `fd`, without its end. It waits for it. `.None` when the other side has hung up or says too much.
@@ -62,7 +60,6 @@ priv fn serve_call(fd: i32) -> i32 needs { Native } {
     }
 }
 
-/// How the node runs in an app.
 priv fn phone_options(c: AppCall, fd: i32) -> Options needs { Native } fails { StateError } {
     let conf = load_conf(c.dir)
     // A phone comes and goes, and what it opens in the router of somebody else would stay behind.

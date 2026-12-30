@@ -1,4 +1,3 @@
-/// Which network cards lead out, and sockets that are bound to one.
 namespace veind
 
 priv fn way(name: str, index: u32, cost: u64) -> WayOut { WayOut { name: name.clone(), index, cost } }
@@ -50,7 +49,6 @@ test "a socket that is bound to a card reaches nothing beyond it" {
             found.get_cloned(0) ?? way("lo0", 1, 0)
         }
         assert bind_card(bound, lo)
-        // IPv4 and IPv6 on the loopback interface arrive.
         for to in [vein.Endpoint.v4(127, 0, 0, 1, near.local_port()), vein.Endpoint { ip: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], port: near.local_port() }] {
             bound.queue(to, b"hello")
             bound.flush()

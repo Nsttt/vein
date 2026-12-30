@@ -29,7 +29,6 @@ priv struct SignerKey { key: [u8; 32], lasting: bool = false }
 
 priv struct ReleaseFile { system: str, hash: str, name: str }
 
-/// The signed list of the newest release.
 priv struct ReleaseList {
     version: str
     /// The day when it came out, as YYYY-MM-DD.
@@ -50,7 +49,6 @@ priv struct NewerFile {
     signature: str = ""
 }
 
-/// What the node knows of releases.
 pub struct Newer {
     priv file: NewerFile = NewerFile {}
     priv held: Option<ReleaseList> = .None
@@ -77,7 +75,6 @@ pub struct NewerView {
     pub signed: u64 = 0
     /// When a good list last came, in Unix milliseconds, or 0.
     pub asked: u64 = 0
-    /// Where to ask.
     pub from: str = ""
 }
 
@@ -89,8 +86,6 @@ priv struct NewerBody {
     list: Option<str> = .None
     signature: Option<str> = .None
 }
-
-// ---- The signature ----
 
 /// Reads the lines of docs/release-signers, which are what `ssh-keygen` wants, and in that one form only.
 priv fn read_signers(text: str) -> Vec<SignerKey> fails { BadText } {
@@ -137,7 +132,6 @@ priv fn signature_start(k: SignerKey) -> std.bytes.Bytes {
     out
 }
 
-/// What such a signature signs.
 priv fn signed_text(list: [u8]) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
     out.push_str("SSHSIG")
@@ -178,16 +172,12 @@ priv fn is_signed(list: [u8], signature: str, keys: Vec<SignerKey>) -> bool {
     keys.any({ k => k.lasting && vein.slhdsa.slh_verify(vein.slhdsa.SLH_128S, k.key, b"vein-release", list, lasting) })
 }
 
-/// Whether `blob` is what `ssh-keygen` makes with the key `k` for `list`.
 priv fn signed_with(k: SignerKey, list: [u8], blob: Vec<u8>) -> bool {
     let start = signature_start(k)
     if blob.len() != start.len() + 64 || !blob.view_of()[..start.len()].eq(start.view_of()) { return false }
     std.crypto.ed25519_verify_bytes(k.key, signed_text(list), blob.view_of()[start.len()..]) is .Valid
 }
 
-// ---- The list ----
-
-/// Whether `text` has only these characters: letters without accents, digits, and those in `more`.
 priv fn has_only(text: str, more: str) -> bool {
     if text.is_empty() { return false }
     for i in 0..text.len() {
@@ -198,7 +188,6 @@ priv fn has_only(text: str, more: str) -> bool {
     true
 }
 
-/// The numbers of a version such as 1.2.3.
 priv fn version_numbers(text: str) -> Option<Vec<u64>> {
     let list: Vec<u64> = []
     for part in text.split(".") {
@@ -219,7 +208,6 @@ pub fn is_newer(a: str, b: str) -> bool {
     false
 }
 
-/// What stands behind `name` on a line of its own.
 priv fn value_after(line: str, name: str) -> Option<str> { if line.starts_with("$name ") { .Some(line[name.len() + 1..].clone()) } else { .None } }
 
 /// Reads a list whose signature was good. Any change of the format gets another number in the first line, so nothing else is taken.
@@ -252,8 +240,6 @@ priv fn open_release_list(list: str, signature: str, keys: Vec<SignerKey>) -> Re
     if list.len() > LIST_MOST || !is_signed(list, signature, keys) { fail BadText { message: "nobody whom this Vein knows has signed this list" } }
     read_release_list(list)?
 }
-
-// ---- What the node keeps ----
 
 priv fn newer_path(dir: str) -> str { std.path.join(dir, "newer.json") }
 
@@ -337,14 +323,12 @@ priv fn newer_problems(n: Newer, now: u64) -> Vec<str> {
     list
 }
 
-/// Whether the app should ask now.
 priv fn newer_due(v: NewerView, now: u64) -> bool {
     let asked = v.asked / 1000
     // The clock may have gone back since.
     v.on && (now >= asked + ASK_EVERY || asked > now + CLOCKS_DIFFER)
 }
 
-/// Runs a request for /newer.
 priv fn route_newer(method: str, body: [u8], access: Access, mut d: Desk, now: u64) -> str needs { std.os.Libc } fails { Refusal, StateError, std.json.Bad } {
     if method != "GET" && method != "POST" { fail Refusal { status: 405, message: "$method does not go with this path" } }
     if method == "POST" {
@@ -360,8 +344,6 @@ priv fn route_newer(method: str, body: [u8], access: Access, mut d: Desk, now: u
     }
     std.json.encode(newer_view(d.newer, now))
 }
-
-// ---- The commands ----
 
 /// Loads `url`, at most `most` bytes, with the curl of the system.
 ///
@@ -387,7 +369,6 @@ priv fn load_public(url: str, most: u64) -> str needs { Native } fails { Command
     std.bytes.to_str(out.stdout) catch { _ => fail CommandError { message: "$url is not text" } }
 }
 
-/// `vein newer`.
 priv fn run_newer(dir: str, words: Vec<str>, json: bool) -> str needs { Native } fails { CommandError } {
     let body = NewerBody {}
     if words.len() == 1 {

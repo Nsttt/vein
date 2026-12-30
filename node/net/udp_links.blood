@@ -17,15 +17,12 @@ namespace veind
 pub const UDP_LINKS: u64 = 8
 /// Datagrams to one peer within a second that earn it a link.
 pub const LINK_WORTH: u32 = 64
-/// A link nobody sends through is closed after this.
 priv const LINK_IDLE: u64 = 10 * vein.SECOND
 /// The oldest a link gets. It keeps the source address it began with, which a new route could make wrong.
 priv const LINK_AGE: u64 = 60 * vein.SECOND
-/// How long a link that is to close waits until its last datagrams are read.
 priv const LINK_LINGER: u64 = vein.SECOND
 priv const SEATS: u64 = 64
 priv const SO_REUSEPORT: i32 = 0x200
-/// Bytes that wait to be read.
 priv const SO_NREAD: i32 = 0x1020
 
 priv linear struct UdpLink {
@@ -44,11 +41,9 @@ priv struct Heat {
     count: u32
 }
 
-/// The links of one [[Udp]].
 pub linear struct UdpLinks {
     priv list: Vec<UdpLink>
     priv seats: Vec<Heat>
-    /// A peer that has earned a link.
     priv wanted: Option<vein.Endpoint>
     priv clock: u64
     priv next_look: u64
@@ -68,7 +63,6 @@ pub fn UdpLinks.close(move l: UdpLinks) needs { std.sys.Net } {
     }
 }
 
-/// The link with descriptor `raw`.
 priv fn link_of(l: UdpLinks, raw: i32) -> Option<u64> {
     for i in 0..l.list.len_linear() { if std.os.Fd.borrow(l.list[i].fd).raw_fd() == raw { return .Some(i) } }
     .None
@@ -111,7 +105,6 @@ pub fn Udp.tend(mut u: Udp, mut poll: std.sys.Poller, base: u64) needs { std.sys
     if !has_link(u.links, to) && make_room(mut u.links, mut poll, now) { open_link(mut u, to, mut poll, base, now) }
 }
 
-/// Closes the links whose time is up.
 priv fn end_links(mut l: UdpLinks, mut poll: std.sys.Poller, now: u64) needs { std.sys.Net, std.sys.Poll, std.os.Libc } {
     l.next_look = now + vein.SECOND
     for i in 0..SEATS { l.seats[i].count = 0 }

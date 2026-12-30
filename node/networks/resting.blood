@@ -4,10 +4,8 @@
 /// machine, and it has no interface. Turned on again it goes on with what it knew, as after a restart.
 namespace veind
 
-/// Whether the user has turned network `id` off.
 pub fn is_off(permits: Vec<Permit>, id: vein.NetId) -> bool { permits.any({ p => p.net == id && p.off }) }
 
-/// Takes network `id`, which is in the list of links, out of the engine.
 priv fn put_to_rest(id: vein.NetId, mut links: Vec<Link>, mut n: vein.Node) {
     let .Some(l) = link_at(links, id) else { return }
     for w in n.network_infos() { if w.id == id && n.last_config(w.number) is .Some(c) { links[l].called = c.name.clone() } }
@@ -15,7 +13,6 @@ priv fn put_to_rest(id: vein.NetId, mut links: Vec<Link>, mut n: vein.Node) {
     links[l].told = .None
 }
 
-/// Brings it back from its file.
 priv fn wake_network(dir: str, id: vein.NetId, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) needs { std.sys.Fs } fails { StateError } {
     let path = std.path.join(std.path.join(dir, "networks"), "$id.json")
     let _ = n.join(id)
@@ -28,8 +25,6 @@ pub fn rest_networks(permits: Vec<Permit>, mut links: Vec<Link>, mut n: vein.Nod
     for p in permits { if p.off { put_to_rest(p.net, mut links, mut n) } }
     out.events.retain({ e => !(e is .NetworkUp(id) && is_off(permits, id)) })
 }
-
-// ---- For an app, while no node runs ----
 
 /// Turns network `id` on or off, whether or not a node runs in `dir`.
 pub fn switch_network(dir: str, id: vein.NetId, on: bool) needs { Native } fails { CommandError, StateError } {
@@ -90,7 +85,6 @@ priv fn saved_links(dir: str) -> Vec<Link> needs { Native } fails { StateError }
     links
 }
 
-/// What an app shows while no node runs.
 priv fn resting_view(dir: str) -> WatchView needs { Native } fails { StateError } {
     if (try std.sys.Fs.exists(std.path.join(dir, "identity"))) != .Ok(true) { return nothing_yet("") }
     let permits = load_permits(dir)?

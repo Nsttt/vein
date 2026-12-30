@@ -6,9 +6,7 @@
 /// is how its sender learns to slow down.
 namespace veind
 
-/// Frames one queue holds.
 pub const FAIR_FRAMES: u64 = 1024
-/// The longest frame it takes.
 pub const FAIR_FRAME_MAX: u64 = 2048
 priv const LANES: u64 = 256
 /// What a lane may send per turn: one full frame.
@@ -19,7 +17,6 @@ priv const FAIR_INTERVAL: u64 = 100_000_000
 /// "None" in a chain.
 priv const NIL: u32 = 0xffff_ffff
 
-/// A chain of frames or of lanes: its first and last member.
 @derive(Copy)
 priv struct Chain {
     first: u32 = NIL
@@ -42,7 +39,6 @@ priv struct Lane {
     drops: u64 = 0
 }
 
-/// Frames in lanes.
 pub struct FairQueue {
     priv data: Vec<u8>
     priv lens: Vec<u32>
@@ -69,7 +65,6 @@ pub fn FairQueue.new() -> FairQueue {
     q
 }
 
-/// Forgets every frame.
 pub fn FairQueue.clear(mut q: FairQueue) {
     for i in 0..FAIR_FRAMES { q.links[i] = if i + 1 < FAIR_FRAMES { (i + 1).to_u32() } else { NIL } }
     for i in 0..LANES { q.lanes[i] = Lane {} }
@@ -79,7 +74,6 @@ pub fn FairQueue.clear(mut q: FairQueue) {
     q.count = 0
 }
 
-/// The lane of a frame: the same for all frames of one TCP or UDP conversation.
 priv fn lane_of(f: [u8]) -> u64 {
     // FNV-1a. Only programs on this machine choose what goes in, and a clash only makes two of them share.
     let h: u64 = 0xcbf2_9ce4_8422_2325
@@ -131,7 +125,6 @@ pub fn FairQueue.push(mut q: FairQueue, frame: [u8], now: u64) {
     }
 }
 
-/// `c` with lane `l` at its end.
 priv fn chained(mut lanes: Vec<Lane>, c: Chain, l: u64) -> Chain {
     lanes[l].next = NIL
     if c.last == NIL { return Chain { first: l.to_u32(), last: l.to_u32() } }
@@ -139,7 +132,6 @@ priv fn chained(mut lanes: Vec<Lane>, c: Chain, l: u64) -> Chain {
     Chain { first: c.first, last: l.to_u32() }
 }
 
-/// `c` without its first lane.
 priv fn unchained(lanes: Vec<Lane>, c: Chain) -> Chain {
     let next = lanes[c.first.to_u64()].next
     Chain { first: next, last: if next == NIL { NIL } else { c.last } }
@@ -168,7 +160,6 @@ priv fn discard(mut q: FairQueue, slot: u32) {
     give_back(mut q, slot)
 }
 
-/// Copies the frame whose turn it is into `buf`, and returns its length. `.None` when no frame waits.
 pub fn FairQueue.pop(mut q: FairQueue, now: u64, mut buf: [u8]) -> Option<u64> {
     while q.count > 0 {
         let new = q.fresh.first != NIL
@@ -196,7 +187,6 @@ pub fn FairQueue.pop(mut q: FairQueue, now: u64, mut buf: [u8]) -> Option<u64> {
     .None
 }
 
-/// Whether CoDel would rather lose frame `slot`, the oldest of lane `l`.
 priv fn is_late(mut q: FairQueue, l: u64, slot: u32, now: u64) -> bool {
     // The last frame of a lane is never too much.
     if slot == NIL || now.saturating_sub(q.came[slot.to_u64()]) < FAIR_TARGET || q.lanes[l].bytes <= TURN.to_u64() {

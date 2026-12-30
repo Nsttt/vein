@@ -2,7 +2,6 @@ namespace veind
 
 priv const OWN_MAC: vein.Mac = vein.Mac { b: [2, 1, 2, 3, 4, 5] }
 
-/// A frame from `OWN_MAC` with `head` after the Ethernet header.
 priv fn own_frame(kind: u16, head: [u8]) -> Vec<u8> {
     let f: Vec<u8> = [9, 9, 9, 9, 9, 9, 2, 1, 2, 3, 4, 5, (kind >> 8).to_u8(), (kind & 255).to_u8()]
     for b in head { f.push(b) }

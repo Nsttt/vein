@@ -1,4 +1,3 @@
-/// Changes that leave members behind, through the API.
 namespace veind
 
 /// A network with two members that joined, called old and new. The first says that it knows no rules and no bridges.

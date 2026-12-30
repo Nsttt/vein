@@ -4,7 +4,6 @@
 /// restart. Another value joins the new networks and leaves none of the old ones.
 namespace veind
 
-/// The name of the setting.
 pub const ASKED: str = "VEIN_JOIN"
 
 @derive(std.Json)
@@ -34,7 +33,6 @@ pub fn read_invites(text: str) -> (Vec<Invite>, Vec<str>) {
 
 priv fn used_path(dir: str) -> str { std.path.join(dir, "invites.json") }
 
-/// The invites that this node has used already.
 priv fn load_used(dir: str) -> Vec<str> needs { std.sys.Fs } fails { StateError } {
     let path = used_path(dir)
     let .Some(text) = read_if_there(path)? else { return [] }
@@ -113,7 +111,6 @@ pub fn run_health(dir: str) -> str needs { Native } fails { CommandError } {
     "ok\n"
 }
 
-/// What is going on with network `id`, for a log and for `vein health`. `status` is a word of the API, and `me` the address of this machine.
 pub fn network_news(id: str, status: str, port_error: str, me: str) -> str {
     match status {
         "AUTHORIZATION_PENDING" => "network $id: waiting for approval. Whoever runs it has to approve $me"

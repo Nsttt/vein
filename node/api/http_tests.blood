@@ -69,7 +69,6 @@ test "admit wants the token, a local Host and no web page" {
         assert verdict("127.0.0.1", bad, "right") == 403
     }
     let h = RequestHead { method: "GET", path: "/", host: .Some("localhost"), origin: .None, token: .Some(""), head_len: 0, body_len: 0 }
-    // A node without a token serves nobody.
     assert (try admit(h, one_token(""))).is_err()
     h.host = .None
     h.token = .Some("right")
@@ -98,7 +97,6 @@ test "a token comes in either header, and two that differ are refused" {
         let h = read_head("GET /status HTTP/1.1\r\nHost: localhost\r\n$lines\r\n\r\n")?
         let got: u16 = try { let _ = admit(h, tokens)?; 200 } catch { r => r.status }
         assert got == want
-        // The other listener takes the same ones.
         let far: u16 = try { let _ = admit_remote(h, tokens)?; 200 } catch { r => r.status }
         assert far == want
     }

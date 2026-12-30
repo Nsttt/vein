@@ -118,7 +118,6 @@ test "the file of users is for its owner only, and a second writer waits its tur
         assert (try change_all(dir, .Drop { name: "ann" })).is_err()
         std.os.close_quiet(move held)
         assert (try change_all(dir, .Drop { name: "ann" })) is .Err(o) && o.message.contains("only admin")
-        // A link in the place of the file is not followed.
         std.sys.Fs.rename(std.path.join(dir, "users.json"), std.path.join(dir, "real.json"))?
         std.sys.Fs.symlink(std.path.join(dir, "real.json"), std.path.join(dir, "users.json"))?
         assert (try load_users(dir)).is_err()

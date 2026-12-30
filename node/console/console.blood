@@ -31,15 +31,11 @@ priv const PROVE_TIME: u64 = 5 * vein.SECOND
 /// The longest answer of the node, which is the list of 16,384 members with all that can be said of them, and of what may not be the node.
 priv const NODE_ANSWER_MOST: u64 = 64 << 20
 priv const PROOF_ANSWER_MOST: u64 = 65_536
-/// Places to try for one question.
 priv const PLACE_TRIES: u64 = 2 * PLACES_MOST
-/// How often to look whether a lookup is done, while one runs.
 priv const LOOKUP_PEEK: u64 = vein.SECOND / 50
-/// How often to try to listen on an address that this machine does not have yet.
 priv const LISTEN_AGAIN: u64 = 5 * vein.SECOND
 /// How often to look whether the certificate is a new one, or has to be.
 priv const RENEW_EVERY: u64 = 6 * 3600 * vein.SECOND
-/// What is encrypted at one time.
 priv const SEAL_MOST: u64 = 65_536
 /// Connections taken from one listener before anything else gets a turn.
 priv const ARRIVALS: u64 = 32
@@ -66,11 +62,9 @@ priv enum GuestStage {
     Leaving
 }
 
-/// What the poller looks for on a descriptor.
 @derive(Copy, Eq)
 priv enum Watch { Nothing, In, Out }
 
-/// A connection to the node, for one guest.
 priv linear struct Call {
     fd: std.os.Fd
     connecting: bool
@@ -87,11 +81,9 @@ priv enum Step {
     Finding
     /// What answers has to prove that it knows the token.
     Proving
-    /// It has the request.
     Asking
 }
 
-/// What a guest wants from the node, and how far that is.
 priv struct Question {
     request: std.bytes.Bytes
     token: str
@@ -113,7 +105,6 @@ priv fn new_question(move request: std.bytes.Bytes, token: str) -> Question {
     Question { request: move request, token: token.clone(), step: .Finding, until: 0, at: vein.Endpoint.v4(0, 0, 0, 0, 0), nonce: "", since: 0, tries: 0, looked: false, why: "" }
 }
 
-/// One browser, or whatever else has connected.
 priv linear struct Guest {
     /// Never given to another guest, unlike a descriptor.
     id: u64
@@ -156,7 +147,6 @@ priv linear struct Listener {
     deaf_until: u64
 }
 
-/// All connections.
 priv linear struct Hall {
     guests: Vec<Guest>
     /// One if the console does its own HTTPS.
@@ -170,8 +160,6 @@ priv linear struct Hall {
     room: u64
 }
 
-/// Runs the console that keeps its files in `dir` until something asks it to stop. `node_dir` is where the node keeps
-/// its own.
 pub fn run_console(dir: str, node_dir: str, ui: Option<str>) -> u8 needs { Native } {
     try { serve_console(dir, node_dir, ui)?; 0 } catch {
         StateError { message } => { log(message); 1 }
@@ -183,7 +171,6 @@ pub fn run_console(dir: str, node_dir: str, ui: Option<str>) -> u8 needs { Nativ
 priv fn serve_console(dir: str, node_dir: str, ui: Option<str>) needs { Native } fails { StateError, std.sys.IoError, std.os.Errno } {
     open_console_dir(dir)?
     let f = Front.open(dir, node_dir, std.sys.Env.var("CREDENTIALS_DIRECTORY") ?? "")?
-    // What was typed wins over the file.
     if ui is .Some(u) { f.conf.ui = .Some(u.clone()) }
     let pipes = std.sys.ignore_sigpipe_scoped()?
     defer std.sys.SigpipeGuard.restore(move pipes)
@@ -229,7 +216,6 @@ priv fn renew_tls(mut at: Vec<tls.TlsServer>, c: ConsoleConf, dir: str) needs { 
     }
 }
 
-/// Hashes passwords until `jobs` is closed and empty.
 priv fn hash_loop(jobs: std.sync.Channel<HashJob>, done: std.sync.Channel<HashDone>, bell: std.sys.Waker) {
     while true {
         let next = try jobs.recv()
@@ -301,8 +287,6 @@ priv fn receive_all(mut f: Front, mut hall: Hall, done: std.sync.Channel<HashDon
 
 priv fn scheme_of(https: Https) -> str { if https is .SelfSigned | .Files { .. } { "https" } else { "http" } }
 
-// ---- Coming and going ----
-
 /// Listens on every address that has no listener yet. One that this machine does not have may still come: the interface
 /// of a Vein network appears after the node starts. Anything else that is wrong at the `first` try stops the console.
 priv fn open_listeners(mut hall: Hall, mut poll: std.sys.Poller, scheme: str, first: bool) needs { std.sys.Net, std.sys.Poll, std.sys.Stdio, std.sys.Clock } fails { StateError } {
@@ -339,7 +323,6 @@ priv fn listen_again(mut hall: Hall, mut poll: std.sys.Poller, now: u64) needs {
     }
 }
 
-/// Takes the connections that wait at listener `i`.
 priv fn let_in(mut hall: Hall, i: u64, mut poll: std.sys.Poller, now: u64) needs { Native } {
     if i >= hall.listeners.len_linear() || hall.listeners[i].fd.len_linear() == 0 { return }
     for _n in 0..ARRIVALS {
@@ -415,7 +398,6 @@ priv fn least_welcome(guests: Vec<Guest>) -> Option<u64> {
     worst
 }
 
-/// Has the poller look for `want` on the connection of `g`, and for nothing else.
 priv fn watch(mut g: Guest, want: Watch, mut poll: std.sys.Poller) -> bool needs { std.sys.Poll } {
     if g.watch == want { return true }
     let raw = std.os.Fd.borrow(g.fd).raw_fd()
@@ -437,7 +419,6 @@ priv fn end_call(mut g: Guest, mut poll: std.sys.Poller) needs { std.sys.Net, st
     }
 }
 
-/// Hangs up on guest `i`.
 priv fn drop_guest(mut hall: Hall, i: u64, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
     if i >= hall.guests.len_linear() { return }
     end_call(mut hall.guests[i], mut poll)
@@ -477,7 +458,6 @@ priv fn drop_late(mut f: Front, mut hall: Hall, mut poll: std.sys.Poller, now: u
         if i >= hall.guests.len_linear() { continue }
         let over = hall.guests[i].until <= now
         if !(hall.guests[i].stage is .Calling) { if over { drop_guest(mut hall, i, mut poll) }; continue }
-        // Nobody at all is there, or somebody who has no proof.
         let absent = hall.guests[i].question.step is .Proving || is_connecting(hall.guests[i])
         // Once the node has the question it may think about it.
         let thinks = hall.guests[i].question.step is .Asking && !absent
@@ -487,9 +467,6 @@ priv fn drop_late(mut f: Front, mut hall: Hall, mut poll: std.sys.Poller, now: u
     }
 }
 
-// ---- One guest ----
-
-/// The connection of guest `id` is ready for more.
 priv fn meet(mut f: Front, mut hall: Hall, id: u64, mut poll: std.sys.Poller, now: u64) needs { Native } {
     let .Some(i) = guest_at(hall, id) else { return }
     match hall.guests[i].stage {
@@ -546,7 +523,6 @@ priv fn open_wire(mut g: Guest, mut into: std.bytes.Bytes) -> bool {
 /// Whether `g` speaks plain HTTP where HTTPS is due. The first byte of HTTPS is no letter.
 priv fn is_plain_http(g: Guest) -> bool { g.shake.len_linear() > 0 && !g.wire_in.is_empty() && g.wire_in.view_of()[0] >= 'A' && g.wire_in.view_of()[0] <= 'Z' }
 
-/// Reads from guest `i`, and sees to its request once that is whole.
 priv fn hear_guest(mut f: Front, mut hall: Hall, i: u64, mut poll: std.sys.Poller, now: u64) needs { Native } {
     let inbox = std.mem.take(mut hall.guests[i].inbox)
     let there = hear(mut hall.guests[i], mut inbox)
@@ -587,7 +563,6 @@ priv fn read_guest_head(mut f: Front, mut g: Guest, now: u64) -> bool needs { st
     true
 }
 
-/// Does what `v` says for guest `i`.
 priv fn follow(mut f: Front, mut hall: Hall, i: u64, move v: Verdict, mut poll: std.sys.Poller, now: u64) needs { Native } {
     match move v {
         .Say { reply } => answer(mut hall, i, reply, false, mut poll, now)
@@ -623,7 +598,6 @@ priv fn answer(mut hall: Hall, i: u64, r: ConsoleReply, cut_short: bool, mut pol
     show_answer(mut hall, i, mut poll, now)
 }
 
-/// Sends guest `i` what it still has to get.
 priv fn show_answer(mut hall: Hall, i: u64, mut poll: std.sys.Poller, now: u64) needs { std.sys.Net, std.sys.Poll } {
     match send_rest(mut hall.guests[i]) {
         .Waits => { if !watch(mut hall.guests[i], .Out, mut poll) { drop_guest(mut hall, i, mut poll) } }
@@ -638,7 +612,6 @@ priv fn show_answer(mut hall: Hall, i: u64, mut poll: std.sys.Poller, now: u64) 
     }
 }
 
-/// How far an answer is.
 @derive(Copy, Eq)
 priv enum Said { Done, Waits, Gone }
 
@@ -666,7 +639,6 @@ priv fn send_rest(mut g: Guest) -> Said needs { std.sys.Net } {
     .Done
 }
 
-/// Sends what is encrypted already.
 priv fn send_wire(mut g: Guest) -> Said needs { std.sys.Net } {
     while g.wire_sent < g.wire_out.len() {
         let gone = try std.sys.Net.send_from(g.fd, g.wire_out, g.wire_sent)
@@ -678,7 +650,6 @@ priv fn send_wire(mut g: Guest) -> Said needs { std.sys.Net } {
     .Done
 }
 
-/// Takes the hashes that are ready.
 priv fn hear_hashers(mut f: Front, mut hall: Hall, done: std.sync.Channel<HashDone>, mut poll: std.sys.Poller, now: u64) needs { Native } {
     while true {
         let next = done.try_recv()
@@ -693,8 +664,6 @@ priv fn hear_hashers(mut f: Front, mut hall: Hall, done: std.sync.Channel<HashDo
         } else { return }
     }
 }
-
-// ---- The node ----
 
 priv fn calls_open(hall: Hall) -> u64 {
     let calls: u64 = 0
@@ -757,7 +726,6 @@ priv fn go_on(mut f: Front, mut hall: Hall, mut poll: std.sys.Poller, now: u64) 
     }
 }
 
-/// Starts to send `request` to `at` for guest `i`.
 priv fn call_node(mut hall: Hall, i: u64, at: vein.Endpoint, move request: std.bytes.Bytes, most: u64, mut poll: std.sys.Poller) -> bool needs { std.sys.Net, std.sys.Poll } {
     let begun = try std.sys.Net.connect_start(socket_addr(at))
     match move begun {
@@ -805,7 +773,6 @@ priv fn hear_node(mut f: Front, mut hall: Hall, id: u64, mut poll: std.sys.Polle
     if next_place(mut hall, i) { ask_node(mut f, mut hall, i, mut poll, now) } else { excuse(mut f, mut hall, i, mut poll, now) }
 }
 
-/// Tells guest `i` that the node could not be asked.
 priv fn excuse(mut f: Front, mut hall: Hall, i: u64, mut poll: std.sys.Poller, now: u64) needs { Native } {
     let why = std.mem.take(mut hall.guests[i].question.why)
     if why.is_empty() { finish_call(mut f, mut hall, i, .None, mut poll, now); return }
@@ -843,7 +810,6 @@ priv fn move_call(mut c: Call, id: u64, mut poll: std.sys.Poller) -> Said needs 
     .Waits
 }
 
-/// The question to the node for guest `i` is over: with this answer, or without one.
 priv fn finish_call(mut f: Front, mut hall: Hall, i: u64, said: Option<(u16, str)>, mut poll: std.sys.Poller, now: u64) needs { Native } {
     end_call(mut hall.guests[i], mut poll)
     let errand = std.mem.replace(mut hall.guests[i].errand, .Api)

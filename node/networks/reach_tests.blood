@@ -1,4 +1,3 @@
-/// What the API and `vein net links` make of what members report.
 namespace veind
 
 /// Member `n` of a made-up network, called `name`.
@@ -25,7 +24,6 @@ test "pairs with a trouble come first, and where the two ends differ it shows wh
     assert (v.direct, v.relayed, v.unconnected, v.mixed) == (1, 1, 1, 1) && v.telling == 3 && v.silent == 1 && v.unnamed == 7
     assert [p.path.clone() for p in v.pairs] == ["NONE", "MIXED", "RELAYED", "DIRECT"]
     assert v.pairs[0].names == ["nas", "old"] && v.pairs[0].says[1] is .None && v.pairs[0].says[0] is .Some(s) && s.reason == "old does not answer nas." && s.latency is .None
-    // One without a name goes by its address.
     let third = address(3).text()
     assert v.pairs[1].names == ["nas", third.clone()] && v.pairs[1].says[0] is .Some(x) && x.path == "DIRECT" && x.latency == .Some(0.9) && x.reason.is_empty()
     assert v.pairs[1].says[1] is .Some(y) && y.path == "RELAYED" && y.latency is .None && y.reason.contains("a firewall")
@@ -82,7 +80,6 @@ test "a network asks only when its operator says so, and its members see that" {
         assert asks_text([view<NetworkView>(mut b, "GET /network/$net", "")?]).contains("reportLinks")
         // The list of all networks stays short. It is asked for every two seconds.
         assert !say(mut b, "GET /controller/network", "").body.contains("\"links\"")
-        // It is in the config, so a restart brings it back.
         let kept = read_hosted(files_in(std.path.join(t.path(), "hosted"), ".json")?[0], b.n.identity.public)?
         assert kept.ask_links
         assert status(mut b, "POST /controller/network/$net", "{\"askLinks\":1}") == 400

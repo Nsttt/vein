@@ -2,7 +2,6 @@ namespace veind
 
 priv const OWNER: [u8; 32] = [7; 32]
 
-/// The key file whose secret is [[OWNER]].
 priv fn owner_file() -> KeyFile {
     let key = std.enc.hex_str(vein.hand_public(OWNER))
     KeyFile { handover_key: key.clone(), handover_key_secret: std.enc.hex_str(OWNER), next_must_be_signed_by: key }
@@ -56,7 +55,6 @@ test "a node takes a network over, and is its controller after a restart" {
         let ask = view<AskView>(mut b, "GET /controller/handover/$net", "")?
         assert ask.name == "lab"
         let line = signed_line(sign_ask(owner_file(), ask.request)?.sign(OWNER))
-        // Not what is nearly right, and with none of it anything has changed.
         for (bad, status_wanted) in [("{}", 400u16), ("{\"handover\":\"x\"}", 400), ("{\"handover\":\"${line.replace("handover1/0", "handover1/1")}\"}", 400)] { assert status(mut b, "POST /controller/handover", bad) == status_wanted }
         assert b.n.hosted.is_empty()
         let v = view<HostedView>(mut b, "POST /controller/handover", "{\"handover\":\"$line\"}")?
@@ -98,13 +96,11 @@ test "a member remembers who the controller is, and an old controller that it is
         let n = node(2)
         let out = vein.Outbox.new()
         let _ = load_networks(t.path(), mut n, NOW, mut out)?
-        // The config of the controller before is still in force.
         assert n.controller_key(net) == .Some(identity(3).public) && n.config(0) is .Some(_) && n.signer(net) == .Some(identity(1).public)
         // Bent, or somebody else in the place of the one it names.
         for bad in [ReignFile { controller: identity(4).public.text(), ..after.clone() }, ReignFile { number: 3, ..after.clone() }, ReignFile { heir: "00", ..after.clone() },
             ReignFile { handovers: ["00"], ..after.clone() }, ReignFile { controller: "x", ..after.clone() }] { assert unpack_reign(bad, net) is .None }
 
-        // The old controller.
         let c = node(1)
         c.handed.push(vein.Handed { id: net, name: "lab", reign: good.clone() })
         std.os.mkdir(t.join("hosted")?, 448)?
@@ -142,7 +138,6 @@ test "a controller that cannot write down that its network was handed over says 
         let out = vein.Outbox.new()
         let _ = load_networks(t.path(), mut early, NOW, mut out)?
         assert early.hosted.len() == 1 && early.handed.is_empty()
-        // With room again it is written down.
         b.d.dir = t.path().clone()
         store_hosted(mut b.d, b.n, net)
         assert b.d.unsaved.is_empty() && std.sys.Fs.exists(t.join("handed/$net.was")?)?
@@ -167,7 +162,6 @@ test "the API names a handover key once, and an invite moves nobody who is on th
         assert named.revision > 0 && std.text.join([r.what.clone() for r in b.d.log.rows], " ") == "made handoverKey" && change_text(b.d.log.rows[1]) == "Set the handover key to ${named.handover_key}"
         // It is no setting: the console lets network admins change those.
         assert status(mut b, path, "{\"handoverKey\":\"${key_line(OWNER)}\"}") == 400 && status(mut b, "GET /controller/network/${v.id}/handover", "") == 405
-        // Another network, by somebody else.
         let net = vein.NetId { controller: identity(4).public.addr(), number: 7 }
         let by = identity(5).public
         assert view<NetworkView>(mut b, "POST /network/$net", "{\"controller\":\"${by.text()}\"}")?.controller == by.addr().text()
@@ -192,7 +186,6 @@ test "an expiry date that nobody could show is kept as one that people can see" 
         let line = signed_line(sign_ask(owner_file(), ask.request)?.sign(OWNER))
         assert status(mut b, "POST /controller/handover", "{\"handover\":\"$line\"}") == 200
         assert say(mut b, "GET /controller/network/$net/member", "").body.contains("\"until\":7289654400000")
-        // And a change of it goes into the log.
         assert status(mut b, "POST /controller/network/$net/member/$who", "{\"until\":0}") == 200
         assert b.d.log.rows.any({ x => x.what == "until" && x.was == "2201-01-01 00:00 UTC" && x.now.is_empty() })
     }
@@ -224,7 +217,6 @@ test "only an administrator of the machine names a handover key, on a network wi
                 assert seen.handover_key == ours && b.n.hosted[0].revision == revision && b.d.log.rows.len() == rows
             }
         }
-        // Whoever is one is still told that it stays as it is.
         assert as_console(mut b, "", .Full, "POST $path/handover", "{\"key\":\"${key_line([6u8; 32])}\"}").status == 409
     }
 }

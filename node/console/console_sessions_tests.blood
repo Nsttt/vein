@@ -78,7 +78,6 @@ test "a name whose counters share a place gets no more tries than others" {
         let through: u64 = 0
         for _i in 0..1000 { if t.enter(name, STRANGER, 5) is .None { through += 1 } }
         assert through >= 1 && through <= 5
-        // Whoever has the password still gets in after the wait.
         assert t.enter(name, STRANGER, 5 + WAIT_HERE) is .None
         t.right(name, STRANGER)
         assert t.enter(name, STRANGER, 5 + WAIT_HERE) is .None

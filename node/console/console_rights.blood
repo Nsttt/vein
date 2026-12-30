@@ -4,13 +4,11 @@
 /// not named here is refused: a path that a later node has says nothing to such a user until somebody has looked at it.
 namespace veind
 
-/// What becomes of an answer before a user gets it.
 @derive(Copy, Eq, Show)
 pub enum Shown {
     Whole
     /// Of the status, only what says how the controller is. The rest names peers and other networks.
     Status
-    /// Of a list of networks, only their own.
     Own
 }
 

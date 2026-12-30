@@ -42,7 +42,6 @@ priv fn body_of(list: str, signature: str) -> str { std.json.encode(NewerBody { 
 /// The time that [[bench]] says it is: 2027-01-15T08:00:00Z.
 priv const BENCH_NOW: u64 = 1_800_000_000
 
-/// A node that knows the keys 7 and 8.
 priv fn newer_bench(dir: str) -> Bench { let b = bench(dir); b.d.newer = Newer { keys: [signer(7), signer(8)] }; b }
 
 test "a signature of ssh-keygen by either key counts, and for nothing but this list" {
@@ -171,7 +170,6 @@ test "a node says what it heard, takes nothing older, and remembers it" {
         v = view<NewerView>(mut b, "POST /newer", body_of(same, sign_as(7, same)))?
         assert v.state == "current" && v.newest == VERSION && v.asked == BENCH_NOW * 1000 && v.signed == (TEST_SIGNED - 2 * DAY) * 1000
         assert newer_problems(b.d.newer, BENCH_NOW).is_empty()
-        // The other key is as good.
         let next = list_of("90.2.0", "2027-01-10T08:00:00Z")
         v = view<NewerView>(mut b, "POST /newer", body_of(next, sign_as(8, next)))?
         assert v.state == "newer" && v.newest == "90.2.0" && v.released == "2027-01-02" && v.line == "Vein 90.2.0 is available (2027-01-02). This machine runs $VERSION. The README says how to update"
@@ -183,7 +181,6 @@ test "a node says what it heard, takes nothing older, and remembers it" {
             assert r.status == 409 && r.body.contains("older than one that this machine already has")
         }
         assert view<NewerView>(mut b, "GET /newer", "")?.newest == "90.2.0"
-        // The same again is a good answer.
         assert status(mut b, "POST /newer", body_of(next, sign_as(7, next))) == 200
         for (list, signature) in [(next.clone(), sign_as(9, next)), (next.clone(), ""), ("", sign_as(7, "")), ("vein-release 1\n", sign_as(7, "vein-release 1\n"))] { assert status(mut b, "POST /newer", body_of(list, signature)) == 400 }
         assert status(mut b, "POST /newer", std.json.encode(NewerBody { list: .Some(next.clone()) })) == 400 && status(mut b, "DELETE /newer", "") == 405 && status(mut b, "GET /newer/x", "") == 404
@@ -216,11 +213,9 @@ test "a list from the future is refused, and one that has grown old says nothing
         let signed = BENCH_NOW + DAY
         assert newer_view(b.d.newer, signed + 90 * DAY).state == "current" && newer_view(b.d.newer, signed + 90 * DAY + 1).state == "old"
         assert newer_view(b.d.newer, signed + 91 * DAY).line.contains("is from 2027-01-16, so there may be a newer Vein")
-        // Nobody is told of it who has not asked to be.
         assert newer_problems(b.d.newer, signed + 91 * DAY).is_empty()
         b.d.newer.file.on = true
         assert newer_problems(b.d.newer, signed + 91 * DAY)[0].contains("Ask again")
-        // A version that is newer stays newer.
         let l = list_of("90.2.0", "2027-01-16T08:00:00Z")
         b.d.newer.held = .Some(read_release_list(l)?)
         assert newer_view(b.d.newer, signed + 900 * DAY).state == "newer"
@@ -272,7 +267,6 @@ test "without keys nothing can be turned on or taken, and damaged files do not s
     }
 }
 
-/// Why `vein check` does not like the file `name` in `at`, with the keys that a node in `dir` has.
 priv fn refused(at: str, name: str, dir: str) -> str needs { std.sys.Fs } { let r = try run_check(dir, std.path.join(at, name), TEST_SIGNED); if move r is .Err(e) { e.message } else { "" } }
 
 test "vein check tells a good package from any other" {

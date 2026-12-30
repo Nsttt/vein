@@ -24,7 +24,6 @@ priv fn open_late(mut poll: std.sys.Poller, tries: u64) -> (Gate, vein.Endpoint,
     g.tick(mut poll, 5, 1)
     let before = g.problem()
     std.sys.Net.close_quiet(move first)
-    // Not again at once.
     g.tick(mut poll, 5, 2)
     let soon = g.problem()
     g.tick(mut poll, 5, 6 * vein.SECOND)
