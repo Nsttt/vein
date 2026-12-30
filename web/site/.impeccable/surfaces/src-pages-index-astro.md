@@ -2,12 +2,12 @@
 version: 1
 slug: "src-pages-index-astro"
 primary_target: "src/pages/index.astro"
-related_targets: ["src/pages/get.astro","src/pages/security.astro","src/pages/docs"]
+related_targets: ["src/pages/get.astro","src/pages/agents.astro","src/pages/docs"]
 ---
 
 # The site of Vein
 
-Mode: Persuade for `/`, `/get/` and `/security/`, Read for `/docs/`. Audience: people who run their own machines at home or on rented servers, many of them on another virtual network now. Job: see in seconds what Vein is, believe that nobody in the middle can read it, then get it or read how. Packages come later: `/get/` shows each one as not out yet until `web/site/src/data/release.json` has its file. Proof is the real engine, running on a made-up internet. No customers, benchmarks or claims are invented, and nothing false is claimed. The site presents a product: no word about experiments, audits or trust. The home page is simple and understandable: no comparison with others, no packet exhibit, and none of Vein's own words such as heart, artery or controller in its text. The docs run on Starlight. Docs are cut from README.md and docs/ at build time. The console in `web/console/page/` keeps its own look.
+Mode: Persuade for `/` and `/get/`, Operate for `/agents/`, Read for `/docs/`. Audience: people who run their own machines at home or on rented servers, many of them on another virtual network now. Job: see in seconds what Vein is, believe that nobody in the middle can read it, then get it or read how. Packages come later: `/get/` shows each one as not out yet until `web/site/src/data/release.json` has its file. Proof is the real engine, running on a made-up internet. No customers, benchmarks or claims are invented, and nothing false is claimed. The site presents a product: no word about experiments, audits or trust. The home page is simple and understandable: no comparison with others, no packet exhibit, and none of Vein's own words such as heart, artery or controller in its text. The docs run on Starlight. Docs are cut from README.md and docs/ at build time. The console in `web/console/page/` keeps its own look.
 
 The brand is blood and veins, taken literally. The Cast was chosen over a manual, a votive heart and a zine. Vein is written in Blood, so its site is family of https://blood-lang.org/: near-black, stamps of ink, halftone, a rail beside an exhibit that works. Its monospace prose, capitals and small grey text are left out, because those were hard to read in the console.
 

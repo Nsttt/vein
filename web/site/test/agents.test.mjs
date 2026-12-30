@@ -6,11 +6,12 @@ import test from "node:test";
 import GithubSlugger from "github-slugger";
 import { asMarkdown, markdown } from "../src/data/agents.mjs";
 import { MOVED } from "../src/data/moved.mjs";
+import { full, GROUPS, plain } from "../src/data/prompts.mjs";
 import { PAGES } from "../src/data/sidebar.mjs";
 
 const dist = new URL("../dist/", import.meta.url), SITE = "https://vein.nstlopez.com", skip = !existsSync(dist) && "there is no dist yet";
 const read = path => readFileSync(new URL("." + path, dist), "utf8"), there = path => existsSync(new URL("." + path, dist));
-const docs = ["/docs/index.md", ...PAGES.map(p => `/docs/${p}/index.md`)], made = ["/index.md", "/get/index.md", "/llms.txt", "/llms-full.txt", "/.well-known/agent-skills/vein/SKILL.md", ...docs];
+const docs = ["/docs/index.md", ...PAGES.map(p => `/docs/${p}/index.md`)], made = ["/index.md", "/get/index.md", "/agents/index.md", "/llms.txt", "/llms-full.txt", "/.well-known/agent-skills/vein/SKILL.md", ...docs];
 /** The text without its blocks of code, and whether the last one was closed. */
 const prose = text => { let code = false; const lines = text.split("\n").filter(l => { if (/^[\s>]*```/.test(l)) { code = !code; return false; } return !code; }); return { lines, closed: !code }; };
 const headings = text => { const s = new GithubSlugger(); return new Set(prose(text).lines.flatMap(l => { const m = /^#{1,6} (.+)$/.exec(l); return m ? [s.slug(m[1].replace(/[`*]/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1"))] : []; })); };
@@ -42,7 +43,7 @@ test("links in the Markdown say the whole address, and lead to Markdown that is 
     if (!/^https?:\/\//.test(link)) { bad.push(`${path} -> ${link} is not whole`); continue; }
     if (!link.startsWith(`${SITE}/`)) continue;
     const { pathname, hash } = new URL(link);
-    if (!there(pathname) || pathname.endsWith("/") && pathname !== "/security/") bad.push(`${path} -> ${link}`);
+    if (!there(pathname) || pathname.endsWith("/")) bad.push(`${path} -> ${link}`);
     else if (hash && !headings(read(pathname)).has(hash.slice(1))) bad.push(`${path} -> ${link}: no such heading`);
   }
   assert.deepEqual(bad, []);
@@ -50,13 +51,13 @@ test("links in the Markdown say the whole address, and lead to Markdown that is 
 test("llms.txt has every page, with what it is about", { skip }, () => {
   const text = read("/llms.txt");
   assert.match(text, /^# Vein\n\n> \S/);
-  for (const path of [...docs, "/get/index.md"]) assert.match(text, new RegExp(`^- \\[.+\\]\\(${SITE}${path.replaceAll(".", "\\.")}\\): \\S`, "m"), path);
+  for (const path of [...docs, "/get/index.md", "/agents/index.md"]) assert.match(text, new RegExp(`^- \\[.+\\]\\(${SITE}${path.replaceAll(".", "\\.")}\\): \\S`, "m"), path);
   assert.ok(text.includes(`${SITE}/llms-full.txt`));
   const full = read("/llms-full.txt");
   for (const path of docs) assert.ok(full.includes(`\nSource: ${SITE}${path.replace("index.md", "")}\n`), path);
 });
 test("each page tells an agent of its Markdown, and nobody hears that from a screen reader", { skip }, () => {
-  for (const path of ["/index.md", "/get/index.md", ...docs]) {
+  for (const path of ["/index.md", "/get/index.md", "/agents/index.md", ...docs]) {
     const page = read(path.replace(".md", ".html"));
     assert.ok(page.includes(`<link rel="alternate" type="text/markdown" href="${SITE}${path}"`), path);
     assert.match(page, new RegExp(`<p[^>]*aria-hidden="true"[^>]*>[^<]*${SITE}${path}[^<]*${SITE}/llms\\.txt`), path);
@@ -81,12 +82,12 @@ test("_headers has the list of pages, and the charset of each file of text, in l
   const text = read("/_headers"); assert.ok(text.split("\n").filter(l => /^\S/.test(l)).length < 100);
   assert.match(text, /^\/\*\n(?: {2}.+\n)*? {2}Link: <\/llms\.txt>; rel="describedby"/m);
   // Cloudflare's local runtime adds the charset by itself, and the real one does not.
-  for (const path of ["/index.md", "/get/index.md", "/docs/*index.md", "/.well-known/agent-skills/vein/SKILL.md", "/llms.txt", "/llms-full.txt"]) assert.match(text.split(`\n${path}\n`)[1]?.split(/\n(?=\S)/)[0] ?? "", /Content-Type: text\/(markdown|plain); charset=utf-8/, path);
+  for (const path of ["/index.md", "/get/index.md", "/agents/index.md", "/docs/*index.md", "/.well-known/agent-skills/vein/SKILL.md", "/llms.txt", "/llms-full.txt"]) assert.match(text.split(`\n${path}\n`)[1]?.split(/\n(?=\S)/)[0] ?? "", /Content-Type: text\/(markdown|plain); charset=utf-8/, path);
 });
 test("the rule of Cloudflare covers what is there as Markdown", () => {
   const [{ expression, action_parameters }] = JSON.parse(readFileSync(new URL("../markdown-rule.json", import.meta.url), "utf8"));
-  for (const path of ["/", "/get/", "/docs/"]) assert.ok(asMarkdown(path) && expression.includes(`"${path}"`), path);
-  assert.equal(asMarkdown("/security/"), undefined); assert.ok(!expression.includes("/security/"));
+  for (const path of ["/", "/get/", "/agents/", "/docs/"]) assert.ok(asMarkdown(path) && expression.includes(`"${path}"`), path);
+  assert.equal(asMarkdown("/404/"), undefined);
   assert.equal(action_parameters.uri.path.expression, 'concat(http.request.uri.path, "index.md")');
 });
 test("the skill is listed as it is, and has only commands and pages that are there", { skip }, () => {
@@ -97,4 +98,19 @@ test("the skill is listed as it is, and has only commands and pages that are the
   const commands = read("/docs/reference/commands/index.md"), said = [...text.matchAll(/`(vein [^`]+)`/g)].map(m => m[1]);
   assert.ok(said.length > 10); assert.deepEqual(said.filter(c => !commands.includes(`\`${c}`)), []);
   assert.deepEqual([...text.matchAll(/https:\/\/vein\.nstlopez\.com(\/[^\s)]+)/g)].map(m => m[1]).filter(p => !there(p)), []);
+});
+test("the prompts lead to pages and commands that are there, and are the same on the page and in its Markdown", { skip }, () => {
+  const all = GROUPS.flatMap(g => g.prompts), commands = read("/docs/reference/commands/index.md"), md = read("/agents/index.md"), bad = [];
+  const html = [...read("/agents/index.html").matchAll(/<pre[^>]*>([\s\S]*?)<\/pre>/g)].map(m => m[1].replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&amp;/g, "&"));
+  assert.deepEqual(html, all.map(p => plain(full(p, SITE))));
+  assert.equal(new Set([...GROUPS, ...all].map(x => x.id)).size, GROUPS.length + all.length, "two have one id");
+  for (const p of all) {
+    const text = plain(full(p, SITE));
+    if (!md.includes(`\n\`\`\`text\n${text}\n\`\`\`\n`)) bad.push(`${p.id} is not in the Markdown`);
+    for (const [, path] of text.matchAll(/https:\/\/vein\.nstlopez\.com(\/\S+)/g)) if (!there(path)) bad.push(`${p.id} -> ${path}`);
+    // Without the words to fill in, a command is the start of one in the docs.
+    for (const [, said] of p.text.matchAll(/`(vein [^`]+)`/g)) if (!commands.includes(`\`${said.split(" {")[0]}`)) bad.push(`${p.id}: ${said}`);
+    if (!/wait for my yes|change nothing/.test(text)) bad.push(`${p.id} does not say to ask first`);
+  }
+  assert.deepEqual(bad, []);
 });

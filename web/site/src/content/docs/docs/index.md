@@ -7,6 +7,8 @@ description: Install Vein, make a network, and look up what a command or a setti
 
 **Something is wrong?** [When something does not work](/docs/start/troubleshooting/) goes from what you see to what helps.
 
+**Working with an AI agent?** [For Agents](/agents/) has prompts to copy.
+
 **From ZeroTier?** [Moving from ZeroTier](/docs/reference/from-zerotier/) has the words and commands side by side.
 
 ## Three words
@@ -82,6 +84,7 @@ description: Install Vein, make a network, and look up what a command or a setti
 | | |
 |---|---|
 | [How it works](/docs/inside/how-it-works/) | How two machines meet, what is encrypted, and who decides. |
+| [Security](/docs/inside/security/) | How your traffic stays between your own machines, and what is up to you. |
 | [Three machines in one](/docs/inside/try/) | Run a heart and two machines inside one Linux machine. |
 
 How Vein is built is written down in [the repository](https://github.com/Nsttt/vein): [the protocol](https://github.com/Nsttt/vein/blob/main/docs/SPEC.md), byte by byte, [what Vein protects against](https://github.com/Nsttt/vein/blob/main/docs/THREATS.md), and

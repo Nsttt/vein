@@ -2,7 +2,7 @@
 import Mark from "./Mark.astro";
 /** The head of every page. In the docs the search of Starlight comes into the slot. */
 const at = Astro.url.pathname, how = "/docs/inside/how-it-works/", { class: more, ...rest } = Astro.props;
-const places = [[how, "How it works", at === how], ["/docs/", "Docs", at.startsWith("/docs/") && at !== how], ["/security/", "Security", at === "/security/"]] as const;
+const places = [[how, "How it works", at === how], ["/docs/", "Docs", at.startsWith("/docs/") && at !== how], ["/agents/", "For Agents", at === "/agents/"]] as const;
 ---
 <div class:list={["top", more]} {...rest}>
   <a class="brand" href="/" aria-current={at === "/" ? "page" : undefined}><Mark /></a>

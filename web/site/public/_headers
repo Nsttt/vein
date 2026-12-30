@@ -10,6 +10,8 @@
   Vary: Accept
 /get/*
   Vary: Accept
+/agents/*
+  Vary: Accept
 /docs/*
   Vary: Accept
 # The Markdown of a page is no page of its own to a search engine. Cloudflare leaves out the charset, and without it some read these files as Latin-1.
@@ -20,6 +22,9 @@
 /get/index.md
   Content-Type: text/markdown; charset=utf-8
   Link: <https://vein.nstlopez.com/get/>; rel="canonical"
+/agents/index.md
+  Content-Type: text/markdown; charset=utf-8
+  Link: <https://vein.nstlopez.com/agents/>; rel="canonical"
 /docs/*index.md
   Content-Type: text/markdown; charset=utf-8
   Link: <https://vein.nstlopez.com/docs/:splat>; rel="canonical"

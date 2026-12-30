@@ -9,7 +9,7 @@ export const SIDEBAR = [
   ["Run a network", "network", ["console", "members", "rules", "lost-controller", "service", "own-page"]],
   ["Hearts", "hearts", ["", "run-a-heart", "what-a-heart-learns"]],
   ["Look it up", "reference", ["commands", "settings", "api", "limits", "from-zerotier", "ai-assistants"]],
-  ["Inside", "inside", ["how-it-works", "try"]],
+  ["Inside", "inside", ["how-it-works", "security", "try"]],
 ];
 /** Every page by its place under /docs/, such as start/install. */
 export const PAGES = SIDEBAR.flatMap(([, folder, pages]) => pages.map(p => p ? `${folder}/${p}` : folder));

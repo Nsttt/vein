@@ -1,6 +1,6 @@
 # The site: vein.nstlopez.com
 
-A home page with the real engine in it, a page for downloads, one about security, and the docs. [Astro](https://astro.build) makes plain
+A home page with the real engine in it, a page for downloads, one with prompts for AI agents, and the docs. [Astro](https://astro.build) makes plain
 files of it, with [Starlight](https://starlight.astro.build) for the docs, and Cloudflare serves them.
 
 ```sh
@@ -30,11 +30,11 @@ Put the site online only once anybody can fetch that image: `docs/RELEASING.md` 
 
 **The site itself** goes with a release, so it tells of nothing that nobody can install yet. A merge does not change it: `pnpm run deploy` does that, as the last step in `docs/RELEASING.md`.
 
-**For AI agents** each page of the docs, the home page and the downloads are there as Markdown too, at their address with `index.md` behind it. `/llms.txt` lists them, and `/llms-full.txt` has all docs
+**For AI agents** each page of the docs, the home page, the downloads and the prompts are there as Markdown too, at their address with `index.md` behind it. `/llms.txt` lists them, and `/llms-full.txt` has all docs
 in one file. The build makes all of that from the pages, so there is nothing to write twice: `src/data/agents.mjs` turns a page into Markdown that anybody can read, and `src/data/llms.ts` makes the
 lists. Each HTML page says where its Markdown is, in its head and in a line that only agents get to see. `public/robots.txt` lets everybody in, and says that search, answers and training are all fine.
 `src/skill/SKILL.md` is a skill for agents that work on somebody's machine. It is written by hand, and
-each command in it has to be in the docs. `test/agents.test.mjs` keeps this together.
+each command in it has to be in the docs. `src/data/prompts.mjs` has the prompts of `/agents/`, which people copy for their agent. The same goes for the commands in them. `test/agents.test.mjs` keeps this together.
 
 Some agents ask for a page with `Accept: text/markdown` instead, and browsers get HTML at the same address. Files alone cannot tell the two apart, so a URL rewrite rule of Cloudflare gives agents the
 `index.md` of the page. It is in `markdown-rule.json`, and belongs to the domain. `pnpm run deploy` has `scripts/rule.mjs` make or change it once the files are online, and look whether both get what they asked

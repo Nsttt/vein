@@ -54,15 +54,20 @@ const checks = {
     const first = await at("start/install"); for (const id of ["machine/permissions", "network/console", "reach/exit"]) assert.deepEqual(await at(id), first, id);
   },
   "on a phone the menu of the docs opens": async p => {
-    await p.setViewportSize({ width: 390, height: 844 }); await p.goto(base + "/docs/start/install/"); await p.click("button.sl-menu-button"); assert.ok(await p.isVisible('.sidebar-content a[href="/docs/reference/api/"]')); assert.ok(await p.isVisible('.sidebar-pane a[href="/security/"]'));
+    await p.setViewportSize({ width: 390, height: 844 }); await p.goto(base + "/docs/start/install/"); await p.click("button.sl-menu-button"); assert.ok(await p.isVisible('.sidebar-content a[href="/docs/reference/api/"]')); assert.ok(await p.isVisible('.sidebar-pane a[href="/get/"]'));
   },
-  "a command is copied": async p => {
-    await p.context().grantPermissions(["clipboard-read", "clipboard-write"]); await p.goto(base + "/get/"); await p.click('[data-system="windows"] .copy');
-    assert.equal(await p.evaluate(() => navigator.clipboard.readText()), "irm https://vein.nstlopez.com/install.ps1 | iex");
+  // One check for both, since all of them share one clipboard.
+  "a command is copied, and a prompt whole and as plain text": async p => {
+    const copied = async (path, box) => { await p.goto(base + path); await p.click(`${box} .copy`); await p.waitForSelector(`${box} .copy[data-done]`); return p.evaluate(() => navigator.clipboard.readText()); };
+    await p.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    assert.equal(await copied("/get/", '[data-system="windows"]'), "irm https://vein.nstlopez.com/install.ps1 | iex");
+    // This one is closed, and copies all the same.
+    const text = await copied("/agents/", '[data-copy="ssh"]');
+    assert.match(text, /^Read these first/); assert.match(text, /`ssh USER@SERVER`/); assert.match(text, /let me run it\.$/); assert.ok(!/[{}<>]/.test(text));
   },
   "a wrong address says so": async p => { const r = await p.goto(base + "/nowhere/"); assert.equal(r.status(), 404); assert.match(await p.textContent("h1"), /leads nowhere/); },
 };
-for (const path of ["/", "/get/", "/security/", "/docs/", "/docs/reference/api/", "/docs/reference/commands/", "/docs/reference/settings/", "/docs/start/troubleshooting/", "/docs/reference/from-zerotier/"]) checks[`${path} fits 320 pixels, and nobody has to guess a name`] = async p => {
+for (const path of ["/", "/get/", "/agents/", "/docs/", "/docs/inside/security/", "/docs/reference/api/", "/docs/reference/commands/", "/docs/reference/settings/", "/docs/start/troubleshooting/", "/docs/reference/from-zerotier/"]) checks[`${path} fits 320 pixels, and nobody has to guess a name`] = async p => {
   await p.setViewportSize({ width: 320, height: 640 }); await p.goto(base + path); await p.waitForTimeout(300);
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
   assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll("a, button, input")].filter(e => !(e.textContent.trim() || e.getAttribute("aria-label") || e.querySelector("svg[aria-label], [aria-label]") || e.title || e.labels?.length)).map(e => e.outerHTML)), []);

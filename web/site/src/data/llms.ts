@@ -24,13 +24,13 @@ Each link below leads to Markdown. Without \`index.md\` at its end, the same add
 
 ${part("Docs").join("\n")}
 - [Get Vein](${site}/get/index.md): The packages of the newest release for each system, and the command that installs each.
+- [For Agents](${site}/agents/index.md): Prompts that people copy for an agent, to set up Vein, look after a network or find a fault.
 - [Skill for AI agents](${site}/.well-known/agent-skills/vein/SKILL.md): How to set up and look after Vein on somebody's machine, and when to ask them first.
 
 ${SIDEBAR.map(([name]) => `## ${name}\n\n${part(name as string).join("\n")}`).join("\n\n")}
 
 ## Optional
 
-- [Security](${site}/security/): How Vein keeps traffic between your own machines, and what is up to you. HTML.
 - [What Vein protects against](${HUB}/blob/main/docs/THREATS.md): What it withstands, and what it does not.
 - [The protocol](${HUB}/blob/main/docs/SPEC.md): Byte by byte, for who writes a program that speaks it.
 - [The source](${HUB}): The repository, with how to build Vein and where to report a fault.`;

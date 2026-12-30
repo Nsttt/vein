@@ -3,8 +3,8 @@
  * behind it, and llms.txt lists them.
  */
 const NAMES = { note: "Note", tip: "Tip", caution: "Warning", danger: "Be careful" };
-/** Where the Markdown of a page is, for the pages that have some: all of the docs, the home page and the downloads. */
-export const asMarkdown = path => path === "/" || path === "/get/" || path.startsWith("/docs/") ? `${path}index.md` : undefined;
+/** Where the Markdown of a page is, for the pages that have some: all of the docs, the home page, the downloads and the prompts. */
+export const asMarkdown = path => path === "/" || path === "/get/" || path === "/agents/" || path.startsWith("/docs/") ? `${path}index.md` : undefined;
 
 /**
  * The Markdown of a page as anybody can read it, without what only this site understands. Links say the whole address, since an agent may have lost that of the page, and

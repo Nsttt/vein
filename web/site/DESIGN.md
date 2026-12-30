@@ -161,7 +161,7 @@ The look is blood and veins. It is a sibling of blood-lang.org, the site of the 
 the near-black ground, the stamps of ink, the halftone, and a heading in a rail beside something that works. Its monospace prose,
 its capitals and its small grey text stay behind. They are hard to read.
 
-This file covers `web/site/` only: the home page, `/get/`, `/security/`, the docs and the page for a wrong address. The console in
+This file covers `web/site/` only: the home page, `/get/`, `/agents/`, the docs and the page for a wrong address. The console in
 `web/console/page/` has a look of its own, a white lab report. `web/console/DESIGN.md` describes that one.
 
 **Key Characteristics:**
@@ -351,6 +351,12 @@ by its weight: a wider name could break into other lines and move all below it.
 - **Copy:** a small pill of Shade at the right that says "Copy". Then it is Blood and says "Copied" for 1.8 seconds. On a phone it
   goes below the command. In the docs it is a round button with an icon.
 - **Long lines:** a command wraps, so that none of it hides. Drawings and tables made of letters scroll.
+
+### Prompts
+
+Each prompt on `/agents/` is a row between hairlines with its name, what it is for, and what the reader has to fill in. It opens to show the whole prompt, and copies without that.
+The first one is open, so that people see what they get. A prompt is made of sentences, so its block of Sheet has the text face at 1.0625rem. What is to fill in is Lit Red at 700,
+and is copied as plain text.
 
 ### Drawings in the docs
 
