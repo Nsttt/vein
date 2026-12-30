@@ -14,7 +14,7 @@ export const SYSTEMS = [
     command: get(), note: "On a desktop, put -s -- app behind it for the app in the tray." },
   { id: "mac", name: "macOS", needs: "macOS 15 or later, Apple silicon", files: [made("Package", `vein-${v}.pkg`)],
     command: get(), note: "In the Terminal. The app in the menu bar comes with it. The Finder refuses to open the package itself." },
-  { id: "windows", name: "Windows", needs: "Windows 10 or 11, x86-64", files: [made("Zip", `vein-${v}-windows-x86_64.zip`)],
-    command: "irm https://vein.nstlopez.com/install.ps1 | iex", note: "In a PowerShell that you opened as administrator. The app in the tray comes with it." },
+  { id: "windows", name: "Windows", needs: "Windows 10 or 11, x86-64", files: [made("Installer", `vein-${v}.msi`), made("Zip", `vein-${v}-windows-x86_64.zip`)],
+    command: "irm https://vein.nstlopez.com/install.ps1 | iex", note: "Open the installer, or use this command in a PowerShell that you opened as administrator. The app in the tray comes with both." },
 ];
 export const RELEASE = { version: v, out: release.out };

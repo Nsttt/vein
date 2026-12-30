@@ -42,7 +42,7 @@ docker compose logs console      # the password of admin
 curl -fsSL https://vein.nstlopez.com/install.sh | sudo sh
 ```
 
-On Windows, in a PowerShell that you opened as administrator:
+On Windows, open the installer from [Get Vein](https://vein.nstlopez.com/get/). Or, in a PowerShell that you opened as administrator:
 
 ```powershell
 irm https://vein.nstlopez.com/install.ps1 | iex

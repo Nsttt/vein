@@ -44,16 +44,20 @@ The app in the menu bar comes with it.
 
 ## Windows
 
-Open PowerShell with *Run as administrator*, and run:
+1. Download `vein-VERSION.msi` from [Get Vein](/get/) and open it.
+2. Windows may say that it protected your PC, since it does not know who made the file. Click *More info*, then *Run anyway*.
+3. Allow Vein to make changes. When it is done, the app opens its window by itself.
+
+The app in the tray comes with it. Windows hides new icons: click the arrow in the taskbar and drag it out.
+
+**With a command,** on a server for example. Open PowerShell with *Run as administrator*, and run:
 
 ```powershell
 irm https://vein.nstlopez.com/install.ps1 | iex
 ```
 
-The app in the tray comes with it. Windows hides new icons: click the arrow in the taskbar and drag it out.
-
 The command checks our signature with the OpenSSH client of Windows, version 8.1 or later. The first releases of Windows 10 have an older one, or none.
-[Install the package by hand](/docs/start/install/#install-a-package-by-hand) there.
+Take the `.msi` there.
 
 ## See whether it runs
 
@@ -68,7 +72,7 @@ gave you an invite.
 
 ## Update
 
-Run the command for your system again. The machine keeps its identity, its networks and its settings.
+Run the command for your system again, or open the new `.msi` on Windows. The machine keeps its identity, its networks and its settings.
 
 **Hear of new versions.** Nothing asks for them until you turn it on, and nothing ever installs itself:
 
@@ -96,7 +100,7 @@ same way.
 | Debian and Ubuntu | `sudo apt install ./vein_VERSION_amd64.deb`, on a desktop with `./vein-app_VERSION_all.deb` behind it |
 | Other Linux | unpack the `.tar.gz`, then `sudo ./install.sh` in its directory, and `sudo ./install.sh app` on a desktop |
 | macOS | `sudo installer -pkg vein-VERSION.pkg -target /` |
-| Windows | unpack the `.zip`, then `powershell -ExecutionPolicy Bypass -File install.ps1` in its directory, as administrator |
+| Windows | `msiexec /i vein-VERSION.msi`, as administrator. Or unpack the `.zip`, then `powershell -ExecutionPolicy Bypass -File install.ps1` in its directory, as administrator |
 
 **Check it first.** Download `vein-release.txt` and `vein-release.txt.sig` of the same release into the same directory. On a machine that has Vein
 already, `vein check FILE` says whether the package is ours.
@@ -108,7 +112,8 @@ already, `vein check FILE` says whether the package is ours.
 | Debian and Ubuntu | `sudo apt remove vein` | `sudo apt purge vein vein-app` |
 | Other Linux, in the unpacked `.tar.gz` | `sudo ./install.sh uninstall` | `sudo ./install.sh purge` |
 | macOS | `sudo vein-uninstall` | `sudo vein-uninstall --purge` |
-| Windows, in `C:\Program Files\Vein` | `uninstall.ps1` | `uninstall.ps1 -Purge` |
+| Windows, with the `.msi` | *Vein* under *Installed apps* in the settings of Windows | `uninstall.ps1 -Purge` in `C:\Program Files\Vein` first, then the same |
+| Windows, with the command or the `.zip` | `uninstall.ps1` in `C:\Program Files\Vein` | `uninstall.ps1 -Purge` there |
 
 With its identity, the machine is the same member when you install Vein again. Without it, somebody has to approve it anew.
 
