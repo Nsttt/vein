@@ -134,8 +134,6 @@ pub fn Front.open(dir: str, node_dir: str, credentials: str) -> Front needs { st
         if !credentials.is_empty() { places.push(std.path.join(credentials, "token")) }
         places.push(std.path.join(dir, "token"))
         places.push(std.path.join(node_dir, "controllertoken.secret"))
-        // A node that is older than that file.
-        places.push(std.path.join(node_dir, "authtoken.secret"))
     }
     let key = random_key()?
     let names = site_names(conf)
