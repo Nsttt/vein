@@ -7,7 +7,7 @@ labs=(basic symmetric rules revoke bridge loss failover secrecy hostile recovery
 for l in "$@"; do [[ " ${labs[*]} " = *" $l "* ]] || { echo "$l does not run beside others: run it alone, or all with SERIAL=1 lab/docker.sh" >&2; exit 2; }; done
 [ $# = 0 ] || labs=("$@")
 [ ${#labs[@]} -le 52 ] || { echo "at most 52 labs at a time: each has a letter" >&2; exit 2; }
-# Lab names are at most five characters. Four from our process id keep two runs apart.
+# Four digits from our process id keep two runs apart.
 tag=$(printf '%04d' $(($$ % 10000)))
 out=$(mktemp -d "/tmp/all.$tag.XXXX")
 trap 'rm -rf "$out"' EXIT

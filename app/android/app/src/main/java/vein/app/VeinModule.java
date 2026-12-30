@@ -1,4 +1,4 @@
-// What the screens can ask of the phone: app/phone/spec/NativeVein.ts says what each does. VeinModule.swift is the same for iOS.
+// What the screens can ask of the phone: app/phone/spec/NativeVein.ts says what each does. app/phone/ios/Vein/Phone.swift is the same for iOS.
 package vein.app;
 
 import android.app.Activity;
