@@ -62,7 +62,7 @@ priv fn adrift_lab(seed: u64, count: u64) -> vein.sim.Lab {
     l
 }
 
-/// Of the messages in `out`, how many there are. They are sealed, so the last one is looked at in the node.
+/// The last message that the node wrote. What goes out is sealed, so it is looked at in the node.
 priv fn last_said(l: vein.sim.Lab, host: u32) -> std.bytes.Bytes { l.w.hosts[host.to_u64()].node.message.clone() }
 
 test "a member that cannot reach the controller hears from another one that somebody was revoked, and a restart does not bring them back" {

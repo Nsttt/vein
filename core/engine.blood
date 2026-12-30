@@ -56,7 +56,7 @@ priv const FETCH_SILENCE: u64 = 10 * SECOND
 priv const NOTICE_REPEATS: u64 = 16
 /// How long that waits for one that has begun to fetch. It says so when it has everything, and what it says can get lost.
 priv const NOTICE_FETCH: u64 = 6 * SECOND
-/// The same for a member we have no session with, which is probably switched off.
+/// The same as [[NOTICE_REPEATS]] for a member we have no session with, which is probably switched off.
 priv const NOTICE_REPEATS_AWAY: u64 = 3
 /// How many nodes a node keeps, unless its owner wants more, and the most that anybody can want.
 pub const DEFAULT_ROOM: u64 = 4096
@@ -1804,7 +1804,7 @@ pub fn Node.last_config(n: Node, net: u32) -> Option<NetConfig> {
     n.networks[net.to_u64()].config.get_cloned(0)
 }
 
-/// Puts what `open_config` said about `signed` in force: a config, or that it is too new for us. False if it is neither, or not newer.
+/// Puts what `read` says about `signed` in force: a config, or that it is too new for us. False if it is neither, or not newer.
 priv fn put_in_force(
     mut n: Node, k: u64, move read: Result<NetConfig, BadInput>, head: Option<Head>, signed: [u8], signer: Public, now: Now, mut out: Outbox,
 ) -> bool {

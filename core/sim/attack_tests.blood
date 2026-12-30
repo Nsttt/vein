@@ -512,7 +512,7 @@ test "a change the config format refuses leaves the network as it was" {
     }
     assert (try h.set_rules([bad], owner, 0)) is .Err(_)
     assert h.rules.is_empty() && h.revision == before.revision && h.signed == before.signed
-    // Two applicants that clash, put there by an older version or by hand.
+    // Two applicants that clash, put there by hand.
     let a = Applicant { key: numbered_key(7860085), addr: numbered_key(7860085).addr(), name: "", v4: 0, bridge: false, authorized: false, asked_at: 0 }
     let b = Applicant { key: numbered_key(18549876), addr: numbered_key(18549876).addr(), name: "", v4: 0, bridge: false, authorized: false, asked_at: 0 }
     h.applicants.push(move a)

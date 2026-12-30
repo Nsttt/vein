@@ -46,7 +46,7 @@ pub fn bench_no_rules(mut b: std.perf.Bencher) -> u64 { bench_rules("", mut b) }
 
 pub fn bench_one_drop(mut b: std.perf.Bencher) -> u64 { bench_rules("drop tcp dport 23", mut b) }
 
-/// As one had to write it so far: a rule for each way.
+/// With a rule for each way, as if answers did not pass by themselves.
 pub fn bench_both_ways(mut b: std.perf.Bencher) -> u64 { bench_rules("accept arp\naccept udp dport 443\naccept udp sport 443\ndrop", mut b) }
 
 pub fn bench_closed(mut b: std.perf.Bencher) -> u64 { bench_rules("accept udp dport 443\ndrop", mut b) }

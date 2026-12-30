@@ -331,7 +331,7 @@ pub fn vessel_ref_at(raw: [u8], i: u64) -> Option<VesselRef> {
 }
 
 // Writers append one complete, padded message to `out`. A body the format cannot hold (over 65535
-// bytes, a card that is not 128 bytes, a chunk that is empty or over 1024) writes nothing: such
+// bytes, a card that is not [[CARD_LEN]] bytes, a chunk that is empty or over 1024) writes nothing: such
 // input can come from a peer, and a trap would take the daemon down.
 
 pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) {

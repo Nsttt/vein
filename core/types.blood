@@ -23,7 +23,7 @@ pub struct Mac {
     pub b: [u8; 6]
 }
 
-/// UDP endpoint. IPv4 is held as an IPv4-mapped IPv6 address, so one shape covers both.
+/// Where a peer can be reached, over UDP or TCP. IPv4 is held as an IPv4-mapped IPv6 address, so one shape covers both.
 @derive(Copy, Eq, Ord, Hash)
 pub struct Endpoint {
     pub ip: [u8; 16]

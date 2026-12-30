@@ -44,7 +44,7 @@ struct Post {
     priv stream_since: u64 = 0
     /// Nothing comes back over UDP, so everything goes through `stream`.
     priv fallen: bool = false
-    /// When UDP worked again.
+    /// When UDP worked again, or when a connection was made, whichever was later.
     priv back_at: u64 = 0
     /// When we first sent something over UDP that has had no answer, or 0.
     priv mute: u64 = 0

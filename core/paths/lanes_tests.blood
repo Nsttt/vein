@@ -63,7 +63,7 @@ test "a peer that leaves a path on which we were together is followed at once, a
         come_near(mut l)
         let _ = both_ping(mut l, 170)
         change_over(mut l, 1)
-        // Longer than a frame that is still on its way takes, and shorter than a node that has moved used to follow nobody.
+        // Longer than a frame that is still on its way takes, and short enough that a node that has moved has to follow at once.
         let _ = both_ping(mut l, 6 + k % 10)
         l.w.run(k % 10 * 10 * vein.MILLI)
         assert lane_used(l, 0, 1) == .Some(1)

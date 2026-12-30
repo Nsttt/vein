@@ -192,7 +192,7 @@ test "only the controller says who is in a network" {
     assert l.w.hosts[LAB_A.to_u64()].node.config(0) is .None
 }
 
-/// The present config of `host`, signed by the controller as revision `revision` after `change`.
+/// The present config of `host`, signed by the controller as revision `revision`, with another name.
 priv fn next_config(l: vein.sim.Lab, host: u32, revision: u64, name: str) -> Vec<u8> needs { std.test.Asserts } {
     let c = NetConfig { revision, name: name.clone(), ..config_at(l.w, host) }
     c.sign(l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity)
@@ -828,7 +828,7 @@ test "someone we expect and cannot let in is reported" {
     let l = settled_lab(47, 1)
     let closed = l.w.hosts[LAB_CONTROLLER.to_u64()].node.host("closed", 0x0a4e_0000, 24, false, l.w.clock()) ?? l.net
     let who = address_of(l.w, LAB_A)
-    // As an older version may have left it: a route to somebody else has the address of A.
+    // A saved file may have this: a route to somebody else has the address of A.
     let away = IpRoute { target: Cidr { ip: closed.v6(who), prefix: 128 }, via: .Some(closed.v6(address_of(l.w, LAB_HEART))) }
     l.w.with_node(LAB_CONTROLLER) { mut n, now, mut _out =>
         let _ = try n.hosted[1].set_routes([away], n.identity, now.wall)

@@ -90,7 +90,7 @@ pub struct Hosted {
     /// Hours without news after which members stop, or 0 for never. See limit.blood.
     pub limit: u32 = 0
     pub applicants: Vec<Applicant>
-    /// Where each of them is in there, by address, as it was when the last revision was signed.
+    /// Where each of them is in there, by address, as of the last [[Hosted.sort_seats]].
     priv seats: Vec<(Addr, u64)> = []
     /// Where the one is that spoke last. See [[Hosted.listen]].
     priv speaker: u64 = 0
@@ -98,7 +98,7 @@ pub struct Hosted {
     pub expected: Vec<Expected> = []
     /// The operator's own note. It is not in the signed config.
     pub description: str = ""
-    /// Unix seconds, or 0 for a network that was made before this was kept.
+    /// Unix seconds, or 0 if that is not known.
     pub created_at: u64 = 0
     /// How long a stranger that is not heard of keeps its place while the network is open, or 0 for ever. Members do not see this.
     pub stranger_hours: u64 = 0
@@ -110,10 +110,11 @@ pub struct Hosted {
     pub revision: u64
     pub signed: Vec<u8>
     priv past: Ledger = Ledger {}
-    /// When strangers last changed the config, and what `awake` was when it was last saved for them.
+    /// When strangers last changed the config.
     priv turned: u64 = 0
     /// The revision to which no stranger could be added, since members would see too many others.
     priv crowded_at: u64 = 0
+    /// What `awake` was when it was last saved for strangers.
     pub kept: u64 = 0
     /// How many strangers found the share of their place full since this node started, and when that last happened, in Unix
     /// milliseconds, or 0. See joins.blood.
@@ -126,7 +127,7 @@ pub struct Hosted {
     priv heard: Vec<Heard> = []
     priv told: Vec<Told> = []
     pub reign: Reign = Reign {}
-    /// The controller before us, until it has heard that it is none any more, and when to call it and the members again.
+    /// The controller before us, until it has heard that it is none any more.
     pub owed: Option<Public> = .None
     /// What another controller with our key has signed, if that is newer than `revision`: one or none. Nothing changes then. See spare.blood.
     pub rival: Vec<Rival> = []
@@ -134,6 +135,7 @@ pub struct Hosted {
     pub claims: Vec<RivalClaim> = []
     /// When the backup was made that this was started from, in Unix milliseconds, as long as no member has said that it knows nothing newer. Or 0.
     pub backed_up_at: u64 = 0
+    /// When to call the controller before us and the members again.
     priv calls_at: u64 = 0
     priv calls: u64 = 0
     pub tickets: Vec<Ticket> = []
@@ -206,7 +208,7 @@ pub const MAX_HIDDEN_APPLICANTS: u64 = MAX_HIDDEN + MAX_APPLICANTS - MAX_MEMBERS
 pub const CHUNK: u64 = 1024
 /// A quarter of that. A heart that strangers have filled drops what is long and passes this on, so it gets there when a whole chunk does not.
 pub const QUARTER: u64 = CHUNK / 4
-/// This bit in the number of a chunk says that it counts quarters. The longest config has less than 9000 of them.
+/// This bit in the number of a chunk says that it counts quarters. The numbers below it are enough for [[MAX_PIECES_LEN]].
 pub const QUARTERS: u16 = 0x8000
 
 /// How long the piece is that number `chunk` stands for, unless it is the last one, and where it begins.
