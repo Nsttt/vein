@@ -90,6 +90,7 @@ priv fn hash_at(begun: std.crypto.Sha256, p: Place, m: [u8], mut out: [u8]) requ
     let whole: [u8; 32] = [0; 32]
     h.finish_into_wipe(mut whole)
     let _ = std.slice.copy_bytes(mut out, whole[0..16])
+    std.mem.volatile_zero(mut whole)
 }
 
 // ---- WOTS+: section 5 ----
