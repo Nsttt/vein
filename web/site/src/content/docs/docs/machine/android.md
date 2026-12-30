@@ -8,7 +8,7 @@ other member. It takes Android 9 or later and a processor with 64 bits from ARM,
 
 ## Install it
 
-[Releases](https://github.com/Nsttt/vein/releases) since 0.2.0 have it as `vein-VERSION.apk`. Load that file on the phone and open it. Android asks once whether the browser may install apps. For a new version do
+[Each release](https://github.com/Nsttt/vein/releases) has it as `vein-VERSION.apk`. Load that file on the phone and open it. Android asks once whether the browser may install apps. For a new version do
 the same again: the app keeps its keys, its networks and its settings.
 
 **It is signed with one key for good,** and Android takes an update only from the same key. So the first installation counts. On a computer with the tools of Android,

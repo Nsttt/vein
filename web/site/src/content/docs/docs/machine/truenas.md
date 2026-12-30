@@ -10,7 +10,6 @@ All of it happens on the page of TrueNAS.
 
 - TrueNAS 25.04 or later, with a pool chosen for apps.
 - A [network](/docs/start/first-network/) that you control.
-- Vein 0.2.0 or later in the image. Older ones cannot set up their interface there.
 
 :::note
 This was tested on other Linux systems, with the settings that TrueNAS has, and not yet on a TrueNAS itself.
