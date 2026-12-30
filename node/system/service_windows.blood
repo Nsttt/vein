@@ -37,22 +37,27 @@ priv fn words_address(mut v: Vec<u64>) -> u64 needs { WinSys } {
     WinSys.words_at(mut v, 0, std.ffi.CSize.from_u64(0)).raw()
 }
 
+priv const SERVICE_WIN32_OWN_PROCESS: u32 = 0x10
+priv const SERVICE_ACCEPT_STOP: u32 = 1
+priv const SERVICE_ACCEPT_SHUTDOWN: u32 = 4
+
 priv fn service_status(state: u32) -> WinService {
-    // SERVICE_WIN32_OWN_PROCESS; accepts stop and shutdown while it runs.
-    WinService { kind: 0x10, state, accepts: if state == RUNNING { 5 } else { 0 }, exit_code: 0, own_code: 0, checkpoint: 0, hint: if state == STOP_PENDING { 30_000 } else { 0 } }
+    WinService { kind: SERVICE_WIN32_OWN_PROCESS, state, accepts: if state == RUNNING { SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN } else { 0 }, exit_code: 0, own_code: 0, checkpoint: 0, hint: if state == STOP_PENDING { 30_000 } else { 0 } }
 }
+
+priv const SERVICE_CONTROL_STOP: u32 = 1
+priv const SERVICE_CONTROL_INTERROGATE: u32 = 4
+priv const SERVICE_CONTROL_SHUTDOWN: u32 = 5
+priv const ERROR_CALL_NOT_IMPLEMENTED: u32 = 120
 
 /// The manager calls this for every control. `stop` is the event we registered with it.
 @c_fn("vein_service_control", signal_safe: true)
 priv fn service_control(control: u32, _kind: u32, _data: u64, stop: u64) -> u32 needs { WinSys } {
     if std.os.target() is .Windows {
-        // SERVICE_CONTROL_STOP and SERVICE_CONTROL_SHUTDOWN.
-        if control == 1 || control == 5 { let _ = WinSys.set_event(stop); return 0 }
-        // SERVICE_CONTROL_INTERROGATE.
-        if control == 4 { return 0 }
+        if control == SERVICE_CONTROL_STOP || control == SERVICE_CONTROL_SHUTDOWN { let _ = WinSys.set_event(stop); return 0 }
+        if control == SERVICE_CONTROL_INTERROGATE { return 0 }
     }
-    // ERROR_CALL_NOT_IMPLEMENTED.
-    120
+    ERROR_CALL_NOT_IMPLEMENTED
 }
 
 /// The manager calls this once on a thread of its own, and takes the service as stopped if it returns early.
@@ -108,33 +113,51 @@ pub fn windows_service_run(move o: Options) -> u8 needs { Native } {
     code
 }
 
+priv const FILE_APPEND_DATA: u32 = 4
+priv const SYNCHRONIZE: u32 = 0x10_0000
+priv const FILE_SHARE_READ: u32 = 1
+priv const FILE_SHARE_WRITE: u32 = 2
+priv const FILE_SHARE_DELETE: u32 = 4
+priv const OPEN_ALWAYS: u32 = 4
+priv const FILE_ATTRIBUTE_NORMAL: u32 = 0x80
+
 /// Sends what goes to standard error to the log in `dir` from now on. One that is too large is moved away first.
 priv fn log_to_file(dir: str) -> bool needs { std.sys.Fs, WinSys } {
     if !(std.os.target() is .Windows) { return false }
     let path = log_path(dir)
     let size: u64 = if (try std.sys.Fs.stat(path)) is .Ok(s) { s.len } else { 0 }
     if size > LOG_MAX { let _ = try std.sys.Fs.rename(path, "$path.old") }
-    // FILE_APPEND_DATA | SYNCHRONIZE, shared with everybody, OPEN_ALWAYS.
-    let file = WinSys.open_device(wide(path), 0x10_0004, 7, .None, 4, 0x80, 0)
+    let file = WinSys.open_device(wide(path), FILE_APPEND_DATA | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, .None, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0)
     file != std.u64.MAX && WinSys.set_slot(STDERR, win_at(file)) != 0
 }
+
+priv const ERROR_ACCESS_DENIED: u32 = 5
+priv const ERROR_SERVICE_ALREADY_RUNNING: u32 = 1056
+priv const ERROR_SERVICE_DOES_NOT_EXIST: u32 = 1060
+priv const ERROR_SERVICE_NOT_ACTIVE: u32 = 1062
+priv const ERROR_SERVICE_EXISTS: u32 = 1073
 
 priv fn service_error(step: str) -> ServiceError needs { WinSys } {
     if !(std.os.target() is .Windows) { return .Unsupported }
     let code = WinSys.last_error()
-    // ERROR_ACCESS_DENIED.
-    if code == 5 { .Denied } else { .Failed { step: step.clone(), reason: windows_message(code) } }
+    if code == ERROR_ACCESS_DENIED { .Denied } else { .Failed { step: step.clone(), reason: windows_message(code) } }
 }
+
+priv const SC_MANAGER_CONNECT: u32 = 1
+priv const SC_MANAGER_CREATE_SERVICE: u32 = 2
+priv const SERVICE_QUERY_STATUS: u32 = 4
+priv const SERVICE_START: u32 = 0x10
+priv const SERVICE_STOP: u32 = 0x20
+priv const DELETE: u32 = 0x1_0000
+priv const SERVICE_ALL_ACCESS: u32 = 0xf_01ff
 
 /// The service manager and our service in it, which is 0 when there is none.
 priv fn open_ours(access: u32) -> (u64, u64) needs { WinSys } fails { ServiceError } {
     if !(std.os.target() is .Windows) { fail .Unsupported }
-    // SC_MANAGER_CONNECT.
-    let manager = WinSys.open_manager(.None, .None, 1)
+    let manager = WinSys.open_manager(.None, .None, SC_MANAGER_CONNECT)
     if manager == 0 { fail service_error("reach the service manager") }
     let service = WinSys.open_service(manager, wide(SERVICE), access)
-    // ERROR_SERVICE_DOES_NOT_EXIST.
-    if service == 0 && WinSys.last_error() != 1060 {
+    if service == 0 && WinSys.last_error() != ERROR_SERVICE_DOES_NOT_EXIST {
         let e = service_error("open the service")
         let _ = WinSys.close_service(manager)
         fail move e
@@ -168,13 +191,18 @@ priv fn windows_service_install(program: str, state: str) needs { Native } fails
     if !(std.os.target() is .Windows) { fail .Unsupported }
     let exe = service_program(program, "a directory in C:\\Program Files")?
     let dir = service_state_dir(state)?
-    // SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE.
-    let manager = WinSys.open_manager(.None, .None, 3)
+    let manager = WinSys.open_manager(.None, .None, SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE)
     if manager == 0 { fail service_error("reach the service manager") }
     let done = try { install_with(manager, exe, dir)? }
     let _ = WinSys.close_service(manager)
     if done is .Err(e) { fail e }
 }
+
+priv const SERVICE_AUTO_START: u32 = 2
+priv const SERVICE_ERROR_NORMAL: u32 = 1
+priv const SERVICE_CONFIG_DESCRIPTION: u32 = 1
+priv const SERVICE_CONFIG_FAILURE_ACTIONS: u32 = 2
+priv const SERVICE_CONFIG_FAILURE_ACTIONS_FLAG: u32 = 4
 
 priv fn install_with(manager: u64, exe: str, dir: str) needs { Native } fails { ServiceError } {
     if !(std.os.target() is .Windows) { fail .Unsupported }
@@ -186,12 +214,12 @@ priv fn install_with(manager: u64, exe: str, dir: str) needs { Native } fails { 
     // It needs the network stack. A list of names ends with an empty one.
     let after = wide("Tcpip")
     after.push(0)
-    // All access, SERVICE_WIN32_OWN_PROCESS, SERVICE_AUTO_START, SERVICE_ERROR_NORMAL, as LocalSystem.
-    let service = WinSys.make_service(manager, wide(SERVICE), wide(SERVICE), 0xf_01ff, 0x10, 2, 1, command, .None, .None, after, .None, .None)
-    // ERROR_SERVICE_EXISTS: an update, perhaps from another place.
-    if service == 0 && WinSys.last_error() == 1073 {
-        service = WinSys.open_service(manager, wide(SERVICE), 0xf_01ff)
-        if service != 0 && WinSys.change_service(service, 0x10, 2, 1, command, .None, .None, after, .None, .None, .None) == 0 {
+    // Without an account it runs as LocalSystem.
+    let service = WinSys.make_service(manager, wide(SERVICE), wide(SERVICE), SERVICE_ALL_ACCESS, SERVICE_WIN32_OWN_PROCESS, SERVICE_AUTO_START, SERVICE_ERROR_NORMAL, command, .None, .None, after, .None, .None)
+    // An update, perhaps from another place.
+    if service == 0 && WinSys.last_error() == ERROR_SERVICE_EXISTS {
+        service = WinSys.open_service(manager, wide(SERVICE), SERVICE_ALL_ACCESS)
+        if service != 0 && WinSys.change_service(service, SERVICE_WIN32_OWN_PROCESS, SERVICE_AUTO_START, SERVICE_ERROR_NORMAL, command, .None, .None, after, .None, .None, .None) == 0 {
             let e = service_error("change the service")
             let _ = WinSys.close_service(service)
             fail move e
@@ -199,13 +227,12 @@ priv fn install_with(manager: u64, exe: str, dir: str) needs { Native } fails { 
     }
     if service == 0 { fail service_error("create the service") }
     let about = wide_bytes("Connects this computer to its Vein networks.")
-    // SERVICE_CONFIG_DESCRIPTION.
-    let _ = WinSys.describe_service(service, 1, [bytes_address(mut about)])
+    let _ = WinSys.describe_service(service, SERVICE_CONFIG_DESCRIPTION, [bytes_address(mut about)])
     // Restart after 1, 5 and then every 30 seconds; forget failures after a day. Pairs of SC_ACTION_RESTART and a delay.
     let actions: Vec<u64> = [1 | 1000 << 32, 1 | 5000 << 32, 1 | 30_000 << 32]
-    // SERVICE_CONFIG_FAILURE_ACTIONS, then the same when it ends with an error instead of a crash.
-    let restarts = WinSys.describe_service(service, 2, [86_400, 0, 0, 3, words_address(mut actions)]) != 0
-        && WinSys.describe_service(service, 4, [1]) != 0
+    // The flag has it do the same when it ends with an error instead of a crash.
+    let restarts = WinSys.describe_service(service, SERVICE_CONFIG_FAILURE_ACTIONS, [86_400, 0, 0, 3, words_address(mut actions)]) != 0
+        && WinSys.describe_service(service, SERVICE_CONFIG_FAILURE_ACTIONS_FLAG, [1]) != 0
     // Blood frees a list after its last use, and C had only its address.
     let _kept = about.len() + actions.len()
     if !restarts {
@@ -226,23 +253,20 @@ priv fn install_with(manager: u64, exe: str, dir: str) needs { Native } fails { 
 
 priv fn start_it(service: u64) needs { WinSys } fails { ServiceError } {
     if !(std.os.target() is .Windows) { return }
-    // ERROR_SERVICE_ALREADY_RUNNING.
-    if WinSys.start_service(service, 0, .None) == 0 && WinSys.last_error() != 1056 { fail service_error("start the service") }
+    if WinSys.start_service(service, 0, .None) == 0 && WinSys.last_error() != ERROR_SERVICE_ALREADY_RUNNING { fail service_error("start the service") }
     if !wait_state(service, RUNNING) { fail ServiceError.Failed { step: "start the service", reason: "it did not come up: see vein.log in its directory" } }
 }
 
 priv fn stop_it(service: u64) needs { WinSys } fails { ServiceError } {
     if !(std.os.target() is .Windows) { return }
     let s = service_status(0)
-    // ERROR_SERVICE_NOT_ACTIVE.
-    if WinSys.control_service(service, 1, mut s) == 0 && WinSys.last_error() != 1062 { fail service_error("stop the service") }
+    if WinSys.control_service(service, SERVICE_CONTROL_STOP, mut s) == 0 && WinSys.last_error() != ERROR_SERVICE_NOT_ACTIVE { fail service_error("stop the service") }
     if !wait_state(service, STOPPED) { fail ServiceError.Failed { step: "stop the service", reason: "it is still running" } }
 }
 
 priv fn windows_service_uninstall() needs { Native } fails { ServiceError } {
     if !(std.os.target() is .Windows) { fail .Unsupported }
-    // SERVICE_QUERY_STATUS | SERVICE_START | SERVICE_STOP | DELETE.
-    let both = open_ours(0x1_0034)?
+    let both = open_ours(SERVICE_QUERY_STATUS | SERVICE_START | SERVICE_STOP | DELETE)?
     let gone = try {
         if both.1 != 0 {
             stop_it(both.1)?

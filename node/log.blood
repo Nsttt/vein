@@ -33,8 +33,8 @@ pub fn turn_log(dir: str) needs { std.sys.Fs, std.os.Libc, MacSys, WinSys } {
         let _ = std.os.into_raw(move ours)
         if !(now is .Ok(s) && s.inode == file.inode && s.dev == file.dev) { return }
         if (try std.sys.Fs.rename(path, "$path.old")) is .Err(_) { return }
-        // The mode launchd gives it. The directory keeps others out. O_NOFOLLOW is 0x100.
-        let opened = try std.os.open(path, std.os.O_WRONLY | std.os.O_APPEND | std.os.O_CREAT | 0x100, 420)
+        // The mode launchd gives it. The directory keeps others out.
+        let opened = try std.os.open(path, std.os.O_WRONLY | std.os.O_APPEND | std.os.O_CREAT | std.os.o_nofollow(), 0o644)
         if move opened is .Ok(fd) {
             let _ = try MacSys.dup2(std.os.Fd.borrow(fd).raw_fd(), 2)
             std.os.close_quiet(move fd)

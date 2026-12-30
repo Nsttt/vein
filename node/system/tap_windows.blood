@@ -319,11 +319,13 @@ priv fn tap_ready(_instance: u64, socket: u64, _wait: u64, _result: u32) needs {
     if std.os.target() is .Windows { let _ = WinSys.ring(socket, WinByte { value: 1 }, 1, 0) }
 }
 
+priv const FORMAT_MESSAGE_IGNORE_INSERTS: u32 = 0x200
+priv const FORMAT_MESSAGE_FROM_SYSTEM: u32 = 0x1000
+
 pub fn windows_message(code: u32) -> str needs { WinSys } {
     if std.os.target() is .Windows {
         let text: [u16; 512] = [0; 512]
-        // FORMAT_MESSAGE_FROM_SYSTEM and IGNORE_INSERTS.
-        let len = WinSys.format_message(0x1200, .None, code, 0, mut text, 512, .None).to_u64()
+        let len = WinSys.format_message(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, .None, code, 0, mut text, 512, .None).to_u64()
         let said: str = if len == 0 || len > 512 { "" } else { std.sys.utf16_slice_to_utf8(text[0..len]) ?? "" }
         if !said.trim().is_empty() { return "${said.trim()} (error $code)" }
     }
@@ -458,14 +460,23 @@ pub fn WindowsTap.unwatch(mut t: WindowsTap, mut poll: std.sys.Poller) needs { s
     let _ = try std.sys.Poll.deregister(mut poll, std.os.Fd.borrow(t.bell).raw_fd())
 }
 
+priv const GENERIC_READ: u32 = 0x8000_0000
+priv const GENERIC_WRITE: u32 = 0x4000_0000
+priv const OPEN_EXISTING: u32 = 3
+priv const FILE_ATTRIBUTE_SYSTEM: u32 = 4
+priv const FILE_FLAG_OVERLAPPED: u32 = 0x4000_0000
+priv const MEM_COMMIT: u32 = 0x1000
+priv const MEM_RESERVE: u32 = 0x2000
+priv const MEM_RELEASE: u32 = 0x8000
+priv const PAGE_READWRITE: u32 = 4
+
 priv fn attach_adapter(mut t: WindowsTap, guid: str, mac: vein.Mac) needs { WinSys } fails { TapError } {
     if !(std.os.target() is .Windows) { fail .Unsupported }
     let path = wide("\\\\.\\Global\\$guid.tap")
     let device: u64 = 0
     // The driver makes this name a moment after the adapter has started.
     for tries in 0..200u64 {
-        // GENERIC_READ | GENERIC_WRITE, OPEN_EXISTING, FILE_ATTRIBUTE_SYSTEM | FILE_FLAG_OVERLAPPED.
-        device = WinSys.open_device(path, 0xc000_0000, 0, .None, 3, 0x4000_0004, 0)
+        device = WinSys.open_device(path, GENERIC_READ | GENERIC_WRITE, 0, .None, OPEN_EXISTING, FILE_ATTRIBUTE_SYSTEM | FILE_FLAG_OVERLAPPED, 0)
         if device != std.u64.MAX { break }
         let code = WinSys.last_error()
         // ERROR_GEN_FAILURE is how the driver says that it is open already.
@@ -473,8 +484,7 @@ priv fn attach_adapter(mut t: WindowsTap, guid: str, mac: vein.Mac) needs { WinS
         if (code != 2 && code != 3 && code != 31) || tries == 199 { fail link_error("open ${t.name}", code) }
         WinSys.pause(50)
     }
-    // MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE.
-    let memory = win_addr(WinSys.allocate(.None, OVERLAPS + (READS + WRITES) * SLOT, 0x3000, 4))
+    let memory = win_addr(WinSys.allocate(.None, OVERLAPS + (READS + WRITES) * SLOT, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE))
     if memory == 0 {
         let e = link_error("VirtualAlloc", WinSys.last_error())
         let _ = WinSys.close_handle(device)
@@ -540,8 +550,8 @@ priv fn WindowsTap.detach(mut t: WindowsTap) needs { WinSys } {
             WinSys.pause(10)
         }
         let _ = WinSys.close_handle(t.device)
-        // MEM_RELEASE. Memory the driver might still write to is better lost than given to somebody else.
-        if !waiting { let _ = WinSys.release(win_at(t.memory), 0, 0x8000) }
+        // Memory the driver might still write to is better lost than given to somebody else.
+        if !waiting { let _ = WinSys.release(win_at(t.memory), 0, MEM_RELEASE) }
     }
     t.device = 0
     t.memory = 0

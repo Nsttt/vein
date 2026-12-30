@@ -87,6 +87,11 @@ priv fn route_question(to: vein.Endpoint) -> std.bytes.Bytes {
     m
 }
 
+priv const RTN_UNICAST: u8 = 1
+priv const RTN_LOCAL: u8 = 2
+
+priv const RTA_OIF: u16 = 4
+
 /// The number of the interface in the answer, in the last four bytes. `.None` for a refusal, and for a route that swallows.
 priv fn read_route_answer(b: [u8]) -> Option<[u8; 16]> {
     if b.len < 20 { return .Some(NO_ANSWER) }
@@ -99,14 +104,13 @@ priv fn read_route_answer(b: [u8]) -> Option<[u8; 16]> {
         return .Some(NO_ANSWER)
     }
     if kind != 24 || len > b.len || len < 28 { return .Some(NO_ANSWER) }
-    // RTN_UNICAST, or RTN_LOCAL for an address of our own.
-    if b[23] != 1 && b[23] != 2 { return .None }
+    // RTN_LOCAL is an address of our own.
+    if b[23] != RTN_UNICAST && b[23] != RTN_LOCAL { return .None }
     let at: u64 = 28
     while at + 4 <= len {
         let size = mac_u16_at(b, at).to_u64()
         if size < 4 || at + size > len { break }
-        // RTA_OIF.
-        if mac_u16_at(b, at + 2) == 4 && size >= 8 {
+        if mac_u16_at(b, at + 2) == RTA_OIF && size >= 8 {
             let ip: [u8; 16] = [0; 16]
             for i in 0..4u64 { ip[12 + i] = b[at + 7 - i] }
             return .Some(ip)

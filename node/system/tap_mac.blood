@@ -119,51 +119,70 @@ priv fn set_link(request: u64, name: str, rest: [u8]) -> i32 needs { std.os.Libc
     ask_link(AF_INET.to_i32(), request, mut a)
 }
 
+priv const SIOCSIFLLADDR: u64 = 0x8020_693c
+priv const SIOCSIFMTU: u64 = 0x8020_6934
+priv const SIOCGIFFLAGS: u64 = 0xc020_6911
+priv const SIOCSIFFLAGS: u64 = 0x8020_6910
+priv const SIOCPROTOATTACH_IN6: u64 = 0xc080_696e
+priv const SIOCGIFINFO_IN6: u64 = 0xc030_694c
+priv const SIOCSIFINFO_FLAGS: u64 = 0xc048_6957
+priv const SIOCAUTOCONF_STOP: u64 = 0xc120_6985
+priv const SIOCLL_START: u64 = 0xc080_6982
+priv const SIOCIFCREATE: u64 = 0xc020_6978
+priv const SIOCIFDESTROY: u64 = 0x8020_6979
+priv const SIOCAIFADDR: u64 = 0x8040_691a
+priv const SIOCAIFADDR_IN6: u64 = 0x8080_691a
+priv const SIOCDIFADDR: u64 = 0x8020_6919
+priv const SIOCDIFADDR_IN6: u64 = 0x8120_6919
+priv const BIOCSBLEN: u64 = 0xc004_4266
+priv const BIOCSETIF: u64 = 0x8020_426c
+priv const BIOCIMMEDIATE: u64 = 0x8004_4270
+priv const BIOCSSEESENT: u64 = 0x8004_4277
+priv const BIOCPROMISC: u64 = 0x2000_4269
+
 priv fn need(step: str, code: i32) fails { TapError } {
     if code != 0 { fail TapError.Link { command: step.clone(), reason: (std.os.Errno { code }).message() } }
 }
 
-/// SIOCSIFLLADDR.
 priv fn set_mac(name: str, mac: [u8; 6]) -> i32 needs { std.os.Libc, MacSys } {
-    set_link(0x8020693c, name, [6, AF_LINK, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]])
+    set_link(SIOCSIFLLADDR, name, [6, AF_LINK, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]])
 }
 
 priv fn set_mtu(name: str, mtu: i32) -> i32 needs { std.os.Libc, MacSys } {
-    // SIOCSIFMTU.
-    set_link(0x80206934, name, [(mtu & 255).to_u8(), (mtu >> 8).to_u8(), 0, 0])
+    set_link(SIOCSIFMTU, name, [(mtu & 255).to_u8(), (mtu >> 8).to_u8(), 0, 0])
 }
 
 priv fn bring_up(name: str) -> i32 needs { std.os.Libc, MacSys } {
     let a = arg_for(name, [])
-    // SIOCGIFFLAGS, then SIOCSIFFLAGS with IFF_UP.
-    let code = ask_link(AF_INET.to_i32(), 0xc0206911, mut a)
+    // The lowest bit is IFF_UP.
+    let code = ask_link(AF_INET.to_i32(), SIOCGIFFLAGS, mut a)
     if code != 0 || a.b[16] & 1 == 1 { return code }
     a.b[16] = a.b[16] | 1
-    ask_link(AF_INET.to_i32(), 0x80206910, mut a)
+    ask_link(AF_INET.to_i32(), SIOCSIFFLAGS, mut a)
 }
 
 /// Starts IPv6 on `name`. It does not look for duplicates of its addresses: they are derived from keys, and that would
 /// only delay the first packet. And it refuses router advertisements: by default one from any member would give this
 /// machine an address and a default route.
 priv fn start_ipv6(name: str) -> i32 needs { std.os.Libc, MacSys } {
-    // SIOCPROTOATTACH_IN6. It has IPv6 already when this is not the first time.
+    // It has IPv6 already when this is not the first time.
     let a = arg_for(name, [])
-    let code = ask_link(AF_INET6.to_i32(), 0xc080696e, mut a)
+    let code = ask_link(AF_INET6.to_i32(), SIOCPROTOATTACH_IN6, mut a)
     if code != 0 && code != std.os.EEXIST { return code }
-    // SIOCGIFINFO_IN6, then SIOCSIFINFO_FLAGS without ND6_IFF_DAD, which is bit 9 of the word at 36.
+    // Without ND6_IFF_DAD, which is bit 9 of the word at 36.
     a = arg_for(name, [])
-    code = ask_link(AF_INET6.to_i32(), 0xc030694c, mut a)
+    code = ask_link(AF_INET6.to_i32(), SIOCGIFINFO_IN6, mut a)
     if code != 0 { return code }
     a.b[37] = a.b[37] & 0xfd
-    code = ask_link(AF_INET6.to_i32(), 0xc0486957, mut a)
+    code = ask_link(AF_INET6.to_i32(), SIOCSIFINFO_FLAGS, mut a)
     if code != 0 { return code }
-    // SIOCAUTOCONF_STOP. It is off until somebody turns it on.
+    // It is off until somebody turns it on.
     a = arg_for(name, [])
-    code = ask_link(AF_INET6.to_i32(), 0xc1206985, mut a)
+    code = ask_link(AF_INET6.to_i32(), SIOCAUTOCONF_STOP, mut a)
     if code != 0 { return code }
-    // SIOCLL_START gives it a link-local address.
+    // This gives it a link-local address.
     a = arg_for(name, [])
-    ask_link(AF_INET6.to_i32(), 0xc0806982, mut a)
+    ask_link(AF_INET6.to_i32(), SIOCLL_START, mut a)
 }
 
 priv fn exists(name: str) -> bool needs { std.os.Libc, MacSys } {
@@ -171,18 +190,17 @@ priv fn exists(name: str) -> bool needs { std.os.Libc, MacSys } {
     ask_link(AF_INET.to_i32(), 0xc0206911, mut a) == 0
 }
 
-/// Creates an interface and marks it as ours. SIOCIFCREATE fails if the name is taken.
+/// Creates an interface and marks it as ours. Fails if the name is taken.
 priv fn create(number: u64, half: u64) -> i32 needs { std.os.Libc, MacSys } {
     let name = feth(number + half)
-    let code = set_link(0xc0206978, name, [])
+    let code = set_link(SIOCIFCREATE, name, [])
     if code != 0 { return code }
     let marked = set_mac(name, [MARK[0], MARK[1], MARK[2], MARK[3], (number >> 8).to_u8(), ((number & 254) | half).to_u8()])
     if marked != 0 { destroy(name) }
     marked
 }
 
-/// SIOCIFDESTROY.
-priv fn destroy(name: str) needs { std.os.Libc, MacSys } { let _ = set_link(0x80206979, name, []) }
+priv fn destroy(name: str) needs { std.os.Libc, MacSys } { let _ = set_link(SIOCIFDESTROY, name, []) }
 
 /// Sets the largest MTU a new feth may have, and returns what it was. The kernel reads it when it makes one.
 priv fn max_mtu(value: i32) -> Option<i32> needs { MacSys } {
@@ -206,8 +224,7 @@ priv fn add_address(name: str, ip: [u8; 16], prefix: u8) -> i32 needs { std.os.L
         push_ip(mut rest, if prefix < 127 { brd } else { ip })
         push_ip(mut rest, mask_ip(prefix, true))
         let a = arg_for(name, rest)
-        // SIOCAIFADDR.
-        return ask_link(AF_INET.to_i32(), 0x8040691a, mut a)
+        return ask_link(AF_INET.to_i32(), SIOCAIFADDR, mut a)
     }
     // `struct in6_aliasreq`: address, no peer, mask, flags, two times, two lifetimes without end.
     while rest.len() < 56 { rest.push_byte(0) }
@@ -217,16 +234,14 @@ priv fn add_address(name: str, ip: [u8; 16], prefix: u8) -> i32 needs { std.os.L
     rest.push_u64_le(0)
     rest.push_u64_le(std.u64.MAX)
     let a = arg_for(name, rest)
-    // SIOCAIFADDR_IN6.
-    ask_link(AF_INET6.to_i32(), 0x8080691a, mut a)
+    ask_link(AF_INET6.to_i32(), SIOCAIFADDR_IN6, mut a)
 }
 
 priv fn remove_address(name: str, ip: [u8; 16]) -> i32 needs { std.os.Libc, MacSys } {
     let rest = std.bytes.Bytes.with_capacity(32)
     push_ip(mut rest, ip)
     let a = arg_for(name, rest)
-    // SIOCDIFADDR, SIOCDIFADDR_IN6.
-    if is_mapped(ip) { ask_link(AF_INET.to_i32(), 0x80206919, mut a) } else { ask_link(AF_INET6.to_i32(), 0x81206919, mut a) }
+    if is_mapped(ip) { ask_link(AF_INET.to_i32(), SIOCDIFADDR, mut a) } else { ask_link(AF_INET6.to_i32(), SIOCDIFADDR_IN6, mut a) }
 }
 
 priv fn close_raw(fd: i32) needs { std.os.Libc } { if fd >= 0 { std.os.close_quiet(std.os.from_raw(fd)) } }
@@ -235,8 +250,8 @@ priv fn close_raw(fd: i32) needs { std.os.Libc } { if fd >= 0 { std.os.close_qui
 priv fn claim_pair(number: u64) -> Option<i32> needs { std.os.Libc } {
     if !(std.os.target() is .MacOs) { return .None }
     try {
-        // O_NOFOLLOW is 0x100: others than root may write to this directory.
-        let fd = std.os.open("$CLAIMS/vein-${feth(number)}", std.os.O_RDWR | std.os.O_CREAT | 0x100, 384)?
+        // Others than root may write to this directory.
+        let fd = std.os.open("$CLAIMS/vein-${feth(number)}", std.os.O_RDWR | std.os.O_CREAT | std.os.o_nofollow(), 0o600)?
         // What it says to undo is believed later, so it must be ours.
         let st = try fd.fstat()
         let ours = st is .Ok(s) && std.os.current_euid() == .Some(std.sys.stat_uid(s))
@@ -371,16 +386,15 @@ priv fn open_far(mut t: MacTap) needs { std.os.Libc, MacSys } fails { TapError }
             t.bpf = open_bpf()?
             std.os.fcntl_nonblocking(t.bpf, true)?
             let room = [(BPF_ROOM & 255).to_u8(), ((BPF_ROOM >> 8) & 255).to_u8(), (BPF_ROOM >> 16).to_u8(), 0]
-            // BIOCSBLEN. The kernel writes back what it grants, and wants exactly that much room in each read.
+            // The kernel writes back what it grants, and wants exactly that much room in each read.
             let size = MacArg { b: [0; 288] }
             for i in 0..4u64 { size.b[i] = room[i] }
-            let _ = MacSys.ioctl(t.bpf, 0xc0044266, mut size)?
+            let _ = MacSys.ioctl(t.bpf, BIOCSBLEN, mut size)?
             t.inbox.truncate(u32_at(size.b, 0).to_u64())
-            // BIOCSETIF.
             let on = arg_for(far, [])
-            let _ = MacSys.ioctl(t.bpf, 0x8020426c, mut on)?
-            // BIOCIMMEDIATE on, BIOCSSEESENT off so that our own frames do not come back, BIOCPROMISC.
-            for r in [(0x80044270u64, 1u8), (0x80044277, 0), (0x20004269, 0)] {
+            let _ = MacSys.ioctl(t.bpf, BIOCSETIF, mut on)?
+            // Without what this machine sends, so that our own frames do not come back.
+            for r in [(BIOCIMMEDIATE, 1u8), (BIOCSSEESENT, 0), (BIOCPROMISC, 0)] {
                 let v = MacArg { b: [0; 288] }
                 v.b[0] = r.1
                 let _ = MacSys.ioctl(t.bpf, r.0, mut v)?

@@ -38,15 +38,21 @@ pub linear struct LinuxSetup {
     priv told: bool
 }
 
+priv const IFF_TAP: u16 = 2
+priv const IFF_NO_PI: u16 = 0x1000
+
+priv const TUNSETIFF: u64 = 0x4004_54ca
+priv const TUNSETPERSIST: u64 = 0x4004_54cb
+priv const TUNGETIFF: u64 = 0x8004_54d2
+
 priv fn attach(fd: std.os.Fd, name: str) needs { std.os.Libc, TapSys } fails { TapError } {
     if std.os.target() is .Linux {
-        // IFF_TAP | IFF_NO_PI: whole Ethernet frames with nothing in front.
-        let req = IfReq { name: [0; 16], flags: 0x1002, rest: [0; 22] }
+        // Whole Ethernet frames with nothing in front.
+        let req = IfReq { name: [0; 16], flags: IFF_TAP | IFF_NO_PI, rest: [0; 22] }
         for i in 0..name.len() { req.name[i] = name.byte(i) }
         let raw = std.os.Fd.borrow(fd).raw_fd()
         try {
-            // TUNSETIFF.
-            let _ = TapSys.ioctl_ifreq(raw, 0x400454ca, mut req)?
+            let _ = TapSys.ioctl_ifreq(raw, TUNSETIFF, mut req)?
             std.os.fcntl_nonblocking(raw, true)?
         } catch {
             std.os.Errno { code } => fail TapError.Attach { name: name.clone(), code },
@@ -94,8 +100,7 @@ pub fn LinuxSetup.new(t: LinuxTap, mark: str) -> LinuxSetup {
 priv fn linux_keep(t: LinuxTap, mark: str) needs { Fitting } {
     let done = try {
         let _ = ip("link set dev ${t.name} alias $mark")?
-        // TUNSETPERSIST.
-        let _ = TapSys.ioctl_number(t.fd(), 0x400454cb, 1) catch { std.os.Errno { code } => fail TapError.Attach { name: t.name.clone(), code } }
+        let _ = TapSys.ioctl_number(t.fd(), TUNSETPERSIST, 1) catch { std.os.Errno { code } => fail TapError.Attach { name: t.name.clone(), code } }
     }
     if done is .Err(e) { log("${t.name} goes away when Vein stops, with all that is built on it: ${e.message()}") }
 }
@@ -203,8 +208,7 @@ pub fn LinuxTap.write(mut t: LinuxTap, frame: [u8]) -> bool needs { std.os.Libc 
 pub fn LinuxTap.alive(t: LinuxTap) -> bool needs { TapSys } {
     if std.os.target() is .Linux {
         let req = IfReq { name: [0; 16], flags: 0, rest: [0; 22] }
-        // TUNGETIFF.
-        (try TapSys.ioctl_ifreq(t.fd(), 0x800454d2, mut req)).is_ok()
+        (try TapSys.ioctl_ifreq(t.fd(), TUNGETIFF, mut req)).is_ok()
     } else {
         false
     }

@@ -59,6 +59,21 @@ pub fn lasting_six(ignored: Vec<str>) -> Vec<NicAddress> needs { Native } {
     list.filter({ a => !ignored.any({ p => a.name.starts_with(p) }) })
 }
 
+priv const IN6_IFF_ANYCAST: u32 = 0x01
+priv const IN6_IFF_TENTATIVE: u32 = 0x02
+priv const IN6_IFF_DUPLICATED: u32 = 0x04
+priv const IN6_IFF_DETACHED: u32 = 0x08
+priv const IN6_IFF_DEPRECATED: u32 = 0x10
+priv const IN6_IFF_TEMPORARY: u32 = 0x80
+priv const IN6_IFF_OPTIMISTIC: u32 = 0x200
+priv const IN6_IFF_CLAT46: u32 = 0x1000
+
+priv const IFA_F_TEMPORARY: u32 = 0x01
+priv const IFA_F_OPTIMISTIC: u32 = 0x04
+priv const IFA_F_DADFAILED: u32 = 0x08
+priv const IFA_F_DEPRECATED: u32 = 0x20
+priv const IFA_F_TENTATIVE: u32 = 0x40
+
 /// Reads /proc/net/if_inet6: address, interface number, prefix, scope, flags and name.
 priv fn read_if_inet6(text: str) -> Vec<NicAddress> {
     let list: Vec<NicAddress> = []
@@ -66,23 +81,23 @@ priv fn read_if_inet6(text: str) -> Vec<NicAddress> {
         let w = line.split_whitespace()
         if w.len() < 6 || is_link_name(w[5]) { continue }
         let (.Some(ip), .Some(prefix), .Some(flags)) = (table_ip(w[0]), table_number(w[2]), table_number(w[4])) else { continue }
-        // IFA_F_TEMPORARY, OPTIMISTIC, DADFAILED, DEPRECATED and TENTATIVE.
-        if flags & (0x01 | 0x04 | 0x08 | 0x20 | 0x40) != 0 || prefix > 128 || is_mapped(ip) || !is_plain(ip) { continue }
+        if flags & (IFA_F_TEMPORARY | IFA_F_OPTIMISTIC | IFA_F_DADFAILED | IFA_F_DEPRECATED | IFA_F_TENTATIVE) != 0 || prefix > 128 || is_mapped(ip) || !is_plain(ip) { continue }
         list.push(NicAddress { name: w[5].clone(), ip, prefix: prefix.to_u8() })
     }
     list
 }
 
-/// Whether an address with these flags of macOS lasts. Not one with IN6_IFF_ANYCAST, TENTATIVE, DUPLICATED, DETACHED, DEPRECATED,
-/// TEMPORARY, OPTIMISTIC or CLAT46.
-priv fn mac_lasts(flags: u32) -> bool { flags & (0x01 | 0x02 | 0x04 | 0x08 | 0x10 | 0x80 | 0x200 | 0x1000) == 0 }
+/// Whether an address with these flags of macOS lasts.
+priv fn mac_lasts(flags: u32) -> bool { flags & (IN6_IFF_ANYCAST | IN6_IFF_TENTATIVE | IN6_IFF_DUPLICATED | IN6_IFF_DETACHED | IN6_IFF_DEPRECATED | IN6_IFF_TEMPORARY | IN6_IFF_OPTIMISTIC | IN6_IFF_CLAT46) == 0 }
+
+priv const SIOCGIFAFLAG_IN6: u64 = 0xc120_6949
 
 priv fn mac_flags(name: str, ip: [u8; 16]) -> Option<u32> needs { std.os.Libc, MacSys } {
     let rest = std.bytes.Bytes.with_capacity(32)
     push_ip(mut rest, ip)
     let a = arg_for(name, rest)
-    // SIOCGIFAFLAG_IN6. The answer takes the place of the address.
-    if ask_link(AF_INET6.to_i32(), 0xc1206949, mut a) != 0 { return .None }
+    // The answer takes the place of the address.
+    if ask_link(AF_INET6.to_i32(), SIOCGIFAFLAG_IN6, mut a) != 0 { return .None }
     .Some(u32_at(a.b, 16))
 }
 

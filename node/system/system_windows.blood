@@ -210,6 +210,7 @@ priv fn all_addresses() -> Vec<WinAddress> needs { WinSys } {
     rows
 }
 
+
 priv fn windows_lan() -> vein.Underlay needs { WinSys } {
     let u = vein.Underlay { hosts: [], links: [] }
     if !(std.os.target() is .Windows) { return u }
@@ -222,9 +223,9 @@ priv fn windows_lan() -> vein.Underlay needs { WinSys } {
         }
     }
     for r in routes { add_gateway(mut u, octets(r.via)) }
-    // MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE. The answer is a list with pointers into itself.
+    // The answer is a list with pointers into itself.
     let room: u32 = 65_536
-    let memory = WinSys.allocate(.None, room.to_u64(), 0x3000, 4)
+    let memory = WinSys.allocate(.None, room.to_u64(), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE)
     if memory is .None { return u }
     if WinSys.network_params(memory, mut room) == 0 {
         // `DnsServerList` in `FIXED_INFO`: a pointer to the next one, then the address as text.
@@ -239,8 +240,7 @@ priv fn windows_lan() -> vein.Underlay needs { WinSys } {
             if at == 0 { break }
         }
     }
-    // MEM_RELEASE.
-    let _ = WinSys.release(memory, 0, 0x8000)
+    let _ = WinSys.release(memory, 0, MEM_RELEASE)
     u
 }
 
@@ -612,14 +612,14 @@ pub fn windows_sweep() needs { std.sys.Process, WinSys } {
     }
 }
 
+
 /// Lets only the system and administrators into directory `path`, which holds a secret key.
 pub fn windows_private(path: str) -> bool needs { WinSys } {
     if std.os.target() is .Windows {
         let security: u64 = 0
         // Protected, so nothing is inherited; what is made inside inherits this.
         if WinSys.read_sddl(wide("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"), 1, mut security, .None) == 0 { return false }
-        // DACL_SECURITY_INFORMATION.
-        let done = WinSys.set_file_security(wide(path), 4, win_at(security)) != 0
+        let done = WinSys.set_file_security(wide(path), DACL_SECURITY_INFORMATION, win_at(security)) != 0
         let _ = WinSys.free_local(win_at(security))
         return done
     }
