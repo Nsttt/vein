@@ -13,7 +13,6 @@ namespace vein
 const PATH_QUIET: u64 = 250 * MILLI
 /// The same where a peer has answered twice and sent no frame between. It may only be listening.
 priv const PATH_QUIET_LISTENER: u64 = SECOND
-/// How often to ask while in doubt.
 priv const DOUBT_EVERY: u64 = 200 * MILLI
 /// How often to ask the second path. Routers forget a flow after 30 s or more.
 priv const SPARE_PROBE: u64 = 15 * SECOND
@@ -45,7 +44,6 @@ priv fn is_passed_by(n: Node, p: Peer, heart: u32, t: u64) -> bool {
     p.path.is_doubted(t) && heart != NONE && n.peers[heart.to_u64()].line.last_rx >= p.path.doubt && !is_silent(n, heart, t)
 }
 
-/// A frame left for peer `i` along `to`.
 priv fn note_frame_sent(mut n: Node, i: u32, to: Endpoint, t: u64) {
     let at = i.to_u64()
     if n.peers[at].path.direct == .Some(to) { n.peers[at].path.note_sent(t) }
@@ -90,7 +88,6 @@ priv fn join_peer(mut n: Node, i: u32, t: u64, mut out: Outbox) {
     n.peers[at].path.shun_spare()
 }
 
-/// Looks whether something should have come back along the path to peer `i` by now, and leaves the path if it stays silent.
 priv fn tick_doubt(mut n: Node, i: u32, t: u64, mut out: Outbox) {
     let at = i.to_u64()
     if !direct_alive(n, i, t) { return }
@@ -109,13 +106,11 @@ priv fn tick_doubt(mut n: Node, i: u32, t: u64, mut out: Outbox) {
 /// How often to ask the second path of the peer in slot `at`: more often while the one in use costs money.
 priv fn spare_gap(n: Node, at: u64) -> u64 { if n.peers[at].path.direct is .Some(e) && e.lane != 0 && rank_of(n, e) == 0 { RESERVE_PROBE } else { SPARE_PROBE } }
 
-/// How long to wait after a PROBE to that path before the next one.
 priv fn spare_wait(n: Node, at: u64) -> u64 {
     let p = n.peers[at]
     if p.path.doubt != 0 { DOUBT_EVERY } else if p.path.spare.missed > 0 && p.path.spare.missed < SPARE_TRIES { SECOND } else { spare_gap(n, at) }
 }
 
-/// Asks the second path to peer `i` now and then, or looks for one among the places the peer has named.
 priv fn tick_spare(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let at = i.to_u64()
     let t = now.mono
@@ -171,7 +166,6 @@ fn take_spare(mut n: Node, i: u32, t: u64, mut out: Outbox) {
     if s.at is .Some(e) { move_to(mut n, i, e, s.ack, s.rtt, t, mut out) }
 }
 
-/// Uses the direct path to `to` from now on, which answered at `ack`. See [[vein.paths.Path.move_to]].
 priv fn move_to(mut n: Node, i: u32, to: Endpoint, ack: u64, rtt: u64, t: u64, mut out: Outbox) {
     let at = i.to_u64()
     let alive = direct_alive(n, i, t)

@@ -95,7 +95,6 @@ test "a seed is asked until it has the artery, also across a restart" {
     s.l.w.reboot(m)
     s.l.w.reboot(s.l.members[1])
     s.l.w.run(30 * vein.SECOND)
-    // The seed starts its artery now, and restarts to read the file.
     s.l.w.restart(late)
     let _ = s.l.w.give_vessel(late, s.l.w.sign_vessel(.Aorta, HEART, 1, [HEART], AORTA_KEY))
     let _ = s.l.w.give_vessel(late, s.l.w.sign_vessel(.Artery, late, 7, [late], ARTERY_KEY))
@@ -123,21 +122,17 @@ test "an artery gets a new heart and everyone picks it up without being told" {
     for m in s.l.members.clone() { s.l.w.graft(m, s.artery, s.artery, false) }
     s.l.w.run(20 * vein.SECOND)
     assert !s.l.w.hosts[s.spare.to_u64()].node.is_heart() && artery_version(s, s.spare) == 1
-    // Only the first heart gets the file.
     assert s.l.w.give_vessel(s.artery, s.l.w.sign_vessel(.Artery, s.artery, 2, [s.artery, s.spare], ARTERY_KEY))
     s.l.w.run(610 * vein.SECOND)
     assert s.l.w.hosts[s.spare.to_u64()].node.is_heart()
     for m in s.l.members { assert artery_version(s, m) == 2 && role_at(s, m, s.spare) == .Some(.Artery) }
-    // It carries them alone.
     s.l.w.hosts[s.artery.to_u64()].online = false
     s.l.w.hosts[HEART.to_u64()].online = false
     let _ = talk(mut s, 1, 0)
     assert talk(mut s, 2, 45) && relay_between(s, 0, 1) == s.spare
-    // The old heart leaves the artery. The news comes from the new one.
     assert s.l.w.give_vessel(s.spare, s.l.w.sign_vessel(.Artery, s.artery, 3, [s.spare], ARTERY_KEY))
     s.l.w.run(610 * vein.SECOND)
     for m in s.l.members { assert artery_version(s, m) == 3 && role_at(s, m, s.artery) is .None }
-    // It comes back, hears of it, and is a heart no more.
     s.l.w.hosts[s.artery.to_u64()].online = true
     s.l.w.run(20 * vein.SECOND)
     assert artery_version(s, s.artery) == 3 && !s.l.w.hosts[s.artery.to_u64()].node.is_heart()
@@ -163,7 +158,6 @@ test "the nearest heart is used, and used again when it returns" {
 
 test "a pair that shares only the farther heart keeps talking through it" {
     let s = sky(5, 2)
-    // Member 0 has a near artery that member 1 does not know.
     s.l.w.graft(s.l.members[0], s.artery, s.artery, false)
     s.l.w.run(5 * vein.SECOND)
     let _ = time_to_talk(mut s.l, 0, 1, 10 * vein.SECOND)
@@ -171,13 +165,11 @@ test "a pair that shares only the farther heart keeps talking through it" {
     assert relay_between(s, 0, 1) == HEART && relay_between(s, 1, 0) == HEART
 }
 
-/// Puts the aorta next to the members, and the artery's first heart far away.
 fn turn_sky(mut s: Sky) {
     s.l.w.hosts[HEART.to_u64()].delay = vein.MILLI
     s.l.w.hosts[s.artery.to_u64()].delay = 80 * vein.MILLI
 }
 
-/// Whether member `m` has a handshake under way with the peer in slot `at`.
 fn opening(s: Sky, m: u64, at: u64) -> bool { s.l.w.hosts[s.l.members[m].to_u64()].node.peers[at].line.pending != 0xffff_ffff }
 
 test "our own heart goes before a nearer one of the aorta, which helps out while ours is away" {
@@ -201,21 +193,18 @@ test "a pair that starts through the aorta, which answers first, moves to its ow
     for m in s.l.members.clone() { s.l.w.graft(m, s.artery, s.artery, false) }
     s.l.w.run(5 * vein.SECOND)
     assert talk(mut s, 1, 45)
-    // Its own heart comes a second after everybody else.
     s.l.w.hosts[s.artery.to_u64()].online = false
     for m in s.l.members.clone() { s.l.w.reboot(m) }
     s.l.w.run(vein.SECOND)
     s.l.w.hosts[s.artery.to_u64()].online = true
     for _k in 0..3u64 { assert talk(mut s, 2, 40) }
     assert relay_between(s, 0, 1) == s.artery && relay_between(s, 1, 0) == s.artery
-    // Nothing more is opened until the renewal.
     let at = slot_at(s.l, s.l.members[0], s.l.members[1])
     let sent = s.l.w.hosts[s.l.members[0].to_u64()].node.peers[at].line.pending_sent
     for _k in 0..5u64 { assert talk(mut s, 3, 45) }
     assert s.l.w.hosts[s.l.members[0].to_u64()].node.peers[at].line.pending_sent == sent
 }
 
-/// The heart of the artery starts again, and only `who` can reach it from then on. Ten seconds pass.
 priv fn comes_back_for(mut s: Sky, who: u32) {
     s.l.w.hosts[s.artery.to_u64()].online = false
     let _ = talk(mut s, 5, 0)
@@ -248,7 +237,6 @@ test "a pair goes to its own heart also when the last one to find it was there i
 test "a heart set by hand is our own as well" {
     let s = sky(13, 2)
     turn_sky(mut s)
-    // One knows it from the artery, and the other from its settings.
     s.l.w.graft(s.l.members[0], s.artery, s.artery, false)
     s.l.w.introduce(s.l.members[1], s.artery)
     s.l.w.run(5 * vein.SECOND)
@@ -295,7 +283,6 @@ test "a pair whose artery only one side has loses no time on it, and moves there
 test "two with several hearts of their own meet at the one they share" {
     let s = sky(16, 2)
     turn_sky(mut s)
-    // The first has a nearer one that the second does not know.
     let near = s.l.w.sign_vessel(.Artery, s.spare, 1, [s.spare], ARTERY_KEY)
     let far = s.l.w.sign_vessel(.Artery, s.artery, 1, [s.artery], ARTERY_KEY)
     for h in [s.l.members[0], s.spare] { assert s.l.w.give_vessel(h, near) }
@@ -321,7 +308,6 @@ test "a heart whose first endpoint is dead is reached at its second" {
         s.l.w.hosts[HEART.to_u64()].online = false
         let _ = talk(mut s, 1, 0)
         assert talk(mut s, 2, 45) && relay_between(s, 0, 1) == s.artery
-        // It stays there: a renewal does not go back to the dead one.
         let node = s.l.w.hosts[s.l.members[0].to_u64()].node
         assert node.peers.any({ p => p.post.artery && p.post.home == .Some(alive) })
     }
@@ -354,7 +340,6 @@ test "a restarted node that saved its artery needs nobody's help" {
     for m in s.l.members.clone() { s.l.w.graft(m, s.artery, s.artery, false) }
     s.l.w.run(10 * vein.SECOND)
     assert talk(mut s, 1, 45)
-    // The aorta, the seed and the controller are all gone when it starts again.
     for h in [HEART, s.artery, CONTROLLER] { s.l.w.hosts[h.to_u64()].online = false }
     for m in s.l.members.clone() { s.l.w.reboot(m) }
     s.l.w.run(3 * vein.SECOND)
@@ -374,7 +359,6 @@ test "a heart that is a heart of the artery as well leads to its seed" {
     for m in s.l.members {
         assert artery_version(s, m) == 2 && role_at(s, m, s.artery) == .Some(.Artery) && role_at(s, m, HEART) == .Some(.Aorta)
     }
-    // Leaving the artery leaves the aorta as it was.
     let id = s.l.w.hosts[s.artery.to_u64()].node.address()
     s.l.w.with_node(s.l.members[0]) { mut n, _now, mut _out => let _ = n.sever(id) }
     s.l.w.run(vein.SECOND)
@@ -410,7 +394,6 @@ test "a node that was off while the only heart was replaced gets the new list fr
         s.l.w.hosts[HEART.to_u64()].online = false
         s.l.w.run(60 * vein.SECOND)
         assert role_at(s, s.l.members[0], s.spare) == .Some(.Aorta)
-        // It comes back with a list on which nobody answers any more, with and without a restart.
         if early { s.l.w.reboot(s.l.members[1]) }
         s.l.w.hosts[s.l.members[1].to_u64()].online = true
         s.l.w.run(90 * vein.SECOND)

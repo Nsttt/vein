@@ -1,7 +1,5 @@
-/// Messages in pieces: lost, twice, in any order, bent, and more of them than there is room for.
 namespace vein
 
-/// A HANDOVER, which is one of the long ones, filled with `mark`.
 priv fn long_message(mark: u8) -> Vec<u8> {
     let m = std.bytes.Bytes.new()
     put_handover(mut m, NetId { controller: Addr { b: [mark; 10] }, number: 1 }, 1, Vec.filled(HANDOVER_LEN, mark))
@@ -28,7 +26,6 @@ test "the pieces of a message make it whole again in any order, also when some c
     assert give_pieces(mut r, 1, all, [0, 1, 2, 3, 4, 5, 6, 7]) == .Some(m.clone()) && r.nodes[0].longs.is_empty()
     assert give_pieces(mut r, 1, all, [7, 3, 3, 0, 1, 7, 2, 6, 5, 4]) == .Some(m.clone()) && r.nodes[0].longs.is_empty()
     assert give_pieces(mut r, 1, all, [0, 1, 2, 3, 5, 6, 7]) is .None
-    // The message is sent again, and only the one that was lost arrives.
     assert give_pieces(mut r, 1, all, [4]) == .Some(m)
 }
 
@@ -49,7 +46,6 @@ test "nobody makes a node keep more than two messages each and 512 in all, for l
     assert r.nodes[0].longs.len() == 512 && r.nodes[0].longs[511].peer == 709
     advance(mut r, 10 * SECOND)
     assert give_pieces(mut r, 5, all, [0]) is .None && r.nodes[0].longs.len() == 1
-    // A peer that goes takes its pieces along.
     let i = peer_no(r, 0, 1)
     pass(mut r, 2 * SECOND, [0, 1])
     let at = peer_no(r, 0, 1)

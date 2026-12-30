@@ -306,7 +306,7 @@ mutant('E25', 'engine', 'never ask for a cookie under load',
        'if n.handshakes <= CALM_HANDSHAKES { return true }',
        'if n.handshakes > 0 { return true }')
 mutant('E26', 'line', 'do not retry at once when a cookie arrives',
-       '    // Try again at once, now with a cookie.\n    l.pending_sent = 0\n', '')
+       '    l.pending_sent = 0\n    l.cookied = true\n', '    l.cookied = true\n')
 mutant('E27', 'path', 'never expire a direct path',
        'p.direct_ack + ttl > t && (p.direct_late == 0', 'ttl > 0 && (p.direct_late == 0')
 mutant('E28', 'engine', 'send on a direct path that has expired',
@@ -840,8 +840,7 @@ mutant('I08', 'lanes', 'never let a card for emergencies rest',
 mutant('I09', 'lanes', 'keep paths over a card that is gone',
        'if n.peers[i].path.direct is .Some(e) && is_shut(n, e.lane) {', 'if n.peers[i].path.direct is .Some(e) && false && is_shut(n, e.lane) {')
 mutant('I10', 'lanes', 'do not tell peers when the way to a heart changes',
-       '    offer_again(mut n, now, mut out)\n}\n\n/// The places',
-       '}\n\n/// The places')
+       '    offer_again(mut n, now, mut out)\n', '')
 mutant('I11', 'lanes', 'say hello on the main card only',
        'n.peers[at].post.homes.len() * (1 + n.lanes.len())', 'n.peers[at].post.homes.len()')
 mutant('I12', 'engine', 'let the peer guess where we are on another card',

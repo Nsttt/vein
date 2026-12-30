@@ -35,25 +35,20 @@ struct Dues {
 
 fn Dues.new() -> Dues { Dues {} }
 
-/// Whether we send one more probe to a place that it named.
 fn Dues.may_guess(mut d: Dues, now: u64) -> bool { vein.spend(mut d.guesses, GUESS_COST, GUESS_BURST, now) }
 
-/// Whether it gets one more long answer.
 fn Dues.may_answer(mut d: Dues, now: u64) -> bool { vein.spend(mut d.answers, ANSWER_COST, ANSWER_BURST, now) }
 
 /// Whether it gets one more piece, or a `parts`th of one, of what has `all` of them. Some get lost on the way, so it may have twice as many at once.
 fn Dues.may_fetch(mut d: Dues, all: u64, parts: u64, now: u64) -> bool { vein.spend(mut d.pieces, ANSWER_COST / parts, std.num.max(ANSWER_BURST, 2 * all * ANSWER_COST), now) }
 
-/// Whether we listen once more to one that is no member and asks about a network.
 fn Dues.may_knock(mut d: Dues, now: u64) -> bool { vein.spend(mut d.knocks, KNOCK_COST, KNOCK_BURST, now) }
 
 /// Whether one more key exchange of it may use the room for short packets.
 fn Dues.may_exchange(mut d: Dues, now: u64) -> bool { vein.spend(mut d.exchanges, EXCHANGE_COST, EXCHANGE_BURST, now) }
 
-/// It has used up its allowance as a client until then.
 fn Dues.pay(mut d: Dues, until: u64) { d.toll = until }
 
-/// We passed on `bytes` from it to `to`.
 fn Dues.carry(mut d: Dues, bytes: u64, to: vein.Addr) {
     d.carried += bytes
     d.spoke_to = .Some(to)

@@ -8,7 +8,6 @@ priv const WALL: u64 = 1_700_000_000 * SECOND
 /// Someone with made-up keys who wants in. Nothing here uses the keys as curve points.
 priv fn applicant(n: u64) -> Public { numbered_member(n, 0).key }
 
-/// Who is in the signed config, by IPv4 address.
 priv fn signed_members(h: Hosted) -> Vec<(Addr, u32)> fails { BadInput } {
     let c = open_config(h.signed, vector_identity().public)?
     let list = [(m.key.addr(), m.v4) for m in c.members]
@@ -37,7 +36,6 @@ test "an open network numbers members from the bottom and never twice" {
     let by = vector_identity()
     let h = hosted(true)?
     for n in 1..=3u64 { assert h.admit(applicant(n), by, WALL) == .Ok }
-    // A removed member keeps its address, so the next one gets another.
     h.deauthorize(applicant(2).addr(), by, WALL)?
     assert h.admit(applicant(4), by, WALL) == .Ok
     assert signed_members(h)? == [
@@ -83,7 +81,6 @@ test "a network keeps at most 2048 applicants, and a newcomer replaces the one t
     let by = vector_identity()
     let h = hosted(false)?
     for n in 0..2048u64 { assert h.admit(applicant(n + 1), by, WALL + n * SECOND) == .Pending }
-    // The first one is let in, so it is not waiting any more.
     h.authorize(applicant(1).addr(), 0, by, WALL)?
     assert h.admit(applicant(5000), by, WALL + 3000 * SECOND) == .Pending
     assert h.applicants.len() == 2048
@@ -98,7 +95,6 @@ priv fn route(target: str, via: str) -> IpRoute {
     IpRoute { target: range(target), via: if via.is_empty() { .None } else { .Some(range(via).ip) } }
 }
 
-/// Whether the failed change left no trace.
 priv fn same_state(a: Hosted, b: Hosted) -> bool {
     if a.applicants.len() != b.applicants.len() { return false }
     for i in 0..a.applicants.len() { if a.applicants[i].key != b.applicants[i].key { return false } }
@@ -147,7 +143,6 @@ test "nobody is given an address that a route or DNS counts on" {
     assert signed_members(h)? == [
         (applicant(1).addr(), 0x0a4d_0002), (applicant(2).addr(), 0x0a4d_0008), (applicant(3).addr(), 0x0a4d_000a),
     ]
-    // The operator can choose the gateway, but not an address that is routed elsewhere.
     h.authorize(applicant(1).addr(), 0x0a4d_0001, by, WALL)?
     assert (try h.authorize(applicant(1).addr(), 0x0a4d_0005, by, WALL)) is .Err(.BadAddress)
     // When the gateway goes, the next stranger does not become the router.
@@ -178,7 +173,6 @@ test "a removed applicant is forgotten, and its address is free" {
     h.authorize(applicant(1).addr(), 0, by, WALL)?
     h.authorize(applicant(2).addr(), 0, by, WALL)?
     let revision = h.revision
-    // Someone who was never in is not in the config either.
     h.remove_applicant(applicant(3).addr(), by, WALL)?
     assert h.applicants.len() == 2 && h.revision == revision
     assert (try h.remove_applicant(applicant(3).addr(), by, WALL)) is .Err(.NoMember)
@@ -245,7 +239,6 @@ test "someone who was let in before asking is a member at once" {
     // A config lists keys, so there is nothing to sign yet.
     assert h.revision == revision && signed_members(h)?.is_empty() && h.applicants.is_empty()
     assert h.expected[1].v4 == 0x0a4d_0001
-    // Their addresses are kept: nobody can take one, and nobody is given one.
     assert h.admit(applicant(3), by, WALL) == .Pending
     assert (try h.authorize(applicant(3).addr(), 0x0a4d_0007, by, WALL)) is .Err(.BadAddress)
     h.authorize(applicant(3).addr(), 0, by, WALL)?
@@ -255,7 +248,6 @@ test "someone who was let in before asking is a member at once" {
     assert a.key == applicant(1) && a.name == "nas" && a.bridge && a.v4 == 0x0a4d_0007 && a.description == "in the attic" && a.owner == "Ada" && a.asked_at == WALL / SECOND
     let c = open_config(h.signed, by.public)?
     assert c.revision == h.revision && c.members.any({ m => m.name == "nas" && m.bridge && m.v4 == 0x0a4d_0007 && m.key == applicant(1) })
-    // Asking again changes nothing.
     let after = h.revision
     assert h.admit(applicant(1), by, WALL) == .Ok && h.revision == after
     assert h.unexpect(applicant(2).addr()) && !h.unexpect(applicant(2).addr()) && !h.unexpect(applicant(1).addr())
@@ -275,9 +267,7 @@ test "whom we expect has limits, and one that breaks them changes nothing" {
         assert (try h.expect(expected(3, ip, ""))) is .Err(.BadAddress)
     }
     assert (try h.expect(expected(3, 0, long))) is .Err(.BadSettings)
-    // A member is changed as a member.
     assert (try h.expect(expected(1, 0, ""))) is .Err(.Clash)
-    // A route may not take over an address that is kept.
     assert (try h.set_routes([route("10.77.0.4/30", "10.77.0.1")], by, WALL)) is .Err(.BadRoute)
     assert h.expected.len() == 1 && h.routes.len() == 1
     // The same one again is a change. It keeps its address unless it gets another.
@@ -303,9 +293,7 @@ test "nobody gets in under the MAC of someone we expect" {
     let h = hosted(true)?
     h.expect(expected(one, 0, ""))?
     assert (try h.expect(expected(twin, 0, ""))) is .Err(.Clash)
-    // The network is open, and still the one we wait for comes first.
     assert h.admit(applicant(twin), by, WALL) == .Denied && !h.is_member(applicant(twin))
-    // Nor can the operator let the other one in, who waits.
     assert (try h.authorize(applicant(twin).addr(), 0, by, WALL)) is .Err(.Clash) && !h.is_member(applicant(twin))
     assert h.admit(applicant(one), by, WALL) == .Ok && signed_members(h)?.len() == 1
     let g = hosted(true)?
@@ -324,7 +312,6 @@ test "one that is denied is told so, keeps its place and does not wait" {
     let revision = h.revision
     h.set_denied(who.addr(), true, by, WALL)?
     assert h.revision == revision && h.admit(who, by, WALL) == .Denied && h.standing(who) == .Denied
-    // Not even an open network lets it in.
     h.set_open(true)
     assert h.applicants.len() == 1 && h.admit(who, by, WALL) == .Denied && h.admit(applicant(2), by, WALL) == .Ok
     h.set_open(false)
@@ -336,7 +323,6 @@ test "one that is denied is told so, keeps its place and does not wait" {
     assert h.applicants.len() == MAX_APPLICANTS && h.standing(who) == .Denied && h.find(applicant(10).addr()) is .None && h.find(owned.addr()) is .Some(_)
     h.authorize(who.addr(), 0, by, WALL)?
     assert h.is_member(who) && !h.applicants[0].denied && h.admit(who, by, WALL) == .Ok
-    // A member is revoked, and keeps its address.
     let before = h.revision
     h.set_denied(who.addr(), true, by, WALL)?
     assert h.revision > before && !h.is_member(who) && h.standing(who) == .Denied && h.applicants[0].v4 != 0
@@ -348,8 +334,6 @@ test "one that is denied is told so, keeps its place and does not wait" {
     h.mtu = 1
     assert (try h.authorize(who.addr(), 0, by, WALL)) is .Err(_) && h.standing(who) == .Denied
 }
-
-// ---- Free addresses ----
 
 /// What [[next_v4]] has to answer, one address at a time. That was the code until a large subnet made it take seconds.
 priv fn next_v4_model(h: Hosted) -> Option<u32> {
@@ -364,7 +348,6 @@ priv fn next_v4_model(h: Hosted) -> Option<u32> {
     .None
 }
 
-/// An address in the subnet of `h` or a little outside.
 priv fn around(h: Hosted, mut dice: Drbg) -> u32 { h.v4_net - 2 + (dice.u64() % ((1u64 << (32 - h.v4_prefix.to_u64())) + 4)).to_u32() }
 
 test "the lowest free address is the one a search of the whole subnet finds" {
@@ -441,10 +424,8 @@ test "no route takes the IPv6 address of someone we expect" {
     h.expect(expected(1, 0, "one"))?
     let before = h.clone()
     assert (try h.set_routes([taking], by, WALL)) is .Err(.BadRoute) && same_state(h, before)
-    // Its own address through itself is no detour.
     h.set_routes([IpRoute { via: .Some(taking.target.ip), ..taking }], by, WALL)?
     assert h.admit(who, by, WALL) == .Ok
-    // The other way round.
     let g = hosted(false)?
     g.set_routes([taking], by, WALL)?
     assert (try g.expect(expected(1, 0, ""))) is .Err(.BadRoute) && g.expected.is_empty()
@@ -479,7 +460,6 @@ test "while nodes answer for names, no two members get the same one" {
     h.authorize(three, 0, by, WALL)?
     assert (try h.set_member(three, false, "box", by, WALL)) is .Err(.NameTaken)
     assert h.shared_labels().is_empty()
-    // With another name server, or none, it is nobody's business.
     h.set_dns(.None, by, WALL)?
     h.set_member(three, false, "nas", by, WALL)?
     assert h.shared_labels() == ["nas"]

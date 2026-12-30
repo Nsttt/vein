@@ -3,7 +3,6 @@
 /// whole histories are compared, where a tick that was left out would also change what comes later.
 namespace vein.sim
 
-/// Everything the world has sent, delivered and noted, and how many ticks that took.
 priv struct Tale {
     /// Of the datagrams, and of the frames with when and where they arrived.
     hash: [u8; 32]
@@ -65,7 +64,6 @@ priv fn busy_history(seed: u64, rests: bool) -> Tale {
             4 => l.w.reboot(who)
             5 => { let g = l.w.add_gateway(.AddressRestricted); l.w.move_host(who, .Some(g)) }
             6 => l.w.cut(who, if k % 2 == 0 { HEART } else { second }, 1000)
-            // A stranger comes, behind a heart or not.
             7 | 8 => {
                 let g: Option<u32> = if k % 2 == 0 { .Some(l.w.add_gateway(.PortRestricted)) } else { .None }
                 let h = l.w.add_host(g, false, 30 * vein.MILLI)
@@ -74,7 +72,6 @@ priv fn busy_history(seed: u64, rests: bool) -> Tale {
                 node_mut(mut l, h) { mut n, _now, mut _out => let _ = n.join(id) }
                 l.members.push(h)
             }
-            // A route leads through a member, which says whether it forwards.
             9 | 10 => {
                 let via = l.net.v6(addr_of(l, m))
                 let id = l.net
@@ -86,7 +83,6 @@ priv fn busy_history(seed: u64, rests: bool) -> Tale {
                 node_mut(mut l, who) { mut n, _now, mut _out => n.set_forwarding(id, vein.Forwarding { v4: .Some(true), v6: .Some(k % 2 == 0) }) }
             }
             11 => node_mut(mut l, who) { mut n, _now, mut _out => n.set_claim(vein.Claim { name: "m$k", system: "linux", version: "1" }) }
-            // Its LAN gives it another address, or a network of ours covers one.
             12 => { let e = vein.Endpoint.v4(192, 168, 77, (k & 127).to_u8() + 1, PORT); node_mut(mut l, who) { mut n, _now, mut _out => n.set_local([e]) } }
             13 => { let e = l.w.hosts[l.members[o].to_u64()].endpoint; node_mut(mut l, who) { mut n, now, mut out => n.set_inside(if k % 2 == 0 { [vein.Cidr { ip: e.ip, prefix: 128 }] } else { [] }, now, mut out) } }
             // An hour in which nobody but the hearts was heard.
@@ -94,7 +90,6 @@ priv fn busy_history(seed: u64, rests: bool) -> Tale {
             15 => { let id = l.net; node_mut(mut l, who) { mut n, _now, mut _out => if k % 2 == 0 { n.leave(id) } else { let _ = n.join(id) } } }
             16 => l.w.graft(who, CONTROLLER, second, k % 2 == 0)
             17 => l.w.reset_gateway(l.w.random.below(l.w.gateways.len()).to_u32())
-            // Its system listens to other groups than before, or to everything.
             18 => { let g: Option<Vec<vein.Mac>> = if k % 5 == 0 { .None } else { .Some([group(k)]) }; node_mut(mut l, who) { mut n, now, mut out => n.set_groups(0, g, now, mut out) } }
             _ => if m != o { long_to(mut l, m, o) }
         }
@@ -139,7 +134,6 @@ priv fn young_history(seed: u64, rests: bool) -> Tale {
     w.run((10 + seed) * vein.SECOND)
     let _ = w.give_vessel(a, w.sign_vessel(.Aorta, HEART, 1, [HEART], 40))
     w.run(30 * vein.SECOND)
-    // The operator strikes the controller off its own list, and it asks again.
     w.with_node(CONTROLLER) { mut n, _now, mut _out => n.hosted[0].applicants.clear() }
     w.run(40 * vein.SECOND)
     assert w.hosts[CONTROLLER.to_u64()].node.hosted[0].applicants.len() > 0

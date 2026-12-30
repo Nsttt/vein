@@ -40,8 +40,6 @@ struct Post {
     priv home: Option<vein.Endpoint> = .None
     /// Where the last handshake to a heart with several places went.
     priv trying: Option<vein.Endpoint> = .None
-    // Streams. See streams.blood.
-    /// The open TCP connection to a heart or seed.
     priv stream: Option<vein.Endpoint> = .None
     priv stream_since: u64 = 0
     /// Nothing comes back over UDP, so everything goes through `stream`.
@@ -56,7 +54,6 @@ struct Post {
     priv reoffer: bool = false
     /// When we last sent VESSELS, or 0.
     priv vessels_sent: u64 = 0
-    /// How many times it was asked for the aorta since no heart answers. See alone.blood.
     priv aorta_asks: u8 = 0
     /// When we last probed this heart, or 0 if the next tick should, and when we last sent something through it.
     priv probed: u64 = 0
@@ -72,9 +69,6 @@ struct Post {
 
 fn Post.new() -> Post { Post {} }
 
-// ---- What it is ----
-
-/// Somebody says by hand that it is a heart, and where.
 fn Post.put_by_hand(mut p: Post, move places: Vec<vein.Endpoint>) { p.hand = move places }
 
 fn Post.set_heart(mut p: Post, is: bool) { p.heart = is }
@@ -97,8 +91,6 @@ fn Post.start_over(mut p: Post) {
     p.look_again()
 }
 
-// ---- Where it is ----
-
 /// Everything for it goes there from now on.
 fn Post.move_in(mut p: Post, at: Option<vein.Endpoint>) { p.home = at }
 
@@ -119,15 +111,10 @@ fn Post.begin(mut p: Post, returned: bool, now: u64) {
     }
 }
 
-/// It answers again after a silence.
 fn Post.come_back(mut p: Post, now: u64) { p.arrived = now }
 
-// ---- Asking it ----
-
-/// The next tick asks it how it sees us.
 fn Post.ask_soon(mut p: Post) { p.probed = 0 }
 
-/// We ask it that now.
 fn Post.ask(mut p: Post, now: u64) { p.probed = now }
 
 /// We may be somewhere else now: ask it at once, at both of its places.
@@ -149,7 +136,6 @@ fn Post.offered(mut p: Post) { p.reoffer = false }
 /// We ask it at its place of the other kind.
 fn Post.ask_other(mut p: Post, now: u64) { p.other_probed = now }
 
-/// That is one more question there without an answer so far.
 fn Post.miss_other(mut p: Post) { p.other_late += 1 }
 
 /// It has answered there.
@@ -161,8 +147,6 @@ fn Post.lose_other(mut p: Post, kind: u64, for_good: bool) {
     p.seen[kind] = .None
 }
 
-// ---- Lists of hearts ----
-
 /// We tell it which lists we have.
 fn Post.tell_vessels(mut p: Post, now: u64) { p.vessels_sent = now }
 
@@ -172,7 +156,6 @@ fn Post.took_vessel(mut p: Post) {
     p.aorta_asks = std.num.min(p.aorta_asks, 1)
 }
 
-/// We ask it for the aorta, as no heart answers.
 fn Post.ask_aorta(mut p: Post, now: u64) {
     p.vessels_sent = now
     p.aorta_asks = std.num.min(p.aorta_asks + 1, AORTA_ASKS)
@@ -180,8 +163,6 @@ fn Post.ask_aorta(mut p: Post, now: u64) {
 
 /// A heart answers again, so nobody has to be asked for the aorta.
 fn Post.stop_asking(mut p: Post) { p.aorta_asks = 0 }
-
-// ---- Over TCP ----
 
 /// Something that should have an answer goes out over UDP.
 fn Post.expect(mut p: Post, now: u64) { if p.mute == 0 { p.mute = now } }
@@ -199,7 +180,6 @@ fn Post.hear_udp(mut p: Post, from: vein.Endpoint, now: u64) -> bool {
     true
 }
 
-/// Nothing comes back over UDP: from now on everything goes through the connection.
 fn Post.fall_back(mut p: Post, now: u64) {
     p.fallen = true
     p.udp_tried = now
@@ -207,24 +187,19 @@ fn Post.fall_back(mut p: Post, now: u64) {
     p.probed = 0
 }
 
-/// We look whether UDP works again.
 fn Post.try_udp(mut p: Post, now: u64) { p.udp_tried = now }
 
-/// There is a connection to it, which `at` stands for.
 fn Post.connect(mut p: Post, at: vein.Endpoint, now: u64) {
     p.stream = .Some(at)
     p.stream_since = now
     p.back_at = now
 }
 
-/// The connection is gone.
 fn Post.disconnect(mut p: Post) {
     p.stream = .None
     p.fallen = false
     p.probed = 0
 }
-
-// ---- Over other lanes ----
 
 /// Where in `ways` lane `lane` is. It is there after this.
 fn Post.way_to(mut p: Post, lane: u8) -> u64 {
@@ -257,7 +232,6 @@ fn Post.hear_way(mut p: Post, w: u64, at: vein.Endpoint, seen: vein.Endpoint, rt
 /// These lanes are shut.
 fn Post.drop_ways(mut p: Post, lanes: Vec<u8>) { p.ways.retain({ w => !lanes.contains(w.lane) }) }
 
-/// Way `w` as it would be if the heart had answered there from `at`.
 fn Post.way_at(p: Post, w: u64, at: vein.Endpoint) -> Way { Way { at: .Some(at), ..p.ways[w] } }
 
 /// From now on everything for it goes over `way`, to `to`. The lane that it leaves becomes one of the others if `keep` says so, and `missed` is what counts

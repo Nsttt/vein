@@ -1,4 +1,3 @@
-/// Rules that name groups, at both ends.
 namespace vein.l2
 
 priv fn named() -> Vec<vein.NamedGroup> { [vein.NamedGroup { number: 1, name: "laptops" }, vein.NamedGroup { number: 2, name: "servers" }] }
@@ -32,11 +31,9 @@ test "laptops reach the servers on one port, both ends say so, and nothing else 
     assert passes(mut w, 1, 2, v4(1, 2, 6, tcp(5000, 443, SYN))) && passes(mut w, 2, 1, v4(2, 1, 6, tcp(443, 5000, SYN | ACK)))
     assert stopped(mut w, 1, 2, v4(1, 2, 6, tcp(5000, 80, SYN))) && stopped(mut w, 2, 1, v4(2, 1, 6, tcp(5000, 443, SYN)))
     assert stopped(mut w, 1, 3, v4(1, 3, 6, tcp(5000, 443, SYN))) && stopped(mut w, 3, 2, v4(3, 2, 6, tcp(5000, 443, SYN)))
-    // Without a rule more, member 3 becomes a laptop.
     w.c.members[2].groups = [1]
     for i in 0..3u64 { w.ends[i].configure(w.c, w.now) }
     assert passes(mut w, 3, 2, v4(3, 2, 6, tcp(5000, 443, SYN)))
-    // And stops being one, also for what is running.
     w.c.members[2].groups = []
     for i in 0..3u64 { w.ends[i].configure(w.c, w.now) }
     assert stopped(mut w, 3, 2, v4(3, 2, 6, tcp(5000, 443, ACK))) && stopped(mut w, 2, 3, v4(2, 3, 6, tcp(443, 5000, ACK)))
@@ -51,7 +48,6 @@ test "the address of somebody else gives nobody the rights of their group" {
     let behind = hex("${MACS[2]}$STATION")
     behind.push_bytes(v4(1, 2, 17, udp(5000, 443)).view_of()[12..])
     assert stopped(mut w, 3, 2, behind)
-    // The other way round, a laptop is one with any address of its own.
     let own = hex("${MACS[2]}${MACS[1]}")
     own.push_bytes(packet4(.{ proto: 17, from: [192, 168, 9, 9], to: [10, 0, 0, 2] }, udp(5000, 443)).view_of()[12..])
     assert passes(mut w, 1, 2, own)
@@ -63,7 +59,6 @@ test "members in no group have a word of their own" {
     assert stopped(mut w, 1, 3, v4(1, 3, 6, tcp(1, 2, SYN))) && passes(mut w, 3, 1, v4(3, 1, 6, tcp(1, 2, SYN)))
 }
 
-/// Which members get a frame from member 1 that goes to all.
 priv fn reached(mut w: Closed, frame: [u8]) -> Vec<u32> {
     let reply = std.bytes.Bytes.new()
     if w.ends[0].outbound(w.c, frame, w.now, mut reply) is .Drop(_) { return [] }
@@ -80,12 +75,9 @@ test "a frame to everybody goes only to those who may have it" {
     assert reached(mut w, first) == [1] && reached(mut w, rest) == [1]
     assert w.ends[1].inbound(w.c, 0, first, w.now) is .None && w.ends[2].inbound(w.c, 0, first, w.now) == .Some(.Rule)
     assert reached(mut w, to_group(0, udp(1, 2))).is_empty()
-    // ARP goes to all.
     assert reached(mut w, hex(ARP_OWN_CLAIM)) == [1, 2]
-    // In a network that is open, too.
     let open = grouped("drop udp to @servers dport 5353", [])?
     assert reached(mut open, first) == [2] && reached(mut open, to_group(0, udp(1, 2))) == [1, 2]
-    // Rules that name nobody who gets a frame cost nothing here.
     let plain = grouped("drop udp from @none", [])?
     assert !plain.ends[0].picks && reached(mut plain, first) == [1, 2]
 }
@@ -108,9 +100,7 @@ test "trying a rule out says what both ends would do" {
     // The rule is for the ping of IPv4 only.
     assert ask(one, 0, 1, false, 1, 0) == .Some(Tried { rule: .Some(1), ..yes }) && ask(one, 0, 1, true, 1, 0) == .Some(no)
     assert ask(one, 0, 2, false, 6, 22) is .None && ask(one, 0, 2, true, 6, 22) == .Some(no)
-    // Without rules nothing decides.
     assert ask("", 0, 1, false, 6, 22) == .Some(Tried { passes: true, rule: .None, answered: true, answer_rule: .None })
-    // It arrives, and nothing comes back.
     assert ask("accept tcp dport 22\ndrop tcp", 0, 1, false, 6, 22) == .Some(Tried { passes: true, rule: .Some(0), answered: false, answer_rule: .Some(1) })
 }
 

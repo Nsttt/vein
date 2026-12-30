@@ -6,7 +6,6 @@
 /// has the reasons.
 namespace vein
 
-/// What another controller with our key has signed for a network of ours.
 pub struct Rival {
     pub head: Head
     /// The head as members have it, with both signatures: what to save.
@@ -23,7 +22,6 @@ pub struct RivalClaim {
     priv proven: bool = false
 }
 
-/// Reads what was saved of a rival. `.None` if it is not of this network and key.
 pub fn Rival.read(proof: [u8], id: NetId, me: Public) -> Option<Rival> {
     if proof.len() != HEAD_LEN + LASTING_LEN { return .None }
     let head = open_head_of(proof[..HEAD_LEN], .Some(id), me)?
@@ -51,7 +49,6 @@ priv fn Hosted.knows_rival(h: Hosted, who: Option<Addr>, revision: u64) -> bool 
     !h.rival[0].config.is_empty() || (h.rival[0].head.revision >= revision && has_part)
 }
 
-/// Whether another controller with our key is ahead of us.
 pub fn Hosted.has_rival(h: Hosted) -> bool { !h.rival.is_empty() }
 
 /// Peer `i` shows a head of hosted network `h`. Whose it is does not matter: only we could have signed what comes with it.
@@ -92,7 +89,6 @@ priv fn on_rival_part(mut n: Node, i: u32, h: u64, from: u64, to: u64, size: u64
     if n.hosted[h].claims[0].fetch.giver != i || f.revision != to || from != 0 || size > LASTING_LEN + 6 + MAX_CHARTER_LEN + most * (2 + MAX_CERTIFICATE_LEN) + MAX_PROOF_LEN { return }
     if !take_chunk(mut n.hosted[h].claims[0].fetch, from, size, chunk, bytes, now.mono) { return }
     if !n.hosted[h].claims[0].proven && has_lasting(n.hosted[h].claims[0].fetch) {
-        // It is false: whoever sent it has made it up.
         if !prove_rival(mut n, h, now, mut out) { n.hosted[h].claims.clear(); return }
     }
     if n.hosted[h].claims[0].fetch.left > 0 { pump_rival(mut n, h, now, mut out); return }
@@ -248,5 +244,4 @@ pub fn Hosted.with_theirs(h: Hosted, wall: u64) -> Hosted {
 
 priv fn tick_rivals(mut n: Node, now: Now, mut out: Outbox) { for h in 0..n.hosted.len() { pump_rival(mut n, h, now, mut out) } }
 
-/// For [[tick_rivals]].
 priv fn rival_due(h: Hosted, t: u64) -> u64 { if !h.claims.is_empty() { t } else { std.u64.MAX } }

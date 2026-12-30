@@ -19,10 +19,8 @@ priv const LONG_HEAD: u64 = 7
 /// Messages that we put together at once: of one peer, and of all. The oldest one goes.
 priv const LONGS_EACH: u64 = 2
 priv const LONGS_ALL: u64 = 512
-/// How long one waits for its other pieces.
 priv const LONG_WAIT: u64 = 10 * SECOND
 
-/// A message of which some pieces have come.
 priv struct LongIn {
     peer: u32
     number: u32
@@ -36,7 +34,6 @@ priv struct LongIn {
 /// Whether messages of this kind may be cut. Frames have a way of their own: see parts.blood.
 priv fn may_cut(kind: u8) -> bool { kind == MSG_VESSEL || kind == MSG_OFFER || kind == MSG_ANSWER || kind == MSG_HANDOVER }
 
-/// Whether `plain` has to go in pieces.
 priv fn is_too_long(plain: [u8]) -> bool { plain.len > WHOLE_MOST && may_cut(plain[0]) }
 
 /// Sends `plain` in pieces. Whoever calls this has made sure that it may go.

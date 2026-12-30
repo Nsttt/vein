@@ -5,9 +5,7 @@
 /// is asked over each, and when a card for emergencies may be used.
 namespace vein
 
-/// How long nobody may answer before a card for emergencies is used.
 priv const RESERVE_AFTER: u64 = 2 * SECOND
-/// How often to ask on better lanes while we use one for emergencies.
 priv const RESERVE_PROBE: u64 = 5 * SECOND
 /// How long peers may still use a card for emergencies after a heart has answered on another one.
 priv const RESERVE_REST: u64 = 60 * SECOND
@@ -22,7 +20,6 @@ pub struct Lane {
     pub reserve: bool = false
 }
 
-/// `e` without its lane.
 fn on_main(e: Endpoint) -> Endpoint { Endpoint { lane: 0, ..e } }
 
 priv fn lane_of(n: Node, number: u8) -> Option<Lane> {
@@ -39,7 +36,6 @@ priv fn rank_of(n: Node, e: Endpoint) -> u64 {
 
 priv fn card_of(n: Node, e: Endpoint) -> Option<u32> { if lane_of(n, e.lane) is .Some(l) { .Some(l.card) } else { .None } }
 
-/// The lanes to look for paths on, beside the main one.
 priv fn may_use(n: Node, l: Lane) -> bool { l.card != n.main.card && (!l.reserve || n.reserve_on) }
 
 /// Sets the lanes: `main` for the main socket, whose card changes when the system chooses another way out, and `list` for the others. What
@@ -58,10 +54,8 @@ pub fn Node.set_lanes(mut n: Node, main: Lane, move list: Vec<Lane>, now: Now, m
     }
 }
 
-/// Whether nothing may go through lane `number` any more.
 priv fn is_shut(n: Node, number: u8) -> bool { if lane_of(n, number) is .Some(l) { number != 0 && l.reserve && !n.reserve_on } else { true } }
 
-/// Takes back everything that goes through a lane which is shut.
 priv fn drop_lanes(mut n: Node, now: Now, mut out: Outbox) {
     let t = now.mono
     for i in 0..n.peers.len() {
@@ -88,9 +82,6 @@ priv fn drop_lanes(mut n: Node, now: Now, mut out: Outbox) {
     }
 }
 
-// ---- Hearts ----
-
-/// Asks heart `i` over the lanes that we do not use for it, and changes to one of them when the one in use says nothing.
 priv fn tick_ways(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let at = i.to_u64()
     let t = now.mono
@@ -175,7 +166,6 @@ priv fn move_home(mut n: Node, i: u32, way: vein.hearts.Way, now: Now, mut out: 
     offer_again(mut n, now, mut out)
 }
 
-/// The places of the heart in slot `at` for handshakes, on every lane, the main one first.
 priv fn landings(n: Node, at: u64) -> u64 { n.peers[at].post.homes.len() * (1 + n.lanes.len()) }
 priv fn landing(n: Node, at: u64, k: u64) -> Endpoint {
     let e = n.peers[at].post.homes[k % n.peers[at].post.homes.len()]
@@ -183,9 +173,6 @@ priv fn landing(n: Node, at: u64, k: u64) -> Endpoint {
     if lane == 0 { e } else { Endpoint { lane: n.lanes[lane - 1].number, ..e } }
 }
 
-// ---- Cards for emergencies ----
-
-/// Decides whether cards for emergencies may be used.
 priv fn tick_reserve(mut n: Node, now: Now, mut out: Outbox) {
     if !n.lanes.any({ l => l.reserve }) { return }
     let t = now.mono

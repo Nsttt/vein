@@ -8,7 +8,6 @@
 /// controller says so when they ask (NET_STATUS 0). hidden.blood has the parts, sight.blood who sees whom, and news.blood what members tell each other.
 namespace vein
 
-/// The number of the certificate that a member has, and which rights that one gives.
 @derive(Copy)
 pub struct Numbered {
     pub addr: Addr
@@ -55,8 +54,6 @@ priv fn rights_of(key: Public, v4: u32, bridge: bool, until: u64, groups: Vec<u1
     for g in groups { b.push_u16_be(g) }
     std.bytes.load_u64_be(std.crypto.blake2s_256(b), 0)
 }
-
-// ---- Numbers ----
 
 /// Which certificates count in a revision: those that it has, by address, the numbers of earlier ones that count no more, and the first revision whose parts still
 /// count at all. `gone` has the numbers of machines that the controller has forgotten, which nobody on the network needs to hear.
@@ -137,10 +134,8 @@ priv fn Hosted.first_missed(h: Hosted) -> u64 {
 /// Whose number it is where nobody can tell.
 priv fn nobody() -> Addr { Addr { b: [0; 10] } }
 
-/// Writes `v` down, unless its number is there already.
 fn Hosted.add_void(mut h: Hosted, v: Void) { if !h.void.any({ x => x.number == v.number }) { h.void.push(v) } }
 
-/// The numbers as a charter has them.
 priv fn sorted_numbers(list: Vec<Void>) -> Vec<[u8; 16]> {
     let out = [v.number for v in list]
     out.sort_by { a, b => std.bytes.cmp(a, b) }
@@ -149,8 +144,6 @@ priv fn sorted_numbers(list: Vec<Void>) -> Vec<[u8; 16]> {
 
 /// Whether `x` is in `list`, which is sorted.
 priv fn has_number(list: Vec<[u8; 16]>, x: [u8; 16]) -> bool { (try list.view_of().binary_search_by({ v => std.bytes.cmp(v, x) })).is_ok() }
-
-// ---- Parts ----
 
 /// Whether members see so many others with `next` that a change costs more than it could on a network that hides nobody, and more others in all than with what was there `before`. Whatever has
 /// them see fewer is welcome all the same: above all that somebody is revoked.
@@ -247,16 +240,12 @@ fn Hosted.note_list(mut h: Hosted, who: Public, have: u64, fields: [u8]) {
 /// Which later revision it says there that it has heard of, or 0.
 priv fn heard_of(fields: [u8]) -> u64 { if field_of(fields, FIELD_HEARD) is .Some(v) && v.len() == 8 { std.bytes.load_u64_be(v, 0) } else { 0 } }
 
-/// Whether `a` could take over from this controller now: it may have the whole list, and has said that it does.
 pub fn Hosted.could_follow(h: Hosted, a: Applicant) -> bool { h.hides && is_known(a) && a.whole && !a.part_only && a.has is .Some(r) && r != 0 }
 
-/// Whether `who` has said that it has only its part.
 fn Hosted.has_only_part(h: Hosted, who: Addr) -> bool { h.find(who) is .Some(i) && h.applicants[i].part_only }
 
-/// Whether `who` gets a part, and not the whole list.
 fn Hosted.gets_part(h: Hosted, who: Addr) -> bool { h.hides && !(h.find(who) is .Some(i) && h.applicants[i].whole) }
 
-/// What the network was in an earlier revision.
 priv struct Earlier {
     revision: u64
     signed: Vec<u8>
@@ -270,7 +259,6 @@ priv struct Earlier {
 priv const MAX_EARLIER: u64 = 3
 priv const EARLIER_FOR: u64 = 30 * SECOND
 
-/// Keeps what the network was in `revision`, now that there is a later one.
 fn Hosted.keep_earlier(mut h: Hosted, revision: u64, move signed: Vec<u8>, move shares: Vec<Shares>) {
     // One that did not hide its members had a head of another kind.
     if !h.hides || shares.is_empty() || signed.len() <= HEAD_LEN || std.bytes.load_u32_be(signed, START_LEN + 16) != 0 { h.earlier.clear(); return }
@@ -288,7 +276,6 @@ priv fn tick_earlier(mut n: Node, t: u64) {
     }
 }
 
-/// For [[tick_earlier]].
 priv fn earlier_due(h: Hosted) -> u64 {
     let due = std.u64.MAX
     for e in h.earlier { due = std.num.min(due, if e.since == 0 { 0 } else { e.since + EARLIER_FOR }) }
@@ -344,16 +331,12 @@ pub fn Hosted.recall_numbers(mut h: Hosted, c: NetConfig) {
     for x in c.void { h.add_void(Void { number: x, addr: nobody(), revision: c.revision }) }
 }
 
-// ---- What the operator sees ----
-
-/// Another member that one sees, and why.
 @derive(Copy)
 pub struct Seen {
     pub addr: Addr
     pub why: Reason
 }
 
-/// Whom `who` sees on a network that hides its members, and why.
 pub fn Hosted.seen_by(h: Hosted, who: Addr) -> Vec<Seen> {
     let c = h.draft(h.revision, 0)
     let .Some(i) = c.members.find_index({ m => m.key.addr() == who }) else { return [] }
@@ -362,7 +345,6 @@ pub fn Hosted.seen_by(h: Hosted, who: Addr) -> Vec<Seen> {
     list
 }
 
-/// How many others each member sees, by address.
 pub fn Hosted.seen_counts(h: Hosted) -> Map<Addr, u64> {
     let out: Map<Addr, u64> = Map.new()
     if !h.hides { return out }
@@ -383,8 +365,6 @@ pub fn Hosted.seen_counts(h: Hosted) -> Map<Addr, u64> {
     for i in 0..kinds.len() { out.insert(c.members[i].key.addr(), sums[place_of_sight(known, kinds[i])]) }
     out
 }
-
-// ---- What the operator does ----
 
 /// Has the network hide its members from each other, or show everybody to everybody.
 pub fn Hosted.set_hides(mut h: Hosted, on: bool, by: Identity, wall: u64) fails { HostError } {

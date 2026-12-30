@@ -12,7 +12,6 @@ namespace vein
 @derive(Copy, Eq, Ord, Show)
 pub enum Part { Charter, Certificate, Rule, Action }
 
-/// Something in a config that a member has to know.
 @derive(Copy, Eq, Ord, Show)
 pub struct Kind {
     pub part: Part
@@ -34,7 +33,6 @@ priv const LISTS: u64 = 4
 
 priv fn has_kind(list: [u16], kind: u16) -> bool { std.slice.any(list, { k => k == kind }) }
 
-/// What this Vein says in NET_HELLO.
 pub fn own_known() -> Vec<u8> {
     let out = std.bytes.Bytes.with_capacity(64)
     push_known(mut out, CHARTER_KINDS)
@@ -84,7 +82,6 @@ pub fn knows(known: [u8], k: Kind) -> bool {
     false
 }
 
-/// What the members of a signed config have to know.
 priv struct Needs {
     /// In the charter and its rules. Whoever does not know one of these turns the network off.
     all: Vec<Kind>
@@ -139,10 +136,8 @@ pub struct Lacks {
     pub members: Vec<Kind>
 }
 
-/// The first place in `n.each` that is not before this one.
 priv fn Needs.place(n: Needs, who: Addr, kind: u16) -> u64 { n.each.view_of().partition_point({ x => x < (who, kind) }) }
 
-/// Whether `who` is a member there, and whether its certificate has this kind.
 priv fn Needs.names(n: Needs, who: Addr) -> bool { let at = n.place(who, 0); at < n.each.len() && n.each[at].0 == who }
 priv fn Needs.has(n: Needs, who: Addr, kind: u16) -> bool { let at = n.place(who, kind); at < n.each.len() && n.each[at] == (who, kind) }
 

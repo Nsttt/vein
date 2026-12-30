@@ -1,6 +1,5 @@
 namespace vein
 
-/// The config behind `VEC_CONFIG`.
 priv fn vector_config() -> NetConfig {
     let any = Rule {
         accept: true, syn: false, ethertype: .None, proto: .None, from: .None, to: .None,
@@ -69,7 +68,6 @@ priv fn judged(c: NetConfig) -> bool {
     forged
 }
 
-/// The head that vouches for `pieces`, whatever they are.
 priv fn head_for(pieces: [u8]) -> Head {
     let h = Head { id: vector_net(), revision: 9, issued_at: 1_700_000_000, members: 0, charter: [0; 32], list: [0; 32] }
     let .Some(p) = read_pieces(pieces) else { return h }
@@ -82,7 +80,6 @@ priv fn head_for(pieces: [u8]) -> Head {
 /// Signed by the vectors' controller as revision 9, whatever `pieces` are.
 priv fn vouched(pieces: [u8]) -> Vec<u8> { vouched_by(vector_identity(), head_for(pieces), pieces) }
 
-/// `pieces` under the head `h`, signed by `by`.
 priv fn vouched_by(by: Identity, h: Head, pieces: [u8]) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
     push_start(mut out, h.id)
@@ -99,7 +96,6 @@ priv fn vouched_by(by: Identity, h: Head, pieces: [u8]) -> Vec<u8> {
     out.into_vec()
 }
 
-/// Whether the fields of a piece have a kind that is not among `kinds`.
 priv fn has_strange(piece: [u8], from: u64, kinds: [u16]) -> bool {
     let .Some(fields) = read_fields(piece[from..]) else { return true }
     fields.any({ f => !kinds.any({ k => k == f.kind }) })
@@ -206,9 +202,6 @@ test "random pieces are refused or canonical" (seed: u64) {
     }
 }
 
-// ---- What changes ----
-
-/// `vector_config` a minute later, with another name for the peer.
 priv fn renamed_config() -> NetConfig {
     let c = vector_config()
     c.revision = 10
@@ -260,7 +253,6 @@ test "whoever lacks something cannot make a config out of the news" {
         if made is .Some(x) && !std.bytes.eq(base, config_vec(VEC_WITHOUT)) { assert (try open_config(x, id.public)) is .Err(.Value) }
     }
     assert patch_config([], second[..HEAD_LEN], news) is .Some(x) && (try open_config(x, id.public)) is .Err(.Value)
-    // The news under the wrong head.
     assert patch_config(first, first[..HEAD_LEN], news) is .Some(x) && (try open_config(x, id.public)) is .Err(.Value)
 }
 
@@ -273,8 +265,6 @@ test "a config with groups matches the vector" {
     let got = open_config(config_vec(VEC_GROUPED), vector_identity().public)?
     assert got == c
 }
-
-// ---- Fields from the future ----
 
 test "a field that may be skipped changes nothing" {
     let got = open_config(config_vec(VEC_SKIPPABLE), vector_identity().public)?
@@ -347,8 +337,6 @@ test "a certificate without keys is refused, unless something says why" {
     pieces.push_bytes(one)
     assert (try open_config(vouched(pieces), key)) is .Err(.Value)
 }
-
-// ---- Everything that a config can say ----
 
 test "every config round-trips" {
     let id = vector_identity()
@@ -519,7 +507,6 @@ test "members whose MACs collide are refused" {
     assert !judged(c)
 }
 
-/// Whether a config with this subnet and one member at `v4` stands.
 priv fn subnet_ok(net: u32, prefix: u8, v4: u32) -> bool {
     let c = bare_config()
     c.v4_net = net
@@ -576,7 +563,6 @@ test "MTU and name limits" {
     assert !judged(c)
 }
 
-/// Whether a config with this one rule stands.
 priv fn one_rule_ok(r: Rule) -> bool {
     let c = bare_config()
     c.rules = [r]
@@ -723,7 +709,6 @@ test "a route target has one spelling and appears once" {
     assert !judged(c)
 }
 
-/// Whether a config may name these servers for this domain.
 priv fn dns_stands(domain: str, move servers: Vec<[u8; 16]>) -> bool {
     let c = bare_config()
     c.dns = .Some(Dns { domain: domain.clone(), servers })

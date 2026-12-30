@@ -1,7 +1,6 @@
 /// What rules cost for each frame: the whole way through the switch, without the cipher.
 namespace vein.l2
 
-/// A packet of `len` bytes from member 1 to member 2, over UDP to port 443, or back.
 priv fn bench_frame(id: vein.NetId, keys: Vec<vein.Public>, back: bool, len: u64) -> std.bytes.Bytes {
     let f = std.bytes.Bytes.with_capacity(len)
     let (a, b): (u64, u64) = if back { (1, 0) } else { (0, 1) }
@@ -52,7 +51,6 @@ pub fn bench_both_ways(mut b: std.perf.Bencher) -> u64 { bench_rules("accept arp
 
 pub fn bench_closed(mut b: std.perf.Bencher) -> u64 { bench_rules("accept udp dport 443\ndrop", mut b) }
 
-/// Twenty rules that fit nothing before the one that does.
 pub fn bench_closed_twenty(mut b: std.perf.Bencher) -> u64 {
     let text: str = ""
     for i in 0..20u64 { text.push("accept tcp dport ${1000 + i}\n") }

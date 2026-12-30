@@ -11,29 +11,21 @@ namespace vein
 pub const TICKET_LEN: u64 = 16
 /// How a ticket is written: 26 digits.
 pub const TICKET_DIGITS: u64 = 26
-/// Tickets of one network at one time.
 pub const MAX_TICKETS: u64 = 64
-/// How long a ticket may be good, in hours: 90 days.
 pub const MAX_TICKET_HOURS: u64 = 2160
 
-/// A ticket as its controller keeps it.
 pub struct Ticket {
-    /// See [[ticket_mark]].
     pub mark: [u8; 32]
-    /// It is gone after the first machine.
     pub once: bool
     /// When it is over and when it was made, in Unix seconds.
     pub until: u64
     pub made: u64
-    /// Who made it, for people.
     pub by: str
     /// What to call the machine that comes with it, or empty. Only for one that is good once.
     pub name: str
-    /// How many machines have come with it.
     pub used: u64 = 0
 }
 
-/// What a controller says about a ticket.
 @derive(Copy, Eq, Show)
 pub enum TicketSays {
     /// The machine is a member, by the ticket or already.
@@ -48,7 +40,6 @@ pub enum TicketSays {
     Later
 }
 
-/// A ticket that this machine has for one of its networks, and what the controller said to it last.
 pub struct Pass {
     priv secret: Vec<u8> = []
     /// How often it was shown, without an answer, since this machine is a member.
@@ -64,7 +55,6 @@ fn Pass.drop(mut p: Pass) {
 /// What a controller keeps of a ticket for network `net`. In another network it is no ticket.
 pub fn ticket_mark(net: NetId, secret: [u8]) -> [u8; 32] { labelled_hash(b"vein ticket v1", net.octets(), secret) }
 
-/// The digits of a ticket.
 pub fn ticket_text(secret: [u8]) -> str { base32(secret) }
 
 pub fn read_ticket(text: str) -> [u8; 16] fails { BadInput } {
@@ -74,8 +64,6 @@ pub fn read_ticket(text: str) -> [u8; 16] fails { BadInput } {
 }
 
 pub fn Ticket.is_over(t: Ticket, wall: u64) -> bool { t.until <= wall / SECOND }
-
-// ---- The controller ----
 
 /// Writes a ticket with this secret down. Fails with `.Full` when there are too many, and with `.NameTaken` when somebody has the name.
 /// Members do not see tickets, so there is no new revision.
@@ -119,7 +107,6 @@ fn Hosted.redeem(mut h: Hosted, who: Public, secret: [u8], by: Identity, wall: u
 /// Whether the operator has revoked `a`. It keeps its address then.
 priv fn was_revoked(a: Applicant) -> bool { !a.authorized && a.v4 != 0 }
 
-/// Peer `i`, which is `who`, shows a ticket for hosted network `h`. Everybody hears of a new member, and the peer what came of it.
 priv fn hear_ticket(mut n: Node, i: u32, route: Route, h: u64, who: Public, secret: [u8], now: Now, mut out: Outbox) {
     let net = n.hosted[h].id
     let says = if n.peers[i.to_u64()].net.may_show_ticket(now.mono) { take_ticket(mut n, h, who, secret, now, mut out) } else { TicketSays.Later }
@@ -146,8 +133,6 @@ pub fn Node.make_ticket(mut n: Node, h: u64, once: bool, hours: u64, by: str, na
     secret
 }
 
-// ---- The machine that has one ----
-
 /// Has this machine show `secret` to the controller of network `id`, which it has joined, until it is in or hears that this is no use.
 pub fn Node.present(mut n: Node, id: NetId, secret: [u8]) {
     let .Some(k) = network_at(n, id) else { return }
@@ -162,7 +147,6 @@ pub fn Node.ticket_of(n: Node, id: NetId) -> str {
     if network_at(n, id) is .Some(k) && !n.networks[k].pass.secret.is_empty() { ticket_text(n.networks[k].pass.secret) } else { "" }
 }
 
-/// What the controller of network `id` has said to the last ticket of this machine.
 pub fn Node.pass_says(n: Node, id: NetId) -> Option<TicketSays> { if network_at(n, id) is .Some(k) { n.networks[k].pass.says } else { .None } }
 
 /// The field for peer `c`, the controller of network `k`, in a NET_HELLO, or nothing if there is no ticket to show. A config could name

@@ -10,9 +10,7 @@ namespace vein
 /// ticks once a second all the same, and soon after anything that comes.
 pub fn Node.next_due(n: Node, now: Now) -> u64 {
     let t = now.mono
-    // Asked for again every second or two, or forgotten after five.
     if n.moved || !n.forgotten.is_empty() || !n.probes.is_empty() || !n.wanted.is_empty() || !n.notices.is_empty() { return t }
-    // A machine that is to be woken: asked for every second, and forgotten after a minute.
     if !n.asks.is_empty() { return t }
     // With more than one way out it looks after all of them, and does not rest.
     if !n.lanes.is_empty() { return t }
@@ -32,7 +30,6 @@ pub fn Node.next_due(n: Node, now: Now) -> u64 {
     due
 }
 
-/// For [[tick_alone]].
 priv fn alone_due(n: Node, t: u64) -> u64 {
     if n.is_heart || n.hearts.any({ r => heart_answers(n, r, t) }) { return if n.alone_since != 0 || !n.calls.is_empty() { t } else { std.u64.MAX } }
     // Asking a member for the aorta again needs no line: whoever has an aorta and no heart that answers always has a handshake to a heart under way.
@@ -104,13 +101,11 @@ priv fn path_due(n: Node, i: u32, busy: bool, t: u64) -> u64 {
         if !direct_alive(n, i, t) { return t }
         due = p.path.direct_ack + DIRECT_TTL
     }
-    // A pair that says nothing sends no probes and names no endpoints.
     if !busy { return due }
     if p.path.direct is .Some(_) && p.path.spare.at is .Some(_) { due = std.num.min(due, if p.path.spare.probed == 0 { t } else { p.path.spare.probed + spare_wait(n, i.to_u64()) }) }
     std.num.min(due, p.path.next_probe)
 }
 
-/// For [[tick_origin]].
 priv fn origin_due(p: Peer) -> u64 { p.net.place_due() }
 
 /// For [[tick_joins]].
@@ -121,7 +116,6 @@ priv fn joins_due(n: Node, h: Hosted) -> u64 {
     if h.has_turn() { std.num.min(second, if h.turned == 0 { 0 } else { h.turned + JOIN_EVERY }) } else { second }
 }
 
-/// For [[tick_handover]].
 priv fn handover_due(h: Hosted) -> u64 { if h.reign.steps.is_empty() { std.u64.MAX } else { h.calls_at } }
 
 /// For [[tick_network]] and [[tick_own]].
@@ -136,7 +130,6 @@ priv fn network_due(n: Node, k: u64, t: u64) -> u64 {
     w.asked + poll_gap(n, k, c, t)
 }
 
-/// For [[tick_report]].
 priv fn report_due(n: Node, k: u64, t: u64) -> u64 {
     if to_report(n, k, t) is .None { return std.u64.MAX }
     if n.networks[k].reported == 0 { 0 } else { n.networks[k].reported + REPORT_EVERY }
@@ -149,7 +142,6 @@ priv fn links_due(n: Node, k: u64, t: u64) -> u64 {
     if is_asked(n, k) { if due == 0 { t } else { due } } else if due == 0 { std.u64.MAX } else { t }
 }
 
-/// For [[tick_groups]].
 priv fn groups_due(n: Node, k: u64, t: u64) -> u64 {
     let due = std.u64.MAX
     if n.networks[k].wanted.silent { return due }
@@ -162,12 +154,9 @@ priv fn groups_due(n: Node, k: u64, t: u64) -> u64 {
     due
 }
 
-// ---- For tests ----
-
 /// What a node said last about its next tick, and how things stood then.
 pub struct Promise {
     priv due: u64 = 0
-    /// See [[timer_marks]]. Nothing if nobody is to compare it.
     priv marks: Option<u64> = .None
 }
 

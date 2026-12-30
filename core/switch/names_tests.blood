@@ -20,14 +20,12 @@ priv const ELSEWHERE_ANSWER: str = "c2485103649382695d852ac786dd6000000000291140
 priv const SERVER_NS: str = "3333ff000053c2485103649386dd6000000000203afffde4540d6f80b2de42fa787ba5ae46eaff0200000000000000000001ff0000538700234700000000fde4540d6f80000000000000000000530101c24851036493"
 priv const SERVER_NA: str = "c2485103649382695d852ac786dd6000000000203afffde4540d6f8000000000000000000053fde4540d6f80b2de42fa787ba5ae46ea88006b0260000000fde4540d6f8000000000000000000053020182695d852ac7"
 
-/// The network of core/switch/l2_tests.blood, whose nodes answer for "home.internal".
 priv fn named_network(who: [u8], bridges: [u8]) -> vein.NetConfig {
     let c = network(who, bridges)
     c.dns = .Some(vein.Dns { domain: "Home.internal", servers: [c.id.name_server()] })
     c
 }
 
-/// What the node of member 1 says to a question that its machine asks.
 priv fn told(c: vein.NetConfig, v4: bool, frame: str) -> str {
     let s = switch_of(1, c)
     s.use_v4(v4)

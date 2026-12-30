@@ -17,8 +17,6 @@ pub const END_LATEST: u64 = 7_289_654_400
 /// milliseconds, so without this one large number of whoever had the key before would stop the node that has the network now.
 pub fn kept_end(until: u64) -> u64 { std.num.min(until, END_LATEST) }
 
-// ---- The controller ----
-
 /// Whether `until`, in Unix seconds, or 0 for no end, has come at `wall`.
 pub fn has_ended(until: u64, wall: u64) -> bool { until != 0 && until <= wall / SECOND }
 
@@ -66,9 +64,6 @@ priv fn tick_ends(mut n: Node, h: u64, now: Now, mut out: Outbox) -> bool {
     true
 }
 
-// ---- Members ----
-
-/// The members of `c` that have an end, the first one first.
 priv fn end_list(c: NetConfig) -> Vec<(u64, Addr)> {
     let list: Vec<(u64, Addr)> = []
     for m in c.members { if m.until != 0 { list.push((m.until, m.key.addr())) } }
@@ -119,7 +114,6 @@ priv fn bring_up(mut n: Node, k: u64, move c: NetConfig, now: Now, mut out: Outb
     if !stale { out.events.push(Event.NetworkUp(n.networks[k].id)) } else if !was_stale { out.events.push(Event.NetworkDown(n.networks[k].id)) }
 }
 
-/// Looks whether network `k` has to go on without somebody now, or with somebody again.
 priv fn tick_over(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     if n.networks[k].ends.is_empty() || over_now(n.networks[k], now) == n.networks[k].over { return }
     if signed_config(n, k) is .Some(c) { bring_up(mut n, k, move c, now, mut out) }

@@ -52,7 +52,6 @@ priv struct Air {
 priv enum Move {
     Send { origin: u8, behind: bool }
     Arrive { from: u8, to: u8 }
-    /// The bridge's LAN gives the frame back.
     Echo
 }
 
@@ -69,7 +68,6 @@ priv fn broadcast_of(a: Air) -> std.bytes.Bytes {
     eth(BROADCAST, if a.behind { STATION } else { MACS[(a.origin ?? 0).to_u64() + 1] })
 }
 
-/// Puts a copy in flight from `from` to every member but itself and `except`.
 priv fn spread(m: Mesh, mut a: Air, from: u64, except: u64) {
     for to in 0..m.switches.len() {
         if to == from || to == except { continue }

@@ -38,7 +38,6 @@ priv const EXCHANGE_PACKETS: [u64; 4] = [1232, 1200, 1184, 1088]
 /// Addresses to remember. With more than these at once the limit for all of them has to do.
 priv const MAX_PLACES: u64 = 4096
 
-/// What a heart remembers about it.
 priv struct Tolls {
     limits: RelayLimits
     /// When the allowance of each address is whole again. That takes a second at most, so what is in neither the list of this second
@@ -61,13 +60,10 @@ priv fn new_tolls(key: std.crypto.SipKey) -> Tolls {
     }
 }
 
-/// Sets what this node passes on for strangers while it is a heart.
 pub fn Node.set_relay(mut n: Node, limits: RelayLimits) { n.tolls.limits = limits }
 
-/// Whether `p` is on a network that we control or are on.
 priv fn is_ours(p: Peer) -> bool { p.net.member || p.net.shared }
 
-/// Whether anything from peer `i` to peer `j` may pass at all.
 priv fn serves(n: Node, i: u32, j: u32) -> bool {
     n.tolls.limits.strangers || is_ours(n.peers[i.to_u64()]) || is_ours(n.peers[j.to_u64()])
 }
@@ -102,13 +98,10 @@ priv fn forget_places(mut n: Node, now: u64) {
     }
 }
 
-/// How long an allowance of `rate` takes to earn `bytes`.
 priv fn toll(bytes: u64, rate: u64) -> u64 { if rate == 0 { 0 } else { bytes * SECOND / rate } }
 
-/// How far ahead of `now` an allowance may be used for a packet of `bytes`.
 priv fn toll_room(bytes: u64) -> u64 { if bytes <= SHORT_PACKET { TOLL_BURST } else { TOLL_BULK } }
 
-/// Whether a session packet of `bytes` is as long as a message of the second key exchange.
 priv fn is_exchange(bytes: u64) -> bool { EXCHANGE_PACKETS.any({ p => p == bytes }) }
 
 /// Takes `bytes` that came from peer `i` over `route` from all three allowances, or from none and says no.
@@ -153,7 +146,6 @@ pub struct RelayInfo {
     pub carried: u64
     /// Bytes of strangers that were dropped because of a limit.
     pub refused: u64
-    /// Nodes that are here now.
     pub clients: u64
     /// Places for nodes that are taken, also by some that are only just coming or have gone, and how many there are.
     pub places: u64

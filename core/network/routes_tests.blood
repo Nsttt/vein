@@ -1,4 +1,3 @@
-/// What a hostile controller can ask for, and what a machine takes.
 namespace vein
 
 /// 10.7.0.0/24 with members 1 (this machine) at .1 and 2 at .2, and these routes.
@@ -13,7 +12,6 @@ priv fn routed(move routes: Vec<IpRoute>) -> NetConfig {
 
 priv fn me() -> Public { numbered_member(1, 0).key }
 
-/// Routes as "TARGET" or "TARGET via GATEWAY".
 priv fn texts(routes: Vec<IpRoute>) -> Vec<str> {
     [if r.via is .Some(ip) { "${vein.l2.cidr_text(r.target)} via ${vein.l2.cidr_text(Cidr { ip, prefix: 128 })}" } else { vein.l2.cidr_text(r.target) } for r in routes]
 }

@@ -13,7 +13,6 @@ struct Soak {
     gateways: u32
     /// The hearts come from an aorta, in every second run, and this is its version. Otherwise 0, and they are set by hand.
     aorta: u64
-    /// What happened, to explain a failure.
     story: Vec<str>
 }
 
@@ -25,7 +24,6 @@ fn pick(mut s: Soak, n: u64) -> u64 { s.w.random.below(n) }
 
 fn note(mut s: Soak, what: str) { s.story.push("${(s.w.now - BEGIN) / vein.MILLI} $what") }
 
-/// A gateway to live behind: none, one that exists, or a new one.
 fn somewhere(mut s: Soak) -> Option<u32> {
     let c = pick(mut s, 6)
     if c == 0 { return .None }
@@ -88,7 +86,6 @@ fn send_between(mut s: Soak, a: u32, b: u32, id: vein.NetId) {
     s.w.send_frame(a, net, f)
 }
 
-/// Whether the controller lets `h` into network `k` and `h` wants to be there.
 fn belongs(s: Soak, h: u32, k: u64) -> bool {
     s.w.hosts[s.controller.to_u64()].node.hosted[k].is_member(s.w.hosts[h.to_u64()].node.identity.public)
         && number_of(s, h, s.nets[k]) is .Some(_)
@@ -206,7 +203,6 @@ fn soak(seed: u64) -> (u64, u64) needs { std.sys.Stdio } {
     }
     if !pairs.is_empty() { took = 4 * CALM }
     if s.w.now - start < CALM { let t = CALM - (s.w.now - start); s.w.run(t) }
-    // Whoever was turned away knows it by now.
     for k in 0..s.nets.len() {
         for h in s.people {
             let .Some(net) = number_of(s, h, s.nets[k]) else { continue }

@@ -5,15 +5,11 @@
 /// multicast are something else: groups.blood.
 namespace vein
 
-/// Most groups in a network.
 pub const MAX_NAMED_GROUPS: u64 = 128
-/// Most groups that one member is in.
 pub const MAX_GROUPS_OF: u64 = 16
-/// Longest name of a group.
 pub const MAX_GROUP_NAME: u64 = 32
 /// What a rule says for the members in no group. No group has this number.
 pub const NO_GROUP: u16 = 0
-/// And its name in the text of a rule.
 pub const NO_GROUP_NAME: str = "none"
 
 @derive(Eq, Ord)
@@ -22,7 +18,6 @@ pub struct NamedGroup {
     pub name: str
 }
 
-/// Whether a group can have this name: small letters, digits, `-` and `_`, and no `-` or `_` at the start.
 pub fn is_group_name(name: str) -> bool {
     if name.is_empty() || name.len() > MAX_GROUP_NAME || name == NO_GROUP_NAME { return false }
     for i in 0..name.len() {
@@ -33,14 +28,12 @@ pub fn is_group_name(name: str) -> bool {
     true
 }
 
-/// Whether member `m` is in group `g`. For [[NO_GROUP]]: whether it is in none.
 pub fn Member.is_in(m: Member, g: u16) -> bool {
     if g == NO_GROUP { return m.groups.is_empty() }
     for own in m.groups { if own == g { return true } }
     false
 }
 
-/// Numbers that rise, without 0.
 priv fn rises(list: Vec<u16>) -> bool {
     let last: u16 = 0
     for g in list {
@@ -84,7 +77,6 @@ priv fn read_groups(v: [u8]) -> Option<Vec<NamedGroup>> {
     .Some(list)
 }
 
-/// The field of a certificate: the numbers, rising.
 priv fn read_groups_of(v: [u8]) -> Option<Vec<u16>> {
     if v.is_empty() || v.len() % 2 != 0 || v.len() > 2 * MAX_GROUPS_OF { return .None }
     let list: Vec<u16> = []
@@ -92,7 +84,6 @@ priv fn read_groups_of(v: [u8]) -> Option<Vec<u16>> {
     if rises(list) { .Some(list) } else { .None }
 }
 
-/// Where the group with this name is in `list`.
 priv fn group_at(list: Vec<NamedGroup>, name: str) -> Option<u64> { list.find_index({ g => g.name == name }) }
 
 /// What group `number` is called.
@@ -103,13 +94,10 @@ pub fn group_name(list: Vec<NamedGroup>, number: u16) -> str {
     "?$number"
 }
 
-/// The number that the name of a group stands for in a rule.
 pub fn group_number(list: Vec<NamedGroup>, name: str) -> Option<u16> {
     if name == NO_GROUP_NAME { return .Some(NO_GROUP) }
     if group_at(list, name) is .Some(i) { .Some(list[i].number) } else { .None }
 }
-
-// ---- The controller ----
 
 /// Makes these the groups of the network, by name. One that stays keeps its members and its number. One that a rule names cannot go, and
 /// members lose one that goes.
@@ -139,7 +127,6 @@ pub fn Hosted.set_groups(mut h: Hosted, names: Vec<str>, by: Identity, wall: u64
     h.publish(by, wall) catch { e => { h = move before; fail e } }
 }
 
-/// Gives a group another name. Its members stay, and so do the rules that name it.
 pub fn Hosted.rename_group(mut h: Hosted, old: str, new: str, by: Identity, wall: u64) fails { HostError } {
     let .Some(i) = group_at(h.groups, old) else { fail .NoGroup }
     if !is_group_name(new) { fail .BadGroup }
@@ -148,7 +135,6 @@ pub fn Hosted.rename_group(mut h: Hosted, old: str, new: str, by: Identity, wall
     h.publish(by, wall) catch { e => { h.groups[i].name = move was; fail e } }
 }
 
-/// The numbers for these names, rising.
 pub fn Hosted.groups_named(h: Hosted, names: Vec<str>) -> Vec<u16> fails { HostError } {
     let list: Vec<u16> = []
     for name in names {

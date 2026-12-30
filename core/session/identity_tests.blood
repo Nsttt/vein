@@ -1,6 +1,5 @@
 namespace vein
 
-/// The bytes of a hex vector.
 priv fn unhex(text: str) -> Vec<u8> { std.text.from_hex(text) ?? [] }
 
 /// A config from lab/vectors, which leaves out the lasting signature.
@@ -12,7 +11,6 @@ priv fn config_vec(text: str) -> Vec<u8> {
     out
 }
 
-/// The other way round.
 priv fn short_hex(signed: [u8]) -> str { "${std.enc.hex_str(signed[..HEAD_LEN])}${std.enc.hex_str(signed[HEAD_LEN + LASTING_LEN..])}" }
 
 /// Which bytes of something with a long signature to try: all, but only some from `from` to `to`, where the signature is.

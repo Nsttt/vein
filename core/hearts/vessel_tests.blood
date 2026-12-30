@@ -108,7 +108,6 @@ test "a signed vessel with one thing wrong is refused, by the reader and by the 
     full.hearts[0].endpoints[0] = Endpoint { ip: loop_v6(), port: 5 }
     let signed = full.sign([3; 32])?
     assert signed.len() == MAX_VESSEL_LEN && open_vessel(signed)? == full
-    // It travels in pieces.
     let m = std.bytes.Bytes.new()
     put_vessel(mut m, signed)
     assert is_too_long(m) && MESSAGE_HEADER + signed.len() <= LONG_MOST
@@ -158,7 +157,6 @@ test "a vessel is replaced only by a later version that the promised key signed"
     let out = std.bytes.Bytes.new()
     push_vessel(mut out, next, signing_key(4))
     assert !replaces(old, reseal(out, 5))
-    // The same version, an older one, another artery, and an aorta of the same name.
     assert !replaces(old, old.sign([4; 32])?)
     next.timestamp -= 2
     assert !replaces(old, next.sign([4; 32])?)
@@ -171,12 +169,9 @@ test "a vessel is replaced only by a later version that the promised key signed"
     assert !replaces(old, [])
 }
 
-// ---- Attacks ----
-
 priv const ARTERY: Addr = Addr { b: [0x77; 10] }
 priv const OTHER_ARTERY: Addr = Addr { b: [0x78; 10] }
 
-/// Vessel `id` with the nodes in `who` as its hearts, signed by key `by`, with `next` to sign the one after.
 priv fn vessel_of(r: Rig, kind: VesselType, id: Addr, stamp: u64, who: Vec<u64>, by: u8, next: u8) -> Vec<u8> {
     let hearts = [VesselHeart { key: r.nodes[i].identity.public, endpoints: [rig_endpoint(i)] } for i in who]
     let k = HandKey.new([by; 32])
@@ -198,7 +193,6 @@ priv fn wide_rig(members: u64, more: u64) -> Rig {
 
 priv fn give(mut r: Rig, i: u64, signed: [u8]) -> bool { r.nodes[i].add_vessel(signed) }
 
-/// Sends `signed` as a VESSEL from node `i` to node `j`.
 priv fn push_to(mut r: Rig, i: u64, j: u64, signed: [u8]) {
     let m = std.bytes.Bytes.new()
     put_vessel(mut m, signed)
@@ -233,7 +227,6 @@ test "only the promised key changes an artery, whoever sends it" {
     assert artery_at(r, 1) == .Some(10)
     push_to(mut r, 2, 1, artery_of(r, 11, [2]))
     assert artery_at(r, 1) == .Some(11)
-    // Everything older, again.
     for stamp in [10u64, 11, 1] {
         push_to(mut r, 2, 1, vessel_of(r, .Artery, ARTERY, stamp, [0, 2], 50, 50))
         assert artery_at(r, 1) == .Some(11) && !give(mut r, 1, vessel_of(r, .Artery, ARTERY, stamp, [0, 2], 50, 50))
@@ -247,7 +240,6 @@ test "a heart that is not in an artery cannot change it, however well it is sign
     pass(mut r, 3 * SECOND, [0, 1, 2, 3])
     say(mut r, 1, 2, 1)
     let later = artery_of(r, 11, [3])
-    // Our heart by hand, and a member.
     push_to(mut r, 0, 1, later)
     push_to(mut r, 2, 1, later)
     assert artery_at(r, 1) == .Some(10)
@@ -298,13 +290,11 @@ test "a heart cannot pass off another node as the seed" {
     assert r.nodes[1].by_addr.get_cloned(seed) is .None && !r.nodes[1].peers.any({ p => p.post.seed })
     push_to(mut r, 0, 1, artery_of(r, 10, [0, 2]))
     assert artery_at(r, 1) == .Some(0)
-    // The true card is found, and nobody else becomes the seed.
     m.clear()
     put_whois_ok(mut m, stranger(5).card(), .None)
     tell(mut r, 0, 1, m)
     let i = (r.nodes[1].by_addr.get_cloned(seed) ?? NONE).to_u64()
     assert i != NONE.to_u64() && r.nodes[1].peers[i].post.seed && r.nodes[1].peers.filter({ p => p.post.seed }).len() == 1
-    // Giving up forgets it.
     assert r.nodes[1].sever(ARTERY) && !r.nodes[1].sever(ARTERY)
     assert r.nodes[1].by_addr.get_cloned(seed) is .None && r.nodes[1].wanted.any({ w => w.0 == r.net.controller }) && r.nodes[1].wanted.len() == 1
     check_tables(r.nodes[1])
@@ -339,13 +329,11 @@ test "a heart that two vessels share stays until the last of them lets go" {
     assert r.nodes[1].peers[two].post.homes == [rig_endpoint(2), second]
     pass(mut r, SECOND, [1])
     assert [p.role for p in r.nodes[1].peer_infos(r.now)] == [.Heart, .Aorta, .Aorta]
-    // The aorta drops it. The artery still has it.
     assert give(mut r, 1, vessel_of(r, .Aorta, ARTERY, 11, [3], 50, 50))
     assert is_heart_to(r, 1, 2) && r.nodes[1].peers[two].post.homes == [second, rig_endpoint(2)] && r.nodes[1].peers[two].post.home == .Some(rig_endpoint(2))
     assert [p.role for p in r.nodes[1].peer_infos(r.now)] == [.Heart, .Artery, .Aorta]
     assert r.nodes[1].sever(OTHER_ARTERY)
     assert peer_no(r, 1, 2) == NONE && is_heart_to(r, 1, 3) && is_heart_to(r, 1, 0)
-    // The daemon has to delete the file.
     let out = Outbox.new()
     r.nodes[1].tick(r.now, mut out)
     assert out.events == [Event.VesselChanged(.Artery, OTHER_ARTERY)] && r.nodes[1].vessel_blob(.Artery, OTHER_ARTERY) is .None
@@ -354,7 +342,6 @@ test "a heart that two vessels share stays until the last of them lets go" {
 
 test "a vessel that drops the heart in use does not stop the traffic" {
     let r = wide_rig(2, 1)
-    // Only vessels here: no heart by hand.
     for i in 1..3u64 {
         r.nodes[i] = node_of((i + 1).to_u8(), false, r.now)
         assert give(mut r, i, artery_of(r, 10, [0, 3]))
@@ -401,7 +388,6 @@ test "a node is a heart while a vessel lists its own key, and no longer" {
     assert read_message(got) is .Some(.WhoisOk { fields }) && field_of(fields, FIELD_CARD) is .Some(card) && read_card(card)? == r.nodes[2].identity.public
     say(mut r, 1, 2, 2)
     say(mut r, 2, 1, 3)
-    // The next version leaves us out: strangers go, the members and the heart stay.
     assert give(mut r, 1, artery_of(r, 11, [0])) && !r.nodes[1].is_heart()
     assert r.nodes[1].by_x.get_cloned(PeerKey { x: guest.public.x }) is .None
     advance(mut r, SECOND)
@@ -410,7 +396,6 @@ test "a node is a heart while a vessel lists its own key, and no longer" {
     say(mut r, 2, 1, 5)
     assert heard(r, 2, 2) == 1 && heard(r, 1, 3) == 1 && heard(r, 2, 4) == 1 && heard(r, 1, 5) == 1
     check_tables(r.nodes[1])
-    // One that was told to serve does so in any case.
     assert give(mut r, 0, artery_of(r, 10, [1])) && r.nodes[0].is_heart()
     assert r.nodes[0].sever(ARTERY) && r.nodes[0].is_heart()
 }
@@ -419,7 +404,6 @@ test "the signing key can be handed on, one version at a time" {
     let r = wide_rig(1, 1)
     assert give(mut r, 1, vessel_of(r, .Artery, ARTERY, 10, [0], 50, 50))
     assert give(mut r, 1, vessel_of(r, .Artery, ARTERY, 11, [0], 50, 51))
-    // The old key has no more say, even over a later version.
     assert !give(mut r, 1, vessel_of(r, .Artery, ARTERY, 20, [0], 50, 50))
     // Someone who missed 11 does not know key 51, and must take the file.
     assert give(mut r, 2, vessel_of(r, .Artery, ARTERY, 10, [0], 50, 50))
@@ -441,7 +425,6 @@ test "a flood of VESSELS is answered 300 times, and only by a heart" {
     // Each goes in eight pieces.
     assert answers == 8 * 300
     advance(mut r, 10 * SECOND)
-    // Nothing newer, nothing held, and nothing at all.
     let asked: Vec<Vec<VesselRef>> = [[VesselRef { timestamp: 10, ..ask }], [VesselRef { id: OTHER_ARTERY, ..ask }], [VesselRef { kind: .Aorta, ..ask }], []]
     for list in asked {
         m.clear()
@@ -449,7 +432,6 @@ test "a flood of VESSELS is answered 300 times, and only by a heart" {
         let packet = forge_to(mut r, 1, 0, m)
         assert poke(mut r, 0, rig_endpoint(1), packet).is_empty()
     }
-    // A node that is not a heart keeps its arteries to itself.
     assert give(mut r, 1, artery_of(r, 10, [0]))
     m.clear()
     put_vessels(mut m, [ask])
@@ -491,7 +473,6 @@ test "a cookie is used at the endpoint that asked for it" {
 test "there is one aorta, and at most fifteen arteries" {
     let r = wide_rig(1, 1)
     assert give(mut r, 1, vessel_of(r, .Aorta, ARTERY, 10, [0], 50, 50))
-    // Another aorta does not push it out, and neither does an older one or the same one twice.
     assert !give(mut r, 1, vessel_of(r, .Aorta, OTHER_ARTERY, 20, [2], 50, 50))
     assert give(mut r, 1, vessel_of(r, .Aorta, ARTERY, 10, [0], 50, 50)) && !give(mut r, 1, vessel_of(r, .Aorta, ARTERY, 9, [0], 50, 50))
     for k in 0..20u8 { r.nodes[1].graft(Addr { b: [k; 10] }, .None) }

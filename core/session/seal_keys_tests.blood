@@ -2,16 +2,12 @@
 /// exchange_tests.blood has the rest, with messages that get lost and peers that lie.
 namespace vein.session
 
-/// We draw no key pair for an offer until `t`.
 fn Exchange.spend_pairs(mut x: Exchange, t: u64) { x.pairs = t }
 
-/// We answer no offer of the peer until `t`, or at once if that is over.
 fn Exchange.spend_credit(mut x: Exchange, t: u64) { x.credit = t }
 
-/// The later key has another name than the peer knows.
 fn Exchange.name_fresh(mut x: Exchange, id: u16) { x.fresh.id = id }
 
-/// An offer whose bytes are known.
 fn offering(number: u64, seed: [u8; 64], wrap: [u8; 32], lasting: [u8]) -> Exchange { Exchange { number, seed, wrap, lasting: lasting.to_vec() } }
 
 priv const DAWN: u64 = 1000 * vein.SECOND
@@ -41,22 +37,18 @@ test "one offer and one answer give both the same key, and an offer that comes a
     assert x.offer(mut dice, DAWN + vein.SECOND, mut offer2) && x.number == number && offer2 == offer
     assert y.may_answer(number, false, DAWN + vein.SECOND) && y.answer(mut other, b, a.public, number, offer2, DAWN + vein.SECOND, mut answer2)
     assert answer2 == answer && y.fresh.born == DAWN
-    // Only the one that is out is taken, and only once.
     assert !x.take_answer(a, b.public, number + 1, answer, DAWN + vein.SECOND)
     assert x.take_answer(a, b.public, number, answer, DAWN + vein.SECOND) && !x.take_answer(a, b.public, number, answer, DAWN + vein.SECOND)
     assert x.fresh.key == y.fresh.key && x.fresh.id == y.fresh.id && x.fresh.id != 0 && x.fresh.key != [0; 32]
-    // Who offered knows that the other one has it.
     assert x.wanted(DAWN + vein.SECOND) == x.fresh.id && x.ours && !y.ours
     let psk: [u8; 32] = [0; 32]
     assert y.take_named(x.fresh.id, DAWN + vein.SECOND, mut psk) == x.fresh.id && psk == x.fresh.key && y.is_awaited(x.fresh.id)
     y.hurry()
     assert !y.is_awaited(x.fresh.id)
-    // A session with it is in use.
     let id = x.fresh.id
     x.settle(id, DAWN)
     y.settle(id, DAWN)
     assert x.proven.id == id && y.proven.id == id && x.proven.key == y.proven.key && x.fresh.id == 0 && x.fresh.key == [0; 32] && y.random == [0; 32]
-    // The same offer, late: it is over.
     assert !y.may_answer(number, false, DAWN + 9 * vein.SECOND)
     x.wipe()
     assert x.proven.key == [0; 32] && x.seed == [0; 64] && x.wrap == [0; 32]

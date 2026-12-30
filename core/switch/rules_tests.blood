@@ -59,7 +59,6 @@ priv fn packet4(p: Spec4, l4: [u8]) -> std.bytes.Bytes {
     f
 }
 
-/// An IPv6 packet from fd00::1 to fd00::2 whose first header is `next`.
 priv fn packet6(next: u8, body: [u8]) -> std.bytes.Bytes {
     let f = hex("02000000000202000000000186dd60000000")
     f.push_u16_be(body.len.to_u16())
@@ -73,7 +72,6 @@ priv fn packet6(next: u8, body: [u8]) -> std.bytes.Bytes {
     f
 }
 
-/// A 20-byte TCP header with no payload.
 priv fn tcp(sport: u16, dport: u16, flags: u8) -> std.bytes.Bytes {
     let h = std.bytes.Bytes.new()
     h.push_u16_be(sport)
@@ -171,7 +169,6 @@ priv fn draw_cidr(mut t: std.Tape, v4: bool) -> vein.Cidr {
     c
 }
 
-/// Any rule the grammar can express.
 priv fn draw_rule(mut t: std.Tape) -> vein.Rule {
     let r = blank(t.bool())
     if t.pick(4) == 0 {

@@ -28,7 +28,6 @@ priv fn drbg_refill(mut d: Drbg) {
     d.at = 32
 }
 
-/// Fills `out` with random bytes.
 pub fn Drbg.fill(mut d: Drbg, mut out: [u8]) {
     let done: u64 = 0
     while done < out.len {
@@ -41,14 +40,12 @@ pub fn Drbg.fill(mut d: Drbg, mut out: [u8]) {
     }
 }
 
-/// A random 32-bit number.
 pub fn Drbg.u32(mut d: Drbg) -> u32 {
     let b: [u8; 4] = [0; 4]
     d.fill(mut b)
     std.bytes.load_u32_le(b, 0)
 }
 
-/// A random 64-bit number.
 pub fn Drbg.u64(mut d: Drbg) -> u64 {
     let b: [u8; 8] = [0; 8]
     d.fill(mut b)

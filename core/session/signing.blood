@@ -17,11 +17,9 @@ priv fn derived(what: [u8], secret: [u8]) -> [u8; 32] { labelled_hash(b"vein der
 struct HandKey {
     priv seed: [u8; 32]
     priv slh: vein.slhdsa.SlhKey
-    /// The public half.
     public: [u8; 32]
 }
 
-/// The key with this secret.
 fn HandKey.new(secret: [u8; 32]) -> HandKey {
     let seed = derived(b"hand ed25519", secret)
     let slh = lasting_signer(vein.slhdsa.SLH_128S, b"hand slh-dsa 1", b"hand slh-dsa 2", secret)
@@ -61,7 +59,6 @@ priv fn lasting_signer(set: vein.slhdsa.SlhSet, one: [u8], two: [u8], secret: [u
     k
 }
 
-/// The public half of the key with this secret.
 pub fn hand_public(secret: [u8; 32]) -> [u8; 32] {
     let k = HandKey.new(secret)
     k.wipe()

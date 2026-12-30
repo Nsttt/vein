@@ -77,7 +77,6 @@ priv fn put_again(mut out: std.bytes.Bytes, m: Message) {
         .WakeOk { txid, code, lans } => put_wake_ok(mut out, txid, code, lans)
         .Groups { tag, boot, number, kind, raw } => put_groups(mut out, tag, boot, number, kind, [mac_number(raw[6 * i..6 * i + 6]) for i in 0..raw.len / 6])
         .FramePart { tag, number, second, size, bytes } => {
-            // Any frame with this piece in the right half.
             let frame: Vec<u8> = Vec.filled(size.to_u64(), 0u8)
             let at = if second { size.to_u64() - bytes.len } else { 0 }
             for i in 0..bytes.len { frame[at + i] = bytes[i] }
@@ -191,7 +190,6 @@ test "every message round-trips" {
     verify.property(seed: 21, trials: 3000) { mut t => round_trips(mut t) }
 }
 
-/// Draws one message, writes it, and compares every field that comes back.
 priv fn round_trips(mut t: std.Tape) -> bool {
     let out = std.bytes.Bytes.new()
     let addr = draw_addr(mut t)
@@ -399,7 +397,6 @@ test "good messages with a few bytes changed are refused or canonical" (seed: u6
     assert seed > 7 || read > 200
 }
 
-/// `body` framed as message `kind`.
 priv fn framed(kind: u8, body: [u8]) -> Vec<u8> {
     let out: Vec<u8> = [kind, 0]
     out.push_u16_be(body.len().to_u16())
@@ -451,7 +448,6 @@ test "the reader refuses values the format does not define" {
     assert read_message(probe).is_none()
 }
 
-/// A FRAME_PART with `len` bytes of a frame.
 priv fn part_of(piece: u8, size: u16, len: u64) -> Vec<u8> {
     let b = std.bytes.Bytes.zeroed(8)
     b.push_byte(piece)
@@ -579,7 +575,6 @@ test "fields have one way to be written" {
     assert field_of([0, 9, 0xff, 0xff, 1], 9) is .None && field_of([0, 9], 9) is .None && field_of([], 9) is .None
 }
 
-/// A NET_HELLO with these fields.
 priv fn asking(fields: [(u16, [u8])]) -> Vec<u8> {
     let b = std.bytes.Bytes.new()
     b.push_bytes(vector_net().octets())
@@ -598,7 +593,6 @@ priv fn after(c: Claim, plain: [u8]) -> Claim {
 test "a request to join from the future is read, and what is new in it is skipped" {
     let c = after(Claim {}, asking([(4, b"anna"), (7, b"new"), (0xffff, b"")]))
     assert c == Claim { name: "anna" }
-    // Fields are written in one way here too.
     assert read_message(asking([(5, b"a"), (4, b"b")])).is_none() && read_message(asking([(4, b"a"), (4, b"b")])).is_none() && read_message(asking([(0, b"a")])).is_none()
 }
 
@@ -632,11 +626,9 @@ test "a node says how others see it, and a value from the future says nothing" {
         assert read_message(out) is .Some(.Outside { code }) && outside_of(code) == o
     }
     for code in 4..=255u8 { assert outside_of(code) == .Unknown }
-    // One byte, no more and no less.
     assert read_message(framed(0x0c, "")) is .None && read_message(framed(0x0c, b"\x01\x01")) is .None
 }
 
-/// A NET_REPORT with these fields.
 priv fn reporting(fields: [(u16, [u8])]) -> Vec<u8> {
     let b = std.bytes.Bytes.new()
     b.push_bytes(vector_net().octets())

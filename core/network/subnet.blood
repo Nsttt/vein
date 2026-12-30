@@ -8,13 +8,10 @@ namespace vein
 /// Why a network cannot move yet. A number is the place of a route or a rule in its list, from 0.
 @derive(Copy, Eq)
 pub enum Snag {
-    /// The network has this range already.
     Same
-    /// The range has `room` addresses for machines, and `held` are given out.
     Small { room: u64, held: u64 }
     /// The last part of this address does not fit into the range.
     NoFit { who: Addr, v4: u32 }
-    /// Two would get this address.
     Twice { a: Addr, b: Addr, v4: u32 }
     /// The target is the new range.
     RouteOwn { at: u64 }
@@ -34,7 +31,6 @@ pub enum Snag {
     RuleLoses { at: u64, range: Cidr }
     /// The rule names a range that has nothing to do with the network now, and would then.
     RuleGains { at: u64, range: Cidr }
-    /// The network would break a limit.
     Limit
 }
 
@@ -46,11 +42,9 @@ pub struct Renumbered {
     pub new: u32
 }
 
-/// What a move would do.
 pub struct SubnetMove {
     /// Everybody with an address: the applicants in their order, then those who are expected.
     pub machines: Vec<Renumbered>
-    /// What is in the way.
     pub snags: Vec<Snag>
     /// The network after it. Routes, name servers and rules keep their places. Only good without snags.
     pub after: Hosted
@@ -85,7 +79,6 @@ priv fn moved_v4(h: Hosted, net: u32, prefix: u8, ip: u32) -> Option<u32> {
     .Some(net | last)
 }
 
-/// Who has `ip` now.
 priv fn Moving.holder(m: Moving, ip: [u8; 16]) -> Option<Renumbered> {
     if !is_mapped(ip) { return .None }
     let v4 = std.bytes.load_u32_be(ip, 12)
@@ -104,7 +97,6 @@ priv fn Moving.fate(m: Moving, c: Cidr) -> Fate {
     if !m.renumbers && meets { .Stays } else { .Part }
 }
 
-/// Works out what moving to `net`/`prefix` would do. Changes nothing.
 pub fn Hosted.plan_move(h: Hosted, base: u32, prefix: u8) -> SubnetMove {
     let net = base & mask_of(prefix)
     let p = SubnetMove { machines: [], snags: [], after: h.clone() }
@@ -141,7 +133,6 @@ pub fn Hosted.plan_move(h: Hosted, base: u32, prefix: u8) -> SubnetMove {
     p
 }
 
-/// Gives everybody their new address, and notes who gets none.
 priv fn note_addresses(mut p: SubnetMove) {
     let room = (host_bits(p.after.v4_prefix) - 1).to_u64()
     let held = p.machines.len()

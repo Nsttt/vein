@@ -32,7 +32,6 @@ priv fn large_network(by: Identity) -> Hosted {
     h
 }
 
-/// A laptop gets another name: one new revision, signed, with the parts of all members.
 pub fn bench_change(mut b: std.perf.Bencher) -> u64 {
     let by = large_controller()
     let h = large_network(by)
@@ -62,7 +61,6 @@ pub fn bench_question(mut b: std.perf.Bencher) -> u64 {
     n
 }
 
-/// Cuts the part of a server, which sees nearly everybody, and what is new in it after one change.
 priv fn bench_cut(mut b: std.perf.Bencher, news: bool) -> u64 {
     let by = large_controller()
     let h = large_network(by)
@@ -80,7 +78,6 @@ priv fn bench_cut(mut b: std.perf.Bencher, news: bool) -> u64 {
 pub fn bench_part(mut b: std.perf.Bencher) -> u64 { bench_cut(mut b, false) }
 pub fn bench_news(mut b: std.perf.Bencher) -> u64 { bench_cut(mut b, true) }
 
-/// A server reads its part and checks all of it.
 pub fn bench_opened(mut b: std.perf.Bencher) -> u64 {
     let by = large_controller()
     let h = large_network(by)
@@ -91,7 +88,6 @@ pub fn bench_opened(mut b: std.perf.Bencher) -> u64 {
     n
 }
 
-/// A stranger asks an open network, and gets a place.
 pub fn bench_stranger(mut b: std.perf.Bencher) -> u64 {
     let by = large_controller()
     let h = large_network(by)
@@ -106,7 +102,6 @@ pub fn bench_stranger(mut b: std.perf.Bencher) -> u64 {
     n
 }
 
-/// Everybody gets a new part: other rules, signed, with who sees whom worked out anew.
 pub fn bench_rules(mut b: std.perf.Bencher) -> u64 {
     let by = large_controller()
     let h = large_network(by)
@@ -119,7 +114,6 @@ pub fn bench_rules(mut b: std.perf.Bencher) -> u64 {
     n
 }
 
-/// A laptop gets its part, which has the servers and itself.
 pub fn bench_small_part(mut b: std.perf.Bencher) -> u64 {
     let by = large_controller()
     let h = large_network(by)
@@ -129,7 +123,6 @@ pub fn bench_small_part(mut b: std.perf.Bencher) -> u64 {
     n
 }
 
-/// A controller with the network, and nobody has a session with it.
 priv fn large_node() -> Node {
     let seed: [u8; 32] = [3; 32]
     let n = Node.new(large_controller(), Drbg.new(mut seed), false, Now { mono: 100 * SECOND, wall: LARGE_WALL })
@@ -154,7 +147,6 @@ pub fn bench_confirmed(mut b: std.perf.Bencher) -> u64 {
     sum
 }
 
-/// A tenth of a second in which nothing happens: the controller runs its timers, and says when it has to do so again.
 pub fn bench_quiet_tick(mut b: std.perf.Bencher) -> u64 {
     let n = large_node()
     let now = Now { mono: 100 * SECOND, wall: LARGE_WALL }
@@ -169,7 +161,6 @@ pub fn bench_quiet_tick(mut b: std.perf.Bencher) -> u64 {
     sum
 }
 
-/// The same on a heart that ten thousand machines know, without a network of its own.
 pub fn bench_heart_tick(mut b: std.perf.Bencher) -> u64 {
     let seed: [u8; 32] = [3; 32]
     let now = Now { mono: 100 * SECOND, wall: LARGE_WALL }

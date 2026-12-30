@@ -2,7 +2,6 @@
 /// Any node can host networks. The ids it hands out start with its own address.
 namespace vein
 
-/// Someone who asked to join, authorized or not.
 pub struct Applicant {
     pub key: Public
     pub addr: Addr
@@ -70,16 +69,13 @@ pub struct Expected {
     pub description: str
     pub groups: Vec<u16> = []
     pub owner: str = ""
-    /// As for a member.
     pub until: u64 = 0
     pub whole: bool = false
 }
 
-/// One network this node controls.
 pub struct Hosted {
     pub id: NetId
     pub name: str
-    /// Admit anyone who asks.
     pub open: bool
     pub mtu: u16
     pub v4_net: u32
@@ -89,7 +85,6 @@ pub struct Hosted {
     pub dns: Option<Dns> = .None
     /// Whether members may send Ethernet broadcasts other than ARP.
     pub broadcast: bool = true
-    /// Whether members are asked how they reach each other. See links.blood.
     pub ask_links: bool = false
     pub groups: Vec<NamedGroup> = []
     /// Hours without news after which members stop, or 0 for never. See limit.blood.
@@ -114,7 +109,6 @@ pub struct Hosted {
     pub changes: u64 = 0
     pub revision: u64
     pub signed: Vec<u8>
-    /// What led to `revision`, for whoever has an older one.
     priv past: Ledger = Ledger {}
     /// When strangers last changed the config, and what `awake` was when it was last saved for them.
     priv turned: u64 = 0
@@ -129,11 +123,8 @@ pub struct Hosted {
     /// Members do not see either. See rush.blood.
     pub approval_in_rush: bool = false
     pub held_since: u64 = 0
-    /// What members say about the routes that lead through them. See reports.blood.
     priv heard: Vec<Heard> = []
-    /// And how they reach each other.
     priv told: Vec<Told> = []
-    /// Who may hand the network over, and how it came to us.
     pub reign: Reign = Reign {}
     /// The controller before us, until it has heard that it is none any more, and when to call it and the members again.
     pub owed: Option<Public> = .None
@@ -145,9 +136,7 @@ pub struct Hosted {
     pub backed_up_at: u64 = 0
     priv calls_at: u64 = 0
     priv calls: u64 = 0
-    /// What lets machines in by themselves. See tickets.blood.
     pub tickets: Vec<Ticket> = []
-    /// Whom the operator revoked last. See revoked.blood.
     pub revoked: Vec<Revoked> = []
     /// Something is new that is not urgent enough to save at once.
     priv unsaved: bool = false
@@ -173,7 +162,6 @@ pub enum HostError {
     NoMember
     /// It cannot take the place of another one, because it has one.
     IsMember
-    /// As many members as a config can hold.
     Full
     /// In a large network members would see too many others. See [[is_crowded]].
     Crowded
@@ -187,7 +175,6 @@ pub enum HostError {
     Clash
     /// A route or its gateway that no member could use, or that takes over a member's address.
     BadRoute
-    /// A route to the subnet of the network itself, which is always there.
     OwnSubnet
     /// The network has a handover key. Members go on with that one, so nobody can name another.
     HasKey
@@ -195,7 +182,6 @@ pub enum HostError {
     BadDns
     /// Another member has this name in DNS, where nodes answer for the names.
     NameTaken
-    /// There is no such group.
     NoGroup
     /// Not a name that a group can have, or one that another group has. Or too many groups.
     BadGroup
@@ -216,7 +202,6 @@ pub enum HostError {
 /// Applicants kept per network, authorized or not. A stranger can ask for any id we host, so the
 /// list needs a ceiling. Past it, a newcomer takes the place of whoever has waited longest.
 pub const MAX_APPLICANTS: u64 = 2048
-/// The same where there can be more members.
 pub const MAX_HIDDEN_APPLICANTS: u64 = MAX_HIDDEN + MAX_APPLICANTS - MAX_MEMBERS
 pub const CHUNK: u64 = 1024
 /// A quarter of that. A heart that strangers have filled drops what is long and passes this on, so it gets there when a whole chunk does not.
@@ -233,7 +218,6 @@ priv fn mask_of(prefix: u8) -> u32 {
     if prefix == 0 { 0 } else { 0xffff_ffffu32 << (32 - prefix.to_u32()) }
 }
 
-/// Whether `ip` can belong to a member of `net`/`prefix`.
 pub fn usable_v4(net: u32, prefix: u8, ip: u32) -> bool {
     let mask = mask_of(prefix)
     if ip == 0 || ip & mask != net & mask { return false }
@@ -255,7 +239,6 @@ priv fn seat_of(h: Hosted, who: Public) -> Option<u64> { if h.speaks(who) { .Som
 /// whole key, so to work that out and to search for it each time would be a quarter of all the work when everybody on a large network gets something new.
 fn Hosted.listen(mut h: Hosted, who: Public, addr: Addr) { if noted_seat(h, addr) is .Some(i) && h.applicants[i].key == who { h.speaker = i } }
 
-/// Whether `who` is the one that spoke last, and still at the same place.
 priv fn Hosted.speaks(h: Hosted, who: Public) -> bool { h.speaker < h.applicants.len() && h.applicants[h.speaker].key == who }
 
 /// Where applicant `who` is, if it was there when somebody last [[Hosted.sort_seats]], and is at the same place still. This does not look at all of them.
@@ -282,7 +265,6 @@ pub fn Hosted.take_off(mut h: Hosted, i: u64) -> Option<Applicant> {
     .Some(move gone)
 }
 
-/// Notes where everybody is, for [[Hosted.find]].
 fn Hosted.sort_seats(mut h: Hosted) {
     h.seats = [(h.applicants[i].addr, i) for i in 0..h.applicants.len()]
     h.seats.sort()
@@ -292,7 +274,6 @@ priv fn v4_taken(h: Hosted, ip: u32) -> bool {
     h.applicants.any({ a => a.v4 == ip }) || h.expected.any({ e => e.v4 == ip })
 }
 
-/// Refuses an address that a newcomer to it cannot have.
 priv fn check_v4(h: Hosted, v4: u32) fails { HostError } {
     if !usable_v4(h.v4_net, h.v4_prefix, v4) || v4_taken(h, v4) { fail .BadAddress }
     if routed_away(h, v4) { fail .BadAddress }
@@ -321,25 +302,21 @@ pub fn Hosted.shared_labels(h: Hosted) -> Vec<str> {
     shared
 }
 
-/// How many members the network can have, and how many applicants.
 pub fn Hosted.most_members(h: Hosted) -> u64 { if h.hides { MAX_HIDDEN } else { MAX_MEMBERS } }
 priv fn most_applicants(h: Hosted) -> u64 { if h.hides { MAX_HIDDEN_APPLICANTS } else { MAX_APPLICANTS } }
 
-/// How many are in, or let in and still to come.
 priv fn seats_taken(h: Hosted) -> u64 {
     let count = h.expected.len()
     for a in h.applicants { if a.authorized { count += 1 } }
     count
 }
 
-/// Whether a route inside the subnet sends `ip` to someone else.
 priv fn routed_away(h: Hosted, ip: u32) -> bool {
     let subnet = v4_subnet(h.v4_net, h.v4_prefix)
     let host = mapped_v4(ip)
     h.routes.any({ r => diverts(subnet, r, host) })
 }
 
-/// Whether a route in `routes` sends the fixed IPv6 address of `who` to someone else.
 priv fn v6_routed_away(id: NetId, routes: Vec<IpRoute>, who: Addr) -> bool {
     let subnet = v6_subnet(id)
     let host = id.v6(who)
@@ -409,7 +386,6 @@ pub fn Hosted.publish(mut h: Hosted, by: Identity, wall: u64) fails { HostError 
     } }
 }
 
-/// The same, for all who are on the list now.
 fn Hosted.sign_next(mut h: Hosted, by: Identity, wall: u64) fails { HostError } {
     if h.has_rival() { fail .Behind }
     if h.revision == std.u64.MAX { fail .Last }
@@ -443,7 +419,6 @@ fn Hosted.sign_next(mut h: Hosted, by: Identity, wall: u64) fails { HostError } 
     h.drop_returned()
 }
 
-/// The signed head of the present config.
 pub fn Hosted.head(h: Hosted) -> [u8] from { h } { h.signed.view_of()[..std.num.min(HEAD_LEN, h.signed.len())] }
 
 /// Lets `who` in with address `v4`, or the next free one when `v4` is 0.
@@ -536,7 +511,6 @@ pub fn Hosted.remove_applicant(mut h: Hosted, who: Addr, by: Identity, wall: u64
     if known { h.note_revoked(who, name, move seers, wall) }
 }
 
-/// Changes what a member may do or is called.
 pub fn Hosted.set_member(mut h: Hosted, who: Addr, bridge: bool, name: str, by: Identity, wall: u64) fails { HostError } {
     let .Some(i) = h.find(who) else { fail .NoMember }
     if name.len() > 63 { fail .BadSettings }
@@ -560,7 +534,6 @@ pub fn Hosted.set_rules(mut h: Hosted, move rules: Vec<Rule>, by: Identity, wall
     h.publish(by, wall) catch { e => { h.rules = move old; fail e } }
 }
 
-/// Replaces the routes members are asked to add. Each member decides which ones it takes.
 pub fn Hosted.set_routes(mut h: Hosted, move routes: Vec<IpRoute>, by: Identity, wall: u64) fails { HostError } {
     // A config may carry a route that every member ignores. Tell the operator instead.
     if routes.any({ r => !is_routable(r.target) }) { fail .BadRoute }
@@ -573,7 +546,6 @@ pub fn Hosted.set_routes(mut h: Hosted, move routes: Vec<IpRoute>, by: Identity,
     h.publish(by, wall) catch { e => { h.routes = move old; fail if speaks_for_itself(e) { e } else { HostError.BadRoute } } }
 }
 
-/// Sets the name servers for one domain, or none.
 pub fn Hosted.set_dns(mut h: Hosted, move dns: Option<Dns>, by: Identity, wall: u64) fails { HostError } {
     let old = std.mem.replace(mut h.dns, move dns)
     h.publish(by, wall) catch { e => { h.dns = move old; fail if speaks_for_itself(e) { e } else { HostError.BadDns } } }
@@ -585,20 +557,17 @@ pub fn Hosted.set_broadcast(mut h: Hosted, on: bool, by: Identity, wall: u64) fa
     h.publish(by, wall) catch { e => { h.broadcast = old; fail e } }
 }
 
-/// Names the key that may hand the network over to another controller. This can be done once.
 pub fn Hosted.set_heir(mut h: Hosted, key: [u8; 32], by: Identity, wall: u64) fails { HostError } {
     if h.reign.heir is .Some(old) { if old.key == key { return }; fail .HasKey }
     h.reign.heir = .Some(Heir { number: 1, key })
     h.publish(by, wall) catch { e => { h.reign.heir = .None; fail e } }
 }
 
-/// Renames the network.
 pub fn Hosted.set_name(mut h: Hosted, name: str, by: Identity, wall: u64) fails { HostError } {
     let old = std.mem.replace(mut h.name, name.clone())
     h.publish(by, wall) catch { e => { h.name = move old; fail e } }
 }
 
-/// Changes the MTU of every member's interface.
 pub fn Hosted.set_mtu(mut h: Hosted, mtu: u16, by: Identity, wall: u64) fails { HostError } {
     let old = std.mem.replace(mut h.mtu, mtu)
     h.publish(by, wall) catch { e => { h.mtu = old; fail e } }
@@ -619,7 +588,6 @@ priv fn untouched(a: Applicant) -> bool {
     !a.authorized && a.v4 == 0 && a.name.is_empty() && !a.bridge && !a.denied && a.description.is_empty() && a.groups.is_empty() && a.owner.is_empty() && a.until == 0
 }
 
-/// Drops all of these.
 fn Hosted.drop_untouched(mut h: Hosted) {
     h.applicants.retain({ a => !untouched(a) })
     h.sort_seats()
@@ -638,7 +606,6 @@ priv fn forget_oldest(mut h: Hosted) -> bool {
     h.take_off(o).is_some()
 }
 
-/// Records that `who` asked to join, signs a new revision if that lets them in, and says where they stand.
 pub fn Hosted.admit(mut h: Hosted, who: Public, by: Identity, wall: u64) -> NetState {
     let state = h.ask(who, .None, by, wall)
     if !h.applicants.any({ a => a.unsigned }) { return state }
@@ -670,7 +637,6 @@ fn Hosted.ask(mut h: Hosted, who: Public, from: Option<Origin>, by: Identity, wa
     try { let_in(mut h, h.applicants.len() - 1, by)?; NetState.Pending } catch { _ => NetState.Denied }
 }
 
-/// Makes `who` a member as it was written down in `h.expected[e]`.
 priv fn Hosted.welcome(mut h: Hosted, who: Public, e: u64, by: Identity, wall: u64) -> NetState {
     if has_ended(h.expected[e].until, wall) { return .Pending }
     let .Some(x) = h.expected.try_remove(e) else { return .Denied }
@@ -720,13 +686,11 @@ pub fn Hosted.note_claim(mut h: Hosted, who: Public, fields: [u8]) -> bool {
     true
 }
 
-/// Whether `who` may read this network's config.
 pub fn Hosted.is_member(h: Hosted, who: Public) -> bool {
     let seat = seat_of(h, who)
     if seat is .Some(i) { h.applicants[i].authorized && !h.applicants[i].unsigned } else { false }
 }
 
-/// Appends the NET_PART a member asked for. See [[Ledger.put_part]].
 fn Hosted.put_part(mut h: Hosted, who: Addr, from: u64, to: u64, chunk: u16, now: u64, mut out: std.bytes.Bytes) -> bool {
     h.past.put_part(h.id, h.signed, h.revision, Wish { who, from, to, chunk }, now, mut out)
 }

@@ -30,31 +30,24 @@ struct Dealings {
     priv seeks: Option<(vein.NetId, vein.Route)> = .None
     priv sought: u64 = 0
     priv seek_tries: u8 = 0
-    /// The numbers of our networks that had no place left for whoever comes from there.
     priv turned_away: Vec<u16> = []
     /// When the credit for tickets that it shows us is whole again, and that for signatures. See tickets.blood.
     priv tickets: u64 = 0
     priv proofs: u64 = 0
     /// How often we have asked it for proof of a revision that we have not signed. See spare.blood.
     priv proof_asks: u8 = 0
-    /// The start numbers that it has shown. See twice.blood.
     priv starts: Starts = Starts {}
-    /// The last machine that it had us wake. See wake.blood.
     priv waked: WakeDone = WakeDone {}
 }
 
 fn Dealings.new() -> Dealings { Dealings {} }
 
-/// Whether it is on a network that we host.
 fn Dealings.set_member(mut d: Dealings, is: bool) { d.member = is }
 
-/// Whether it is on a network that we are on.
 fn Dealings.set_shared(mut d: Dealings, is: bool) { d.shared = is }
 
-/// Whether it controls a network that we are on.
 fn Dealings.set_controller(mut d: Dealings, is: bool) { d.controller = is }
 
-/// A session with it has begun.
 fn Dealings.begin(mut d: Dealings) { d.proof_asks = 0 }
 
 /// It has moved to a new session, and may be somewhere else than before.
@@ -72,16 +65,13 @@ fn Dealings.seek_place(mut d: Dealings, net: vein.NetId, route: vein.Route, now:
     first || d.sought + vein.SECOND <= now
 }
 
-/// We ask its heart where it is.
 fn Dealings.ask_place(mut d: Dealings, now: u64) {
     d.sought = now
     d.seek_tries += 1
 }
 
-/// When to ask that again, if nobody has answered.
 fn Dealings.place_due(d: Dealings) -> u64 { if d.seeks is .Some(_) && d.seek_tries < ORIGIN_TRIES { d.sought + vein.SECOND } else { std.u64.MAX } }
 
-/// Its heart has said where it is.
 fn Dealings.learn_place(mut d: Dealings, at: vein.Origin) {
     d.seeks = .None
     d.origin = .Some(at)
@@ -94,20 +84,16 @@ fn Dealings.turn_away(mut d: Dealings, number: u16) -> bool {
     true
 }
 
-/// Whether we look at a ticket of it now.
 fn Dealings.may_show_ticket(mut d: Dealings, now: u64) -> bool { vein.spend(mut d.tickets, TICKET_COST, TICKET_BURST, now) }
 
-/// Whether we check a signature that it has brought now.
 fn Dealings.may_prove(mut d: Dealings, now: u64) -> bool { vein.spend(mut d.proofs, PROOF_COST, PROOF_BURST, now) }
 
-/// Whether to ask it once more, in this session, to prove that there is a newer revision than ours.
 fn Dealings.ask_proof(mut d: Dealings) -> bool {
     if d.proof_asks >= PROOF_ASKS { return false }
     d.proof_asks += 1
     true
 }
 
-/// A HELLO of it says which start this is. See [[Starts.hear]].
 fn Dealings.hear_start(mut d: Dealings, boot: u64, born: u64, at: Option<vein.Endpoint>, now: u64) { d.starts.hear(boot, born, at, now) }
 
 /// Start `k` of it is at `place`, as it says itself.
@@ -119,7 +105,6 @@ fn Dealings.forget_starts(mut d: Dealings) { d.starts = Starts {} }
 /// It has us wake something new, and this is what comes of it. `whole` is what is left of its allowance.
 fn Dealings.begin_wake(mut d: Dealings, txid: u64, state: vein.Woken, whole: u64) { d.waked = WakeDone { txid, state, whole } }
 
-/// The packet for that went out on `lans` LANs.
 fn Dealings.finish_wake(mut d: Dealings, lans: u64) { d.waked.state = if lans == 0 { .NoLan } else { .Sent(std.num.min(lans, 255).to_u8()) } }
 
 /// What a member asked us to wake last, and what came of it. It asks again when it hears nothing.

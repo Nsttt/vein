@@ -1,4 +1,3 @@
-/// Members pass the config on: who hears of a change without the controller, what a bad member can do about it, and what it costs.
 namespace vein
 
 priv fn net_of(l: vein.sim.Lab, host: u32) -> view Network { l.w.hosts[host.to_u64()].node.networks[0] }
@@ -19,7 +18,6 @@ priv fn share_heart(mut l: vein.sim.Lab) {
     l.w.run(5 * SECOND)
 }
 
-/// Puts `who` out, or lets it in, on the controller.
 priv fn set_member(mut l: vein.sim.Lab, who: u32, is_in: bool) needs { std.test.Asserts } {
     let a = address_of(l.w, who)
     let good = false
@@ -57,7 +55,6 @@ priv fn a_rests(mut l: vein.sim.Lab, span: u64) {
     }
 }
 
-/// A lab in which A has not reached the controller for a while.
 priv fn adrift_lab(seed: u64, count: u64) -> vein.sim.Lab {
     let l = settled_lab(seed, count)
     strand(mut l, LAB_A, true)
@@ -75,7 +72,6 @@ test "a member that cannot reach the controller hears from another one that some
     l.w.run(4 * SECOND)
     assert !has_member(l, LAB_B, LAB_C) && !has_member(l, LAB_A, LAB_C)
     assert config_at(l.w, LAB_A).revision == l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].revision
-    // Only the pieces that are new.
     l.w.reboot(LAB_A)
     l.w.run(5 * SECOND)
     assert !has_member(l, LAB_A, LAB_C) && has_member(l, LAB_A, LAB_B)
@@ -106,7 +102,6 @@ test "a new member is let in by one that cannot reach the controller, because a 
 
 test "one that hears nothing from the controller asks when a session begins, and when a stranger knocks" {
     let l = adrift_lab(803, 2)
-    // B got something new while it had no session with A.
     let next = next_config(l, LAB_B, FUTURE, "next")
     let _ = hear(mut l.w, LAB_B, LAB_CONTROLLER, head_message(next))
     let _ = hear(mut l.w, LAB_B, LAB_CONTROLLER, part_message(l.net, FUTURE, next))
@@ -127,11 +122,9 @@ test "one that hears nothing from the controller asks when a session begins, and
     let later = l.w.clock()
     ask_about_stranger(mut l.w.hosts[LAB_A.to_u64()].node, 0, later, mut out)
     assert out.datagrams.len() == 1 && read_message(last_said(l, LAB_A)) is .Some(.NetAsk { net, number, have: h }) && net == l.net && number == 0 && h == have
-    // B answers with its head, and remembers who asked.
     assert hear(mut l.w, LAB_B, LAB_A, ask_message(l.net, 0, have)).datagrams.len() == 1
     assert read_message(last_said(l, LAB_B)) is .Some(.NetNews { number: n, signed }) && n == 0 && std.bytes.eq(signed, next[..HEAD_LEN])
     assert net_of(l, LAB_B).gossip.askers == [slot_for(l.w, LAB_B, LAB_A)]
-    // To one that has the same it says nothing, and one that has more it asks back.
     assert hear(mut l.w, LAB_B, LAB_A, ask_message(l.net, 0, FUTURE)).datagrams.is_empty()
     assert hear(mut l.w, LAB_B, LAB_A, ask_message(l.net, 0, FUTURE + 1)).datagrams.len() == 1
     assert read_message(last_said(l, LAB_B)) is .Some(.NetAsk { have: b, .. }) && b == FUTURE
@@ -165,7 +158,6 @@ test "one that talks only to somebody who was revoked looks for another member" 
     l.w.hosts[LAB_B.to_u64()].online = true
     l.w.run(70 * SECOND)
     assert has_member(l, LAB_A, LAB_C) && !has_member(l, LAB_B, LAB_C)
-    // Both still think they are on one network, and talk.
     let gone = l.w.hosts[LAB_C.to_u64()].node.networks[0].state
     assert !(gone is .Ok)
     let t = l.w.now
@@ -209,7 +201,6 @@ test "nothing of this counts from somebody who is not a member, or for a node wi
     put_net_fetch(mut fetch, l.net, 0, config_at(l.w, LAB_A).revision, 0)
     let _ = hear(mut l.w, LAB_A, LAB_HEART, fetch)
     assert read_message(last_said(l, LAB_A)) is .Some(.NetStatus { status, .. }) && status == .Unknown
-    // A member gets the pieces.
     let _ = hear(mut l.w, LAB_A, LAB_B, fetch)
     assert read_message(last_said(l, LAB_A)) is .Some(.NetPart { from, chunk, .. }) && from == 0 && chunk == 0
     // The controller turns A away. From then on only the controller can bring it back.
@@ -240,7 +231,6 @@ test "a node that was turned away remembers over a restart which head it had" {
     let _ = told(mut l, head_message(last))
     assert fetches(l) == 1
     assert told(mut l, part_message(l.net, FUTURE, last)).events.contains(Event.NetworkUp(l.net))
-    // What is saved then is whole again.
     assert (l.w.hosts[LAB_A.to_u64()].node.config_blob(l.net) ?? []).len() == last.len()
 }
 
@@ -250,7 +240,6 @@ test "a member cannot make up a revision, and one that offers a true one and sen
     let false_one = NetConfig { revision: FUTURE + 9, name: "false", ..config_at(l.w, LAB_A) }
     let forged = sign_unchecked(false_one, [], boss)
     assert hear(mut l.w, LAB_A, LAB_B, news_message(0, forged)).datagrams.is_empty() && net_of(l, LAB_A).gossip.offers.is_empty() && fetches(l) == 0
-    // B offers the newest one there is, and C one that is a bit older.
     let middle = next_config(l, LAB_A, FUTURE, "middle")
     let newest = next_config(l, LAB_A, FUTURE + 1, "newest")
     assert hear(mut l.w, LAB_A, LAB_B, news_message(0, newest)).datagrams.len() == 1 && fetches(l) == 1
@@ -267,7 +256,6 @@ test "a member cannot make up a revision, and one that offers a true one and sen
     let _ = hear(mut l.w, LAB_A, LAB_B, worse)
     assert fetches(l) == 1 && net_of(l, LAB_A).fetch[0].giver == slot_for(l.w, LAB_A, LAB_C)
     assert hear(mut l.w, LAB_A, LAB_C, part_message(l.net, FUTURE, middle)).events.contains(Event.NetworkUp(l.net)) && config_at(l.w, LAB_A).name == "middle"
-    // B rests, whatever it says. When C has the newest one, A takes it from there.
     assert hear(mut l.w, LAB_A, LAB_B, news_message(0, newest)).datagrams.is_empty() && fetches(l) == 0
     let _ = hear(mut l.w, LAB_A, LAB_C, news_message(0, newest))
     assert fetches(l) == 1 && hear(mut l.w, LAB_A, LAB_C, part_message(l.net, FUTURE + 1, newest)).events.contains(Event.NetworkUp(l.net))
@@ -299,7 +287,6 @@ test "a member that offers and then sends nothing, or drips, holds up nobody for
     assert l.w.now - began >= 15 * SECOND && l.w.now - began <= 17 * SECOND
     let rests = [o.rest.saturating_sub(l.w.now) for o in net_of(l, LAB_A).gossip.offers if o.peer == c]
     assert rests.len() == 1 && rests[0] > 8 * SECOND && rests[0] <= 10 * SECOND
-    // B had its rest by now, and gets another chance. The second time it rests for twice as long.
     assert net_of(l, LAB_A).fetch[0].giver == b
     a_rests(mut l, 4100 * MILLI)
     let twice = [o.rest.saturating_sub(l.w.now) for o in net_of(l, LAB_A).gossip.offers if o.peer == b]
@@ -416,7 +403,6 @@ test "random and damaged questions, news and pieces change nothing but what they
             2 => { let p = std.bytes.Bytes.new(); put_net_part(mut p, l.net, [0u64, before][t.below(2)], FUTURE, t.below(4000).to_u32(), t.below(5).to_u16(), Vec.filled(1 + t.below(1024), (t.next() & 255).to_u8())); p }
             _ => { let p = std.bytes.Bytes.new(); put_net_fetch(mut p, l.net, [0u64, before, 7][t.below(3)], [before, FUTURE, 7][t.below(3)], t.below(4).to_u16()); p }
         }
-        // A bent byte somewhere behind the header.
         if t.below(2) == 0 { let b = m.view_of().to_vec(); b[4 + t.below(b.len() - 4)] ^= 1 << t.below(8).to_u8(); m = std.bytes.Bytes.from_vec(move b) }
         if read_message(m) is .Some(_) { let _ = hear(mut l.w, LAB_A, LAB_B, m) }
         if t.below(5) == 0 { a_rests(mut l, t.below(6) * SECOND) }
@@ -430,7 +416,6 @@ test "random and damaged questions, news and pieces change nothing but what they
     assert config_at(l.w, LAB_A).revision == FUTURE || net_of(l, LAB_A).fetch.len() == 1
 }
 
-/// A lab of `count` members who all have a session with each other.
 priv fn meshed_lab(seed: u64, count: u64) -> vein.sim.Lab {
     let kinds: Vec<vein.sim.Nat> = Vec.filled(count, vein.sim.Nat.Open)
     let l = vein.sim.lab(seed, kinds)
@@ -444,7 +429,6 @@ priv fn meshed_lab(seed: u64, count: u64) -> vein.sim.Lab {
     l
 }
 
-/// How many NET_ASK and NET_NEWS each member has sent.
 priv fn said_by(l: vein.sim.Lab) -> Vec<u64> { [net_of(l, m).gossip.said for m in l.members] }
 
 /// What one change costs in a network of `count` members who all talk to each other: the most that one member says of this, and all of them together.
@@ -461,7 +445,6 @@ priv fn cost_of_change(count: u64) -> (u64, u64) needs { std.test.Asserts } {
         most = std.num.max(most, after[i] - before[i])
         all += after[i] - before[i]
     }
-    // Not once more, however long it lasts, while the controller answers.
     l.w.run(300 * SECOND)
     assert said_by(l) == after
     (most, all)

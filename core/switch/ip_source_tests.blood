@@ -40,15 +40,12 @@ test "a packet goes out from our address in the network, and its answer comes ba
         let c = card_of(1)
         let p = talk4(OTHER, THERE, proto, 0, false)
         c.lend(mut p, T0)
-        // Not only the address is right, but every checksum too.
         assert p == talk4(HERE, THERE, proto, 0, false)
         let back = talk4(THERE, HERE, proto, 0, true)
         assert c.lender(back, T0) == .Some(OTHER)
         put_address(mut back, 16, OTHER)
         assert back == talk4(THERE, OTHER, proto, 0, true)
-        // A later piece has no ports, and goes the same way.
         assert c.lender(talk4(THERE, HERE, proto, 4, true), T0) == .Some(OTHER)
-        // What somebody else sends has nothing to do with it.
         assert c.lender(talk4(THERE + 1, HERE, proto, 0, true), T0).is_none()
     }
 }
@@ -75,7 +72,6 @@ test "connections are forgotten only to make room" {
         c.lend(mut p, T0 + i)
     }
     assert c.lent.len() == MAX_LENT && !c.lent.any({ l => l.used < T0 + 3 })
-    // Nothing that is cut short is read past its end.
     let whole = talk4(OTHER, THERE, TCP, 0, false)
     for n in 0..48u64 {
         let cut = whole.slice(0, n)

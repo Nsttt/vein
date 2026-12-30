@@ -4,7 +4,6 @@
 namespace vein.paths
 
 struct Trace {
-    /// Where the peer said it can be reached, when it said so last, and the time before that.
     priv named: Vec<vein.Endpoint> = []
     priv named_at: u64 = 0
     priv named_before: u64 = 0
@@ -21,20 +20,16 @@ struct Trace {
 
 fn Trace.new() -> Trace { Trace {} }
 
-/// It says that it can be reached at the places in `list`.
 fn Trace.name(mut r: Trace, move list: Vec<vein.Endpoint>, t: u64) {
     r.named = move list
     r.named_before = r.named_at
     r.named_at = t
 }
 
-/// A PROBE from it came straight to us.
 fn Trace.knock(mut r: Trace, t: u64) { r.knocked = t }
 
-/// A heart says that it is not there.
 fn Trace.miss(mut r: Trace, t: u64) { r.missed = t }
 
-/// It says how others see it.
 fn Trace.tell(mut r: Trace, outside: vein.Outside) { r.outside = outside }
 
 /// The heart sees us over IPv4. `moved` says that it is another place than before.

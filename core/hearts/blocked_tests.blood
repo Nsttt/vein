@@ -1,4 +1,3 @@
-/// Whom a node turns away, and who goes when there is no place.
 namespace vein
 
 priv fn range_of(a: u8, b: u8, c: u8, d: u8, bits: u8) -> Cidr { Cidr { ip: Endpoint.v4(a, b, c, d, 0).ip, prefix: 96 + bits } }
@@ -66,8 +65,6 @@ test "a member at a blocked address stays a member, without a direct path" {
     assert r.nodes[1].peers[two].live && r.nodes[1].peers[two].path.direct is .None && out.events.contains(Event.PathRelayed(r.nodes[2].address()))
 }
 
-// ---- A full table ----
-
 /// The next stranger to go, by looking through everything each time.
 priv fn slow_choice(n: Node) -> u32 {
     let (worst, oldest) = (NONE, std.u64.MAX)
@@ -116,7 +113,6 @@ test "one that has spoken since we looked is not pushed out" {
     assert evict_stranger(mut n) && !n.peers[0].live
     n.peers[1].line.hear(999 * SECOND)
     assert evict_stranger(mut n) && n.peers[1].live && !n.peers[2].live
-    // Members and hearts stay, whatever happens.
     for i in 0..n.peers.len() { n.peers[i].net.set_member(true) }
     assert !evict_stranger(mut n) && n.pushed_out == 2
 }
@@ -130,7 +126,6 @@ test "a heart with more room keeps more clients, and each packet finds its sessi
     assert small.places() == DEFAULT_ROOM
     small.set_room(std.u64.MAX)
     assert small.places() == MOST_ROOM
-    // However many members there are, each index finds its place.
     small.kin = std.u32.MAX.to_u64()
     assert small.places() * SLOTS_EACH == SLOT_MASK.to_u64() + 1
     // Places beyond the 14 bits that were enough before.

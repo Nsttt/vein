@@ -1,4 +1,3 @@
-/// What members know, and who would be left behind.
 namespace vein
 
 priv fn says_known(charter: [u16], certificate: [u16], rule: [u16], actions: [u16]) -> Vec<u8> {
@@ -48,9 +47,7 @@ test "what a machine says it knows has a limit, and rubbish says nothing" {
     }
     let kept = read_known(b)
     assert kept.len() == 4 * (1 + 2 * MAX_KNOWN)
-    // The lowest stay.
     assert knows(kept, Kind { part: .Rule, number: 0x801f }) && !knows(kept, Kind { part: .Rule, number: 0x8020 })
-    // More lists than we know of are skipped, and fewer say nothing.
     let more = own_known()
     more.push(9)
     assert read_known(more) == own_known()
@@ -119,9 +116,7 @@ test "only members lose something: not who waits, was revoked or comes with the 
     let before = h.signed.clone()
     h.authorize(applicant(1).addr(), 0, by, 5 * SECOND)?
     assert h.left_behind(before).is_empty()
-    // But it shows that they are too old, also before they are let in.
     assert h.too_old().len() == 3
-    // Without a config to compare there is nothing to say.
     assert h.left_behind([]).is_empty() && h.left_behind([1, 2, 3]).is_empty()
 }
 

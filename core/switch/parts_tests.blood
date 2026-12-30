@@ -1,12 +1,9 @@
-/// Long frames in two pieces: that they come out as they went in, and what a member that sends broken ones can do.
 namespace vein
 
 priv const T: u64 = 100 * SECOND
 
-/// `size` bytes that differ from place to place and from frame to frame.
 priv fn some_frame(size: u64, mark: u64) -> Vec<u8> { [((i * 7 + i / 256 + mark * 31) & 255).to_u8() for i in 0..size] }
 
-/// One piece of `frame`, as frame `number` of session `session`.
 priv fn piece_of(frame: [u8], number: u32, second: bool, session: u32) -> Piece from { frame } {
     let half = piece_len(frame.len, false)
     Piece { session, tag: 9, number, second, size: frame.len, bytes: if second { frame[half..] } else { frame[..half] } }
@@ -69,7 +66,6 @@ test "the pieces of sixteen frames may come mixed up, and a late one pushes out 
     assert !s.take(at, piece_of(old, 9, false, 1), T, mut whole) && !s.take(at, piece_of(old, 9 - 0, false, 2), T, mut whole) && s.take(at, piece_of(old, 9, true, 2), T, mut whole)
 }
 
-/// Bytes that `s` holds for pieces.
 priv fn held_by(s: Shelves) -> u64 {
     let sum: u64 = 0
     for x in s.list { sum += x.bytes.cap() }
@@ -120,8 +116,6 @@ test "one peer cannot put a piece among those of another" {
     assert !s.take(c, piece_of(f, 5, true, 1), T, mut whole)
 }
 
-// ---- Between nodes ----
-
 /// A long frame from node `from` to `to`. The packet in it has `size` bytes.
 priv fn long_frame(r: Rig, from: u64, to: Mac, mark: u8, size: u64) -> Vec<u8> {
     let f = rig_frame(r, from, to, mark)
@@ -131,7 +125,6 @@ priv fn long_frame(r: Rig, from: u64, to: Mac, mark: u8, size: u64) -> Vec<u8> {
 
 priv fn mac_in(r: Rig, i: u64) -> Mac { r.net.mac(r.nodes[i].address()) }
 
-/// A rig whose members have all spoken to each other.
 priv fn talking_rig(members: u64) -> Rig {
     let r = rig(members)
     let all: Vec<u64> = [i for i in 0..=members]
@@ -233,7 +226,6 @@ test "pieces find each other also in a session far down a large table, and go wi
     send_from(mut r, 1, long_frame(r, 1, mac_in(r, 2), 5, 1500))
     send_from(mut r, 2, long_frame(r, 2, mac_in(r, 1), 6, 1500))
     assert heard(r, 2, 5) == 1 && heard(r, 1, 6) == 1 && held_by(r.nodes[2].shelves) > 0
-    // Nothing of a peer stays when it is forgotten.
     drop_peer(mut r.nodes[2], at.to_u32())
     assert held_by(r.nodes[2].shelves) == 0
 }

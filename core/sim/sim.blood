@@ -8,7 +8,6 @@ namespace vein.sim
 /// symmetric gateway meets a port-restricted or symmetric one.
 @derive(Copy, Eq, Show)
 pub enum Nat {
-    /// Public address, no gateway.
     Open
     /// One outside port per inside socket, open to everyone.
     FullCone
@@ -55,10 +54,8 @@ pub struct Host {
     pub endpoint: vein.Endpoint
     /// Its IPv6 address, which every other host with one can reach. See [[World.add_six]].
     pub six: Option<vein.Endpoint>
-    /// Its network carries IPv4, and IPv6.
     pub v4_works: bool
     pub v6_works: bool
-    /// Its IPv4 carries packets out, and in.
     pub v4_out: bool
     pub v4_in: bool
     /// What its IPv4 adds to the delay of what it sends.
@@ -96,7 +93,6 @@ pub struct Host {
 pub struct Uplink {
     pub endpoint: vein.Endpoint
     pub gateway: Option<u32>
-    /// Whether it carries packets out, and in.
     pub sends: bool
     pub hears: bool
     pub delay: u64
@@ -157,7 +153,6 @@ priv struct Pipe {
     open: bool
 }
 
-/// A frame that reached a host's TAP.
 pub struct Arrival {
     pub at: u64
     pub host: u32
@@ -186,9 +181,7 @@ pub struct Hop {
 @derive(Copy, Eq, Show)
 pub enum Fate {
     Delivered
-    /// The gateway had no opening for it.
     Blocked
-    /// The machine is off.
     Offline
 }
 
@@ -209,7 +202,6 @@ pub struct World {
     pub jitter: u64
     /// Extra delay of everything over IPv6.
     pub six_detour: u64
-    /// No LAN carries anything.
     pub lan_dead: bool
     /// Gateways pass nothing back to their own LAN that was sent to their outside address.
     pub no_hairpin: bool
@@ -221,7 +213,6 @@ pub struct World {
     pub sample: Vec<Sample>
     priv hop_count: u64
     pub events: Vec<(u64, u32, vein.Event)>
-    /// Every datagram sent, when `log_wire` is set.
     pub wire: Vec<Vec<u8>>
     pub log_wire: bool
     pub delivered: u64
@@ -231,7 +222,6 @@ pub struct World {
     /// Leave out the ticks that have nothing to do, as the daemon does. Otherwise all of them run, and the world stops when one that was
     /// not due does something: see [[vein.Node.tick_checked]].
     pub rests: bool
-    /// Ticks that ran.
     pub ticks: u64
     priv next_tick: u64
 }
@@ -304,13 +294,11 @@ pub fn World.add_six(mut w: World, host: u32) -> vein.Endpoint {
     e
 }
 
-/// 2001:db8::`last`.
 pub fn six_at(last: u8) -> vein.Endpoint { vein.Endpoint { ip: [0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, last], port: PORT } }
 
 /// Whether `host` can send to `to` and hear from there.
 priv fn carries(h: Host, to: vein.Endpoint) -> bool { if to.is_v4() { h.v4_works } else { h.v6_works && h.six is .Some(_) } }
 
-/// Tells `host` about heart `r`.
 pub fn World.introduce(mut w: World, host: u32, r: u32) {
     let key = w.hosts[r.to_u64()].node.identity.public
     let at = w.hosts[r.to_u64()].endpoint
@@ -319,12 +307,10 @@ pub fn World.introduce(mut w: World, host: u32, r: u32) {
     if !w.hosts[host.to_u64()].hearts.contains(r) { w.hosts[host.to_u64()].hearts.push(r) }
 }
 
-/// Makes every other host use heart `r`.
 pub fn World.use_heart(mut w: World, r: u32) {
     for i in 0..w.hosts.len() { if i != r.to_u64() { w.introduce(i.to_u32(), r) } }
 }
 
-/// How a vessel lists `host`: its key, and the one endpoint it has.
 pub fn World.heart_of(w: World, host: u32) -> vein.VesselHeart {
     vein.VesselHeart { key: w.hosts[host.to_u64()].node.identity.public, endpoints: [w.hosts[host.to_u64()].endpoint] }
 }
@@ -367,7 +353,6 @@ pub fn World.graft(mut w: World, host: u32, id: u32, seed: u32, placed: bool) {
     } else { w.hosts[host.to_u64()].node.graft(artery, .Some(from.key.addr())) }
 }
 
-/// Moves a host to another gateway, as when a laptop changes networks.
 pub fn World.move_host(mut w: World, host: u32, gateway: Option<u32>) {
     let i = host.to_u64()
     let e = if gateway is .Some(g) {
@@ -408,7 +393,6 @@ pub fn World.tell_lanes(mut w: World, host: u32, main: u8) {
     }
 }
 
-/// Gives a host behind a gateway the address `last` on its LAN.
 pub fn World.place_host(mut w: World, host: u32, last: u8) {
     let i = host.to_u64()
     w.hosts[i].endpoint.ip[15] = last
@@ -511,13 +495,11 @@ pub fn World.skip(mut w: World, span: u64) {
     w.next_tick += span
 }
 
-/// Undoes every [[World.cut]].
 pub fn World.heal(mut w: World) { w.cuts.clear() }
 
 /// Restarts a gateway: it forgets every mapping, and hands out new ports.
 pub fn World.reset_gateway(mut w: World, g: u32) { w.gateways[g.to_u64()].mappings.clear() }
 
-/// Hands `frame` to the TAP side of `host`.
 pub fn World.send_frame(mut w: World, host: u32, net: u32, frame: [u8]) {
     let buffer: Vec<u8> = Vec.filled(vein.HEADROOM + frame.len + vein.TAILROOM, 0u8)
     for k in 0..frame.len { buffer[vein.HEADROOM + k] = frame[k] }
@@ -548,7 +530,6 @@ priv fn absorb(mut w: World, host: u32, move out: vein.Outbox) {
     w.hosts[host.to_u64()].promise = w.hosts[host.to_u64()].node.promise(w.clock_of(host), !w.rests)
 }
 
-/// Sends what the node of `host` asked for, and hands over the rest.
 priv fn send_out(mut w: World, host: u32, move out: vein.Outbox) {
     for d in out.datagrams { transmit(mut w, host, d.to, d.short, out.datagram(d)) }
     for d in out.deliveries {
@@ -632,7 +613,6 @@ priv fn transmit_in_pipe(mut w: World, host: u32, to: vein.Endpoint, bytes: [u8]
     }
 }
 
-/// Ends a connection and tells both ends.
 priv fn break_pipe(mut w: World, number: u16) {
     let .Some(k) = w.pipes.find_index({ p => p.number == number }) else { return }
     let p = w.pipes[k]
@@ -678,10 +658,8 @@ priv fn tick_pipes(mut w: World, host: u32) {
     }
 }
 
-/// How many connections `host` has open to hearts.
 pub fn World.pipes_of(w: World, host: u32) -> u64 { w.pipes.filter({ p => p.client == host && p.open }).len() }
 
-/// Sends `f` on its way.
 priv fn launch(mut w: World, move f: Flight) {
     w.flight_count += 1
     f.number = w.flight_count
@@ -748,7 +726,6 @@ priv fn host_at(w: World, e: vein.Endpoint, gateway: Option<u32>) -> Option<u32>
     .None
 }
 
-/// Finds who a packet reaches, going through a gateway when it must.
 priv fn resolve(w: World, from: vein.Endpoint, to: vein.Endpoint, lan: Option<u32>) -> Option<u32> {
     if lan is .Some(_) { return host_at(w, to, lan) }
     for g in 0..w.gateways.len() {
@@ -760,7 +737,6 @@ priv fn resolve(w: World, from: vein.Endpoint, to: vein.Endpoint, lan: Option<u3
     host_at(w, to, .None)
 }
 
-/// The lane on which `host` gets what comes through the gateway with the address of `to`.
 priv fn lane_at(w: World, host: u32, from: vein.Endpoint, to: vein.Endpoint) -> u8 {
     if w.hosts[host.to_u64()].uplinks.is_empty() { return 0 }
     for g in 0..w.gateways.len() {
@@ -799,7 +775,6 @@ priv fn note_fate(mut w: World, hop: u64, fate: Fate) {
     if hop != 0 && w.fates.len() < 4096 { w.fates.push((hop, fate)) }
 }
 
-/// Packets on their way right now.
 pub fn World.in_flight(w: World) -> u64 { w.flights.len() }
 
 /// Runs the world for `span` nanoseconds.

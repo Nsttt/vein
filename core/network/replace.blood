@@ -66,7 +66,6 @@ fn Hosted.swap_keys(mut h: Hosted, old: Addr, new: Addr, by: Identity, wall: u64
     h.publish(by, wall)?
 }
 
-/// Puts `to` wherever the settings name the IPv6 address `from`.
 fn Hosted.move_v6(mut h: Hosted, from: [u8; 16], to: [u8; 16]) {
     let old = Cidr { ip: from, prefix: 128 }
     let new = Cidr { ip: to, prefix: 128 }

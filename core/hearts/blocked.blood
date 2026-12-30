@@ -4,10 +4,8 @@
 /// so the caller asks [[Node.turns_away]] with the true one.
 namespace vein
 
-/// Most ranges in the list.
 pub const MAX_BLOCKED: u64 = 1024
 
-/// From the first to the last address of one range, or of several that touch.
 @derive(Copy)
 priv struct Span {
     first: [u8; 16]
@@ -46,11 +44,9 @@ pub fn Node.set_blocked(mut n: Node, list: [Cidr], mut out: Outbox) {
     }
 }
 
-/// Whether nothing from `e` counts.
 pub fn Node.turns_away(n: Node, e: Endpoint) -> bool {
     let low: u64 = 0
     let high = n.blocked.len()
-    // The first range that does not end before it.
     while low < high {
         let middle = low + (high - low) / 2
         if std.bytes.cmp(n.blocked[middle].last, e.ip) is .Less { low = middle + 1 } else { high = middle }

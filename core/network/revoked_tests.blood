@@ -1,7 +1,6 @@
 /// Who does not know yet that somebody is out: exactly those who still have a list with that one on it.
 namespace vein
 
-/// Three members, called m0 to m2, that all have the config.
 priv fn told_lab(seed: u64) -> vein.sim.Lab needs { std.test.Asserts } {
     let l = vein.sim.lab(seed, [.Open, .Open, .Open])
     l.w.run(5 * SECOND)
@@ -11,7 +10,6 @@ priv fn told_lab(seed: u64) -> vein.sim.Lab needs { std.test.Asserts } {
 
 priv fn turn(mut l: vein.sim.Lab, m: u64, on: bool) { l.w.hosts[l.members[m].to_u64()].online = on }
 
-/// Of whom somebody may not know yet that they are out, and how many that are.
 priv fn out_list(l: vein.sim.Lab) -> Vec<(str, u64)> {
     let h = l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0]
     [(o.name.clone(), h.unaware(o).len()) for o in h.revoked if !h.unaware(o).is_empty()]
@@ -24,7 +22,6 @@ priv fn says_has(mut h: Hosted, who: Public, have: u64, wall: u64) -> bool {
     h.changes != changes
 }
 
-/// How many members of `h` may still talk to the one that was revoked as number `k`.
 priv fn late(h: Hosted, k: u64) -> u64 { h.unaware(h.revoked[k]).len() }
 
 /// Whether member `m` has a config in force with member `other` in it.
@@ -147,7 +144,6 @@ test "one that has no list is not waited for, one that has not said is, and one 
     let start = h.clone()
     h.deauthorize(a, by, wall)?
     assert late(h, 0) == 3 && h.unaware(h.revoked[0]).contains(new.addr())
-    // As soon as it asks, that is known.
     let next = start
     let _ = says_has(mut next, new, 0, wall)
     let given = next.clone()
@@ -241,7 +237,6 @@ test "nobody can say today that it knows of whoever goes tomorrow, and what one 
     h.unsaved = false
     h.note_given(b, h.revision)
     assert h.unsaved && h.applicants[1].given == h.revision
-    // The node does it by itself, and only once.
     r.nodes[1].hosted[0] = h
     let times: u64 = 0
     for _ in 0..600u64 {
@@ -304,7 +299,6 @@ test "of very many who were revoked the last ones stay, and the counts are right
             2 => { let _ = says_has(mut h, k, if random.next() % 3 == 0 { 0 } else { h.revision }, wall) }
             _ => { let _ = says_has(mut h, k, 1 + random.next() % h.revision, wall) }
         }
-        // What it takes to be waited for, said once more in other words.
         for o in h.revoked {
             for a in h.applicants { assert h.unaware(o).contains(a.addr) == (a.authorized && !a.unsigned && a.has != .Some(0) && !(a.has is .Some(r) && r >= o.revision)) }
             assert !h.applicants.any({ a => a.addr == o.addr && a.authorized })

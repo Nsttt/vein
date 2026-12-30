@@ -1,4 +1,3 @@
-/// Who sees whom follows from the rules, and from nothing else.
 namespace vein
 
 /// A network with these rules. Group 1 is `laptops`, 2 `servers`, and 3 `guests`. Its members are called after what they are: 0 and 1 are laptops, 2 and 3 servers, 4 and 5
@@ -20,7 +19,6 @@ priv fn seeing(rules: str) -> NetConfig needs { std.test.Asserts } {
     c
 }
 
-/// The others that member `i` sees.
 priv fn seen(c: NetConfig, i: u64) -> Vec<u64> {
     let s = c.sieve()
     let me = c.sight_of(c.members[i])
@@ -39,7 +37,6 @@ test "in a network that closes, whoever may open something to another one sees i
     assert seen(c, 0) == [2, 3] && seen(c, 1) == [2, 3]
     assert seen(c, 2) == [0, 1, 3] && seen(c, 3) == [0, 1, 2]
     assert seen(c, 4) == [5] && seen(c, 5) == [4]
-    // Nobody has let these in anywhere, and a bridge is no exception.
     assert seen(c, 6).is_empty() && seen(c, 7).is_empty()
 }
 
@@ -79,7 +76,6 @@ test "a range is about whoever has an address in it, leads there, or bridges" {
     assert seen(lan, 0) == [6, 7] && seen(lan, 4) == [6, 7] && seen(lan, 6) == [0, 1, 4, 5]
     lan.routes = [IpRoute { target: v4_range(10, 0, 8), via: .Some(mapped_v4(0x0a4d_0007)) }]
     assert seen(lan, 0) == [7]
-    // Over IPv6, with the address that each member has from its key, and through a way out for everything.
     let six = seeing("accept from @laptops to 2001:db8::/32\ndrop")
     assert seen(six, 0) == [7]
     let exit = six.id.v6(six.members[6].key.addr())

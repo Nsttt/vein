@@ -45,7 +45,6 @@ fn marked_frame(to: vein.Mac, from: vein.Mac, mark: u8) -> Vec<u8> {
 
 fn frame_to(l: Lab, from: u64, to: vein.Mac, mark: u8) -> Vec<u8> { marked_frame(to, mac_of(l, from), mark) }
 
-/// Has the operator change the network of the lab, and tells its members.
 fn change(mut l: Lab, f: (mut vein.Hosted, vein.Identity, u64) -> ()) {
     l.w.with_node(CONTROLLER) { mut n, now, mut out => f(mut n.hosted[0], n.identity, now.wall); n.announce(0, now, mut out) }
 }
@@ -82,8 +81,6 @@ fn chatter(mut l: Lab, a: u64, b: u64, rounds: u64, mark: u8) {
         l.w.run(200 * vein.MILLI)
     }
 }
-
-// ---- A heart that strangers have filled ----
 
 /// Lets `span` pass while others take what the heart has for long packets. Of those only one in `passes` gets through, or none with 0.
 fn run_full(mut l: Lab, span: u64, passes: u64) {
@@ -127,7 +124,6 @@ fn time_to_join(mut l: Lab, passes: u64) -> u64 {
 test "a new member gets its config through a heart that lets nothing long pass" {
     let (small, large): (u64, u64) = (0, 0)
     for seed in 1..=6u64 {
-        // One long packet in 13, or none.
         let passes: u64 = if seed % 2 == 0 { 13 } else { 0 }
         let l = lab(730 + seed, [.Symmetric, .Symmetric])
         l.w.skip(seed * vein.SECOND)
@@ -157,7 +153,6 @@ test "a pair that talks goes on through a full heart, with a new key every two m
     assert !path_is_direct(l, 0, 1) && got(l, 1, 8) >= 598
 }
 
-/// Every NAT pair that can be punched becomes direct, and the rest keep working through the heart.
 fn check_nat_row(a: Nat) needs { std.test.Asserts } {
     let kinds: [Nat; 5] = [.Open, .FullCone, .AddressRestricted, .PortRestricted, .Symmetric]
     for b in kinds {
@@ -361,8 +356,6 @@ test "random and mutated datagrams never crash a node" (seed: u64) {
     assert got(l, 1, 2) == 10 && got(l, 0, 2) == 10
 }
 
-// ---- Networks and LANs with the same range ----
-
 /// 192.168.5.0/24, as a network has it and as a machine does.
 priv const HOME_NET: u32 = 0xc0a8_0500
 priv const HOME: vein.Cidr = vein.Cidr { ip: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 192, 168, 5, 0], prefix: 120 }
@@ -388,7 +381,6 @@ fn homes(seed: u64, base: u32, kinds: [Nat], places: [(u32, u8)]) -> Lab {
     Lab { w: move w, net, members: move members }
 }
 
-/// Where member `from` reaches `to` directly.
 fn direct_place(l: Lab, from: u64, to: u64) -> Option<vein.Endpoint> {
     let who = addr_of(l, to)
     for p in l.w.hosts[l.members[from].to_u64()].node.peer_infos(l.w.clock()) {
@@ -397,7 +389,6 @@ fn direct_place(l: Lab, from: u64, to: u64) -> Option<vein.Endpoint> {
     .None
 }
 
-/// Whether that is at the peer's address on the LAN.
 fn on_lan(l: Lab, from: u64, to: u64) -> bool { direct_place(l, from, to) == .Some(l.w.hosts[l.members[to].to_u64()].endpoint) }
 
 test "members with the same address in two homes with the same range are direct" {
@@ -439,7 +430,6 @@ test "a tunnel leaves the LAN when its range comes into use, and comes back afte
     assert on_lan(l, 0, 1) && on_lan(l, 1, 0)
     l.w.events.clear()
     l.w.use_ranges(l.members[0], [HOME])
-    // At once, and not when the path has died.
     assert !path_is_direct(l, 0, 1)
     assert l.w.events.any({ e => e.1 == l.members[0] && e.2 == vein.Event.PathRelayed(addr_of(l, 1)) })
     chatter(mut l, 0, 1, 100, 2)
@@ -447,7 +437,6 @@ test "a tunnel leaves the LAN when its range comes into use, and comes back afte
     l.w.use_ranges(l.members[0], [])
     chatter(mut l, 0, 1, 25, 3)
     assert on_lan(l, 0, 1) && on_lan(l, 1, 0)
-    // Not one frame was lost on the way.
     for m in 0..2u64 { assert got(l, m, 1) == 20 && got(l, m, 2) == 100 && got(l, m, 3) == 25 }
     assert l.w.looped == 0
 }
@@ -480,7 +469,6 @@ test "no tunnel runs through itself, whenever its range comes into use or goes o
     }
 }
 
-/// Moves the network of `l` to `base`/24, as its controller does it.
 fn renumber(mut l: Lab, base: u32) {
     l.w.with_node(CONTROLLER) { mut n, now, mut out =>
         let p = n.hosted[0].plan_move(base, 24)
@@ -557,7 +545,6 @@ test "only a symmetric gateway opens a new port for each destination" {
     }
 }
 
-/// How many of 1000 datagrams between two hosts arrive.
 fn arriving(loss: u64, duplicate: u64) -> u64 {
     let w = World.new(5)
     let a = w.add_host(.None, false, vein.MILLI)
@@ -592,7 +579,6 @@ test "on a Linux gateway without a firewall, whoever comes first holds the port 
     w.run(vein.SECOND)
     assert map_out(mut w, 0, own, to_early).port != own.port
     assert map_out(mut w, 0, own, to_late).port == own.port
-    // Both the claim and the mapping are gone after a silent minute.
     w.run(61 * vein.SECOND)
     assert map_out(mut w, 0, own, to_early).port == own.port
 }

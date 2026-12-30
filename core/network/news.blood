@@ -6,7 +6,6 @@
 /// new rights, it meets when it reaches the controller again.
 namespace vein
 
-/// The part of a member that knows the charter of a later revision.
 priv struct OwnPart {
     signed: Vec<u8>
     signer: Public
@@ -14,10 +13,8 @@ priv struct OwnPart {
     revision: u64
 }
 
-/// Whether network `w` hides its members, by what is in force here.
 priv fn hides(w: Network) -> bool { !w.config.is_empty() && w.config[0].hides }
 
-/// The last revision that the controller gave us something of.
 priv fn own_revision(w: Network) -> u64 { if w.part.is_empty() { w.revision } else { w.part[0].revision } }
 
 /// The revision that what comes next from peer `giver` may build on, or from the controller if that is `NONE`. 0 if all of it has to come. Where members are hidden the
@@ -34,7 +31,6 @@ priv fn NetConfig.lost_to(part: NetConfig, news: NetConfig, same: bool) -> Vec<A
     [m.key.addr() for m in part.members if all || (m.number is .Some(x) && news.is_void(x))]
 }
 
-/// The members of `part` with the settings of `news`.
 priv fn NetConfig.with_settings_of(part: NetConfig, news: NetConfig) -> NetConfig {
     let c = NetConfig { members: part.members.clone(), barred: part.barred.clone(), part_of: part.part_of, void: [], ..news.clone() }
     // What we have of the members may not fit them, such as an address of the subnet from before. Then the settings have to wait as well.
@@ -43,7 +39,6 @@ priv fn NetConfig.with_settings_of(part: NetConfig, news: NetConfig) -> NetConfi
     c
 }
 
-/// What is left of `part`, which belongs to `me`, once `news` is there.
 fn NetConfig.under(part: NetConfig, news: NetConfig, me: Addr, same: bool) -> NetConfig {
     let lost = part.lost_to(news, same)
     // If our own certificate counts no more we may have been out for a while, and nobody has kept for us what happened then. Whether we are in now is for the
@@ -80,7 +75,6 @@ priv fn take_news(mut n: Node, k: u64, move c: NetConfig, head: Option<Head>, si
     true
 }
 
-/// What the controller gave to us: our part, or the whole list.
 priv fn own_part(n: Node, k: u64) -> Option<NetConfig> {
     let w = n.networks[k]
     let read = if w.part.is_empty() { try open_config_of(w.signed, .Some(w.id), w.signer?) } else { try open_config_of(w.part[0].signed, .Some(w.id), w.part[0].signer) }
@@ -112,12 +106,10 @@ priv fn list_to_go_on_with(n: Node, k: u64) -> Option<(NetConfig, Vec<Addr>)> {
     .Some((part.with_settings_of(news), part.lost_to(news, same)))
 }
 
-/// Whether all that we have of network `id` is our own part of its list, so that we could not take it over.
 pub fn Node.has_only_part(n: Node, id: NetId) -> bool { network_at(n, id) is .Some(k) && has_only_part(n.networks[k]) }
 
 priv fn has_only_part(w: Network) -> bool { hides(w) && w.config[0].part_of is .Some(_) }
 
-/// What we say about our list in a NET_HELLO: that it is only our part, and which later charter we have heard of from others.
 priv fn list_fields(w: Network) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
     if has_only_part(w) { push_field_head(mut out, FIELD_PART, 0) }

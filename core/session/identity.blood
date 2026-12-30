@@ -1,9 +1,7 @@
-/// Node identities: the key pairs, the self-signed card, and every value derived from them.
 namespace vein
 
 /// Length of an identity card: x[32], ed[32], slh[32], kem[32] and a signature by `ed`.
 pub const CARD_LEN: u64 = 192
-/// Bytes of the secret that a node keeps.
 pub const SECRET_LEN: u64 = 96
 /// Bytes of a node's lasting signature: both hashes of [[LastingKeys]], and one of SLH-DSA-SHA2-128f.
 pub const LASTING_LEN: u64 = 17_152
@@ -128,7 +126,6 @@ pub fn Public.octets(p: Public) -> [u8; 96] {
     out
 }
 
-/// The inverse of `octets`.
 pub fn Public.from_octets(b: [u8; 96]) -> Public {
     let p = Public { x: [0; 32], ed: [0; 32], lasting: [0; 32] }
     std.slice.copy_from(mut p.x, b[0..32])
@@ -137,7 +134,6 @@ pub fn Public.from_octets(b: [u8; 96]) -> Public {
     p
 }
 
-/// The node address these keys hash to.
 pub fn Public.addr(p: Public) -> Addr {
     let h = labelled_hash(b"vein addr v2", p.octets(), [])
     let a = Addr { b: [0; 10] }
@@ -160,7 +156,6 @@ pub fn read_card(card: [u8]) -> Public fails { BadInput } {
     p
 }
 
-/// The lasting keys that a card names.
 priv fn card_keys(card: [u8]) -> LastingKeys requires card.len == CARD_LEN {
     let k = LastingKeys { slh: [0; 32], kem: [0; 32] }
     std.slice.copy_from(mut k.slh, card[64..96])
@@ -207,7 +202,6 @@ pub fn NetId.tag(n: NetId) -> u32 {
     std.bytes.load_u32_be(labelled_hash(b"vein tag v1", n.octets(), []), 0)
 }
 
-/// BLAKE2s-256 of `label || a || b`.
 priv fn labelled_hash(label: [u8], a: [u8], b: [u8]) -> [u8; 32] {
     let h = std.crypto.Blake2s.new()
     h.update(label)

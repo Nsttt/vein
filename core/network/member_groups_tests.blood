@@ -1,4 +1,3 @@
-/// Groups of members: how the controller keeps them, and what comes of it at both ends.
 namespace vein
 
 priv fn numbers(h: Hosted, n: u64) -> Vec<u16> {
@@ -55,7 +54,6 @@ test "a group that a rule names cannot go, and one that goes takes nobody along 
     h.set_rules(vein.l2.parse_rules("drop from @c", h.groups)?, by, 13 * SECOND)?
     let revision = h.revision
     assert (try h.set_groups(["a", "b"], by, 14 * SECOND)) is .Err(.GroupInUse) && h.revision == revision && h.groups.len() == 3
-    // The new one gets the number that b had.
     h.set_groups(["a", "c", "d"], by, 15 * SECOND)?
     assert [(g.number, g.name.clone()) for g in h.groups] == [(1, "a"), (2, "d"), (3, "c")]
     assert numbers(h, 1) == [1] && h.expected[0].groups.is_empty()
@@ -109,7 +107,6 @@ test "one who comes to a network with groups is in none, and one who was expecte
     h.set_groups_of(applicant(2).addr(), ["servers"], by, 11 * SECOND)?
     for n in 2..=3u64 { let _ = h.admit(applicant(n), by, (10 + n) * SECOND) }
     assert numbers(h, 2) == [1] && numbers(h, 3).is_empty()
-    // A stranger that somebody puts into a group is none any more.
     assert h.applicants[2].stranger
     h.set_groups_of(applicant(3).addr(), ["servers"], by, 20 * SECOND)?
     assert !h.applicants[2].stranger
@@ -120,7 +117,6 @@ test "whoever is too old for groups is named before they are used" {
     let h = with_members(3)?
     h.set_groups(["servers"], by, 10 * SECOND)?
     for i in 0..3u64 { h.applicants[i].known = if i == 0 { [] } else { own_known() } }
-    // The names alone hurt nobody.
     assert h.too_old().is_empty()
     let before = h.signed.clone()
     h.set_groups_of(applicant(2).addr(), ["servers"], by, 11 * SECOND)?

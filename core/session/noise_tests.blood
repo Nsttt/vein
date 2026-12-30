@@ -339,7 +339,6 @@ test "a cookie round trip matches the Python model" {
     j.stamp(mut init, 3)
     assert std.enc.hex_str(init[132..148]) == V_INIT_MAC2
     assert g.mac2_ok(init, from, 4, mut d)
-    // The cookie does not get in the way of the handshake itself.
     assert (try read_initiation(bob(), init)) is .Ok(_)
 
     for bit in 0..(148 * 8u64) {

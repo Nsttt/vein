@@ -2,7 +2,6 @@ namespace vein.l2
 
 priv fn four(d: u8) -> [u8; 16] { [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 10, 0, 0, d] }
 
-/// The card of member `n` in the network of the tests of the switch.
 priv fn card_of(n: u8) -> IpCard {
     let c = IpCard.new(net().mac(key(n).addr()), net().v6(key(n).addr()))
     c.configure(.Some(vein.Cidr { ip: four(n), prefix: 120 }), [])
@@ -32,7 +31,6 @@ priv fn ip6(from: [u8; 16], to: [u8; 16], next: u8, body: [u8]) -> Vec<u8> {
 
 priv fn framed(head: [u8], packet: [u8]) -> str { "${std.enc.hex_str(head)}${std.enc.hex_str(packet)}" }
 
-/// Lets the switch of the same machine see what the card has to say, and gives the card its answers.
 priv fn settle_with(mut c: IpCard, mut s: Switch, config: vein.NetConfig, now: u64) -> Vec<str> {
     let gone: Vec<str> = []
     let reply = std.bytes.Bytes.new()
@@ -52,7 +50,6 @@ test "a packet waits for the MAC address of its goal and then goes out whole" {
     let p = ip4(four(1), four(2))
     assert c.header(p, T0).is_none() && c.frames.len() == 1 && std.enc.hex_str(c.frames[0]) == ARP_ASK && !c.is_idle()
     assert settle_with(mut c, mut s, config, T0) == [framed(hex("${MACS[2]}${MACS[1]}0800"), p)] && c.is_idle()
-    // Known now, so the next one does not wait.
     let .Some(h) = c.header(p, T0 + 1) else { assert false; return }
     assert std.enc.hex_str(h) == "${MACS[2]}${MACS[1]}0800" && c.frames.is_empty()
 
@@ -70,12 +67,10 @@ test "an old answer still counts while the card asks again, but not for ever" {
     let later = T0 + NEIGHBOUR_AGE
     for k in 0..3u64 {
         assert c.header(p, later + k * vein.SECOND).is_some() && c.frames.len() == 1
-        // Not a question for each packet.
         assert c.header(p, later + k * vein.SECOND + 1).is_some() && c.frames.len() == 1
         c.frames.clear()
     }
     assert c.header(p, later + 3 * vein.SECOND).is_none() && std.enc.hex_str(c.frames[0]) == ARP_ASK
-    // Somebody else has the address now.
     let _ = c.take(hex(ARP_ANSWER.replace(MACS[2], MACS[3])), later + 3 * vein.SECOND)
     let .Some(h) = c.header(p, later + 3 * vein.SECOND) else { assert false; return }
     assert std.enc.hex_str(h) == "${MACS[3]}${MACS[1]}0800"
@@ -113,11 +108,9 @@ test "a packet goes to the gateway of the narrowest route" {
     assert c.reach(to) == .Some(112) && c.reach(four(2)) == .Some(120)
     let _ = c.header(ip4(four(1), to), T0)
     assert std.enc.hex_str(c.frames[0]) == ARP_ASK
-    // Not over IPv4, and this machine is no gateway for itself.
     assert c.reach([0x20, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]).is_none()
     c.configure(.Some(vein.Cidr { ip: four(1), prefix: 120 }), [vein.IpRoute { target, via: .Some(four(1)) }])
     assert c.reach(to).is_none()
-    // Its own address is nobody else's.
     c.frames.clear()
     assert c.header(ip4(four(1), four(1)), T0).is_none() && c.frames.is_empty()
 }
@@ -185,7 +178,6 @@ test "only answers that the card asked for count" {
     let _ = c.take(hex(NA_ANSWER), T0)
     assert c.neighbours.is_empty()
     let _ = c.header(ip4(four(1), four(2)), T0)
-    // A group is no card, and neither is nothing.
     for mac in ["ffffffffffff", "000000000000"] {
         let _ = c.take(hex(ARP_ANSWER.replace(MACS[2], mac)), T0)
         assert c.neighbours[0].mac.is_none()

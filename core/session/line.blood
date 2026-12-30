@@ -6,7 +6,6 @@ namespace vein.session
 
 /// How long to leave the opening of a session to a peer that has begun one.
 priv const YIELD: u64 = 2 * vein.SECOND
-/// How long a message waits for a session before it is too old to be worth sending.
 priv const WAIT_FOR: u64 = 10 * vein.SECOND
 priv const MAX_QUEUE: u64 = 32
 
@@ -28,14 +27,12 @@ struct Line {
     priv pending: u32 = vein.NONE
     priv pending_sent: u64 = 0
     priv pending_jitter: u64 = 0
-    /// The heart that the last handshake went through.
     priv pending_via: u32 = vein.NONE
     /// The last handshake went straight to a place of the peer as well, and the heart has said that it does not know the peer.
     priv pending_straight: bool = false
     priv pending_refused: bool = false
     /// Handshakes sent since the last one that worked.
     priv tries: u64 = 0
-    /// The peer is opening a session, so we do not until then.
     priv yield_until: u64 = 0
     /// No handshakes before this, after a heart said the peer is not there.
     priv backoff_until: u64 = 0
@@ -56,7 +53,6 @@ struct Line {
     /// Anything but `Ok` and we take nothing from it but a new HELLO.
     priv fit: vein.Fit = .Ok
 
-    // Signs of life.
     priv last_rx: u64 = 0
     priv last_tx: u64 = 0
     /// Last time a frame went either way.
@@ -70,15 +66,11 @@ struct Line {
     priv rx_bytes: u64 = 0
     priv tx_bytes: u64 = 0
 
-    // What waits for a session, and since when.
     priv waiting: Vec<std.bytes.Bytes> = []
     priv waiting_since: u64 = 0
 }
 
-/// The line to the peer with X25519 key `x`.
 fn Line.new(x: [u8; 32]) -> Line { Line { jar: vein.noise.CookieJar.new(x) } }
-
-// ---- Sessions ----
 
 /// The peer has answered our handshake, so the session in `slot` is the one in use. Answers the slot that this leaves over.
 fn Line.open(mut l: Line, slot: u32) -> u32 {
@@ -119,7 +111,6 @@ fn Line.set_aside(mut l: Line, slot: u32) -> u32 {
     old
 }
 
-/// The session in `slot` is over.
 fn Line.close(mut l: Line, slot: u32) {
     if l.previous == slot { l.previous = vein.NONE }
     if l.next == slot { l.next = vein.NONE }
@@ -139,8 +130,6 @@ fn Line.ready(mut l: Line) {
     l.yield_until = 0
     l.asked = 0
 }
-
-// ---- Handshakes of ours ----
 
 /// Whether a handshake may go out now. The one under way has `wait` for its answer, and a bit more.
 fn Line.may_call(l: Line, wait: u64, now: u64) -> bool {
@@ -191,7 +180,6 @@ fn Line.call_soon(mut l: Line) {
 /// The peer is under load and wants our handshake again with the cookie in `packet`. False if that is not for the one that we sent.
 fn Line.take_cookie(mut l: Line, packet: [u8], now: u64) -> bool {
     if (try l.jar.accept(packet, now)) is .Err(_) { return false }
-    // Try again at once, now with a cookie.
     l.pending_sent = 0
     l.cookied = true
     true
@@ -212,9 +200,6 @@ fn Line.forget_trouble(mut l: Line) {
     l.backoff_until = 0
 }
 
-// ---- Handshakes of the peer ----
-
-/// Whether an initiation with this timestamp is newer than all others.
 fn Line.is_new(l: Line, tai: [u8; 12]) -> bool { std.bytes.cmp(tai, l.last_tai) is .Greater }
 
 /// Whether to leave an initiation with this timestamp without an answer. One that is `awaited` may follow the last one closely.
@@ -236,29 +221,19 @@ fn Line.hear_call(mut l: Line, tai: [u8; 12], now: u64) {
     l.yield_until = now + YIELD
 }
 
-// ---- HELLO ----
-
-/// We say HELLO.
 fn Line.say_hello(mut l: Line, now: u64) { l.hello_sent = now }
 
-/// It has said HELLO in the session that we opened.
 fn Line.hear_hello(mut l: Line) { l.helloed = true }
 
-/// Its version gets along with ours, or not.
 fn Line.judge(mut l: Line, fit: vein.Fit) { l.fit = fit }
 
-// ---- Signs of life ----
-
-/// Something came from it in a session.
 fn Line.hear(mut l: Line, now: u64) {
     l.last_rx = now
     l.unanswered = 0
 }
 
-/// That many bytes were in it.
 fn Line.count_in(mut l: Line, bytes: u64) { l.rx_bytes = l.rx_bytes.wrapping_add(bytes) }
 
-/// Something with so many bytes has left for it.
 fn Line.send(mut l: Line, bytes: u64, now: u64) {
     l.last_tx = now
     l.tx_bytes = l.tx_bytes.wrapping_add(bytes)
@@ -270,7 +245,6 @@ fn Line.owe(mut l: Line, now: u64) { if l.owed == 0 { l.owed = now } }
 /// We have, or tried.
 fn Line.pay(mut l: Line) { l.owed = 0 }
 
-/// It should send us something soon, for the same reason.
 fn Line.expect(mut l: Line, now: u64) { if l.unanswered == 0 { l.unanswered = now } }
 
 /// We ask it something that is answered at once.
@@ -285,16 +259,12 @@ fn Line.owes_since(mut l: Line, since: u64) { l.asked = since }
 /// A frame goes either way, or we need it for something else.
 fn Line.note_traffic(mut l: Line, now: u64) { l.last_traffic = now }
 
-// ---- What waits ----
-
 /// `plain` waits until there is a session that may carry it. When too much does, it is lost.
 fn Line.wait(mut l: Line, plain: [u8], now: u64) {
     if l.waiting.is_empty() { l.waiting_since = now }
     if l.waiting.len() < MAX_QUEUE { l.waiting.push(std.bytes.Bytes.from_vec(plain.to_vec())) }
 }
 
-/// All that waits, for it can go now.
 fn Line.take_waiting(mut l: Line) -> Vec<std.bytes.Bytes> { std.mem.take(mut l.waiting) }
 
-/// Drops it when it has waited for too long.
 fn Line.drop_late(mut l: Line, now: u64) { if !l.waiting.is_empty() && l.waiting_since + WAIT_FOR < now { l.waiting.clear() } }
