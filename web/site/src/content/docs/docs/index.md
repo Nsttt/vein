@@ -33,6 +33,7 @@ description: Install Vein, make a network, and look up what a command or a setti
 | [The app in the tray](/docs/machine/app/) | Join and leave networks from the menu bar or the tray. |
 | [The app for Android](/docs/machine/android/) | Take a phone or a tablet onto your networks. |
 | [UniFi gateways](/docs/machine/unifi/) | Put Vein on a UniFi gateway, so that one machine leads to all LANs at home. |
+| [Put a TrueNAS on a network](/docs/machine/truenas/) | Your NAS joins from its page for apps, without a shell. |
 | [What a network may do](/docs/machine/permissions/) | What you can allow a network on your machine, and what your machine tells others. |
 
 ## Reach more

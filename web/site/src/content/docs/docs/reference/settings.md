@@ -50,6 +50,7 @@ nothing about itself. And if the file names `ownHeartsOnly` and does not say `fa
 | `advertise` | `[]` | `"IP:PORT"` that reach this node from outside, for a [port forward](/docs/start/troubleshooting/#forward-a-port-by-hand) made by hand |
 | `portMapping` | `true` | asks the router to send the port to us |
 | `tcpFallback` | `true` | talks to hearts over TCP where UDP is blocked. A heart also listens for nodes that do |
+| `interfacePrefix` | `"vein"` | what the names of our interfaces on Linux start with. `"tapvein"` is for a system that takes the addresses from interfaces that it does not know, such as [TrueNAS](/docs/machine/truenas/) |
 | `interfacePrefixBlacklist` | `[]` | never reaches peers through interfaces whose names start so |
 | `interfacePrefixEmergency` | `[]` | uses interfaces whose names start so only when nothing answers on any other. `["wwan"]` saves mobile data that costs money |
 | `sendRows` | | only on Linux: whether to give the system several datagrams for one peer as one message, which saves processor time. [Below](/docs/reference/settings/#sendrows) is when to set it |

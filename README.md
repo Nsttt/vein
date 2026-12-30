@@ -73,6 +73,7 @@ It is also on [the site](https://vein.nstlopez.com/docs/), with a search.
 | invite guests, or replace a machine | [Manage members](https://vein.nstlopez.com/docs/network/members/) |
 | be ready for the loss of a controller | [If the controller is lost](https://vein.nstlopez.com/docs/network/lost-controller/) |
 | put a single service on a network | [A container with one setting](https://vein.nstlopez.com/docs/network/service/) |
+| put a NAS with TrueNAS on a network | [An app without a shell](https://vein.nstlopez.com/docs/machine/truenas/) |
 | turn on a machine that sleeps | [Wake a machine](https://vein.nstlopez.com/docs/reach/wake/) |
 | write a page or a program of my own | [A page of your own](https://vein.nstlopez.com/docs/network/own-page/) and [the local API](https://vein.nstlopez.com/docs/reference/api/) |
 
