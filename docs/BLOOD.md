@@ -28,7 +28,7 @@ A clone of Vein leaves it empty, and so does CI. To fill it, or to move it to th
 
 ```sh
 git submodule update --init --remote --filter=blob:none .repos/blood
-git -C .repos/blood log --oneline v0.0.26.. -- std pkg/tls     # what is new since our release, in the parts that we use
+git -C .repos/blood log --oneline v0.0.28.. -- std pkg/tls     # what is new since our release, in the parts that we use
 ```
 
 The second time and later, `git status` shows `.repos/blood` as changed: commit that. Without `--remote`, the first command gets the commit that
@@ -44,16 +44,26 @@ there, so look at `git status` first.
 
 ## Waiting for
 
-- **ML-KEM**, for [#7](https://github.com/Nsttt/vein/issues/7). 0.0.26 has none in `std.crypto`, so ours is in `core/session/mlkem.blood`. Blood has an open
+- **ML-KEM**, for [#7](https://github.com/Nsttt/vein/issues/7). 0.0.28 has none in `std.crypto`, so ours is in `core/session/mlkem.blood`. Blood has an open
   pull request, [#2605](https://github.com/anomalyco/blood/pull/2605), and ours uses its names. When a release has it: remove that file, write
   `std.crypto` for `vein.mlkem`, and let `core/session/mlkem_tests.blood` and `lab/cases/mlkem.sh` go on checking it.
 - **SLH-DSA.** Blood has none, and nobody has asked for one yet. Ours is in `core/session/slhdsa.blood`, and rests on `std.crypto.Sha256` alone. ML-DSA is in the pull request above. Its
   signatures have 3 KB in place of 17, but it takes arithmetic with secrets, which we did not want to write ourselves.
 - **Reads through two lists.** `hosts[h].peers[slot.to_u64()].line.current` is refused with `BorrowedDef`: a number or a flag, behind a second index that is a call, in a struct that is
   not `Copy`. Bind the index to a `let` first. Inside a test only `blood test` says so, and `blood check` does not. [#1342](https://github.com/anomalyco/blood/issues/1342) is close
-  to it. 0.0.24, 0.0.25 and 0.0.26 have it.
+  to it. 0.0.24 to 0.0.28 have it.
 
 ## What we took
+
+### 0.0.28, from 0.0.26
+
+- No code of ours had to change: what broke in 0.0.27 and 0.0.28 is in packages that we do not use, and in parts of `pkg/tls` that we do not call. All tests pass, `blood lint` warns of
+  the same places as before, and sealing or opening a packet of 1408 bytes takes as long as before.
+- The HTTPS of the console now also does P-384, for a browser that offers neither X25519 nor P-256. Anybody who reaches the console can ask for it before they log in. The first answer
+  then takes 0.17 ms in place of 0.04 on a Mac, so we left it on. `groups` of `tls.ServerConfig` would turn it off.
+- WebAssembly that has trapped refuses every further call, also the one that frees memory. The demo already loads its page again after a fault. On the home page of the site the picture
+  would stand still until somebody loads it again. A page that wants to go on has to make a new instance.
+- Looked at and left: `tls.awslc`, the C library AWS-LC in place of Blood's own TLS. It would be a new dependency, with code in C that comes compiled, and only the console uses TLS.
 
 ### 0.0.26, from 0.0.25
 
