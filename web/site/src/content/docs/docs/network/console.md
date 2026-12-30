@@ -25,6 +25,25 @@ Run all commands on this page in that directory. Those for the node start with `
 docker compose exec node vein status
 ```
 
+## Only the controller, without the page
+
+The image has both: `node` is the controller, and `console` is its page. This starts the controller alone:
+
+```sh
+docker compose up -d node
+```
+
+Then [commands](/docs/reference/commands/#networks) manage the networks:
+
+```sh
+docker compose exec node vein net new home 10.77.0.0/24
+docker compose exec node vein net invite home
+docker compose exec node vein net members home
+docker compose exec node vein net approve home MEMBER
+```
+
+`docker compose up -d` adds the page later, with the same networks.
+
 ## What is on the page
 
 A network has two pages:
