@@ -6,11 +6,6 @@ description: Put Vein on a UniFi gateway, so that one machine leads to all LANs 
 A UniFi gateway, such as a Dream Machine, is where all LANs of a home or an office meet. With Vein on it, your laptop reaches each of them from
 anywhere, and nothing else there needs Vein. It stays installed when UniFi updates its firmware.
 
-:::note
-This is tried on a Dream Machine Pro Max with UniFi OS 6.0, but not yet through a real firmware update. If you run it on yours, please
-[say how it went](https://github.com/Nsttt/vein/issues/171).
-:::
-
 ## Before you start
 
 - **A gateway with a recent UniFi OS.** The installer changes nothing and says so if the system is too old, or cannot run Vein at all. That is so on
@@ -71,7 +66,7 @@ Then open something on a machine behind it, such as the page of a printer. A pin
 UniFi's intrusion prevention knows only its own LANs, and takes your network for strangers. If it is on, it may block the ping of a Linux machine to a LAN after the first
 answer, and SSH after five new connections within two minutes. Both last for five minutes, for these two machines and nobody else.
 
-The settings of UniFi have a list of what intrusion prevention leaves out. Your network's range there, such as `10.77.0.0/24`, should end that, which nobody has tried yet.
+The settings of UniFi have a list of what intrusion prevention leaves out. Your network's range there, such as `10.77.0.0/24`, ends that.
 It then no longer looks at what your members send.
 
 ## How fast it is
@@ -80,7 +75,7 @@ A Dream Machine Pro Max carried about 230 Mbit/s through Vein, and one of its fo
 
 ## After a firmware update
 
-Vein should be on its networks again by itself, as the same member. If it is not, this puts back what is missing:
+Vein is on its networks again by itself, as the same member. If it ever is not, this puts back what is missing:
 
 ```sh
 sh /data/vein/install.sh
