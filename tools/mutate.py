@@ -3,6 +3,7 @@
 
     tools/mutate.py                          every mutant in tools/mutants.py
     tools/mutate.py --only E01,S03           some of them
+    tools/mutate.py --check                  only whether each still finds its place in the code
     tools/mutate.py --out after.json         also save the results
     tools/mutate.py --table first.json after.json    print the table of docs/MUTATIONS.md
 
@@ -241,6 +242,7 @@ def main():
     parser.add_argument("--out", type=Path, help="save the results as JSON")
     parser.add_argument("--table", nargs=2, type=Path, metavar=("FIRST", "LAST"))
     parser.add_argument("--list", action="store_true")
+    parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     if args.table:
         print_table(*(json.loads(p.read_text()) for p in args.table))
@@ -259,6 +261,8 @@ def main():
     bad = list(problems(MUTANTS))
     if bad:
         sys.exit("\n".join(bad))
+    if args.check:
+        return 0
 
     jobs = queue.Queue()
     for m in chosen:
