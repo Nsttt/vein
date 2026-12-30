@@ -11,6 +11,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 PARTS = {"build": "main.yml", "site": "site.yml"}
+# Whoever changes these needs every part, whatever the lists say. Otherwise a change to a list could leave out the tests of what comes with it.
+DECIDES = (".github/workflows/", "tools/ci/")
 
 
 def paths_of(workflow):
@@ -30,8 +32,10 @@ def fits(path, pattern):
 
 
 def needed(changed, patterns):
-    """Whether one of the changed files counts. ! takes files back, and the last pattern that fits a file decides."""
+    """Whether one of the changed files counts, or decides what is tested. ! takes files back, and the last pattern that fits a file decides."""
     def counts(path):
+        if path.startswith(DECIDES):
+            return True
         out = False
         for p in patterns:
             if fits(path, p.removeprefix("!")):
