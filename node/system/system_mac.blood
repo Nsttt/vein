@@ -99,6 +99,8 @@ priv fn mac_u16_at(b: [u8], at: u64) -> u16 { if at + 2 > b.len { 0 } else { b[a
 
 priv fn u32_at(b: [u8], at: u64) -> u32 { mac_u16_at(b, at).to_u32() | (mac_u16_at(b, at + 2).to_u32() << 16) }
 
+priv const CTL_NET: i32 = 4
+
 /// Reads the routing table (`what` 1) the interfaces and their addresses (`what` 3), or also the groups that they listen to (`what` 6).
 priv fn kernel_table(what: i32) -> Vec<u8> needs { MacSys } {
     if !(std.os.target() is .MacOs) { return [] }
@@ -106,8 +108,8 @@ priv fn kernel_table(what: i32) -> Vec<u8> needs { MacSys } {
     while room <= 33_554_432 {
         let table = Vec.zeroed_u8(room)
         let len = MacSize { n: room }
-        // CTL_NET, PF_ROUTE, any protocol, any family, what, any interface.
-        let got = try MacSys.sysctl([4, AF_ROUTE, 0, 0, what, 0], 6, mut table, mut len, 0, 0)
+        // Any protocol, any family, what, any interface.
+        let got = try MacSys.sysctl([CTL_NET, AF_ROUTE, 0, 0, what, 0], 6, mut table, mut len, 0, 0)
         if got is .Ok(_) {
             table.truncate(std.num.min(len.n, room))
             return table
@@ -256,6 +258,11 @@ priv fn mask_ip(prefix: u8, v4: bool) -> [u8; 16] {
     if v4 { mac_mapped(all[12], all[13], all[14], all[15]) } else { all }
 }
 
+priv const RTA_DST: u32 = 1
+priv const RTA_GATEWAY: u32 = 2
+priv const RTA_NETMASK: u32 = 4
+priv const RTA_IFP: u32 = 16
+
 /// The message that adds or deletes `r`: `struct rt_msghdr`, then the destination, the gateway and the mask.
 priv fn route_message(kind: u8, r: MacRoute) -> std.bytes.Bytes {
     let v4 = is_mapped(r.ip)
@@ -271,8 +278,7 @@ priv fn route_message(kind: u8, r: MacRoute) -> std.bytes.Bytes {
     m.push_bytes([0, 0, 5, kind])
     m.push_u32_le(r.link.to_u32())
     m.push_u32_le(flags)
-    // RTA_DST, RTA_GATEWAY, RTA_NETMASK, RTA_IFP.
-    m.push_u32_le(3 | (if host { 0 } else { 4 }) | (if r.link == 0 { 0 } else { 16 }))
+    m.push_u32_le(RTA_DST | RTA_GATEWAY | (if host { 0 } else { RTA_NETMASK }) | (if r.link == 0 { 0 } else { RTA_IFP }))
     while m.len() < ROUTE_HEADER { m.push_byte(0) }
     push_ip(mut m, r.ip)
     if r.via is .Some(gateway) { push_ip(mut m, gateway) } else { push_link(mut m, r.link) }

@@ -144,13 +144,16 @@ priv fn ready_adapter(name: str, mac: vein.Mac) -> str needs { WinSys } fails { 
     }
 }
 
+priv const DICS_FLAG_GLOBAL: u32 = 1
+priv const DIREG_DRV: u32 = 2
+
 priv fn find_or_make(list: u64, name: str, mac: str) -> str needs { WinSys } fails { TapError } {
     if !(std.os.target() is .Windows) { fail .Unsupported }
     let id = wide("$OUR_BRANCH$name")
     let device = no_device()
     if WinSys.find_device(list, id, 0, 0, mut device) != 0 {
-        // KEY_ALL_ACCESS. A power cut can leave an adapter that was never finished: that one is made again.
-        let key = WinSys.open_driver_key(list, device, 1, 0, 2, KEY_ALL)
+        // A power cut can leave an adapter that was never finished: that one is made again.
+        let key = WinSys.open_driver_key(list, device, DICS_FLAG_GLOBAL, 0, DIREG_DRV, KEY_ALL)
         if key != std.u64.MAX {
             let guid = get_text(key, "NetCfgInstanceId")
             let same = get_text(key, "NetworkAddress") == mac
@@ -179,17 +182,22 @@ priv fn find_or_make(list: u64, name: str, mac: str) -> str needs { WinSys } fai
     }
 }
 
+priv const SPDRP_HARDWAREID: u32 = 1
+priv const DIF_REGISTERDEVICE: u32 = 0x19
+priv const ERROR_NO_MORE_ITEMS: u32 = 259
+priv const ERROR_NO_DRIVER_SELECTED: u32 = 0xe000_0203
+priv const ERROR_NO_COMPAT_DRIVERS: u32 = 0xe000_0228
+priv const ERROR_DEVICE_INSTALLER_NOT_READY: u32 = 0xe000_0246
+
 /// Registers a new device, writes its settings, and only then puts the driver on it: so it starts once, with the
 /// right address.
 priv fn set_up_device(list: u64, mut device: WinDevice, name: str, mac: str) -> str needs { WinSys } fails { TapError } {
     if !(std.os.target() is .Windows) { fail .Unsupported }
     let hardware = wide(TAP_HARDWARE)
     hardware.push(0)
-    // SPDRP_HARDWAREID, then DIF_REGISTERDEVICE.
-    if WinSys.set_device_property(list, mut device, 1, hardware, (hardware.len() * 2).to_u32()) == 0
-        || WinSys.class_installer(0x19, list, mut device) == 0 { fail link_error("register the adapter $name", WinSys.last_error()) }
-    // DICS_FLAG_GLOBAL, DIREG_DRV.
-    let key = WinSys.make_driver_key(list, device, 1, 0, 2, 0, .None)
+    if WinSys.set_device_property(list, mut device, SPDRP_HARDWAREID, hardware, (hardware.len() * 2).to_u32()) == 0
+        || WinSys.class_installer(DIF_REGISTERDEVICE, list, mut device) == 0 { fail link_error("register the adapter $name", WinSys.last_error()) }
+    let key = WinSys.make_driver_key(list, device, DICS_FLAG_GLOBAL, 0, DIREG_DRV, 0, .None)
     if key == std.u64.MAX { fail link_error("write the settings of $name", WinSys.last_error()) }
     // Windows remembers networks by the GUID of their adapter. With a new one each time it would collect them.
     let wanted = guid_text(our_guid(0x6e65, name))
@@ -200,10 +208,9 @@ priv fn set_up_device(list: u64, mut device: WinDevice, name: str, mac: str) -> 
     if WinSys.install_device(0, list, device, .None, 0, mut reboot) == 0 {
         let code = WinSys.last_error()
         let reason = match code {
-            // ERROR_NO_DRIVER_SELECTED, ERROR_NO_COMPAT_DRIVERS and ERROR_NO_MORE_ITEMS.
-            0xe000_0203 | 0xe000_0228 | 259 => "the TAP driver is not installed: run the installer of Vein"
-            // ERROR_DEVICE_INSTALLER_NOT_READY, seen while Windows starts. The node tries again.
-            0xe000_0246 => "Windows cannot install devices yet"
+            ERROR_NO_DRIVER_SELECTED | ERROR_NO_COMPAT_DRIVERS | ERROR_NO_MORE_ITEMS => "the TAP driver is not installed: run the installer of Vein"
+            // Seen while Windows starts. The node tries again.
+            ERROR_DEVICE_INSTALLER_NOT_READY => "Windows cannot install devices yet"
             _ => windows_message(code)
         }
         fail TapError.Link { command: "install the adapter $name", reason }
@@ -215,6 +222,8 @@ priv fn set_up_device(list: u64, mut device: WinDevice, name: str, mac: str) -> 
     guid
 }
 
+priv const DN_STARTED: u32 = 8
+
 /// Waits until device node `node` runs, restarting it first if it must read its settings again.
 priv fn start_node(name: str, node: u32, restart: bool) needs { WinSys } fails { TapError } {
     if !(std.os.target() is .Windows) { fail .Unsupported }
@@ -223,8 +232,7 @@ priv fn start_node(name: str, node: u32, restart: bool) needs { WinSys } fails {
     let status: u32 = 0
     let problem: u32 = 0
     for _i in 0..300u64 {
-        // DN_STARTED.
-        if WinSys.node_status(mut status, mut problem, node, 0) == 0 && status & 8 != 0 { return }
+        if WinSys.node_status(mut status, mut problem, node, 0) == 0 && status & DN_STARTED != 0 { return }
         if problem == DISABLED { fail TapError.Link { command: "start $name", reason: "the adapter is disabled in Windows" } }
         WinSys.pause(50)
     }

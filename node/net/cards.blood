@@ -139,12 +139,14 @@ priv fn mac_ways(all: MacLinks, routes: Vec<MacRoute>) -> Vec<WayOut> {
     list
 }
 
+priv const SO_BINDTODEVICE: i32 = 25
+priv const IPV6_BOUND_IF: i32 = 125
+
 priv fn bind_card(u: Udp, w: WayOut) -> bool needs { std.os.Libc, UdpSys } {
     match std.os.target() {
-        // SO_BINDTODEVICE.
-        .Linux => (try UdpSys.set_text(u.fd(), std.os.SOL_SOCKET, 25, std.bytes.of_str(w.name), w.name.len().to_u32())) is .Ok(_)
-        // IPV6_BOUND_IF. On an IPv6 socket it holds for the IPv4 packets as well, and there IP_BOUND_IF is refused.
-        .MacOs => option_set(u.fd, 41, 125, w.index.to_i32())
+        .Linux => (try UdpSys.set_text(u.fd(), std.os.SOL_SOCKET, SO_BINDTODEVICE, std.bytes.of_str(w.name), w.name.len().to_u32())) is .Ok(_)
+        // On an IPv6 socket this holds for the IPv4 packets as well, and there IP_BOUND_IF is refused.
+        .MacOs => option_set(u.fd, 41, IPV6_BOUND_IF, w.index.to_i32())
         // IP_UNICAST_IF, which wants the number with its bytes turned around, and IPV6_UNICAST_IF, which does not.
         .Windows => option_set(u.fd, 0, 31, swapped(w.index)) && option_set(u.fd, 41, 31, w.index.to_i32())
         .Wasm => false

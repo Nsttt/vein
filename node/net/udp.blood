@@ -278,15 +278,17 @@ priv fn raise_buffer(fd: std.os.Fd, forced: i32, plain: i32) needs { std.os.Libc
 /// What Windows calls `fd`. It means the same socket for as long as `fd` is open.
 priv fn windows_socket(fd: std.os.Fd) -> u64 { std.os.with_win32_socket(fd.borrow(), { s => s }) ?? 0 }
 
+priv const SIO_UDP_CONNRESET: u32 = 0x9800_000c
+priv const SIO_UDP_NETRESET: u32 = 0x9800_000f
+
 /// Windows reports an ICMP error for a packet we sent as a failed receive: "port unreachable" for a peer that went
 /// away, "time exceeded" for the opening probes, which are meant to die on the way. Nobody needs either.
 priv fn ignore_icmp(socket: u64) -> bool needs { UdpSys } {
     if std.os.target() is .Windows {
         let count: u32 = 0
         let off = WinFlag { value: 0 }
-        // SIO_UDP_CONNRESET and SIO_UDP_NETRESET.
-        return UdpSys.socket_switch(socket, 0x9800_000c, off, 4, .None, 0, mut count, .None, .None) == 0
-            && UdpSys.socket_switch(socket, 0x9800_000f, off, 4, .None, 0, mut count, .None, .None) == 0
+        return UdpSys.socket_switch(socket, SIO_UDP_CONNRESET, off, 4, .None, 0, mut count, .None, .None) == 0
+            && UdpSys.socket_switch(socket, SIO_UDP_NETRESET, off, 4, .None, 0, mut count, .None, .None) == 0
     }
     true
 }
@@ -309,13 +311,15 @@ priv fn bind_both(fd: std.os.Fd, port: u16) needs { std.sys.Net } fails { std.sy
     std.sys.Net.bind(fd, std.sys.SocketAddr.unspecified_v6(port))?
 }
 
+priv const SO_RCVBUFFORCE: i32 = 33
+priv const SO_SNDBUFFORCE: i32 = 32
+
 priv fn prepare(fd: std.os.Fd, port: u16) -> u16 needs { std.sys.Net, std.os.Libc, UdpSys } fails { UdpError } {
     try { std.os.set_option(fd, std.os.IPPROTO_IPV6, std.os.IPV6_V6ONLY, 0)? } catch {
         std.os.Errno { code } => fail UdpError { step: "accept IPv4 on the IPv6 socket", port, code },
     }
-    // SO_RCVBUFFORCE and SO_SNDBUFFORCE.
-    raise_buffer(fd, 33, std.os.SO_RCVBUF)
-    raise_buffer(fd, 32, std.os.SO_SNDBUF)
+    raise_buffer(fd, SO_RCVBUFFORCE, std.os.SO_RCVBUF)
+    raise_buffer(fd, SO_SNDBUFFORCE, std.os.SO_SNDBUF)
     try { std.sys.Net.set_nonblocking(fd, true)? } catch {
         e => fail UdpError { step: "make the socket non-blocking", port, code: code_of(e) },
     }

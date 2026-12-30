@@ -107,6 +107,10 @@ priv fn has_flag(flags: str, flag: str) -> bool {
     false
 }
 
+priv const FILE_ATTRIBUTE_TAG_INFO: u32 = 9
+priv const OWNER_SECURITY_INFORMATION: u32 = 1
+priv const DACL_SECURITY_INFORMATION: u32 = 4
+
 /// Looks at `path` itself, not at what a link there leads to. `.None` when it cannot be opened.
 priv fn windows_look(path: str) -> Option<WinGuard> needs { WinSys } {
     if !(std.os.target() is .Windows) { return .None }
@@ -115,16 +119,15 @@ priv fn windows_look(path: str) -> Option<WinGuard> needs { WinSys } {
     let file = WinSys.open_device(wide(path), 0x2_0080, 7, .None, 3, 0x0220_0000, 0)
     if file == std.u64.MAX { return .None }
     let g = WinGuard { link: true, sddl: "" }
-    // FileAttributeTagInfo: attributes, and what kind of link it is. FILE_ATTRIBUTE_REPARSE_POINT is 0x400.
+    // The attributes, and what kind of link it is. FILE_ATTRIBUTE_REPARSE_POINT is 0x400.
     let tag: [u8; 8] = [0; 8]
-    if WinSys.file_info(file, 9, mut tag, 8) != 0 { g.link = tag[1] & 4 != 0 }
+    if WinSys.file_info(file, FILE_ATTRIBUTE_TAG_INFO, mut tag, 8) != 0 { g.link = tag[1] & 4 != 0 }
     let raw: Vec<u8> = Vec.zeroed_u8(65_536)
     let needed: u32 = 0
-    // OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION.
-    if WinSys.object_security(file, 5, mut raw, 65_536, mut needed) != 0 {
+    if WinSys.object_security(file, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, mut raw, 65_536, mut needed) != 0 {
         let text: u64 = 0
         let units: u32 = 0
-        if WinSys.write_sddl(raw, 1, 5, mut text, mut units) != 0 && text != 0 {
+        if WinSys.write_sddl(raw, 1, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, mut text, mut units) != 0 && text != 0 {
             let size = 2 * units.to_u64()
             let bytes: Vec<u8> = Vec.zeroed_u8(size)
             WinSys.copy_out(mut bytes, win_at(text), size)
