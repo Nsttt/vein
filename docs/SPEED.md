@@ -120,6 +120,19 @@ python3 lab/speed/load.py from ADDRESS_IN_THE_NETWORK ADDRESS_ON_THE_LAN
 
 The same command works on Linux, between two machines.
 
+## A UniFi gateway
+
+Measured on 30 December 2026 on a Dream Machine Pro Max with UniFi OS 6.0, in use, with four cores. The other end was a container on a Mac in its LAN. `iperf3` ran
+on the gateway itself, one run of 8 seconds each, so take these as rough.
+
+| | connections | to the gateway, Mbit/s | from it, Mbit/s | processor to and from, s per GB | gateway idle, to and from |
+|---|---|---|---|---|---|
+| Without Vein | 1 | 607 | 892 | | 43% and 37% |
+| Vein, direct | 1 | 224 | 231 | 31 and 33 | 27% and 35% |
+| Vein, direct | 16 | 208 | | 35 | 23% |
+
+One thread moves all packets, and it fills one core here. The node had 7.8 MB of memory. Traffic that goes on to a LAN behind the gateway was not measured, nor was a bridge.
+
 ## The size of a network
 
 What happens when the operator changes the name of one member. Each member gets the signed head of the new config, and fetches only what has changed.

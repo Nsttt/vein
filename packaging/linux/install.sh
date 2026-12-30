@@ -91,7 +91,7 @@ install)
   if [ -n "$unifi" ]; then put_unifi; fi
   "$bin" --dir "$state" service install
   if [ -d /usr/local/share/vein-app ]; then put_app; fi
-  if [ -n "$unifi" ]; then say "the firewall zones of UniFi may not see what comes from a network of Vein. Rules of that network do"; fi
+  if [ -n "$unifi" ]; then say "the firewall zones of UniFi do not see what comes from a network of Vein. Rules of that network do"; fi
   say "installed. Next: vein join NETWORK"
   ;;
 uninstall | purge)
