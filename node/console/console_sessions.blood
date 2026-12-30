@@ -140,7 +140,8 @@ pub fn Throttle.enter(mut t: Throttle, name: str, place: str, now: u64) -> Optio
     if until > now { return .Some((until - now + vein.SECOND - 1) / vein.SECOND) }
     for (i, free, most, forget) in all {
         let g = faded(t.slots[i], forget, now)
-        t.slots[i] = Guesses { count: g.count + 1, last: now, until: now + wait_after(g.count + 1, free, most) }
+        // Two of the three may share a place. Then the longer wait holds, or the more generous counter would undo the other.
+        t.slots[i] = Guesses { count: g.count + 1, last: now, until: std.num.max(g.until, now + wait_after(g.count + 1, free, most)) }
     }
     .None
 }
