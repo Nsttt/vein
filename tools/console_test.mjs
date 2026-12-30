@@ -640,8 +640,11 @@ async function main() {
   });
 
   await check("guessing gets slow, and tells nothing", async () => {
-    for (const name of ["vic", "nobody"]) {
-      const all = await Promise.all(Array.from({ length: 12 }, () => stranger.login(name, "guess")));
+    const guess = name => Promise.all(Array.from({ length: 12 }, () => stranger.login(name, "guess")));
+    for (let name of ["vic", "nobody"]) {
+      let all = await guess(name);
+      // Once in 8000 runs a made-up name shares a counter with vic, as in the check before this one, and has to wait from the start. Two of them do not.
+      if (name === "nobody" && all.every(r => r.status === 429)) { console.log(`    ${name} had to wait at once: ${all[0].text}`); all = await guess(name = "somebody"); }
       const wrong = all.filter(r => r.status === 401), later = all.filter(r => r.status === 429);
       assert(wrong.length >= 1 && wrong.length <= 5 && wrong.length + later.length === 12, all.map(r => r.status).join());
       assert(wrong.every(r => r.text === '{"error":"wrong name or password"}') && later.every(r => Number(r.headers["retry-after"]) >= 1));
