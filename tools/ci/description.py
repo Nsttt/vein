@@ -11,7 +11,7 @@ from needed import changed
 PARTS = ["Why", "Proof", "For you to decide", "Not tried"]
 TYPED = re.compile(r"(feat|fix|refactor|build|ci|chore|docs|style|perf|test)(\([^)]+\))?!?: \S")
 # What somebody can see: the console, the site and the apps. The text of a page of the docs is no picture.
-SEEN = re.compile(r"web/console/page/|web/site/(src|public)/|app/(linux|macos|windows|phone)/.*\.(py|swift|cs|tsx)$|app/android/app/src/main/res/")
+SEEN = re.compile(r"web/console/page/|web/demo/index\.html$|web/site/(src|public)/|app/(linux|macos|windows|phone)/.*\.(py|swift|cs|tsx)$|app/android/app/src/main/res/")
 UNSEEN = re.compile(r"\.md$|(^|/)[Tt]ests?/|web/site/src/(data|pages/\.well-known)/")
 PICTURE = re.compile(r"!\[[^\]]*\]\(\S|<img\s|https://github\.com/user-attachments/assets/")
 

@@ -31,7 +31,7 @@ class Description(unittest.TestCase):
             self.assertEqual(self.lacks(GOOD, title=title), 0, title)
 
     def test_a_picture_where_something_can_be_seen(self):
-        for f in ("web/console/page/views/a.tsx", "app/linux/vein_app.py", "app/macos/Menu.swift", "web/site/src/pages/index.astro", "app/phone/src/Home.tsx"):
+        for f in ("web/console/page/views/a.tsx", "app/linux/vein_app.py", "app/macos/Menu.swift", "web/site/src/pages/index.astro", "app/phone/src/Home.tsx", "web/demo/index.html"):
             self.assertEqual(self.lacks(GOOD, [f]), 1, f)
             self.assertEqual(self.lacks(GOOD.replace("The test", "![before](https://x/y.png) The test"), [f]), 0, f)
             self.assertEqual(self.lacks(GOOD.replace("The test", "Nothing to see: only the order of two calls\nThe test"), [f]), 0, f)
