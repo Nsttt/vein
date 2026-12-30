@@ -1,4 +1,3 @@
-/// A node whose hearts are all gone, and a member that has the new list.
 namespace vein.sim
 
 priv fn aorta_version(s: Sky, host: u32) -> u64 {
@@ -39,7 +38,6 @@ test "whichever packet is lost, a node whose hearts are all gone has the new lis
     let (a, b) = (s.l.members[1], s.l.members[0])
     for (from, to) in [(a, b), (b, a)] {
         for after in 0..12u64 {
-            // Both call at the same moment, or only the one that came back.
             for both in [false, true] {
                 let t = s.clone()
                 t.l.w.hosts[a.to_u64()].online = true
@@ -54,7 +52,6 @@ test "whichever packet is lost, a node whose hearts are all gone has the new lis
     }
 }
 
-/// Lets `span` pass, and returns how often member `from` asked member `to` for the aorta meanwhile.
 priv fn asks_in(mut s: Sky, from: u64, to: u64, span: u64) -> u64 {
     let (host, at) = (s.l.members[from].to_u64(), slot_at(s.l, s.l.members[from], s.l.members[to]))
     let (count, last, end) = (0u64, s.l.w.hosts[host].node.peers[at].post.vessels_sent, s.l.w.now + span)
@@ -80,7 +77,6 @@ test "a member that has nothing newer is asked five times within seconds, and th
     // Nobody says anything. A session lasts three minutes, and either side may open the next one.
     let later = asks_in(mut s, 1, 0, 1800 * vein.SECOND)
     assert later >= 5 && later <= 12
-    // A heart answers, so there is nothing to ask a member. When it goes away again, there is.
     s.l.w.hosts[HEART.to_u64()].online = true
     s.l.w.run(60 * vein.SECOND)
     let (host, at) = (a.to_u64(), slot_at(s.l, a, b))

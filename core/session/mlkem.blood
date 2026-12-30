@@ -11,13 +11,9 @@
 /// - Nothing here allocates.
 namespace vein.mlkem
 
-/// Bytes in the public key.
 pub const MLKEM768_EK_LEN: u64 = 1184
-/// Bytes in the secret key when it is written out.
 pub const MLKEM768_DK_LEN: u64 = 2400
-/// Bytes in a ciphertext.
 pub const MLKEM768_CT_LEN: u64 = 1088
-/// Bytes in the secret that both sides end up with.
 pub const MLKEM768_SHARED_LEN: u64 = 32
 
 /// Why a key or a ciphertext was refused.
@@ -43,8 +39,6 @@ pub struct Mlkem768DecapsKey {
     priv bytes: [u8; 2400]
     priv wiped: bool
 }
-
-// ---- numbers modulo 3329 ----
 
 priv const N: u64 = 256
 priv const Q: i32 = 3329
@@ -104,8 +98,6 @@ priv fn compress(x: u32, d: u32) -> u32 {
 @inline(always)
 @overflow(wrap)
 priv fn decompress(y: u32, d: u32) -> i16 { ((y * 3329 + (1u32 << (d - 1))) >> d).to_i16() }
-
-// ---- the transform ----
 
 /// `17^bitrev7(i) * 2^16`, for [[times]].
 priv const ZETAS: [i16; 128] = [
@@ -193,8 +185,6 @@ priv fn products(mut sum: [i32; 256], mut out: Poly) {
 @overflow(wrap)
 priv fn add(mut p: Poly, q: Poly) { for i in 0..N { p.c[i] = center(p.c[i] + q.c[i]) } }
 
-// ---- bytes ----
-
 /// Writes 256 numbers of 12 bits (algorithm 5).
 @overflow(wrap)
 priv fn write_poly(p: Poly, mut out: [u8]) requires out.len == 384 {
@@ -276,8 +266,6 @@ priv fn read_message(p: Poly, mut m: [u8; 32]) {
     }
 }
 
-// ---- random numbers ----
-
 /// Algorithm 7: the entry of the matrix that `rho`, `a` and `b` name. All of it is public, so this may branch. A round uses 168 bytes and
 /// fills about 91 of the 256, so nobody finds a `rho` that takes many. Not inlined, so that `lab/cases/mlkem.sh` can tell it from the rest.
 @inline(never)
@@ -326,7 +314,6 @@ priv fn draw_small(seed: [u8; 32], number: u8, mut p: Poly) {
     std.mem.volatile_zero(mut bytes)
 }
 
-/// SHA3-512 of `a || b`, cut in two.
 priv fn hash_in_two(a: [u8], b: [u8], mut first: [u8; 32], mut second: [u8; 32]) {
     let h = std.crypto.Sha3_512.new()
     h.update(a)
@@ -480,7 +467,6 @@ pub fn Mlkem768DecapsKey.from_bytes(dk: [u8]) -> Mlkem768DecapsKey fails { Mlkem
 
 pub fn Mlkem768DecapsKey.to_bytes(dk: Mlkem768DecapsKey) -> [u8; 2400] requires !dk.wiped { dk.bytes }
 
-/// The public half.
 pub fn Mlkem768DecapsKey.encaps_key(dk: Mlkem768DecapsKey) -> Mlkem768EncapsKey requires !dk.wiped {
     let k = Mlkem768EncapsKey { bytes: [0; 1184] }
     let _ = std.slice.copy_bytes(mut k.bytes, dk.bytes[EK_AT..HASH_AT])

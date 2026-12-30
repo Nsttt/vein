@@ -1,4 +1,3 @@
-/// Networks that hide their members, with whole nodes: who knows of whom, and how members go on while their controller is out of reach.
 namespace vein
 
 priv const OFFICE_RULES: str = "accept from @laptops to @servers\naccept from @servers to @laptops\ndrop"
@@ -24,7 +23,6 @@ priv fn hiding_lab(seed: u64, laptops: u64, servers: u64) -> vein.sim.Lab needs 
     l
 }
 
-/// With whom member `m` works, as places in the list of members.
 priv fn works_in(l: vein.sim.Lab, m: u64) -> Vec<u64> {
     let .Some(c) = l.w.hosts[l.members[m].to_u64()].node.config(0) else { return [] }
     [k for k in 0..l.members.len() if k != m && c.members.any({ x => x.key == key_of(l, l.members[k]) })]
@@ -58,7 +56,6 @@ priv fn reaches(mut l: vein.sim.Lab, a: u64, b: u64, mark: u8) -> bool {
 test "a laptop knows the servers, and nothing at all of the other laptops" {
     let l = hiding_lab(1001, 3, 2)
     for m in 0..3u64 { assert works_in(l, m) == [3, 4] }
-    // The servers have no business with each other.
     for m in [3u64, 4] { assert works_in(l, m) == [0, 1, 2] }
     assert reaches(mut l, 0, 3, 1) && reaches(mut l, 3, 0, 2) && !reaches(mut l, 0, 1, 3)
     for (a, b) in [(0u64, 1u64), (0, 2), (1, 2), (3, 4)] { assert !has_trace(l, a, b) && !has_trace(l, b, a) }
@@ -93,11 +90,9 @@ test "a server that cannot reach the controller hears from a laptop that another
     l.w.reboot(l.members[3])
     l.w.run(5 * SECOND)
     assert works_in(l, 3) == [1, 2] && l.w.hosts[l.members[3].to_u64()].node.networks[0].part.len() == 1
-    // The controller is back, and has the rest.
     strand(mut l, l.members[3], false)
     l.w.run(75 * SECOND)
     assert works_in(l, 3) == [1, 2] && l.w.hosts[l.members[3].to_u64()].node.networks[0].part.is_empty() && !has_trace(l, 3, 0)
-    // It got no more than what is new in its part, and that was enough, though it had heard of something else since.
     let host = l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].clone()
     let server = address_of(l.w, l.members[3])
     let cut = [t.from for t in host.past.parts if t.owner == server && t.to == host.revision]
@@ -119,7 +114,6 @@ test "new members and new rights come from the controller alone, and new rules c
     l.w.run(330 * SECOND)
     vein.sim.chatter(mut l, 0, 3, 5, 1)
     assert works_in(l, 4) == [0, 1, 2] && works_in(l, 3) == [0, 1] && !reaches(mut l, 2, 3, 2)
-    // Rules that let less through are another matter.
     let revision = net_of(l, server).revision
     runs_it(mut l, { mut h, by, wall => (try h.set_rules(rules_for(h, "drop from @old\ndrop to @old\naccept tcp from @servers to @servers\n$OFFICE_RULES"), by, wall)) is .Ok })
     vein.sim.chatter(mut l, 0, 3, 5, 3)
@@ -130,7 +124,6 @@ test "new members and new rights come from the controller alone, and new rules c
     strand(mut l, server, false)
     l.w.run(75 * SECOND)
     assert works_in(l, 3) == [0, 2, 4] && works_in(l, 4) == [0, 2, 3] && works_in(l, 1).is_empty()
-    // One that nobody may talk to any more hears nothing, and nobody listens to it either.
     strand(mut l, server, true)
     runs_it(mut l, { mut h, by, wall => (try h.set_rules(rules_for(h, "drop"), by, wall)) is .Ok })
     l.w.run(330 * SECOND)
@@ -191,7 +184,6 @@ test "a member gives nobody a certificate, also when it has the whole list, and 
     let (laptop, whole, server) = (l.members[0], l.members[2], l.members[3])
     let who = address_of(l.w, whole)
     runs_it(mut l, { mut h, by, wall => (try h.set_whole(who, true, by, wall)) is .Ok })
-    // It has everybody in there, and works with the same as before.
     assert has_trace(l, 2, 3) && works_in(l, 2) == [0, 1] && !reaches(mut l, 2, 3, 1)
     let boss = key_of(l, LAB_CONTROLLER)
     vein.sim.chatter(mut l, 0, 2, 3, 2)
@@ -230,7 +222,6 @@ test "only one with the whole list can take over, and then everybody gets a part
         assert net_of(l, l.members[m]).controller == who && works_in(l, m) == others.to_vec()
         if m != 2 { assert net_of(l, l.members[m]).signer == .Some(key_of(l, heir)) && net_of(l, l.members[m]).config[0].part_of == .Some(address_of(l.w, l.members[m])) }
     }
-    // It revokes somebody, and that counts.
     let gone = address_of(l.w, l.members[0])
     l.w.with_node(heir) { mut n, now, mut out => let _ = try n.hosted[0].deauthorize(gone, n.identity, now.wall); n.announce(0, now, mut out) }
     l.w.run(3 * SECOND)
@@ -252,7 +243,6 @@ test "a list that is known to be old is good enough to take over, and no part of
     l.w.run(330 * SECOND)
     assert works_in(l, 2) == [1] && net_of(l, heir).part.len() == 1 && works_in(l, 3) == [0, 1]
     l.w.hosts[LAB_CONTROLLER.to_u64()].online = false
-    // This one hears of the new controller, and does not reach it.
     l.w.heal()
     for (a, b) in [(heir, server), (server, heir)] { l.w.cut(a, b, 1000) }
     takes_over(mut l, heir, 1)
@@ -285,7 +275,6 @@ test "an old backup of the controller cannot know what members got since, so wit
         start_from(mut l, old, 0)
         l.w.run(75 * SECOND)
         let h = boss_node(l).hosted[0].clone()
-        // One with the whole list can say what the other one signed. A part says only that there was one.
         assert h.has_rival() && h.rival[0].config.len() == (if whole { 1u64 } else { 0 })
         if whole {
             assert goes_on(mut l, true)
@@ -293,7 +282,6 @@ test "an old backup of the controller cannot know what members got since, so wit
             assert works_in(l, 2) == [1] && works_in(l, 3) == [1] && !boss_node(l).hosted[0].has_rival()
             continue
         }
-        // And it need not say that again.
         let shown = net_of(l, l.members[2]).signed.clone()
         let _ = hear(mut l.w, LAB_CONTROLLER, l.members[2], news_message(0, shown))
         assert boss_node(l).hosted[0].claims.is_empty()
@@ -427,10 +415,8 @@ test "a member asks the controller for another one now and then, and the control
     assert hear(mut l.w, laptop, server, ask_message(l.net, 0, have)).datagrams.is_empty() && net_of(l, laptop).gossip.asked_for == first
     l.w.now += SECOND
     assert hear(mut l.w, laptop, server, ask_message(l.net, 0, have)).datagrams.len() == 1 && net_of(l, laptop).gossip.asked_for == l.w.now
-    // Nor if it has something newer itself, which it says then.
     l.w.now += 40 * SECOND
     assert hear(mut l.w, laptop, server, ask_message(l.net, 0, have - 1)).datagrams.len() == 1 && net_of(l, laptop).gossip.asked_for != l.w.now
-    // The controller has the head for a member that has not got it, and nothing for one that has, or for anybody else.
     let who = address_of(l.w, laptop)
     assert hear(mut l.w, LAB_CONTROLLER, laptop, ask_message(l.net, 0, have)).datagrams.is_empty()
     assert hear(mut l.w, LAB_CONTROLLER, laptop, ask_message(l.net, 0, have - 1)).datagrams.len() == 1
@@ -447,7 +433,6 @@ test "one that has been cut off for a while hears within a minute or so of someb
     let server = l.members[3]
     strand(mut l, server, true)
     l.w.run(90 * SECOND)
-    // It has asked the laptops, and nobody had anything new.
     assert is_adrift(net_of(l, server), l.w.now) && net_of(l, server).part.is_empty()
     let gone = address_of(l.w, l.members[0])
     runs_it(mut l, { mut h, by, wall => (try h.deauthorize(gone, by, wall)) is .Ok })
@@ -493,7 +478,6 @@ test "a thief who signs the highest revision there is cannot keep a member from 
     assert works_in(l, 3) == [0, 1]
     vein.sim.chatter(mut l, 0, 3, 5, 2)
     l.w.hosts[LAB_CONTROLLER.to_u64()].online = false
-    // This one hears of the new controller from a laptop. It reaches neither that one nor a heart.
     let heart = (l.w.hosts.len() - 1).to_u32()
     for other in [heir, heart, LAB_HEART] { l.w.cut(server, other, 1000); l.w.cut(other, server, 1000) }
     takes_over(mut l, heir, 1)
@@ -510,7 +494,6 @@ test "a thief who signs the highest revision there is cannot keep a member from 
     assert works_in(l, 3) == [0] && works_in(l, 0) == [2, 3]
 }
 
-/// The place of member `who` in `c`.
 priv fn place_of_member(c: NetConfig, who: Addr) -> u64 { c.members.find_index({ m => m.key.addr() == who }) ?? 99 }
 
 test "one with the whole list can take over also when it has heard that its own certificate counts no more" {
@@ -521,7 +504,6 @@ test "one with the whole list can take over also when it has heard that its own 
     runs_it(mut l, { mut h, by, wall => (try h.set_heir(ed_of(OWNER), by, wall)) is .Ok && (try h.set_whole(who, true, by, wall)) is .Ok })
     strand(mut l, heir, true)
     l.w.run(75 * SECOND)
-    // It gets other rights, and a laptop is revoked. It hears of both from the other laptop, as numbers that count no more.
     runs_it(mut l, { mut h, by, wall =>
         (try h.set_groups(["laptops", "servers", "heirs"], by, wall)) is .Ok && (try h.set_groups_of(who, ["servers", "heirs"], by, wall)) is .Ok && (try h.deauthorize(gone, by, wall)) is .Ok && (try h.set_name("another day", by, wall)) is .Ok
     })
@@ -541,7 +523,6 @@ test "whom the other controller let in is news for everybody who has the list fr
     let (new, whole, away) = (address_of(l.w, l.members[1]), address_of(l.w, l.members[2]), l.members[3])
     runs_it(mut l, { mut h, by, wall => (try h.set_whole(whole, true, by, wall)) is .Ok && (try h.deauthorize(new, by, wall)) is .Ok })
     let old = copy_of(l)
-    // One server is off while the other controller lets the laptop in again.
     l.w.hosts[away.to_u64()].online = false
     runs_it(mut l, { mut h, by, wall => (try h.authorize(new, 0, by, wall)) is .Ok })
     start_from(mut l, old, 0)

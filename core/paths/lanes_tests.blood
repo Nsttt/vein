@@ -1,4 +1,3 @@
-/// Machines with two ways to the internet.
 namespace vein.sim
 
 /// Member 0 has two uplinks, behind gateways of their own, and member 1 has one. All gateways are of this kind. They talk for `seconds`.
@@ -11,7 +10,6 @@ fn uplinks_behind(kind: Nat, seed: u64, reserve: bool, seconds: u64) -> Lab {
     l
 }
 
-/// The same with gateways that let the pair find a direct path.
 fn two_uplinks(seed: u64, reserve: bool) -> Lab { uplinks_behind(.PortRestricted, seed, reserve, 12 + seed % 5) }
 
 fn lane_used(l: Lab, m: u64, other: u64) -> Option<u8> { if direct_between(l, m, other) is .Some(e) { .Some(e.lane) } else { .None } }
@@ -34,7 +32,6 @@ test "one of two uplinks dies without a word, and pings go on over the other wit
         let gap = ping_for(mut l, 0, 1, 100)
         if gap >= 1000 { std.test.fail_msg("seed $seed: $gap ms") }
         assert lane_used(l, 0, 1) == .Some(1) && path_is_direct(l, 1, 0) && home_lane(l, 0) == 1
-        // It lives again. Traffic goes back there, but not at once, and loses nothing.
         main_uplink(mut l, true, true)
         l.w.events.clear()
         assert ping_for(mut l, 0, 1, 250) <= 300 && lane_used(l, 0, 1) == .Some(1)
@@ -70,7 +67,6 @@ test "a peer that leaves a path on which we were together is followed at once, a
         let _ = both_ping(mut l, 6 + k % 10)
         l.w.run(k % 10 * 10 * vein.MILLI)
         assert lane_used(l, 0, 1) == .Some(1)
-        // Now only the way in of that one dies. Member 0 finds out, and member 1 has to follow.
         l.w.hosts[l.members[0].to_u64()].uplinks[0].hears = false
         worst = std.num.max(worst, both_ping(mut l, 40))
         assert lane_used(l, 0, 1) == .Some(0) && path_is_direct(l, 1, 0)
@@ -93,7 +89,6 @@ test "a machine that has just moved does not go along to a card that its system 
         change_over(mut l, 1)
         assert direct_between(l, 1, 0) != first
         assert both_ping(mut l, 5) <= 300 && lane_used(l, 0, 1) == .Some(0)
-        // The other side comes back to it.
         assert both_ping(mut l, 80) <= 300 && lane_used(l, 0, 1) == .Some(0) && direct_between(l, 1, 0) == first
     }
 }
@@ -149,7 +144,6 @@ test "a card for emergencies carries nothing until everything else is dead, and 
     for seed in 0..9u64 {
         let l = two_uplinks(seed, true)
         let _ = ping_for(mut l, 0, 1, 1200)
-        // The direct path alone dies, and the heart helps out.
         l.w.cut(l.members[1], l.members[0], 1000)
         l.w.cut(l.members[0], l.members[1], 1000)
         let _ = ping_for(mut l, 0, 1, 200)
@@ -217,7 +211,6 @@ test "a cable that is pulled takes its lane along, and one that the system chang
         main_uplink(mut l, false, false)
         let _ = ping_for(mut l, 0, 1, 100)
         assert lane_used(l, 0, 1) == .Some(1)
-        // The main one is back, and at the same moment somebody pulls the other cable.
         main_uplink(mut l, true, true)
         l.w.hosts[m.to_u64()].uplinks[0].there = false
         l.w.tell_lanes(m, 0)
@@ -258,7 +251,6 @@ fn lan_and_card(seed: u64, reserve: bool) -> Lab {
     l
 }
 
-/// The internet goes, on both cards.
 fn no_internet(mut l: Lab) {
     l.w.hosts[HEART.to_u64()].online = false
     let m = l.members[0].to_u64()
@@ -270,7 +262,6 @@ test "without internet on either card, a LAN that fails for a moment is used aga
     for reserve in [false, true] { for wait in [0u64, 30, 120] { for out in [5u64, 15, 25, 38, 60, 200] {
         let l = lan_and_card(out % 4, reserve)
         no_internet(mut l)
-        // On a LAN the internet is not missed.
         assert both_ping(mut l, wait) <= 200
         l.w.lan_dead = true
         let _ = both_ping(mut l, out)
@@ -363,7 +354,6 @@ test "both pieces of a long frame leave over the same card and the same way, als
                 if !lanes.contains(sent[0].0.lane) { lanes.push(sent[0].0.lane) }
                 l.w.run(10 * vein.MILLI)
             }
-            // It has seen both cards in use.
             assert lanes.contains(0) && lanes.contains(1)
         }
     }

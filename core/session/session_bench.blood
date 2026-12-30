@@ -8,7 +8,6 @@ priv fn bench_session(initiator: bool) -> Session {
     Session.new(move keys, initiator, 0)
 }
 
-/// Seals one 1408-byte plaintext per step.
 pub fn bench_seal_1408(mut b: std.perf.Bencher) -> u64 {
     let s = bench_session(true)
     let plain = std.bytes.Bytes.zeroed(BENCH_LEN)

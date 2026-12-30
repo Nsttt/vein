@@ -36,7 +36,6 @@ test "the heart of a stranger is asked where that is once a second, five times, 
         d.ask_place(now)
         assert d.place_due() == if k < 4 { now + vein.SECOND } else { std.u64.MAX }
     }
-    // It asks again, so it is still there.
     assert d.seek_place(net, route, t + 9 * vein.SECOND) && d.place_due() <= t + 9 * vein.SECOND
     let at = vein.Origin { wide: [3; 16], near: [4; 16] }
     d.learn_place(at)

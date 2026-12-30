@@ -1,7 +1,5 @@
-/// Members that stop when they have heard from nobody for too long, and dates that go from one to the next.
 namespace vein
 
-/// A lab whose network wants that after one hour, and where all have heard so.
 priv fn limited_lab(seed: u64, count: u64) -> vein.sim.Lab {
     let l = settled_lab(seed, count)
     vein.sim.change(mut l) { mut h, by, wall => let _ = try h.set_limit(1, by, wall) }
@@ -16,7 +14,6 @@ priv fn gets_through(mut l: vein.sim.Lab, a: u64, b: u64, mark: u8) -> bool {
     vein.sim.chatter(mut l, a, b, 5, mark)
     vein.sim.got(l, b, mark) > 0
 }
-/// `signed` as the controller would sign it at another time.
 priv fn redated(l: vein.sim.Lab, signed: [u8], date: u64) -> Vec<u8> needs { std.test.Asserts } {
     let boss = l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity
     let head = open_head(signed[..HEAD_LEN], boss.public) ?? head_for([])
@@ -45,7 +42,6 @@ test "a member that hears nothing for longer than the limit stops, says so, and 
     assert state_at(l, LAB_A) == .Stale && l.w.events.any({ e => e.1 == LAB_A && e.2 == Event.NetworkDown(l.net) })
     let info = l.w.hosts[LAB_A.to_u64()].node.network_infos()[0]
     assert !info.up && l.w.hosts[LAB_A.to_u64()].node.config(0) is .None && l.w.hosts[LAB_A.to_u64()].node.last_config(0) is .Some(_)
-    // B goes on: it hears the dates.
     assert state_at(l, LAB_B) == .Ok
     // The way between the two is back, but A takes no frame from B, nor sends one. A restart changes nothing.
     l.w.hosts[LAB_CONTROLLER.to_u64()].online = false
@@ -122,7 +118,6 @@ test "a new date is signed ten times in a limit, is no new revision, and gives n
     }
     assert dates.len() >= 9 && dates.len() <= 12 && l.w.hosts[h].node.hosted[0].revision == revision && config_at(l.w, LAB_A).revision == revision
     assert std.bytes.eq(l.w.hosts[h].node.hosted[0].signed[HEAD_LEN + LASTING_LEN..], before[HEAD_LEN + LASTING_LEN..]) && open_config(l.w.hosts[h].node.hosted[0].signed, l.w.hosts[h].node.identity.public)?.revision == revision
-    // The date is saved, and without a limit nothing is signed anew.
     assert l.w.events.any({ e => e.1 == LAB_A && e.2 == Event.Dated(l.net) })
     vein.sim.change(mut l) { mut h, by, wall => let _ = try h.set_limit(0, by, wall) }
     l.w.run(3 * SECOND)
@@ -152,14 +147,11 @@ test "nobody but the controller can make a date, and an older one changes nothin
     l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch.clear()
     assert hear(mut l.w, LAB_A, LAB_B, dated_news(l, later)).events == [Event.Dated(l.net)] && date_at(l, LAB_A) == now + 500
     assert hear(mut l.w, LAB_A, LAB_B, dated_news(l, later)).events.is_empty()
-    // What is saved is still whole.
     assert open_config(net_of(l, LAB_A).signed, l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity.public)?.issued_at == now + 500
 }
 
-/// Four years.
 priv const AHEAD: u64 = 4 * 365 * 86_400 * SECOND
 
-/// Has the clock of the controller jump far ahead, until everybody has a date from then.
 priv fn dates_ahead(mut l: vein.sim.Lab) {
     l.w.set_clock(LAB_CONTROLLER, AHEAD.to_i64())
     l.w.run(130 * SECOND)
@@ -175,7 +167,6 @@ test "a controller whose clock was years ahead once has the limit hold all the s
     l.w.cut(LAB_B, LAB_A, 1000)
     l.w.run(3000 * SECOND)
     assert state_at(l, LAB_A) == .Ok
-    // The time goes on while it is off, and does not begin anew.
     l.w.reboot(LAB_A)
     assert state_at(l, LAB_A) == .Ok
     l.w.run(700 * SECOND)
@@ -289,17 +280,14 @@ test "with a limit and an expiry date, whoever is stale stays off when the time 
     l.w.run(3900 * SECOND)
     assert state_at(l, LAB_A) == .Stale && net_of(l, LAB_A).over == 0
     l.w.events.clear()
-    // The end of B comes, and that brings nothing up, not for a moment.
     l.w.run(3600 * SECOND)
     assert net_of(l, LAB_A).over == 1 && state_at(l, LAB_A) == .Stale && l.w.hosts[LAB_A.to_u64()].node.config(0) is .None
     l.w.reboot(LAB_A)
     l.w.run(SECOND)
     assert state_at(l, LAB_A) == .Stale
-    // Its own end comes too. That is what it says then.
     l.w.run(3600 * SECOND)
     assert state_at(l, LAB_A) == .Over
     assert !l.w.events.any({ e => e.1 == LAB_A && e.2 == Event.NetworkUp(l.net) })
-    // The controller gives it more time, and it is back.
     vein.sim.change(mut l) { mut h, by, wall =>
         h.applicants = kept.applicants.clone()
         let _ = try h.set_until(ids[0], 0, by, wall)
@@ -332,7 +320,6 @@ test "a network that stopped because its controller is gone is up again once a m
     assert state_at(l, LAB_A) == .Ok
     l.w.run(30 * SECOND)
     for m in l.members { assert state_at(l, m) == .Ok && boss_of(l, m) == address_of(l.w, LAB_A) }
-    // The limit stays, and the new controller signs the dates.
     l.w.run(2 * 3600 * SECOND)
     for m in l.members { assert state_at(l, m) == .Ok && config_at(l.w, m).limit == 1 }
 }

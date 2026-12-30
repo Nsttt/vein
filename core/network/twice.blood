@@ -12,7 +12,6 @@ const MAX_STARTS: u64 = 8
 /// How much later the session has to be. We take for its beginning when we heard of it, and that is not to the moment.
 const START_MARGIN: u64 = 5 * vein.SECOND
 
-/// One start of a peer.
 @derive(Copy)
 struct Start {
     priv boot: u64
@@ -24,7 +23,6 @@ struct Start {
     priv relayed: bool
 }
 
-/// What we know of the starts of one peer.
 struct Starts {
     priv list: Vec<Start> = []
     /// When one from before last came back, or 0, and the numbers of the two.
@@ -34,10 +32,8 @@ struct Starts {
 
 fn Starts.new() -> Starts { Starts {} }
 
-/// Where the machine with number `boot` is.
 fn Starts.place(s: Starts, boot: u64) -> Option<vein.Endpoint> { if s.list.find_index({ x => x.boot == boot }) is .Some(k) { s.list[k].at } else { .None } }
 
-/// A HELLO with number `boot`, in a session that began at `born`.
 fn Starts.hear(mut s: Starts, boot: u64, born: u64, at: Option<vein.Endpoint>, now: u64) {
     let .Some(k) = s.list.find_index({ x => x.boot == boot }) else {
         if s.list.len() >= MAX_STARTS {
@@ -66,7 +62,6 @@ fn Starts.unplaced(s: Starts) -> Option<u64> {
     if last is .Some(k) && s.list[k].relayed { .Some(k) } else { .None }
 }
 
-/// Start `k` is at `place`.
 fn Starts.settle(mut s: Starts, k: u64, place: vein.Endpoint) { s.list[k].at = .Some(place) }
 
 namespace vein
@@ -106,7 +101,6 @@ priv fn note_start(mut n: Node, i: u32, slot: u32, route: Route, fields: [u8], n
     if twice != was && (was == 0 || was + TWICE_FOR <= now) { out.events.push(Event.KeyTwice(who)) }
 }
 
-/// Whether we have seen two machines use the key of `who` in the last ten minutes, and where.
 pub fn Node.twice_of(n: Node, who: Addr, now: Now) -> Option<Twice> {
     let i = n.by_addr.get_cloned(who)?
     let twice = n.peers[i.to_u64()].net.starts.twice
@@ -114,7 +108,6 @@ pub fn Node.twice_of(n: Node, who: Addr, now: Now) -> Option<Twice> {
     .Some(Twice { who, places: [n.peers[i.to_u64()].net.starts.place(n.peers[i.to_u64()].net.starts.pair[0]), n.peers[i.to_u64()].net.starts.place(n.peers[i.to_u64()].net.starts.pair[1])] })
 }
 
-/// Every such key of a node that we still have dealings with.
 pub fn Node.used_twice(n: Node, now: Now) -> Vec<Twice> {
     let list: Vec<Twice> = []
     for p in n.peers {

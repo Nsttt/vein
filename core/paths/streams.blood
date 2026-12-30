@@ -14,11 +14,8 @@ namespace vein
 priv const FALL_AFTER: u64 = 5 * SECOND
 /// How long a heart may owe us an answer before we ask every other one whether UDP still works.
 priv const DOUBT_AFTER: u64 = SECOND
-/// How long UDP may be silent again while the connection is still there.
 priv const FALL_AGAIN: u64 = 4 * SECOND
-/// How often to try UDP while we use a connection.
 priv const UDP_RETRY: u64 = 10 * SECOND
-/// How long a connection stays after UDP worked again.
 priv const STREAM_LINGER: u64 = 10 * SECOND
 /// A connection on which the heart says nothing for this long, although we asked, leads nowhere.
 priv const STREAM_LATE: u64 = 8 * SECOND
@@ -34,13 +31,10 @@ pub struct StreamWant {
 /// Whether we need `p` to reach others: a heart, or the seed of an artery, at a place we know.
 priv fn is_lifeline(p: Peer) -> bool { p.live && (p.post.heart || p.post.seed) && p.post.home is .Some(_) }
 
-/// Where packets for a heart or seed go.
 priv fn outlet(p: Peer) -> Option<Endpoint> { if p.post.fallen && p.post.stream is .Some(e) { .Some(e) } else { p.post.home } }
 
-/// Whether nothing comes back from `p` over UDP.
 priv fn is_cut_off(p: Peer, t: u64) -> bool { p.post.fallen || (p.post.mute != 0 && p.post.mute + FALL_AFTER <= t) }
 
-/// Notes that something which should have an answer went to `to`.
 priv fn expect_answer(mut n: Node, i: u32, to: Endpoint, t: u64) {
     let at = i.to_u64()
     if !to.is_stream() && is_lifeline(n.peers[at]) { n.peers[at].post.expect(t) }
@@ -72,11 +66,9 @@ priv fn ask_hearts(mut n: Node, t: u64) {
     }
 }
 
-/// Moves everything for heart `i` to its connection.
 priv fn fall_back(mut n: Node, i: u32, t: u64) {
     let at = i.to_u64()
     n.peers[at].post.fall_back(t)
-    // Say hello at once, if there is no session.
     n.peers[at].line.forget_trouble()
     n.peers[at].line.call_soon()
 }
@@ -117,7 +109,6 @@ priv fn is_only_trying(p: Peer, from: Endpoint, plain: [u8], t: u64) -> bool {
     plain.len > 0 && plain[0] == PROBE && !from.is_stream() && p.path.direct is .Some(e) && (e.is_stream() || e.is_v4() != from.is_v4()) && p.path.direct_ack + HEART_TTL > t
 }
 
-/// Takes one packet that came through the connection `from` stands for.
 pub fn Node.on_stream(mut n: Node, from: Endpoint, packet: [u8], now: Now, mut out: Outbox) {
     if from.is_stream() { dispatch(mut n, Route.Direct(from), packet, now, mut out) }
 }
@@ -155,7 +146,6 @@ pub fn Node.stream_closed(mut n: Node, e: Endpoint) {
     }
 }
 
-/// Whether to keep the connection to a heart that `e` stands for.
 pub fn Node.stream_needed(n: Node, e: Endpoint, now: Now) -> bool {
     let t = now.mono
     for p in n.peers {
@@ -175,5 +165,4 @@ pub fn Node.streams_in_use(n: Node) -> Vec<Endpoint> {
     list
 }
 
-/// Whether anything goes to a heart over TCP now.
 pub fn Node.on_tcp(n: Node) -> bool { n.peers.any({ p => is_lifeline(p) && p.post.fallen }) }

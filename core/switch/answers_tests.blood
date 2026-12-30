@@ -1,4 +1,3 @@
-/// A network that closes, seen from both ends.
 namespace vein.l2
 
 /// Members 1, 2 and 3 with their switches, and what each hands to its system.
@@ -59,7 +58,6 @@ priv const ONE_PORT: str = "accept tcp from 10.0.0.1 dport 443\naccept udp from 
 
 test "with one open port, TCP goes there and back, and nothing goes the other way" {
     let w = closed(ONE_PORT)?
-    // Nothing yet to answer.
     assert stopped(mut w, 2, 1, v4(2, 1, 6, tcp(443, 5000, SYN | ACK)))
     assert passes(mut w, 1, 2, v4(1, 2, 6, tcp(5000, 443, SYN)))
     assert passes(mut w, 2, 1, v4(2, 1, 6, tcp(443, 5000, SYN | ACK)))
@@ -71,7 +69,6 @@ test "with one open port, TCP goes there and back, and nothing goes the other wa
     assert stopped(mut w, 2, 1, v4(2, 1, 6, tcp(443, 5001, ACK))) && stopped(mut w, 2, 1, v4(2, 1, 6, tcp(444, 5000, ACK)))
     assert stopped(mut w, 3, 1, v4(3, 1, 6, tcp(443, 5000, ACK))) && stopped(mut w, 2, 3, v4(2, 3, 6, tcp(443, 5000, ACK)))
     assert stopped(mut w, 2, 1, v4(2, 1, 6, tcp(5000, 443, SYN))) && stopped(mut w, 1, 2, v4(1, 2, 6, tcp(5000, 80, SYN)))
-    // The other protocol with the same ports is something else.
     assert stopped(mut w, 2, 1, v4(2, 1, 17, udp(443, 5000)))
 }
 
@@ -92,14 +89,12 @@ test "the same over IPv6" {
     assert stopped(mut w, 2, 1, v6(2, 1, 17, udp(443, 5001)))
     assert passes(mut w, 1, 2, v6(1, 2, 58, echo(128, 7))) && passes(mut w, 2, 1, v6(2, 1, 58, echo(129, 7)))
     assert stopped(mut w, 2, 1, v6(2, 1, 58, echo(128, 7)))
-    // IPv4 with the same numbers was not asked.
     assert stopped(mut w, 2, 1, v4(2, 1, 17, udp(443, 5000)))
 }
 
 /// 16 bytes from the middle of a packet.
 priv const REST: str = "01020304050607080910111213141516"
 
-/// A later piece of packet `number` from member 1 to member 2.
 priv fn later(number: u16, fragment: u16) -> std.bytes.Bytes { piece4(1, 2, 17, number, fragment, hex(REST)) }
 
 test "all pieces of a large packet pass, and a piece that writes over the first one does not" {
@@ -114,7 +109,6 @@ test "all pieces of a large packet pass, and a piece that writes over the first 
     assert stopped(mut w, 2, 1, piece4(2, 1, 17, 9, 0x2002, hex(REST)))
     assert passes(mut w, 2, 1, piece4(2, 1, 17, 9, 0x2000, udp(443, 5000))) && passes(mut w, 2, 1, piece4(2, 1, 17, 9, 2, hex(REST)))
     assert stopped(mut w, 2, 1, piece4(2, 1, 17, 10, 0x2000, udp(443, 5001))) && stopped(mut w, 2, 1, piece4(2, 1, 17, 10, 2, hex(REST)))
-    // A large ping.
     assert passes(mut w, 1, 2, piece4(1, 2, 1, 5, 0x2000, echo(8, 3))) && passes(mut w, 1, 2, piece4(1, 2, 1, 5, 2, hex(REST)))
     // Pieces wait for a minute.
     w.now += 61 * vein.SECOND
@@ -167,7 +161,6 @@ test "a rule that drops counts for answers too, and only the last one lets them 
     // It is the end wherever it stands: what comes after it can never fit.
     let early = closed("accept udp dport 443\ndrop\naccept tcp")?
     assert passes(mut early, 1, 2, v4(1, 2, 17, udp(5000, 443))) && passes(mut early, 2, 1, v4(2, 1, 17, udp(443, 5000))) && stopped(mut early, 1, 2, v4(1, 2, 6, tcp(1, 2, SYN)))
-    // Without a bare drop, rules do what they always did.
     let open = closed("accept udp dport 443\ndrop udp")?
     assert passes(mut open, 1, 2, v4(1, 2, 17, udp(5000, 443))) && stopped(mut open, 2, 1, v4(2, 1, 17, udp(443, 5000)))
     assert !open.ends[0].closes && open.ends[0].ours.is_empty()
@@ -186,11 +179,9 @@ test "what is silent is forgotten, and what goes on is not" {
     assert passes(mut w, 1, 2, v4(1, 2, 6, tcp(6000, 443, SYN))) && passes(mut w, 2, 1, v4(2, 1, 6, tcp(443, 6000, SYN | ACK)))
     w.now += 7201 * vein.SECOND
     assert passes(mut w, 2, 1, ack)
-    // One that was closed may not.
     assert passes(mut w, 1, 2, v4(1, 2, 6, tcp(6000, 443, FIN | ACK))) && passes(mut w, 2, 1, ack)
     w.now += 241 * vein.SECOND
     assert stopped(mut w, 2, 1, ack)
-    // Nor one that nobody answered.
     assert passes(mut w, 1, 2, v4(1, 2, 6, tcp(6001, 443, SYN)))
     w.now += 241 * vein.SECOND
     assert stopped(mut w, 2, 1, v4(2, 1, 6, tcp(443, 6001, SYN | ACK)))
@@ -201,7 +192,6 @@ test "what is silent is forgotten, and what goes on is not" {
 
 test "whoever fills the memory pushes out only their own" {
     let w = closed("accept udp dport 443\ndrop")?
-    // Member 3 has something open with us, we have something open with 2, and 2 with us.
     assert passes(mut w, 3, 1, v4(3, 1, 17, udp(5000, 443))) && passes(mut w, 1, 2, v4(1, 2, 17, udp(5000, 443))) && passes(mut w, 2, 1, v4(2, 1, 17, udp(5000, 443)))
     let answer = std.bytes.Bytes.new()
     for n in 0..20_000u64 {
@@ -239,7 +229,6 @@ test "a new rule counts for what is running, and any other change leaves it alon
     let back = v4(2, 1, 17, udp(443, 5000))
     let web = v4(2, 1, 6, tcp(80, 5000, ACK))
     assert passes(mut w, 1, 2, v4(1, 2, 17, udp(5000, 443))) && passes(mut w, 1, 2, v4(1, 2, 6, tcp(5000, 80, SYN)))
-    // Somebody new, and all are in other places than before.
     let c = network([3, 4, 2, 1], [])
     c.rules = w.c.rules.clone()
     for i in 0..2u64 { w.ends[i].configure(c, w.now) }
@@ -248,7 +237,6 @@ test "a new rule counts for what is running, and any other change leaves it alon
     w.c.rules = parse_rules("accept tcp dport 80\ndrop")?
     for i in 0..2u64 { w.ends[i].configure(w.c, w.now) }
     assert through(mut w, back) == (false, false) && through(mut w, web) == (true, true)
-    // One that opens again has forgotten all.
     w.c.rules = []
     for i in 0..2u64 { w.ends[i].configure(w.c, w.now) }
     assert w.ends[0].ours.is_empty() && w.ends[0].theirs.is_empty()
@@ -395,14 +383,12 @@ test "a network that closes stays whole through any frames, rules and members, o
     assert seed > 7 || (there > 30 && back > 10)
 }
 
-/// Whether `s` has a size that a shelf can have.
 priv fn is_shelf(s: Shelf) -> bool { s.notes.is_empty() || (s.notes.len() >= WAYS && s.notes.len() <= MAX_NOTES && s.notes.len().popcount() == 1) }
 
 test "a piece cannot write over the flags of a first piece, whatever the length of that one" {
     for size in [14u64, 15, 16] {
         let w = closed(ONE_PORT)?
         assert passes(mut w, 1, 2, v4(1, 2, 6, tcp(5000, 443, SYN)))
-        // In one packet, a new connection from there is stopped.
         assert stopped(mut w, 2, 1, v4(2, 1, 6, tcp(443, 5000, SYN)))
         let (answer, opening) = (tcp(443, 5000, ACK), tcp(443, 5000, SYN))
         assert both(mut w, 2, 1, piece4(2, 1, 6, 9, 0x2000, answer.view_of()[0..size])).1

@@ -33,9 +33,7 @@ pub struct IpCard {
     priv v4: Option<vein.Cidr> = .None
     priv routes: Vec<vein.IpRoute> = []
     priv neighbours: Vec<Neighbour> = []
-    /// See ip_source.blood.
     priv lent: Vec<Lent> = []
-    /// Whole frames for the network, in order.
     pub frames: Vec<Vec<u8>> = []
 }
 
@@ -167,7 +165,6 @@ priv fn discovery_in(packet: [u8]) -> Option<u64> {
     .Some(at)
 }
 
-/// The MAC address of a group or a broadcast.
 priv fn group_mac(c: IpCard, to: [u8; 16]) -> Option<vein.Mac> {
     if !is_v4_ip(to) { return if to[0] == 255 { .Some(vein.Mac { b: [0x33, 0x33, to[12], to[13], to[14], to[15]] }) } else { .None } }
     if to[12] >= 224 && to[12] < 240 { return .Some(vein.Mac { b: [1, 0, 0x5e, to[13] & 0x7f, to[14], to[15]] }) }
@@ -201,7 +198,6 @@ priv fn IpCard.place_for(mut c: IpCard, ip: [u8; 16], now: u64) -> u64 {
     c.neighbours.len() - 1
 }
 
-/// Puts a question for neighbour `i` into `frames`.
 priv fn IpCard.ask(mut c: IpCard, i: u64, now: u64) {
     c.neighbours[i].asked = now
     c.neighbours[i].tries = c.neighbours[i].tries.saturating_add(1)
@@ -223,7 +219,6 @@ priv fn IpCard.ask(mut c: IpCard, i: u64, now: u64) {
     c.frames.push(std.bytes.Bytes.into_vec(move out))
 }
 
-/// Appends a neighbour solicitation or an advertisement, with the MAC address of `from`.
 priv fn push_discovery(mut out: std.bytes.Bytes, to: u64, from: u64, source: [u8; 16], goal: [u8; 16], kind: u8, flags: u32, target: [u8; 16]) {
     let start = out.len()
     push_mac(mut out, to)
@@ -247,7 +242,6 @@ priv fn push_discovery(mut out: std.bytes.Bytes, to: u64, from: u64, source: [u8
     out.put_u16_be(start + 56, checksum(out.view_range(start + 22, start + 54), out.view_range(start + 54, start + 86)))
 }
 
-/// Appends the advertisement that `target` is at the MAC address `mac`, for whoever asked: the machine `to` with the address `asker`.
 priv fn push_advertisement(mut out: std.bytes.Bytes, to: u64, mac: u64, target: [u8; 16], asker: [u8; 16]) {
     // Somebody who looks whether the address is free has none to answer to yet, so all nodes get the answer.
     let probe = asker == [0; 16]
@@ -293,7 +287,6 @@ priv fn IpCard.take_discovery(mut c: IpCard, frame: [u8], at: u64, now: u64) {
     c.frames.push(std.bytes.Bytes.into_vec(move out))
 }
 
-/// The MAC address in the option `kind` of neighbour discovery.
 priv fn mac_option(options: [u8], kind: u8) -> Option<vein.Mac> {
     let at: u64 = 0
     while at + 8 <= options.len {

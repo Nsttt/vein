@@ -31,7 +31,6 @@ pub struct Heir {
     pub key: [u8; 32]
 }
 
-/// What a signed handover says.
 @derive(Copy, Eq)
 pub struct Handover {
     pub id: NetId
@@ -42,7 +41,6 @@ pub struct Handover {
     pub next: [u8; 32]
 }
 
-/// Who runs a network, as far as one node has followed.
 pub struct Reign {
     /// `.None` while it is the one that the ID names.
     pub controller: Option<Public> = .None
@@ -66,7 +64,6 @@ pub struct Handed {
 /// What a node thinks of a handover before it looks at the signature.
 @derive(Copy, Eq, Show)
 priv enum Step {
-    /// The next one for us.
     Next
     /// We are past it.
     Known
@@ -85,22 +82,14 @@ pub enum HandoverError {
     TooOld
     /// The network hides its members, and this node has only its own part of the list.
     PartOnly
-    /// It is the controller already.
     Ours
-    /// The network has never named a handover key.
     NoKey
-    /// Not a handover, or the signature is false.
     Broken
     OtherNetwork
-    /// It is for another controller.
     OtherNode
-    /// It has not the number that comes next.
     OtherNumber
-    /// Signed by a key that may not hand this network over.
     OtherKey
 }
-
-// ---- What is signed ----
 
 /// Signs `h` with the secret `seed`, whose public key becomes `by`.
 pub fn Handover.sign(h: Handover, seed: [u8; 32]) -> Vec<u8> {
@@ -144,8 +133,6 @@ pub fn handover_holds(signed: [u8]) -> bool {
     hand_verify(h.by, HANDOVER_CONTEXT, signed[..end], signed[end..])
 }
 
-// ---- Who runs a network ----
-
 /// How many handovers there were.
 pub fn Reign.number(r: Reign) -> u32 { if r.heir is .Some(h) { h.number.saturating_sub(1) } else { 0 } }
 
@@ -172,16 +159,13 @@ fn Reign.follow(mut r: Reign, signed: [u8]) {
     if r.steps.len() > MAX_STEPS { let _ = try r.steps.remove(0) }
 }
 
-/// Takes in what a charter says about the handover key.
 fn Reign.hear(mut r: Reign, named: Option<Heir>) {
     if r.heir is .None { r.heir = named; return }
     r.odd = named != r.heir
 }
 
-/// The address of the controller of network `id`.
 fn Reign.address(r: Reign, id: NetId) -> Addr { if r.controller is .Some(key) { key.addr() } else { id.controller } }
 
-/// Whether everything in `r`, which was saved, fits together.
 pub fn Reign.is_sound(r: Reign, id: NetId) -> bool {
     let last: Option<Handover> = .None
     for s in r.steps {
@@ -202,8 +186,6 @@ priv fn put_steps(mut out: std.bytes.Bytes, net: NetId, r: Reign, after: Option<
     for k in from..std.num.min(from + MAX_HANDOVERS, r.steps.len()) { raw.push_bytes(r.steps[k]) }
     put_handover(mut out, net, r.number(), raw)
 }
-
-// ---- A member ----
 
 /// Goes on with the handovers in `raw` as far as they lead, and says whether they led anywhere. `gap` tells that some are missing.
 priv fn walk(mut n: Node, i: u32, mut r: Reign, net: NetId, raw: [u8], first_word: bool, now: u64, mut gap: bool) -> bool {
@@ -301,7 +283,6 @@ priv fn follow(mut n: Node, k: u64, move r: Reign, now: Now, mut out: Outbox) {
     out.events.push(Event.HandedOver(n.networks[k].id))
 }
 
-/// Sets who runs network `k`, and which peers are controllers of ours.
 priv fn set_reign(mut n: Node, k: u64, move r: Reign) {
     n.networks[k].controller = r.address(n.networks[k].id)
     let key = r.controller
@@ -322,7 +303,6 @@ priv fn set_reign(mut n: Node, k: u64, move r: Reign) {
     drop_wanted(mut n)
 }
 
-/// Who runs network `id`, to save.
 pub fn Node.reign(n: Node, id: NetId) -> Option<Reign> {
     let .Some(k) = network_at(n, id) else { return .None }
     .Some(n.networks[k].reign.clone())
@@ -333,8 +313,6 @@ pub fn Node.resume(mut n: Node, id: NetId, move r: Reign) {
     let .Some(k) = network_at(n, id) else { return }
     if hosted_at(n, id) is .Some(h) { set_reign(mut n, k, n.hosted[h].reign.clone()) } else if r.controller != .Some(n.identity.public) { set_reign(mut n, k, move r) }
 }
-
-// ---- The new controller ----
 
 /// Makes what this node needs to go on as the controller of a network that it is on, from the config in force and the handover `signed`. Save it, and
 /// then give it to [[Node.begin]]. The network starts closed, and without what only the old controller knew.
@@ -372,7 +350,6 @@ pub fn Node.take_over(n: Node, signed: [u8], now: Now) -> Hosted fails { Handove
     made
 }
 
-/// The network that config `c` describes, for its new controller `me`.
 priv fn hosted_from(c: NetConfig, me: Public, wall: u64) -> Hosted fails { HostError } {
     let h = Hosted.new(c.id, c.name, c.v4_net, c.v4_prefix, false)?
     h.take_config(c, wall)
@@ -381,7 +358,6 @@ priv fn hosted_from(c: NetConfig, me: Public, wall: u64) -> Hosted fails { HostE
     h
 }
 
-/// Starts to control the network that [[Node.take_over]] made, and calls its members.
 pub fn Node.begin(mut n: Node, move h: Hosted, now: Now, mut out: Outbox) {
     let id = h.id
     let r = h.reign.clone()
@@ -394,16 +370,13 @@ pub fn Node.begin(mut n: Node, move h: Hosted, now: Now, mut out: Outbox) {
     call_members(mut n, last, SECOND, now)
 }
 
-/// Whether `key` still has to hear that hosted network `h` is ours now.
 fn Hosted.awaits(h: Hosted, key: Public) -> bool {
     if h.reign.steps.is_empty() { return false }
     h.owed == .Some(key) || h.applicants.any({ a => a.behind && a.authorized && a.key == key })
 }
 
-/// How many members have not followed yet.
 pub fn Hosted.behind(h: Hosted) -> u64 { h.applicants.filter({ a => a.behind && a.authorized }).len() }
 
-/// Has each one who has not followed called at some moment within `span`.
 priv fn call_members(mut n: Node, h: u64, span: u64, now: Now) {
     let net = n.hosted[h].id
     let keys: Vec<Public> = [a.key for a in n.hosted[h].applicants if a.behind && a.authorized]
@@ -437,7 +410,6 @@ priv fn call_over(mut n: Node, i: u32, h: u64, now: Now, mut out: Outbox) {
     say_steps(mut n, i, .None, n.hosted[h].id, n.hosted[h].reign.clone(), .None, now, mut out)
 }
 
-/// A session with peer `i` has just begun: tells it at once if it still has to hear of a handover.
 priv fn greet_with_handovers(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let .Some(key) = n.peers[i.to_u64()].public else { return }
     for h in 0..n.hosted.len() {
@@ -445,15 +417,12 @@ priv fn greet_with_handovers(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     }
 }
 
-/// Sends handovers after number `after`, or the last ones.
 priv fn say_steps(mut n: Node, i: u32, route: Option<Route>, net: NetId, r: Reign, after: Option<u32>, now: Now, mut out: Outbox) {
     if !may_answer(mut n, i, 0, now.mono) { return }
     n.message.clear()
     put_steps(mut n.message, net, r, after)
     send_message(mut n, i, route, now, mut out)
 }
-
-// ---- The old one ----
 
 fn handed_at(n: Node, id: NetId) -> Option<u64> { n.handed.find_index({ o => o.id == id }) }
 
@@ -469,7 +438,6 @@ priv fn retire(mut n: Node, h: u64, move r: Reign, now: Now, mut out: Outbox) {
     if network_at(n, gone.id) is .Some(k) { follow(mut n, k, move r, now, mut out) }
 }
 
-/// Answers somebody who asks us for a network that we do not control: who does, if we did once.
 priv fn answer_unhosted(mut n: Node, i: u32, route: Route, net: NetId, now: Now, mut out: Outbox) {
     if handed_at(n, net) is .Some(o) {
         say_steps(mut n, i, .Some(route), net, n.handed[o].reign.clone(), .None, now, mut out)

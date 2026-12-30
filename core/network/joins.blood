@@ -20,7 +20,6 @@ priv const PART_HEART: u64 = 2
 priv const LEAST_PART: u64 = 8
 /// What a new network has: 30 days. Members switch machines off for a holiday.
 pub const DEFAULT_STRANGER_HOURS: u64 = 720
-/// Ten years.
 pub const MAX_STRANGER_HOURS: u64 = 87_600
 /// How long nobody at all may be heard before a controller takes itself for the one that is cut off. Members ask every minute.
 priv const DEAF_AFTER: u64 = 180 * SECOND
@@ -46,7 +45,6 @@ priv fn origin_at(e: Endpoint) -> Origin {
     o
 }
 
-/// All that come through a heart that says nothing.
 priv fn heart_origin(heart: Addr) -> Origin {
     let ip = route_origin(Route.Relay { heart: 0, addr: heart }).ip
     Origin { near: ip, wide: ip }
@@ -74,8 +72,6 @@ priv fn place_tags(by: Identity, asker: Addr, e: Endpoint) -> [u8; 16] {
     out
 }
 
-// ---- One network ----
-
 /// One in `part` of the places in network `h`. A small subnet runs out of addresses before the list is full.
 priv fn share_of(h: Hosted, part: u64) -> u64 {
     std.num.max(std.num.min(h.most_members(), host_bits(h.v4_prefix).to_u64() - 1) / part, LEAST_PART)
@@ -84,7 +80,6 @@ priv fn share_of(h: Hosted, part: u64) -> u64 {
 /// The same for all from the IPv4 address or IPv6 /56 of `from`, or behind its heart if that says nothing.
 priv fn wide_share(h: Hosted, from: Origin) -> u64 { share_of(h, if from.near[0] == 0xfe && from.near[1] == 0xfe { PART_HEART } else { PART_WIDE }) }
 
-/// Whether strangers from `from` hold all the places they can have.
 priv fn is_crowd(h: Hosted, from: Origin) -> bool {
     let near: u64 = 0
     let wide: u64 = 0
@@ -121,7 +116,6 @@ pub fn Hosted.full_shares(h: Hosted) -> u64 {
     full
 }
 
-/// Whether this network would let `who` in by itself, so that it matters where it comes from.
 priv fn lets_in(h: Hosted, who: Public) -> bool {
     if !h.open || h.is_holding() { return false }
     if seat_of(h, who) is .Some(i) { return untouched(h.applicants[i]) }
@@ -162,15 +156,12 @@ priv fn is_counted_on(h: Hosted, a: Applicant) -> bool {
     false
 }
 
-/// Whether nobody has heard of stranger `a` for as long as the operator waits.
 priv fn is_gone(h: Hosted, a: Applicant) -> bool {
     h.open && h.stranger_hours != 0 && a.stranger && a.authorized && h.awake.saturating_sub(a.heard) > h.stranger_hours * 3600 && !is_counted_on(h, a)
 }
 
-/// Whether time counts for somebody here, so that it has to be saved now and then.
 pub fn Hosted.is_counting(h: Hosted) -> bool { h.open && h.stranger_hours != 0 && h.applicants.any({ a => a.stranger && a.authorized }) }
 
-/// Whether somebody has come or gone since the last revision.
 fn Hosted.has_turn(h: Hosted) -> bool { h.applicants.any({ a => a.unsigned || is_gone(h, a) }) }
 
 /// Whether something that is not urgent has waited long enough to be saved: the time that counts for strangers, or which revision members have.
@@ -221,8 +212,6 @@ fn Hosted.take_back(mut h: Hosted, list: Vec<(u64, u32)>) {
     }
 }
 
-// ---- All of them ----
-
 /// Where peer `i` is, for a place in network `net`. `.None` while its heart has not said. Then we ask, and [[hear_origin]] goes on.
 priv fn find_origin(mut n: Node, i: u32, route: Route, net: NetId, now: Now, mut out: Outbox) -> Option<Origin> {
     let at = i.to_u64()
@@ -238,7 +227,6 @@ priv fn find_origin(mut n: Node, i: u32, route: Route, net: NetId, now: Now, mut
     }
 }
 
-/// Asks the heart of peer `i` where that is.
 priv fn ask_origin(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let at = i.to_u64()
     let .Some(sought) = n.peers[at].net.seeks else { return }
@@ -255,7 +243,6 @@ priv fn tick_origin(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     if n.peers[i.to_u64()].net.place_due() <= now.mono { ask_origin(mut n, i, now, mut out) }
 }
 
-/// Heart `heart` has answered our WHOIS for `who`. If that was to learn where it is, it can have its place now.
 priv fn hear_origin(mut n: Node, heart: u32, who: Public, fields: [u8], now: Now, mut out: Outbox) {
     let .Some(i) = n.by_x.get_cloned(PeerKey { x: who.x }) else { return }
     let at = i.to_u64()

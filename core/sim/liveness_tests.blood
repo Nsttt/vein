@@ -5,7 +5,6 @@
 /// hold for 1500,** or the next change that shifts the random numbers goes over it by chance.
 namespace vein.sim
 
-/// Runs `f` for every seed. It returns how long recovery took, which must stay within `bound`.
 fn check_bound(what: str, bound: u64, f: |u64| -> u64 from {}) needs { std.test.Asserts, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } {
     let seeds: u64 = if std.sys.Env.var("VEIN_SEEDS") is .Some(t) { std.num.parse_u64(t) ?? 20 } else { 20 }
     let worst: u64 = 0
@@ -100,14 +99,12 @@ fn revision_at(l: Lab, m: u64) -> u64 {
 
 fn revision_now(l: Lab) -> u64 { l.w.hosts[CONTROLLER.to_u64()].node.hosted[0].revision }
 
-/// The controller renames member 0, which is a new revision.
 fn change_config(mut l: Lab) {
     let who = addr_of(l, 0)
     let name = "m${l.w.now}"
     change(mut l) { mut h, by, wall => let _ = try h.set_member(who, false, name, by, wall) }
 }
 
-/// Time until every member holds the controller's revision.
 fn time_to_agree(mut l: Lab, limit: u64) -> u64 {
     let start = l.w.now
     while l.w.now - start < limit {
@@ -118,8 +115,6 @@ fn time_to_agree(mut l: Lab, limit: u64) -> u64 {
     }
     limit + vein.SECOND
 }
-
-// ---- Handshakes and sessions ----
 
 test "both sides open a session at the same instant" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
@@ -193,8 +188,6 @@ test "quiet peers talk again at once" {
     }
 }
 
-// ---- Restarts ----
-
 test "both ends restart" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("both ends restart", 5 * vein.SECOND) { seed =>
@@ -259,8 +252,6 @@ test "a wall clock that went backwards does not lock a node out" {
         }
     }
 }
-
-// ---- Paths ----
 
 test "a direct path that dies one way is given up" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
@@ -404,8 +395,6 @@ test "a heart that is also a member keeps relaying" {
     }
 }
 
-// ---- Networks ----
-
 test "the controller restarts, then changes the network" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         check_bound("controller restarts", 30 * vein.SECOND) { seed =>
@@ -541,8 +530,6 @@ test "two networks share the same peers" {
     }
 }
 
-// ---- What silence costs ----
-
 fn sent_by_all(l: Lab) -> u64 { let n: u64 = 0; for h in l.w.hosts { n += h.sent }; n }
 
 test "what an idle member and a busy pair send" {
@@ -575,7 +562,6 @@ test "what an idle member and a busy pair send" {
 
 test "what waiting costs" {
     provide { std.sys.Host } {
-        // Waiting for approval.
         let l = varied(2, [.PortRestricted, .PortRestricted], 0)
         l.w.hosts[CONTROLLER.to_u64()].node.hosted[0].open = false
         l.w.run(120 * vein.SECOND)
@@ -585,7 +571,6 @@ test "what waiting costs" {
         std.sys.Stdio.eprintln("a member waiting for approval: $pending a minute")
         assert pending <= 20
 
-        // A busy pair that can never be direct.
         let r = varied(3, [.Symmetric, .Symmetric], 5 * vein.SECOND)
         let _ = longest_gap(mut r, 0, 1, true, 120 * vein.SECOND)
         let start = r.w.hosts[r.members[0].to_u64()].sent

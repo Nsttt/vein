@@ -13,19 +13,15 @@ priv const LINGER: u64 = 60 * SECOND
 /// How long a member that has sent to a group gets what others send there, though it has not said that it listens. Whoever asks in a
 /// group is answered there, and the answer can come before the word that it has joined.
 priv const ANSWERS: u64 = 5 * SECOND
-/// Groups of one member for which that counts at a time.
 priv const MAX_ASKED: u64 = 4
 /// How often a member is told the same thing before we wait for its next session.
 priv const TELL_TRIES: u32 = 6
 
-/// What a GROUPS message is about.
 @derive(Copy, Eq, Show)
 pub enum GroupsKind {
     /// The groups that follow are all that its sender wants.
     These
-    /// It wants every frame.
     All
-    /// It has heard what we said.
     Heard
 }
 
@@ -87,7 +83,6 @@ fn Wanted.set(mut w: Wanted, list: Option<Vec<Mac>>, now: u64) -> bool {
     true
 }
 
-/// Whether the member wants a frame for `group`.
 fn Ear.wants(e: Ear, group: u64, now: u64) -> bool {
     if !e.known || e.all || (try e.groups.binary_search(group)) is .Ok(_) { return true }
     for i in 0..MAX_ASKED { if e.asked[i] == group && e.asked_until[i] > now { return true } }
@@ -119,7 +114,6 @@ fn Ear.hear(mut e: Ear, boot: u64, number: u32, all: bool, raw: [u8]) {
 /// Has the member told anew: there is news, or it may have forgotten.
 fn Ear.tell_anew(mut e: Ear) { e.heard = .None; e.next = 0; e.tries = 0 }
 
-/// The member has confirmed `number`.
 fn Ear.confirm(mut e: Ear, number: u32) { e.heard = .Some(number) }
 
 /// Whether to tell the member our number `number` now. Counts as done.
@@ -130,7 +124,6 @@ fn Ear.is_due(mut e: Ear, number: u32, now: u64) -> bool {
     true
 }
 
-/// When [[Ear.is_due]] says yes next, if nothing changes.
 fn Ear.due(e: Ear, number: u32) -> u64 { if e.heard == .Some(number) || e.tries >= TELL_TRIES { std.u64.MAX } else { e.next } }
 
 /// How often the member was told, for tests.

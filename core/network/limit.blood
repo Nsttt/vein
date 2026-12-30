@@ -21,7 +21,6 @@ priv const DATE_SLACK: u64 = 60 * SECOND
 /// The date of the config in force, as it was signed. After a handover and a restart there is no head, and the config has it.
 priv fn signed_date(w: Network) -> u64 { (if w.head is .Some(h) { h.issued_at } else { w.config[0].issued_at }).saturating_mul(SECOND) }
 
-/// The same as it counts at `wall`.
 priv fn date_of(w: Network, wall: u64) -> u64 {
     let date = signed_date(w)
     if date > wall { std.num.min(w.heard_at, wall) } else { date }
@@ -36,7 +35,6 @@ priv fn counts_until(w: Network, wall: u64) -> u64 {
 /// Whether network `k` has to be off now. The controller itself always knows what is the newest.
 priv fn must_stop(n: Node, k: u64, now: Now) -> bool { n.networks[k].controller != n.addr && counts_until(n.networks[k], now.wall) <= now.wall }
 
-/// Whether network `k` is off here, because nobody has said for too long that its config is still the newest.
 priv fn is_stale(w: Network) -> bool { w.state is .Stale }
 
 /// Whether less than half of the time is left. Then a member looks for others, also when it talks to nobody.
@@ -45,12 +43,10 @@ priv fn runs_out(w: Network, wall: u64) -> bool {
     end != std.u64.MAX && wall.saturating_add(w.config[0].limit.to_u64() * LIMIT_HOUR / 2) > end
 }
 
-/// Whether the date in force on `w` is old enough to ask for a later one, which is there ten times in each limit.
 priv fn wants_date(w: Network, wall: u64) -> bool {
     !w.config.is_empty() && w.config[0].limit != 0 && date_of(w, wall).saturating_add(w.config[0].limit.to_u64() * LIMIT_HOUR / DATES_IN_LIMIT) <= wall
 }
 
-/// Turns networks off when their time is up, and on again.
 priv fn tick_limit(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     if n.networks[k].config.is_empty() || n.networks[k].controller == n.addr { return }
     let over = must_stop(n, k, now)
@@ -112,7 +108,6 @@ priv fn take_date(mut n: Node, k: u64, head: Head, signed: [u8], now: Now, mut o
     for i in n.networks[k].gossip.askers.clone() { if may_pass(n, i, now.mono) && is_mate(n, k, i) { send_news(mut n, k, i, .None, now, mut out) } }
 }
 
-/// Whether a member that asks may lack nothing but a later date.
 priv fn has_dates(w: Network) -> bool { !w.config.is_empty() && w.config[0].limit != 0 && !is_stale(w) }
 
 /// For [[tick_limit]]. The clock on the wall may jump, so the caller looks once a second as well.
@@ -128,8 +123,6 @@ priv fn limit_due(n: Node, k: u64, now: Now) -> u64 {
     if end == std.u64.MAX { end } else { now.mono.saturating_add(end.saturating_sub(now.wall)) }
 }
 
-// ---- The controller ----
-
 /// Sets after how many hours without news members stop, or 0 for never.
 pub fn Hosted.set_limit(mut h: Hosted, hours: u32, by: Identity, wall: u64) fails { HostError } {
     if hours > MAX_LIMIT { fail .BadSettings }
@@ -137,7 +130,6 @@ pub fn Hosted.set_limit(mut h: Hosted, hours: u32, by: Identity, wall: u64) fail
     h.publish(by, wall) catch { e => { h.limit = old; fail e } }
 }
 
-/// When the date of the head has to be signed anew, by the clock on the wall.
 priv fn redate_at(h: Hosted, wall: u64) -> u64 {
     if h.limit == 0 || h.has_rival() || h.signed.len() <= HEAD_LEN { return std.u64.MAX }
     let date = std.bytes.load_u64_be(h.signed, START_LEN + 8).saturating_mul(SECOND)
@@ -165,7 +157,6 @@ fn Hosted.redate(mut h: Hosted, by: Identity, wall: u64) {
 /// Members hear the new date when they next ask, which is within a minute.
 priv fn tick_dates(mut n: Node, now: Now) { for h in 0..n.hosted.len() { if redate_at(n.hosted[h], now.wall) <= now.wall { n.hosted[h].redate(n.identity, now.wall) } } }
 
-/// For [[tick_dates]].
 priv fn dates_due(h: Hosted, now: Now) -> u64 {
     let at = redate_at(h, now.wall)
     if at == std.u64.MAX { at } else { now.mono.saturating_add(at.saturating_sub(now.wall)) }

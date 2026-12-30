@@ -11,10 +11,8 @@ priv const SERVER: Addr = Addr { b: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0x53] }
 pub fn NetId.name_server(id: NetId) -> [u8; 16] { id.v6(SERVER) }
 fn NetId.name_server_mac(id: NetId) -> Mac { id.mac(SERVER) }
 
-/// Whether nodes answer for `d` themselves.
 pub fn NetId.answers(id: NetId, d: Option<Dns>) -> bool { d is .Some(x) && x.servers.contains(id.name_server()) }
 
-/// The longest label in DNS.
 priv const MAX_LABEL: u64 = 63
 /// U+00C0 to U+017F without their accents.
 priv const LATIN: str = "aaaaaaaceeeeiiiidnooooo-ouuuuytsaaaaaaaceeeeiiiidnooooo-ouuuuytyaaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiiiiijjkkkllllllllllnnnnnnnnnoooooooorrrrrrssssssssttttttuuuuuuuuuuuuwwyyyzzzzzzs"
@@ -98,13 +96,11 @@ priv const TYPE_AAAA: u16 = 28
 priv const TYPE_OPT: u16 = 41
 priv const TYPE_ANY: u16 = 255
 
-/// The question of a DNS message.
 priv struct Question {
     /// In small letters, with dots between the labels.
     name: str
     kind: u16
     class: u16
-    /// Where it ends in the message.
     end: u64
 }
 

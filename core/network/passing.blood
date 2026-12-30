@@ -5,7 +5,6 @@
 /// pieces come from one member at a time, and one that fails rests for a while. docs/CERTIFICATES.md has the reasons, and docs/SPEC.md the rules.
 namespace vein
 
-/// How many members hear of a new revision from one that has it, and within what time.
 priv const TELL_AT_MOST: u64 = 16
 priv const TELL_WITHIN: u64 = SECOND
 /// How many are asked when the controller does not answer, when a stranger knocks as well, and when we talk and have long asked nobody.
@@ -26,12 +25,10 @@ priv const MAX_HOLDERS: u64 = 64
 priv const GIVER_SILENCE: u64 = 4 * SECOND
 priv const GIVER_TIME: u64 = 10 * SECOND
 priv const GIVER_CHUNK_TIME: u64 = 100 * MILLI
-/// How long it rests then. Each time twice as long, five times.
 priv const REST: u64 = 10 * SECOND
 /// Pieces that all members together get from us for one network: 600 at once, then 100 a second.
 priv const GIFT_COST: u64 = SECOND / 100
 priv const GIFT_BURST: u64 = 600 * GIFT_COST
-/// Sets of pieces that a member keeps for others.
 priv const GIFT_SETS: u64 = 4
 /// How often a member asks the controller for somebody who cannot reach it, and for how long after that one has asked. It asks again every five minutes.
 priv const ASK_FOR_OTHERS: u64 = 30 * SECOND
@@ -48,12 +45,10 @@ priv struct Offer {
     rest: u64 = 0
 }
 
-/// What a node knows of the other members of one network, as far as it is about passing the config on.
 priv struct Gossip {
     offers: Vec<Offer> = []
     /// Who asked us, the last one at the end: they cannot reach the controller, so they are told first.
     askers: Vec<u32> = []
-    /// Who has the revision that we have.
     holders: Vec<u32> = []
     /// When to tell others what we have, or 0.
     tell_at: u64 = 0
@@ -72,26 +67,22 @@ priv struct Gossip {
     past: Ledger = Ledger { room: GIFT_SETS, gaps: true }
 }
 
-/// Whether the controller of `w` does not answer us.
 priv fn is_adrift(w: Network, t: u64) -> bool { w.gossip.mute != 0 && w.gossip.mute + ADRIFT_AFTER <= t }
 
 /// Whether the config in force is of the present controller. Only then is it news for anybody.
 priv fn has_news(w: Network) -> bool { !w.config.is_empty() && w.signed.len() > HEAD_LEN && w.signer is .Some(key) && key.addr() == w.controller }
 
-/// Whether peer `i` is another member of network `k`, and not its controller.
 priv fn is_mate(n: Node, k: u64, i: u32) -> bool { n.networks[k].seats.contains(i) && n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) }
 
 /// Whether we can talk to peer `i` about networks now. One that speaks another version has a session, which is never sealed.
 priv fn may_pass(n: Node, i: u32, t: u64) -> bool { carries(n, i, t) }
 
-/// Puts `i` at the end of `list`, once, and keeps the last `most`.
 priv fn keep_last(mut list: Vec<u32>, i: u32, most: u64) {
     list.retain({ x => x != i })
     if list.len() >= most { let _ = try list.remove(0) }
     list.push(i)
 }
 
-/// Leaves `most` of `list`, drawn at random.
 priv fn draw(mut n: Node, move list: Vec<u32>, most: u64) -> Vec<u32> {
     let picked: Vec<u32> = []
     while picked.len() < most && !list.is_empty() {
@@ -102,14 +93,11 @@ priv fn draw(mut n: Node, move list: Vec<u32>, most: u64) -> Vec<u32> {
     picked
 }
 
-/// The other members of network `k` that we can talk to at once.
 priv fn mates_in_reach(n: Node, k: u64, t: u64) -> Vec<u32> {
     let list: Vec<u32> = []
     for i in n.networks[k].peers { if i != NONE && may_pass(n, i, t) && is_mate(n, k, i) { list.push(i) } }
     list
 }
-
-// ---- Telling and asking ----
 
 priv fn send_ask(mut n: Node, k: u64, i: u32, route: Option<Route>, now: Now, mut out: Outbox) {
     n.message.clear()
@@ -125,7 +113,6 @@ priv fn send_news(mut n: Node, k: u64, i: u32, route: Option<Route>, now: Now, m
     send_message(mut n, i, route, now, mut out)
 }
 
-/// Asks up to `most` members of network `k` for news.
 priv fn ask_mates(mut n: Node, k: u64, most: u64, now: Now, mut out: Outbox) {
     let list = draw(mut n, mates_in_reach(n, k, now.mono), most)
     if list.is_empty() { return }
@@ -133,7 +120,6 @@ priv fn ask_mates(mut n: Node, k: u64, most: u64, now: Now, mut out: Outbox) {
     for i in list { send_ask(mut n, k, i, .None, now, mut out) }
 }
 
-/// Tells members of network `k` what we have, once for each revision.
 priv fn tell_mates(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     n.networks[k].gossip.tell_at = 0
     let news = has_news(n.networks[k])
@@ -151,7 +137,6 @@ priv fn tell_mates(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     }
 }
 
-/// A session with peer `i` has just begun, so this is the moment to ask it for news of the networks whose controller does not answer.
 priv fn greet_with_question(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     for k in 0..n.networks.len() {
         if n.networks[k].tag == 0 || !is_adrift(n.networks[k], now.mono) || !is_mate(n, k, i) { continue }
@@ -183,7 +168,6 @@ priv fn note_question(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     }
 }
 
-/// Another member asks whether we have something newer than revision `have` of handover `number`.
 priv fn on_net_ask(mut n: Node, i: u32, route: Route, net: NetId, number: u32, have: u64, now: Now, mut out: Outbox) {
     if hosted_at(n, net) is .Some(h) { answer_for_others(mut n, i, route, h, number, have, now, mut out); return }
     let .Some(k) = network_at(n, net) else { return }
@@ -234,10 +218,8 @@ priv fn answer_for_others(mut n: Node, i: u32, route: Route, h: u64, number: u32
     send_message(mut n, i, .Some(route), now, mut out)
 }
 
-/// Whether somebody has signed two different things as one revision.
 priv fn contradicts(a: Head, b: Head) -> bool { a.revision == b.revision && !a.agrees(b) }
 
-/// Another member says which head it has.
 priv fn on_net_news(mut n: Node, i: u32, route: Route, number: u32, signed: [u8], now: Now, mut out: Outbox) {
     let .Some(net) = head_net(signed) else { return }
     if hosted_at(n, net) is .Some(h) { on_rival_head(mut n, i, h, number, signed, now, mut out); return }
@@ -303,19 +285,14 @@ priv fn take_offer(mut p: Gossip, move o: Offer) {
     p.offers.push(move o)
 }
 
-// ---- Fetching from a member ----
-
-/// The most that the pieces under `head` can take, for somebody who has the members of `w` now.
 priv fn most_pieces(w: Network, head: Head) -> u64 { LASTING_LEN + 6 + MAX_CHARTER_LEN + (w.peers.len() + head.members.to_u64()) * (2 + MAX_CERTIFICATE_LEN) }
 
-/// When offer `o` may be taken: at once if the controller is out of reach.
 priv fn offer_due(w: Network, o: Offer) -> u64 {
     let due = o.since + OFFER_WAIT
     if w.gossip.mute != 0 { due = std.num.min(due, w.gossip.mute + ADRIFT_AFTER) }
     std.num.max(due, o.rest)
 }
 
-/// Fetches the best that members offer, unless something is on its way.
 priv fn fetch_offer(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     if !n.networks[k].fetch.is_empty() || n.networks[k].gossip.offers.is_empty() { return }
     let best: Option<u64> = .None
@@ -337,13 +314,11 @@ priv fn fetch_offer(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     start_fetch(mut n, k, head, signed, builds_on(n.networks[k], peer), peer, now, mut out)
 }
 
-/// Whether the member that we fetch network `k` from has had its time.
 priv fn has_failed(n: Node, k: u64, t: u64) -> bool {
     let f = n.networks[k].fetch[0]
     f.heard + GIVER_SILENCE <= t || f.began + GIVER_TIME + f.got.len() * GIVER_CHUNK_TIME <= t || !may_pass(n, f.giver, t)
 }
 
-/// Peer `i` did not deliver what it offered. It rests, and another one gets its turn.
 priv fn fail_giver(mut n: Node, k: u64, i: u32, now: Now, mut out: Outbox) {
     n.networks[k].fetch.clear()
     if n.networks[k].gossip.offers.find_index({ o => o.peer == i }) is .Some(at) {
@@ -377,8 +352,6 @@ priv fn give_part(mut n: Node, i: u32, route: Route, net: NetId, from: u64, to: 
     true
 }
 
-// ---- What the rest of the engine tells us ----
-
 /// Config `signed`, which says `c`, comes into force on network `k` in place of the one that is there now.
 priv fn note_revision(mut n: Node, k: u64, signed: [u8], signer: Public, c: NetConfig, now: Now) {
     if n.networks[k].controller == n.addr { return }
@@ -393,7 +366,6 @@ priv fn note_revision(mut n: Node, k: u64, signed: [u8], signer: Public, c: NetC
     if n.networks[k].gossip.tell_at == 0 { n.networks[k].gossip.tell_at = now.mono + 1 + n.drbg.u64() % TELL_WITHIN }
 }
 
-/// Forgets what is about members of network `k` that are none any more, and offers that are not newer than what we have.
 priv fn sort_offers(mut n: Node, k: u64, t: u64) {
     let revision = n.networks[k].revision
     let at: u64 = 0
@@ -438,7 +410,6 @@ priv fn tick_passing(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     fetch_offer(mut n, k, now, mut out)
 }
 
-/// When [[tick_passing]] has something to do.
 priv fn passing_due(n: Node, k: u64, t: u64) -> u64 {
     let w = n.networks[k]
     let due = std.u64.MAX

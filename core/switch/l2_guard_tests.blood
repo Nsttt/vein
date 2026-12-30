@@ -1,7 +1,5 @@
-/// The address guard: what a member may say about the IP addresses of the others.
 namespace vein.l2
 
-/// `frame` sent by member `n` instead: the same bytes behind another source MAC.
 priv fn sent_by(n: u64, frame: [u8]) -> std.bytes.Bytes {
     let f = std.bytes.Bytes.new()
     f.push_bytes(frame)
@@ -45,7 +43,6 @@ test "a member cannot answer for another member's address" {
     assert s.inbound(c, 2, sent_by(3, hex(NS_PROBE)), T0) == .None
 }
 
-/// An IPv6 packet from `from` to member 1, sent by member 3.
 priv fn from6(from: str, next: u8, body: [u8]) -> std.bytes.Bytes {
     let f = hex("${MACS[1]}${MACS[3]}86dd60000000")
     f.push_u16_be(body.len.to_u16())
@@ -172,7 +169,6 @@ test "the guard allocates nothing" {
     }
 }
 
-/// An IPv4 packet from `from` to member 1, sent by member `n`.
 priv fn from4(n: u64, from: u32) -> std.bytes.Bytes {
     let f = hex("${MACS[1]}${MACS[n]}080045000014000000004011")
     f.push_u16_be(0)

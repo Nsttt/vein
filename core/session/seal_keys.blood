@@ -122,14 +122,11 @@ fn Exchange.drop_offer(mut x: Exchange) {
     x.tries = 0
 }
 
-/// The answer to its last offer is not given again.
 fn Exchange.forget_answer(mut x: Exchange) {
     std.mem.volatile_zero(mut x.random)
     std.mem.volatile_zero(mut x.random_back)
     x.again = false
 }
-
-// ---- The keys that there are ----
 
 /// A frame went through a session that was made with key `id`. It then lives no longer than a session.
 @inline
@@ -207,7 +204,6 @@ fn Exchange.settle(mut x: Exchange, id: u16, began: u64) {
     }
 }
 
-/// Wipes keys whose time is up.
 fn Exchange.drop_old(mut x: Exchange, now: u64) {
     if x.proven.id != 0 && !x.proven.is_good(now) { x.proven.wipe() }
     if x.fresh.id != 0 && !x.fresh.is_good(now) {
@@ -221,8 +217,6 @@ fn Exchange.is_due(x: Exchange, now: u64) -> bool {
     if x.lasting.is_empty() || x.fresh.is_good(now) { return false }
     !x.proven.is_good(now) || x.proven.framed || x.proven.born + QUIET_RENEW <= now
 }
-
-// ---- The lasting keys ----
 
 /// Whether to ask the peer for its lasting public key now. It comes right behind the first HELLO, so we wait a moment for it, unless it is `overdue`.
 fn Exchange.may_ask(mut x: Exchange, overdue: bool, now: u64) -> bool {
@@ -242,8 +236,6 @@ fn Exchange.learn(mut x: Exchange, key: [u8]) { x.lasting = key.to_vec() }
 /// Its key has come before its card. See [[Exchange.take_early]].
 fn Exchange.keep_early(mut x: Exchange, key: [u8]) { x.early = key.to_vec() }
 fn Exchange.take_early(mut x: Exchange) -> Vec<u8> { std.mem.take(mut x.early) }
-
-// ---- Our offer ----
 
 /// How long an offer waits for its answer before it goes out again. The first ones follow quickly, since everything waits for them.
 priv fn offer_patience(tries: u64) -> u64 { if tries <= 3 { 500 * vein.MILLI } else { vein.patience(tries) } }
@@ -298,8 +290,6 @@ fn Exchange.take_answer(mut x: Exchange, me: vein.Identity, them: vein.Public, n
     x.forget_answer()
     true
 }
-
-// ---- Its offers ----
 
 /// Whether offer `number` of the peer gets an answer. `leads` says that our offer goes before one of the peer when both have made one.
 fn Exchange.may_answer(mut x: Exchange, number: u64, leads: bool, now: u64) -> bool {

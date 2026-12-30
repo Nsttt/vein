@@ -93,9 +93,6 @@ priv fn mend_sum(mut b: [u8], at: u64, old: u32, new: u32) {
     b[at + 1] = (now & 255).to_u8()
 }
 
-// ---- Packets that this machine makes up ----
-
-/// An IPv6 datagram.
 pub fn udp6_packet(from: [u8; 16], to: [u8; 16], from_port: u16, to_port: u16, body: [u8]) -> Vec<u8> {
     let out = std.bytes.Bytes.with_capacity(48 + body.len)
     let size = 8 + body.len
@@ -136,7 +133,6 @@ priv fn push_ip6(mut out: std.bytes.Bytes, from: [u8; 16], to: [u8; 16], proto: 
     out.push_bytes(to)
 }
 
-/// The ports and the content of an IPv6 datagram.
 pub fn udp6_parts(p: [u8]) -> Option<(u16, u16, [u8])> from { p } {
     if p.len < 48 || p[0] >> 4 != 6 || p[6] != UDP { return .None }
     let size = std.bytes.load_u16_be(p, 44).to_u64()

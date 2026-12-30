@@ -1,4 +1,3 @@
-/// Paths that die under a pair that talks, and what a second path is worth.
 namespace vein.sim
 
 /// Two members with IPv4 and IPv6, which use IPv4 and have IPv6 as their second path.
@@ -15,7 +14,6 @@ fn uses_six(l: Lab, a: u64, b: u64) -> bool { direct_between(l, a, b) is .Some(e
 
 fn spare_of(l: Lab, a: u64, b: u64) -> vein.paths.Spare { path_to(l, l.members[a], l.members[b]).spare }
 
-/// How often members 0 and 1 have changed their direct path.
 fn moves(l: Lab) -> u64 { l.w.events.filter({ e => e.2 is .PathDirect(_, _) && (e.1 == l.members[0] || e.1 == l.members[1]) }).len() }
 
 /// Member `a` pings member `b` ten times a second, `tenths` times. Returns the longest time without an answer, in milliseconds.
@@ -151,7 +149,6 @@ test "two that cross each other do not change places again and again, and whoeve
         assert uses_six(l, 0, 1) && uses_four(l, 1, 0)
         l.w.events.clear()
         if seed % 2 == 0 {
-            // Both paths work. One of them comes to the other after a while, and that is all.
             assert both_ping(mut l, 200) <= 300 && moves(l) <= 1 && uses_six(l, 0, 1) == uses_six(l, 1, 0)
         } else {
             // The frame is there, and then nothing more gets through that way.
@@ -225,7 +222,6 @@ test "two equal paths do not take turns, nor does one that comes and goes" {
             // Now and then it is there for long enough to answer twice.
             let _ = talk_for(mut l, 0, 1, 7 + k / 10 * 13)
         }
-        // Each side has moved once, and stays.
         assert moves(l) == 2 && uses_six(l, 0, 1) && uses_six(l, 1, 0)
     }
 }
@@ -290,7 +286,6 @@ fn after_outage(seed: u64, out: u64, new_place: bool) -> u64 {
     let _ = talk_for(mut l, 0, 1, 10 + seed % 5)
     assert path_is_direct(l, 0, 1)
     l.w.hosts[HEART.to_u64()].online = false
-    // On a LAN the internet is not missed.
     assert talk_for(mut l, 0, 1, 10 + seed % 7) <= 200 * vein.MILLI
     let (a, b) = (l.members[0], l.members[1])
     l.w.cut(a, b, 1000)

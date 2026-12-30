@@ -1,4 +1,3 @@
-/// Names shared by every layer of vein: addresses, networks, MACs, endpoints and time.
 namespace vein
 
 /// Raised when a node has to know which rules the other side follows. A new feature does not raise it: it gets a field in
@@ -13,14 +12,12 @@ pub struct Addr {
     pub b: [u8; 10]
 }
 
-/// 96-bit network id: the controller's address, then a 16-bit network number.
 @derive(Copy, Eq, Ord, Hash)
 pub struct NetId {
     pub controller: Addr
     pub number: u16
 }
 
-/// Ethernet address.
 @derive(Copy, Eq, Ord, Hash)
 pub struct Mac {
     pub b: [u8; 6]
@@ -57,7 +54,6 @@ pub enum BadInput {
 
 pub const Mac.BROADCAST: Mac = Mac { b: [255; 6] }
 
-/// Whether the group bit is set (broadcast and multicast).
 pub fn Mac.is_group(m: Mac) -> bool { m.b[0] & 1 == 1 }
 
 pub fn Endpoint.v4(a: u8, b: u8, c: u8, d: u8, port: u16) -> Endpoint {
@@ -73,7 +69,6 @@ pub fn Endpoint.is_v4(e: Endpoint) -> bool {
 /// and mean nothing elsewhere, so none is taken from a peer, a vessel or the user.
 priv const STREAM_RANGE: [u8; 8] = [1, 0, 0, 0, 0, 0, 0, 0]
 
-/// Whether `e` stands for a TCP connection.
 pub fn Endpoint.is_stream(e: Endpoint) -> bool {
     for i in 0..8u64 { if e.ip[i] != STREAM_RANGE[i] { return false } }
     true

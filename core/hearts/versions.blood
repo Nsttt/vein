@@ -38,7 +38,6 @@ priv fn keep_older(mut n: Node, k: u64, signed: [u8]) {
     n.grafts[k].older = leading_to(signed, all)
 }
 
-/// The versions before the one in force that somebody may need, to save.
 pub fn Node.vessel_older(n: Node, kind: VesselType, id: Addr) -> Vec<Vec<u8>> {
     if graft_of(n, kind, id) is .Some(k) { n.grafts[k].older.clone() } else { [] }
 }

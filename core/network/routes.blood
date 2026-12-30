@@ -12,7 +12,6 @@ pub struct Allow {
     pub managed: bool = true
     /// Also ones outside private ranges.
     pub global: bool = false
-    /// Also routes for all traffic.
     pub default: bool = false
     /// Ask the network's name servers about its domain.
     pub dns: bool = false
@@ -57,7 +56,6 @@ priv fn is_private(t: Cidr) -> bool {
         || v4_range(100, 64, 10).covers(t) || v6_range(0xfc, 0, 7).covers(t)
 }
 
-/// Whether one machine can have this address, on a private network or a public one.
 priv fn is_host(ip: [u8; 16]) -> bool { !is_special(Cidr { ip, prefix: 128 }) }
 
 /// A default route, half of one, or 2000::/3, which is every public IPv6 address.
@@ -70,7 +68,6 @@ priv fn is_whole(t: Cidr) -> bool {
 priv const MIN_V4: u8 = 96 + 8
 priv const MIN_V6: u8 = 20
 
-/// Whether the settings let a network have `t`.
 priv fn permits(a: Allow, t: Cidr) -> bool {
     if !a.managed || !t.canonical() { return false }
     if is_whole(t) { return a.default }
@@ -79,7 +76,6 @@ priv fn permits(a: Allow, t: Cidr) -> bool {
     a.global && (a.default || t.prefix >= if is_mapped(t.ip) { MIN_V4 } else { MIN_V6 })
 }
 
-/// Whether a route to `t` is one that some setting allows.
 priv fn is_routable(t: Cidr) -> bool { permits(Allow { managed: true, global: true, default: true }, t) }
 
 /// Whether the network's IPv4 address may go on the interface. The address brings a route for the whole subnet.
@@ -120,7 +116,6 @@ pub fn Underlay.spares(u: Underlay, t: Cidr) -> bool {
 /// The same for the name servers. Whoever has those decides where every name leads.
 priv fn spares_names(u: Underlay, a: Allow, t: Cidr) -> bool { a.dns || is_whole(t) || !u.names.any({ ip => t.contains(ip) }) }
 
-/// Whether this machine may use the IPv4 address the network gives it.
 pub fn safe_subnet(c: NetConfig, a: Allow, u: Underlay) -> bool {
     let t = v4_subnet(c.v4_net, c.v4_prefix)
     allowed_subnet(c, a) && u.spares(t) && spares_names(u, a, t)
@@ -138,12 +133,9 @@ pub fn safe_routes(c: NetConfig, a: Allow, me: Public, u: Underlay) -> Vec<IpRou
     })
 }
 
-/// Why this machine does not use a route of a network.
 @derive(Copy, Eq, Show)
 pub enum RouteRefusal {
-    /// The network may set nothing here: `managed`.
     Managed
-    /// It is for all traffic: `default`.
     Default
     /// It is outside the private ranges: `global`.
     Global
@@ -159,7 +151,6 @@ pub enum RouteRefusal {
     Names
 }
 
-/// A route that this machine leaves out.
 @derive(Copy, Eq)
 pub struct RefusedRoute {
     pub route: IpRoute

@@ -1,6 +1,5 @@
 namespace vein.mlkem
 
-/// Makes one key pair per step.
 pub fn bench_mlkem_keygen(mut b: std.perf.Bencher) -> u64 {
     let seed: [u8; 64] = [7; 64]
     let sum: u64 = 0

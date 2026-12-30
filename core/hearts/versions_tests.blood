@@ -1,4 +1,3 @@
-/// Nodes that were away while the key of a vessel changed.
 namespace vein.sim
 
 /// Version `v` of the artery of `s`, signed by key `v` and naming key `v + 1`.
@@ -29,7 +28,6 @@ test "a node that was off while the key changed twice, or many times, follows st
         s.l.w.reboot(off)
         s.l.w.run(30 * vein.SECOND)
         assert artery_version(s, off) == last.to_u64()
-        // Whoever was on has them all as well, and can be a heart later.
         s.l.w.run(660 * vein.SECOND)
         let id = s.l.w.hosts[s.artery.to_u64()].node.address()
         assert artery_version(s, s.l.members[0]) == last.to_u64() && s.l.w.hosts[s.l.members[0].to_u64()].node.vessel_older(.Artery, id).len() == last.to_u64() - 1
@@ -52,7 +50,6 @@ test "what a node keeps are the steps that lead to the present version, one for 
     assert vein.leading_to(third, [first.clone(), late.clone()]) == [late.clone()] && vein.leading_to(third, [late.clone(), first.clone()]) == [late.clone()]
     assert vein.leading_to(step[29], step) == [step[k].clone() for k in 13..29u64]
     assert vein.leading_to(step[29], []).is_empty() && vein.leading_to([], step).is_empty()
-    // Nor does one get in with a false signature.
     let n = vein.Node.new(vein.Identity.from_secret(mut [1; 96]), vein.Drbg.new(mut [2; 32]), false, s.l.w.clock())
     assert n.add_vessel(third)
     let bad = late.clone()

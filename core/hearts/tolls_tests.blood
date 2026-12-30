@@ -1,7 +1,5 @@
-/// A heart that strangers have found.
 namespace vein
 
-/// `count` RELAY messages with `size` bytes each from node `i` to node `j`, through the heart, at once.
 priv fn pour(mut r: Rig, i: u64, j: u64, size: u64, count: u64) {
     let junk: Vec<u8> = Vec.filled(size, 0u8)
     let to = r.nodes[j].address()
@@ -10,7 +8,6 @@ priv fn pour(mut r: Rig, i: u64, j: u64, size: u64, count: u64) {
     for _k in 0..count { tell(mut r, i, 0, m) }
 }
 
-/// What the heart has passed on for node `i`.
 priv fn passed(r: Rig, i: u64) -> u64 { peer_to(r, 0, i).dues.carried }
 
 /// A rig whose nodes the heart has heard of and knows nothing else about.
@@ -33,7 +30,6 @@ test "a stranger gets what the limit says and no more" {
     assert got >= 1_250_000 && got <= 1_375_000
     let info = r.nodes[0].relay_info(r.now)
     assert info.refused == 3_000_000 - got && info.carried >= got && info.clients == 3
-    // It is full for long packets, and still takes short ones. Nobody else notices.
     pour(mut r, 1, 2, 1000, 200)
     let before = passed(r, 1)
     pour(mut r, 1, 2, 1000, 1)
@@ -167,14 +163,12 @@ test "an address is one IPv4 address, or an IPv6 /56, over UDP and TCP" {
 
 test "members of the heart's own network pay nothing, and others can be kept out" {
     let r = strangers(3, RelayLimits { client: MBIT, total: MBIT, strangers: false })
-    // Nobody is known yet, so nothing passes, and the sender hears that there is no way here.
     let before = r.nodes[0].tolls.carried
     r.log = true
     r.sent.clear()
     pour(mut r, 1, 2, 1000, 1)
     assert r.nodes[0].tolls.carried == before && r.sent.any({ p => p.from == rig_endpoint(0) && p.to == rig_endpoint(1) })
     r.log = false
-    // The heart controls a network, and node 1 is on it.
     let net = host_on(mut r, 0, true)
     let _ = r.nodes[1].join(net)
     pass(mut r, 5 * SECOND, [0, 1, 2, 3])
@@ -182,7 +176,6 @@ test "members of the heart's own network pay nothing, and others can be kept out
     let start = passed(r, 1)
     pour(mut r, 1, 2, 1000, 1900)
     assert passed(r, 1) == start + 1_900_000
-    // What a stranger sends to it passes too, within the limit. What strangers send each other does not.
     let two = passed(r, 2)
     pour(mut r, 2, 1, 1000, 1900)
     assert passed(r, 2) > two && passed(r, 2) <= two + 125_000

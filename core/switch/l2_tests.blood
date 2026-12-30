@@ -21,7 +21,6 @@ priv const NS_OWN_PROBE: str = "3333ffae46eac2485103649386dd6000000000183aff0000
 
 priv const MACS: [str; 5] = ["", "c24851036493", "926649875a56", "661c1530fb44", "4285451e34b4"]
 
-/// A machine behind a bridge.
 priv const STATION: str = "02aaaaaaaa01"
 priv const BROADCAST: str = "ffffffffffff"
 
@@ -31,7 +30,6 @@ priv fn net() -> vein.NetId { vein.NetId { controller: vein.Addr { b: [7; 10] },
 
 priv fn key(n: u8) -> vein.Public { vein.Public { x: [n; 32], ed: [128 + n; 32], lasting: [0; 32] } }
 
-/// A network of the members numbered in `who`. Those in `bridges` are bridges.
 priv fn network(who: [u8], bridges: [u8]) -> vein.NetConfig {
     let members: Vec<vein.Member> = []
     for n in who {
@@ -52,14 +50,12 @@ priv fn network(who: [u8], bridges: [u8]) -> vein.NetConfig {
     }
 }
 
-/// The switch of member `n`, configured at `T0`.
 priv fn switch_of(n: u8, c: vein.NetConfig) -> Switch {
     let s = Switch.new(net(), key(n).addr())
     s.configure(c, T0)
     s
 }
 
-/// A 60-byte frame of an experimental type.
 priv fn eth(to: str, from: str) -> std.bytes.Bytes {
     let f = hex("$to${from}88b5")
     f.resize(60, 0)
@@ -71,7 +67,6 @@ priv fn out(mut s: Switch, c: vein.NetConfig, frame: [u8], now: u64) -> Plan {
     s.outbound(c, frame, now, mut reply)
 }
 
-/// The learned table as text, one `mac>member` per entry.
 priv fn stations(s: Switch) -> str {
     let text: str = ""
     for x in s.stations { text.push("${std.text.fmt_hex_u64(x.mac, 12)}>${x.member} ") }
@@ -201,7 +196,6 @@ test "nothing passes without membership" {
     assert s.inbound(c, 1, eth(BROADCAST, MACS[2]), T0) == .None
 }
 
-/// Which sizes pass on a network with this MTU, when `most` is the longest packet.
 priv fn check_sizes(mtu: u16, most: u64) needs { std.test.Asserts } {
     let c = network([1, 2], [])
     c.mtu = mtu
@@ -276,7 +270,6 @@ test "a bridge sends for its LAN but not for members" {
     let b = switch_of(3, c)
     assert out(mut b, c, eth(MACS[1], STATION), T0) == .Unicast(0)
     assert out(mut b, c, eth(BROADCAST, STATION), T0) == .Flood
-    // Member 1's broadcast, echoed by the LAN.
     assert out(mut b, c, eth(BROADCAST, MACS[1]), T0) == .Drop(.Loop)
     assert out(mut b, c, eth(MACS[1], BROADCAST), T0) == .Drop(.SpoofedSource)
 }
@@ -330,11 +323,9 @@ test "a new config keeps the learned MACs that still make sense" {
     s.configure(bigger, T0 + vein.SECOND)
     assert stations(s) == "02aaaaaaaa02>2 02aaaaaaaa03>1 "
     assert out(mut s, bigger, eth(MACS[4], MACS[1]), T0) == .Unicast(0)
-    // Member 2 stops being a bridge.
     let fewer = network([1, 2, 3], [3])
     s.configure(fewer, T0 + 2 * vein.SECOND)
     assert stations(s) == "02aaaaaaaa03>2 "
-    // Too old, or the bridge left.
     let same = s.clone()
     same.configure(fewer, T0 + 300 * vein.SECOND)
     assert stations(same) == ""
@@ -369,7 +360,6 @@ test "one bridge cannot fill the table for the others" {
         if i > 0 { assert s.stations[i - 1].mac < s.stations[i].mac }
     }
     assert second == 2048
-    // Room again once they age out.
     let later = T0 + 301 * vein.SECOND
     assert s.inbound(c, 1, eth(MACS[1], STATION), later) is .None
     assert stations(s) == "02aaaaaaaa01>1 "
@@ -430,7 +420,6 @@ test "broadcast is limited to 1000 a second after a burst of 2000" {
     }
     assert out(mut s, c, mine, T0) == .Drop(.Storm)
     assert s.inbound(c, 1, theirs, T0) == .Some(.Storm)
-    // Unicast and the other members are not affected, and a new config gives no fresh burst.
     assert out(mut s, c, eth(MACS[2], MACS[1]), T0) == .Unicast(1)
     assert s.inbound(c, 1, eth(MACS[1], MACS[2]), T0) == .None
     assert s.inbound(c, 2, eth(BROADCAST, MACS[3]), T0) == .None
@@ -464,7 +453,6 @@ test "copies are limited to 10000 a second after a burst of 20000" {
     let later = T0 + 60 * vein.SECOND
     for _ in 0..19u64 { assert s.may_copy(1023, later) }
     assert !s.may_copy(1023, later) && s.may_copy(563, later) && !s.may_copy(1, 0)
-    // Frames have the limit they had, and one that goes to one member costs no copies.
     assert out(mut s, c, eth(BROADCAST, MACS[1]), later) == .Flood && out(mut s, c, eth(MACS[2], MACS[1]), later) == .Unicast(1)
 }
 

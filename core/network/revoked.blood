@@ -8,7 +8,6 @@ namespace vein
 /// Somebody whom the operator revoked. One of whom all members know stays on the list: somebody with an old config may be let in again, or put back an old disk.
 pub struct Revoked {
     pub addr: Addr
-    /// What the operator called it.
     pub name: str
     /// The first revision without it, and when that was signed, in Unix milliseconds.
     pub revision: u64
@@ -39,7 +38,6 @@ pub fn Applicant.may_miss(a: Applicant, present: u64) -> u64 {
     if has < present { has + 1 } else { 0 }
 }
 
-/// The members that have not said that they know that `o` is out.
 pub fn Hosted.unaware(h: Hosted, o: Revoked) -> Vec<Addr> {
     let list: Vec<Addr> = []
     for a in h.applicants {
@@ -52,14 +50,12 @@ pub fn Hosted.unaware(h: Hosted, o: Revoked) -> Vec<Addr> {
 /// The first revision that `a` may not know, or 0 if it knows all that there is for it.
 pub fn Hosted.may_miss(h: Hosted, a: Applicant) -> u64 { a.may_miss(h.newest_for(a)) }
 
-/// Writes down that `who` is out with the present revision, and who worked with it, if that is not everybody.
 fn Hosted.note_revoked(mut h: Hosted, who: Addr, name: str, move seers: Option<Vec<Addr>>, wall: u64) {
     h.revoked.retain({ o => o.addr != who })
     h.revoked.push(Revoked { addr: who, name: name.clone(), revision: h.revision, at: wall / MILLI, seers })
     if h.revoked.len() > MAX_REVOKED { let _ = h.revoked.try_remove(0) }
 }
 
-/// Whoever is in again is not out any more.
 fn Hosted.drop_returned(mut h: Hosted) {
     for o in std.mem.take(mut h.revoked) { if !h.applicants.any({ a => a.addr == o.addr && a.authorized }) { h.revoked.push(o.clone()) } }
 }

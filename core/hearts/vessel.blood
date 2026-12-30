@@ -7,9 +7,7 @@
 /// These bytes come from peers, so nothing here may trap on them. Each vessel has one encoding.
 namespace vein
 
-/// Most hearts in one vessel.
 pub const MAX_VESSEL_HEARTS: u64 = 4
-/// Most endpoints of one heart in a vessel.
 pub const MAX_HEART_ENDPOINTS: u64 = 8
 /// The shortest signed vessel: one heart with one endpoint.
 pub const MIN_VESSEL_LEN: u64 = 8184
@@ -19,7 +17,6 @@ pub const MAX_VESSEL_LEN: u64 = 9033
 priv const VESSEL_CONTEXT: [u8; 14] = b"vein vessel v2"
 priv const VESSEL_VERSION: u8 = 2
 
-/// Which kind of vessel.
 @derive(Copy, Eq, Show)
 pub enum VesselType {
     Aorta
@@ -64,13 +61,11 @@ pub fn open_vessel(signed: [u8]) -> Vessel fails { BadInput } {
     r.vessel
 }
 
-/// The key that signed `signed`, or `.None` when it is not a valid vessel.
 pub fn vessel_signer(signed: [u8]) -> Option<[u8; 32]> {
     let r = read_vessel(signed)?
     if signature_holds(signed, r.signer) { .Some(r.signer) } else { .None }
 }
 
-/// Whether `signed` is a valid later version of `old`.
 pub fn replaces(old: Vessel, signed: [u8]) -> bool {
     let .Some(r) = read_vessel(signed) else { return false }
     follows(old, r) && signature_holds(signed, r.signer)

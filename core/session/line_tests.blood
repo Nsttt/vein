@@ -1,7 +1,6 @@
 /// What tests pretend about the line to a peer, since only this name space may change it, and what a line does by itself.
 namespace vein.session
 
-/// Its last initiation came at `at`.
 fn Line.called_at(mut l: Line, at: u64) { l.last_initiation = at }
 
 /// The session in use has just ended, and no timer has run since.
@@ -14,7 +13,6 @@ priv const T: u64 = 1000 * vein.SECOND
 
 priv fn new_line() -> Line { Line.new([7; 32]) }
 
-/// A timestamp that is later the larger `k` is.
 priv fn tai(k: u8) -> [u8; 12] { [k; 12] }
 
 test "the session before the one in use stays for what is on its way, and the one before that is over" {
@@ -29,13 +27,11 @@ test "the session before the one in use stays for what is on its way, and the on
     assert l.prepare(3, route, true, T) == vein.NONE && l.prepare(4, route, true, T) == 3 && l.current == 2
     l.confirm()
     assert l.next == vein.NONE && l.came == .Some(route) && l.take_up(4) == 1 && l.current == 4 && l.previous == 2
-    // One that is older than the one in use does not take its place.
     assert l.set_aside(5) == 2 && l.current == 4 && l.previous == 5
     l.close(4)
     assert l.current == vein.NONE
     l.go_back()
     assert l.current == 5 && l.previous == vein.NONE
-    // There is nothing to go back to now.
     l.close(5)
     l.go_back()
     assert l.current == vein.NONE
@@ -94,7 +90,6 @@ test "32 messages wait for a session, and none for more than ten seconds" {
     assert l.waiting.len() == 32
     l.drop_late(T + WAIT_FOR + 1)
     assert l.waiting.is_empty()
-    // The time begins with the first one that waits.
     l.wait([1], T + 20 * vein.SECOND)
     l.drop_late(T + 25 * vein.SECOND)
     let list = l.take_waiting()

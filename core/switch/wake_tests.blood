@@ -1,9 +1,7 @@
-/// Members that wake machines through each other.
 namespace vein
 
 const CARD_OF_PC: Mac = Mac { b: [0x02, 0x11, 0x22, 0x33, 0x44, 0x55] }
 
-/// Has node `i` ask node `j`.
 priv fn ask_wake(mut r: Rig, i: u64, j: u64) -> u64 fails { WakeError } {
     let out = Outbox.new()
     let who = r.nodes[j].address()
@@ -22,7 +20,6 @@ priv fn send_it(mut r: Rig, lans: u64) {
 
 priv fn states(r: Rig, i: u64, group: u64) -> Vec<Woken> { [w.state for w in r.nodes[i].wake_infos(group)] }
 
-/// Has each of `who` send a frame to every other, so that they have sessions.
 priv fn greet(mut r: Rig, who: Vec<u64>) {
     for i in who { for j in who { if i != j { say(mut r, i, j, 200) } } }
     pass(mut r, SECOND, [i for i in 0..r.nodes.len()])
@@ -56,7 +53,6 @@ test "a member that may wakes a machine, and says on how many LANs" {
     let g = ask_wake(mut r, 1, 2)?
     send_it(mut r, 0)
     assert states(r, 1, g) == [.NoLan]
-    // The outcome stays for a minute.
     pass(mut r, 59 * SECOND, [0, 1, 2, 3])
     assert states(r, 1, g) == [.NoLan]
     pass(mut r, 2 * SECOND, [0, 1, 2, 3])
@@ -87,7 +83,6 @@ test "without leave of its owner a member wakes nothing, and says so" {
 
 test "leave given for one network is not leave for another, and the one that has it is found" {
     let r = wakers()
-    // Both are on a second network, which node 1 joined after the first.
     let other = NetId { controller: r.controller.public.addr(), number: 2 }
     let list = [member_of(r.nodes[i].identity.public, i.to_u32()) for i in [1u64, 3]]
     let signed = config_of(other, 1, move list).sign(r.controller)
@@ -135,7 +130,6 @@ test "a question that comes twice wakes once, and is answered twice" {
     let m = std.bytes.Bytes.new()
     put_wake(mut m, r.net, 9, CARD_OF_PC)
     tell(mut r, 1, 2, m)
-    // The packet is not out yet: nothing to say.
     tell(mut r, 1, 2, m)
     assert r.wakes.len() == 1
     send_it(mut r, 1)
@@ -173,7 +167,6 @@ test "all members together have twenty woken at once, and then one a second" {
 
 test "a member that is away is given up" {
     let r = wakers()
-    // Node 3 says nothing any more. The question goes out once a second.
     r.hold = .Some(3)
     let g = ask_wake(mut r, 1, 3)?
     pass(mut r, 11 * SECOND, [0, 1, 2])
@@ -216,7 +209,6 @@ test "nobody is asked for what cannot be, and a node has at most sixteen on the 
     assert r.nodes[1].asks.len() == MAX_WAKES
 }
 
-/// Members 1 to 3, where 3 bridges, with `rules` and with broadcasts or without.
 priv fn bridged(rules: str, broadcast: bool) -> Rig {
     let r = rig(3)
     let list = [Member { bridge: i == 3, ..member_of(r.nodes[i].identity.public, i.to_u32()) } for i in 1..=3u64]

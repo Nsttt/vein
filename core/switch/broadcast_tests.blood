@@ -1,4 +1,3 @@
-/// The network setting that turns Ethernet broadcast off.
 namespace vein.l2
 
 /// A 60-byte frame from member `from`, with up to one tag and the frame type in hex.

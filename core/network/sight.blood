@@ -64,7 +64,6 @@ priv fn is_bare(r: Rule) -> bool {
     !r.syn && r.ethertype is .None && r.proto is .None && r.from is .None && r.to is .None && r.sport_lo == 0 && r.sport_hi == 0xffff && r.dport_lo == 0 && r.dport_hi == 0xffff
 }
 
-/// Sorts out the rules of `c`, for [[Sieve.passes]].
 pub fn NetConfig.sieve(c: NetConfig) -> Sieve {
     let s = Sieve {}
     for i in 0..std.num.min(c.rules.len(), MAX_RULES) {
@@ -73,7 +72,6 @@ pub fn NetConfig.sieve(c: NetConfig) -> Sieve {
     s
 }
 
-/// What the rules of `c` can be about when it comes to `m`.
 pub fn NetConfig.sight_of(c: NetConfig, m: Member) -> Sight {
     let s = Sight { sends: [0; 4], gets: [0; 4] }
     for i in 0..std.num.min(c.rules.len(), MAX_RULES) {
@@ -96,10 +94,8 @@ priv fn Sieve.first(s: Sieve, a: Sight, b: Sight) -> (bool, Option<u64>) {
     (true, .None)
 }
 
-/// Whether two members see each other.
 pub fn Sieve.sees(s: Sieve, a: Sight, b: Sight) -> bool { s.first(a, b).0 || s.first(b, a).0 }
 
-/// Why two members see each other, or nothing if they do not.
 pub fn NetConfig.why_seen(c: NetConfig, a: Member, b: Member) -> Option<Reason> {
     let s = c.sieve()
     let (x, y) = (c.sight_of(a), c.sight_of(b))

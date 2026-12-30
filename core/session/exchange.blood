@@ -17,8 +17,6 @@ pub const ANSWER_LEN: u64 = 2176
 /// An `id` has this many values, and the timestamp of an initiation this many places for them.
 priv const ID_SPACE: u32 = 1024
 
-// ---- What may pass ----
-
 /// Whether a message may go through a bare session, which shows who is there only to somebody without a quantum computer: what makes a session and opens a
 /// path. The others are frames, all about networks, lists of hearts, and who asks a heart for whom. A LONG is judged by what is in it.
 priv fn passes_bare(plain: [u8]) -> bool {
@@ -33,7 +31,6 @@ priv fn carries(n: Node, i: u32, now: u64) -> bool {
     usable(n, p.line.current, now) && n.slots[p.line.current.to_u64()].sealed != 0
 }
 
-/// Sends what has waited for peer `i`, if it may go now.
 priv fn flush_waiting(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let at = i.to_u64()
     if n.peers[at].line.waiting.is_empty() || !carries(n, i, now.mono) { return }
@@ -47,8 +44,6 @@ priv fn note_framed(mut n: Node, i: u32, slot: u32) {
     let id = n.slots[slot.to_u64()].sealed
     if id != 0 { n.peers[i.to_u64()].exchange.note_framed(id) }
 }
-
-// ---- The key of a handshake ----
 
 /// The id that `tai64n` names. Only the peer that has a key with us puts one there: in the others these bits are part of the time.
 priv fn named_key(tai: [u8; 12]) -> u16 { (std.bytes.load_u32_be(tai, 8) % ID_SPACE).to_u16() }
@@ -66,8 +61,6 @@ pub fn name_key(mut tai: [u8; 12], id: u16) {
 priv fn settle_keys(mut n: Node, i: u32, slot: u32) {
     n.peers[i.to_u64()].exchange.settle(n.slots[slot.to_u64()].sealed, n.slots[slot.to_u64()].began)
 }
-
-// ---- The exchange ----
 
 /// The keys of the peer at `at`. Whoever has a lasting key has shown a card.
 priv fn who_of(n: Node, at: u64) -> Public { n.peers[at].public ?? Public { x: n.peers[at].x, ed: [0; 32], lasting: [0; 32] } }
@@ -94,7 +87,6 @@ priv fn show_lasting(mut n: Node, i: u32, route: Option<Route>, now: Now, mut ou
     send_message(mut n, i, route, now, mut out)
 }
 
-/// Peer `i` sends its lasting public key, or asks for ours if there is none.
 priv fn on_key(mut n: Node, i: u32, slot: u32, route: Route, key: [u8], now: Now, mut out: Outbox) {
     let at = i.to_u64()
     if key.is_empty() {

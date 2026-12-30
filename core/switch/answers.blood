@@ -80,7 +80,6 @@ priv fn Trace.spread(t: Trace) -> u64 {
     h ^ h >> 32
 }
 
-/// Where `t` is, unless it is forgotten.
 priv fn Shelf.find(s: Shelf, t: Trace, now: u64) -> Option<u64> {
     if s.notes.is_empty() { return .None }
     let at = t.spread() & (s.notes.len() / WAYS - 1)
@@ -98,7 +97,6 @@ priv fn Shelf.keep(mut s: Shelf, t: Trace, now: u64) -> u64 {
     i
 }
 
-/// The place for `t` that would be free first.
 priv fn Shelf.oldest(s: Shelf, t: Trace) -> u64 {
     let at = (t.spread() & (s.notes.len() / WAYS - 1)) * WAYS
     let best = at
@@ -118,7 +116,6 @@ priv fn Shelf.grow(mut s: Shelf) {
     }
 }
 
-/// What a frame is remembered by: `ports` and `kind` as in [[Trace]].
 priv fn trace_with(p: Packet, ports: u32, kind: u32) -> Trace {
     Trace { a_hi: p.from_hi, a_lo: p.from_lo, b_hi: p.to_hi, b_lo: p.to_lo, ports, what: p.vlans << 8 | kind, v6: p.family == 6 }
 }
@@ -189,7 +186,6 @@ fn Switch.lets_through(mut s: Switch, c: vein.NetConfig, p: Packet, who: u64, go
     true
 }
 
-/// Who is at the ends of a frame between us and member `who`.
 fn Switch.ends(s: Switch, who: u64, goes: bool) -> Ends {
     let me = s.index ?? SEVERAL
     let other = if who < s.peers.len() { who.to_u32() } else { SEVERAL }

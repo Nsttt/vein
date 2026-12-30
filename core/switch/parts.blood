@@ -14,16 +14,12 @@ priv const PIECE_ROOM: u64 = MAX_SPLIT / 2
 priv const PLACES: u64 = 16
 /// Peers whose pieces are kept at once. Each takes 12 KiB, so all of them 3 MiB.
 priv const MAX_SHELVES: u64 = 256
-/// How long a piece waits for the other one.
 priv const PIECE_TTL: u64 = SECOND
-/// How long the memory for a peer stays after its last piece.
 priv const SHELF_TTL: u64 = 10 * SECOND
 priv const NOBODY: u32 = 0xffff_ffff
 
-/// Bytes in piece 0 or 1 of a frame of `size` bytes.
 pub fn piece_len(size: u64, second: bool) -> u64 { if second { size / 2 } else { size - size / 2 } }
 
-/// One piece as it came.
 @derive(Copy)
 struct Piece {
     /// The index of the session it came in. Both pieces come in the same one.
@@ -36,7 +32,6 @@ struct Piece {
     bytes: [u8]
 }
 
-/// What waits in one place.
 @derive(Copy)
 priv struct Place {
     taken: bool
@@ -50,7 +45,6 @@ priv struct Place {
 
 priv const EMPTY: Place = Place { taken: false, session: 0, tag: 0, number: 0, second: false, size: 0, since: 0 }
 
-/// The places of one peer.
 priv struct Shelf {
     /// The slot of the peer, or [[NOBODY]].
     owner: u32
@@ -117,7 +111,6 @@ fn Shelves.tick(mut s: Shelves, now: u64) {
     for i in 0..s.list.len() { if s.list[i].owner != NOBODY && s.list[i].used + SHELF_TTL < now { clear_shelf(mut s.list[i]) } }
 }
 
-/// When [[Shelves.tick]] has something to do next.
 fn Shelves.due(s: Shelves) -> u64 {
     let due = std.u64.MAX
     for x in s.list { if x.owner != NOBODY { due = std.num.min(due, x.used + SHELF_TTL + 1) } }

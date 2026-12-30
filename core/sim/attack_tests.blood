@@ -64,7 +64,6 @@ priv fn rig(members: u64) -> Rig {
     r
 }
 
-/// Gives every member the signed config that lists the nodes in `who`.
 priv fn admit_only(mut r: Rig, revision: u64, who: Vec<u64>) {
     let members = [member_of(r.nodes[i].identity.public, i.to_u32()) for i in who]
     let signed = config_of(r.net, revision, move members).sign(r.controller)
@@ -78,7 +77,6 @@ priv fn put_config(mut r: Rig, i: u64, signed: [u8]) {
     carry(mut r, i, move out)
 }
 
-/// Delivers what node `i` sent, and what that sets off.
 priv fn carry(mut r: Rig, i: u64, move out: Outbox) {
     let queue: Vec<Parcel> = []
     collect(mut r, i, out, mut queue)
@@ -109,7 +107,6 @@ priv fn collect(mut r: Rig, i: u64, out: Outbox, mut queue: Vec<Parcel>) {
     for e in out.events { if e is .Wake(who, txid, mac) { r.wakes.push((i, who, txid, mac)) } }
 }
 
-/// Puts one datagram on the wire as if it came from `from`.
 priv fn inject(mut r: Rig, to: u64, from: Endpoint, bytes: [u8]) {
     let out = Outbox.new()
     r.nodes[to].on_datagram(from, bytes, r.now, mut out)
@@ -121,7 +118,6 @@ priv fn release(mut r: Rig, k: u64) {
     for i in 0..r.nodes.len() { if rig_endpoint(i) == p.to { inject(mut r, i, p.from, p.bytes) } }
 }
 
-/// Runs the timers of every node in `who` for `span`.
 priv fn pass(mut r: Rig, span: u64, who: Vec<u64>) {
     let end = r.now.mono + span
     while r.now.mono < end {
@@ -137,12 +133,10 @@ priv fn pass(mut r: Rig, span: u64, who: Vec<u64>) {
     }
 }
 
-/// The peer number node `i` has for node `j`.
 priv fn peer_no(r: Rig, i: u64, j: u64) -> u32 {
     r.nodes[i].by_x.get_cloned(PeerKey { x: r.nodes[j].identity.public.x }) ?? NONE
 }
 
-/// What node `i` knows of node `j`.
 priv fn peer_to(r: Rig, i: u64, j: u64) -> view Peer {
     let at = peer_no(r, i, j).to_u64()
     r.nodes[i].peers[at]
@@ -159,7 +153,6 @@ priv fn send_from(mut r: Rig, i: u64, frame: [u8]) {
     carry(mut r, i, move out)
 }
 
-/// Node `from` sends node `to` one marked frame.
 priv fn say(mut r: Rig, from: u64, to: u64, mark: u8) {
     let f = rig_frame(r, from, r.net.mac(r.nodes[to].address()), mark)
     send_from(mut r, from, f)
@@ -180,7 +173,6 @@ priv fn forge(mut r: Rig, i: u64, slot: u32, plain: [u8]) -> Vec<u8> {
     out.into_vec()
 }
 
-/// Seals `plain` with the current session node `i` has with node `j`.
 priv fn forge_to(mut r: Rig, i: u64, j: u64, plain: [u8]) -> Vec<u8> {
     let slot = peer_to(r, i, j).line.current
     forge(mut r, i, slot, plain)
@@ -254,7 +246,6 @@ priv fn poke(mut r: Rig, i: u64, from: Endpoint, bytes: [u8]) -> Vec<Parcel> {
     [Parcel { from: rig_endpoint(i), to: d.to, bytes: out.datagram(d).to_vec() } for d in out.datagrams]
 }
 
-/// A keypair nobody has seen before.
 priv fn stranger(n: u64) -> Identity {
     let secret: [u8; 96] = [7; 96]
     // Not at 0: X25519 ignores the low bits of the first byte.
@@ -334,7 +325,6 @@ priv fn intrude_bare(mut r: Rig, i: u64, who: Identity, from: Endpoint) -> Optio
     intrude_with(mut r, i, who, from, hello)
 }
 
-/// Opens a session from `who` at `from` with node `i`, in which `hello` is all that it says.
 priv fn intrude_with(mut r: Rig, i: u64, who: Identity, from: Endpoint, hello: [u8]) -> Option<vein.session.Session> {
     try {
         let jar = vein.noise.CookieJar.new(r.nodes[i].identity.public.x)
@@ -350,7 +340,6 @@ priv fn intrude_with(mut r: Rig, i: u64, who: Identity, from: Endpoint, hello: [
     } catch { _ => .None }
 }
 
-/// Sends `plain` to node `i` over `s` as if from `from`, and returns the answers.
 priv fn whisper(mut r: Rig, i: u64, mut s: vein.session.Session, from: Endpoint, plain: [u8]) -> Vec<Parcel> {
     let all: Vec<Parcel> = []
     for one in cut_up(plain) {
@@ -361,7 +350,6 @@ priv fn whisper(mut r: Rig, i: u64, mut s: vein.session.Session, from: Endpoint,
     all
 }
 
-/// The messages that `plain` goes out as: itself, or its pieces.
 priv fn cut_up(plain: [u8]) -> Vec<Vec<u8>> {
     if plain.len == 0 || !is_too_long(plain) { return [plain.to_vec()] }
     let size = MESSAGE_HEADER + std.bytes.load_u16_be(plain, 2).to_u64()
@@ -394,7 +382,6 @@ priv fn advance(mut r: Rig, span: u64) {
     r.now.wall += span
 }
 
-/// Sends a message from node `i` to node `j` along whatever route it has.
 priv fn tell(mut r: Rig, i: u64, j: u64, plain: [u8]) {
     let out = Outbox.new()
     let to = peer_no(r, i, j)
@@ -408,9 +395,6 @@ priv fn unreachable_of(a: Addr) -> std.bytes.Bytes {
     m
 }
 
-// ---- Strangers ----
-
-/// Node `i` of a new rig, hosting one more network.
 priv fn host_on(mut r: Rig, i: u64, open: bool) -> NetId {
     r.nodes[i].host("extra", 0x0a01_0000, 16, open, r.now) ?? r.net
 }
@@ -430,7 +414,6 @@ test "a crowd of strangers does not push out a heart's clients" {
     assert r.nodes[0].by_addr.contains(client)
     assert usable(r.nodes[0], peer_to(r, 0, 1).line.current, r.now.mono)
     check_tables(r.nodes[0])
-    // Someone new, from elsewhere, still gets in.
     r.nodes[0].handshakes = 0
     assert intrude(mut r, 0, stranger(1_000_000), bystander(10)).is_some()
 }
@@ -440,7 +423,6 @@ test "one address cannot buy unlimited handshakes with a cookie" {
     let who = stranger(5)
     let from = bystander(4)
     let jar = vein.noise.CookieJar.new(r.nodes[0].identity.public.x)
-    // Make the node ask for cookies, and take one.
     for k in 0..CALM_HANDSHAKES + 1 {
         let (_, packet) = knock(r, 0, stranger(100 + k), mut jar, k.to_u32())?
         for p in poke(mut r, 0, from, packet) { if p.bytes[0] == 3 { jar.accept(p.bytes, r.now.mono)? } }
@@ -451,7 +433,6 @@ test "one address cannot buy unlimited handshakes with a cookie" {
         for p in poke(mut r, 0, from, packet) { if p.bytes[0] == 2 { answered += 1 } }
     }
     assert answered > 0 && answered <= 20
-    // Another address with a cookie of its own is still served.
     let other = vein.noise.CookieJar.new(r.nodes[0].identity.public.x)
     let (_, first) = knock(r, 0, who, mut other, 1)?
     for p in poke(mut r, 0, bystander(5), first) { other.accept(p.bytes, r.now.mono)? }
@@ -473,7 +454,6 @@ test "strangers cannot keep everyone else out of a network by asking first" {
     assert h.admit(late, owner, 9000 * SECOND) == .Pending
     h.authorize(late.addr(), 0, owner, 0)?
     assert h.is_member(late)
-    // Whoever the operator has dealt with keeps their place and address.
     assert h.applicants.any({ a => a.key == first && a.v4 == 0x0a4d_0001 })
 }
 
@@ -485,16 +465,12 @@ priv fn numbered_key(n: u64) -> Public {
     key
 }
 
-// ---- Applicants that clash ----
-
-/// An open network with one honest member.
 priv fn open_network(net: NetId, owner: Identity) -> Hosted fails { HostError } {
     let h = Hosted.new(net, "n", 0x0a07_0000, 24, true)?
     let _ = h.admit(numbered_key(1), owner, 0)
     h
 }
 
-/// Whether the signed blob in force is sound and lists `count` members.
 priv fn stands(h: Hosted, count: u64) -> bool {
     h.revision > 0 && !h.signed.is_empty()
         && h.applicants.filter({ a => a.authorized }).len() == count
@@ -555,8 +531,6 @@ test "a network whose subnet cannot be signed is not created" {
     assert (try r.nodes[1].host("zero", 0, 8, true, r.now)) is .Err(.BadSettings)
     assert r.nodes[1].hosted.is_empty()
 }
-
-// ---- Members ----
 
 test "a list of endpoints does not turn a member into a flood" {
     let r = rig(2)
@@ -619,7 +593,6 @@ test "a member that provokes probes does not hide the answers to ours" {
     let friend = peer_no(r, 1, 3).to_u64()
     assert direct_alive(r.nodes[1], friend.to_u32(), r.now.mono)
     let start = r.nodes[1].peers[friend].path.direct_ack
-    // Node 3's answer to the next keepalive probe is slow.
     r.hold = .Some(3)
     while r.held.is_empty() { say(mut r, 1, 3, 1); pass(mut r, 100 * MILLI, [0, 1]) }
     let m = std.bytes.Bytes.new()
@@ -680,7 +653,6 @@ test "asking for a config from a false address does not flood that address" {
         for p in poke(mut r, 1, bystander(1), packet) { if p.to == bystander(1) { answers += 1 } }
     }
     assert answers > 0 && answers <= 400
-    // The bucket fills again.
     advance(mut r, 20 * SECOND)
     let packet = forge_to(mut r, 2, 1, get)
     assert poke(mut r, 1, rig_endpoint(2), packet).len() == 1
@@ -704,8 +676,6 @@ test "two networks with one tag do not swallow each other's frames" {
     say(mut r, 2, 1, 4)
     assert heard(r, 1, 4) == 1
 }
-
-// ---- Controllers ----
 
 test "a hostile controller cannot give another network's member a false name" {
     let r = rig(2)
@@ -761,7 +731,6 @@ test "a new config does not cost members their sessions when the table is full" 
     assert peer_no(r, 0, 2).to_u64() == two && r.nodes[0].peers[two].line.current == current
     assert usable(r.nodes[0], current, r.now.mono)
     check_tables(r.nodes[0])
-    // The members that left are strangers now, and can go.
     admit_heart(mut r, 4, [2])
     check_tables(r.nodes[0])
 }
@@ -775,8 +744,6 @@ priv fn admit_heart(mut r: Rig, revision: u64, who: Vec<u64>) {
     let signed = config_of(r.net, revision, move members).sign(r.controller)
     put_config(mut r, 0, signed)
 }
-
-// ---- Hearts ----
 
 test "a heart cannot cut a path that does not run through it" {
     let r = rig(2)
@@ -820,8 +787,6 @@ test "a heart cannot stop a node from using its other hearts" {
     assert r.nodes[1].peers[v].line.backoff_until == until
 }
 
-// ---- The wire ----
-
 test "everything ever sent, played back from elsewhere, changes nothing" {
     let r = rig(3)
     r.log = true
@@ -858,7 +823,6 @@ priv fn snapshot(r: Rig, i: u64) -> str {
 test "a handshake nobody answered does not keep its secret" {
     let r = rig(2)
     pass(mut r, 2 * SECOND, [0, 1, 2])
-    // Node 2 hears the handshake, and its answers are lost.
     r.hold = .Some(2)
     say(mut r, 1, 2, 1)
     assert waiting_handshakes(r, 1) == 1
@@ -906,7 +870,6 @@ priv fn check_tables(n: Node) needs { std.test.Asserts } {
     }
 }
 
-/// A ticket for the network that node 1 hosts.
 priv const GOOD_TICKET: [u8; 16] = [5; 16]
 
 /// A message whose fields are mostly real values from the rig, so that it gets past the first checks.
@@ -935,7 +898,6 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng, mut lists: Map<u64, Vec<u8>>) -> 
         8 => put_unreachable(mut m, who)
         9 => if t.below(2) == 0 { put_question(mut m, net, number) } else { put_net_hello(mut m, net, number, Claim { name: who.text(), system: "x", version: "" }, []) }
         10 => if t.below(2) == 0 { put_net_status(mut m, net, state) } else {
-            // The true head, one of another revision by the same controller, or noise.
             if t.below(3) == 0 || r.nodes[1].hosted.is_empty() { put_net_head(mut m, head_by_controller(r, net, number)) } else { put_net_head(mut m, r.nodes[1].hosted[0].head()) }
         }
         11 => put_net_fetch(mut m, net, number, t.next(), (number & 0xffff).to_u16())
@@ -969,7 +931,6 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng, mut lists: Map<u64, Vec<u8>>) -> 
         }
         24 => put_net_ticket(mut m, net, ticket_mark(net, GOOD_TICKET), [TicketSays.Taken, .Gone, .NotYou, .Full, .Later][t.below(5)])
         25 => {
-            // For the network of node 1, whose controller reads it: the true one, another one, or one of another length.
             let secret: Vec<u8> = if t.below(2) == 0 { GOOD_TICKET[..].to_vec() } else { [(t.next() & 255).to_u8() for _k in 0..[16u64, 0, 15, 200][t.below(4)]] }
             let more = std.bytes.Bytes.new()
             push_field_head(mut more, FIELD_TICKET, secret.len())
@@ -978,7 +939,6 @@ priv fn plausible(r: Rig, mut t: std.rand.Rng, mut lists: Map<u64, Vec<u8>>) -> 
         }
         26 => put_net_ask(mut m, net, [0u32, 0, 0, 1, 0xffff_ffff][t.below(5)], number)
         27 => {
-            // A true head that the controller never announced, the one in force, or noise.
             let head: Vec<u8> = match t.below(3) { 0 => head_by_controller(r, net, number), 1 => [(t.next() & 255).to_u8() for _k in 0..HEAD_LEN], _ => { let b = r.nodes[1].config_blob(r.net) ?? []; b[..std.num.min(b.len(), HEAD_LEN)].to_vec() } }
             put_net_news(mut m, [0u32, 0, 0, 1, 0xffff_ffff][t.below(5)], head)
         }
@@ -1030,7 +990,6 @@ test "nothing a member, a heart or a stranger can say in a session stops a node"
             sent += 1
         }
         match t.below(16) {
-            // It answers late, or in another order.
             12 | 13 => r.hold = if r.hold is .Some(_) { .None } else { .Some(2) }
             14 => { if !r.held.is_empty() { release(mut r, t.below(r.held.len())) } }
             15 => {
@@ -1064,7 +1023,6 @@ test "nothing a member, a heart or a stranger can say in a session stops a node"
     }
     // Most of it is a message, and comes in a session.
     assert seed > 7 || (read > 1000 && sent > 500)
-    // The honest pair still talks once the noise stops.
     r.hold = .None
     admit_only(mut r, revision + 1, [1, 3])
     pass(mut r, 60 * SECOND, [0, 1, 3])
@@ -1072,7 +1030,6 @@ test "nothing a member, a heart or a stranger can say in a session stops a node"
     assert heard(r, 1, 9) >= 15 && heard(r, 3, 9) >= 15
 }
 
-/// `plain` from the heart to node 1, or nothing when they have no session.
 priv fn forge_or_empty(mut r: Rig, plain: [u8]) -> Vec<u8> {
     let slot = peer_to(r, 0, 1).line.current
     if slot == NONE { [] } else { forge(mut r, 0, slot, plain) }
@@ -1095,8 +1052,6 @@ test "a controller that never stops changing its network does not keep a member 
     l.w.run(10 * SECOND)
     assert config_at(l.w, LAB_A).revision == l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].revision
 }
-
-// ---- Versions ----
 
 /// A HELLO as another version of vein would write it. Before version 2 it had another layout.
 priv fn hello_from(version: u8, oldest: u8, card: [u8], extra: [u8]) -> std.bytes.Bytes {
@@ -1150,7 +1105,6 @@ test "a peer that is too old is told so, seen, and not listened to until it is n
         assert r.nodes[2].peer_infos(r.now).any({ p => p.addr == .Some(me) && p.fit == old.2 && p.needed })
         say(mut r, 1, 2, 2)
         assert heard(r, 2, 2) == before
-        // Its next HELLO, once it is updated, is all it takes.
         tell(mut r, 1, 2, hello_of(r, 1))
         assert fit_of(r, 2, 1) == .Ok
         say(mut r, 1, 2, 2)
@@ -1197,9 +1151,6 @@ test "each start of a node has a number of its own" {
     assert first.boot != second.boot && first.boot != 0
 }
 
-// ---- What a machine says about itself ----
-
-/// What node 1 of `r` has written down about node 2, on the first network it hosts.
 priv fn claim_of(r: Rig) -> Claim {
     let who = r.nodes[2].identity.public
     for a in r.nodes[1].hosted[0].applicants { if a.key == who { return a.claim.clone() } }
@@ -1249,7 +1200,6 @@ test "a stranger that changes its name with each request causes no writes and ge
     assert out.events.is_empty() && out.datagrams.len() == 500
     let h = r.nodes[1].hosted[0].clone()
     assert h.revision == before.revision && h.changes >= before.changes + 500 && h.applicants.len() == 1 && claim_of(r) == called("\u{202e}\u{7} 499")
-    // The same request again is no news.
     let changes = h.changes
     let m = std.bytes.Bytes.new()
     put_net_hello(mut m, net, 0, called("\u{202e}\u{7} 499"), [])

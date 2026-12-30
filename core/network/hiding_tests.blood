@@ -1,4 +1,3 @@
-/// What the controller of a network that hides its members tells whom, and what that is worth to a member that hears the rest from others.
 namespace vein
 
 /// A member as far as these tests need one: what the controller gave to it last, and the last charter that it has heard of from somebody else.
@@ -52,7 +51,6 @@ priv fn sent_to(mut h: Hosted, who: Public, from: u64, by: Identity, now: u64) -
 
 priv fn same_rights(a: Member, b: Member) -> bool { a.key == b.key && a.v4 == b.v4 && a.bridge == b.bridge && a.until == b.until && a.groups == b.groups }
 
-/// The network as `x` has it in force.
 priv fn in_force(x: Hearer) -> NetConfig {
     let .Some(p) = x.part else { return bare_config() }
     let c = if x.news is .Some(n) { p.under(n, x.key.addr(), true) } else { p.clone() }
@@ -91,7 +89,6 @@ priv fn asks_controller(mut h: Hosted, mut x: Hearer, by: Identity, wall: u64) -
     true
 }
 
-/// Another member tells `x` what it may tell anybody.
 priv fn hears_others(h: Hosted, mut x: Hearer, by: Identity) -> bool {
     let .Some(p) = x.part else { return true }
     if !h.hides {
@@ -133,7 +130,6 @@ priv fn trouble(h: Hosted, x: Hearer, by: Identity) -> str {
     ""
 }
 
-/// The controller starts again and has no more than what it saves.
 priv fn starts_again(mut h: Hosted, by: Identity) fails { BadInput } {
     let c = open_config_of(h.signed, .Some(h.id), by.public)?
     h.past = Ledger {}
@@ -233,7 +229,6 @@ priv fn said_by_member(h: Hosted, k: u64) -> u64 { if h.find(numbered_key(k + 1)
 /// Who of the first five has something to fetch. Whoever has the last revision gets the head that it knows.
 priv fn news_in(mut h: Hosted, by: Identity) -> Vec<u64> { [k for k in 0..5u64 if said_by_member(h, k) != h.revision && h.has_news_for(numbered_key(k + 1), said_by_member(h, k), by, OFFICE_DAY)] }
 
-/// The numbers of those that member `k` works with, counted from 0.
 priv fn mates_of(all: Vec<Hearer>, k: u64) -> Vec<u64> {
     let c = in_force(all[k])
     [i for i in 0..all.len() if i != k && c.members.any({ m => m.key == all[i].key })]
@@ -242,7 +237,6 @@ priv fn mates_of(all: Vec<Hearer>, k: u64) -> Vec<u64> {
 test "whoever was out and is in again trusts nobody from its old part before the controller has spoken" {
     let by = vector_identity()
     let (h, all) = staffed("", 4, by)?
-    // Number 3 is away, so it hears of none of this.
     h.deauthorize(all[3].key.addr(), by, OFFICE_DAY)?
     h.deauthorize(all[0].key.addr(), by, OFFICE_DAY)?
     all_ask(mut h, mut all, [0, 1, 2], by, OFFICE_DAY)
@@ -288,7 +282,6 @@ test "whoever was forgotten while it was away trusts nobody from its old part on
 
 test "one that had the whole list hears who is out since then, also if the list was taken from it meanwhile" {
     let by = vector_identity()
-    // Nobody sees anybody, but the third one has all certificates.
     let (h, all) = staffed("drop", 4, by)?
     let who = all[2].key.addr()
     h.set_whole(who, true, by, OFFICE_DAY)?
@@ -313,16 +306,13 @@ test "a change is news for those whom it concerns, and the others go on with wha
     all_ask(mut h, mut all, [0, 1, 2, 3, 4], by, OFFICE_DAY)
     assert mates_of(all, 0) == [2] && mates_of(all, 1) == [2] && mates_of(all, 2) == [0, 1] && mates_of(all, 3).is_empty() && mates_of(all, 4).is_empty()
     assert news_in(mut h, by).is_empty()
-    // A laptop is called something else: that is about itself and the server.
     h.set_member(all[0].key.addr(), false, "other", by, OFFICE_DAY)?
     assert news_in(mut h, by) == [0, 2]
     all_ask(mut h, mut all, [0, 2], by, OFFICE_DAY)
-    // It is out. The other laptop never knew that it was there. The one who is out may ask as well, and hears that.
     h.deauthorize(all[0].key.addr(), by, OFFICE_DAY)?
     assert h.newest_for(h.applicants[2]) == h.revision && h.newest_for(h.applicants[1]) < h.revision && news_in(mut h, by) == [0, 2]
     all_ask(mut h, mut all, [0, 2], by, OFFICE_DAY)
     assert mates_of(all, 2) == [1] && news_in(mut h, by) == [0]
-    // A guest becomes a laptop. The server gets it, and the guest gets the server.
     h.set_groups_of(all[3].key.addr(), ["laptops"], by, OFFICE_DAY)?
     assert news_in(mut h, by) == [0, 2, 3]
     all_ask(mut h, mut all, [2, 3], by, OFFICE_DAY)
@@ -352,7 +342,6 @@ test "numbers of old certificates reach those whom somebody sees who may still n
     h.deauthorize(all[3].key.addr(), by, next[2] + SECOND)?
     let have = said_by_member(h, 2)
     assert !h.has_news_for(all[2].key, have, by, next[2] + 2 * SECOND) && !h.has_news_for(all[2].key, have, by, next[2] + SPREAD_EVERY - 1) && h.has_news_for(all[2].key, have, by, next[2] + SPREAD_EVERY)
-    // Once the server knows as well there is nobody to tell.
     all_ask(mut h, mut all, [1], by, next[2] + SPREAD_EVERY)
     assert !h.has_news_for(all[2].key, have, by, next[2] + 2 * SPREAD_EVERY)
 }
@@ -361,18 +350,15 @@ test "a list of numbers that gets too long makes way, and then no part from befo
     let by = vector_identity()
     let (h, all) = staffed("", 3, by)?
     let first = h.revision
-    // As if there had been many in the meantime, two in each revision, while number 2 was away.
     for i in 0..MAX_VOID { h.void.push(Void { number: number_of(1000 + i), addr: all[2].key.addr(), revision: first + 1 + i / 2 }) }
     h.revision = first + MAX_VOID / 2
     h.set_name("full", by, OFFICE_DAY)?
     assert h.void.len() == MAX_VOID && h.oldest < first && h.signed.len() > HEAD_LEN + 16 * MAX_VOID
     let before = all[2].clone()
     assert hears_others(h, mut all[2], by) && mates_of(all, 2) == [0, 1]
-    // One more, and half of them go.
     all_ask(mut h, mut all, [0, 1], by, OFFICE_DAY)
     h.deauthorize(all[0].key.addr(), by, OFFICE_DAY)?
     assert h.void.len() == MAX_VOID / 2 - 1 && h.void.all({ v => v.revision > h.oldest }) && h.oldest > first
-    // So everybody needs a part anew, and whoever cannot get it works with nobody.
     assert h.has_news_for(all[1].key, said_by_member(h, 1), by, OFFICE_DAY)
     all[2] = move before
     assert hears_others(h, mut all[2], by) && mates_of(all, 2).is_empty()
@@ -380,7 +366,6 @@ test "a list of numbers that gets too long makes way, and then no part from befo
     assert mates_of(all, 2) == [1] && mates_of(all, 1) == [2]
 }
 
-/// A network with `count` members, of which every hundredth is a server and the others are laptops.
 priv fn large_office(count: u64, rules: str, by: Identity) -> Hosted fails { HostError } {
     let h = Hosted.new(vector_net(), "large", 0x0a4d_0000, 16, false)?
     h.hides = true
@@ -418,7 +403,6 @@ test "the place of whoever spoke last is a shortcut, and what counts is the whol
         h.listen(fake, who.addr())
         assert seat_of(h, fake) is .None && !h.is_noted(fake) && !h.is_member(fake) && h.standing(fake) == .Pending && h.length_for(fake, by) == 0
     }
-    // It is out, and so is no member at the same place.
     h.deauthorize(who.addr(), by, OFFICE_DAY)?
     assert seat_of(h, who) == .Some(19) && !h.is_member(who) && !h.is_noted(who)
     // Somebody else is at its place by now, and it may be the last one that has gone.
@@ -428,7 +412,6 @@ test "the place of whoever spoke last is a shortcut, and what counts is the whol
     h.listen(last, last.addr())
     let _ = h.take_off(48)
     assert seat_of(h, last) is .None && !h.is_noted(last)
-    // One that has come since the last revision is not noted, also if it speaks.
     let new = numbered_key(77)
     let _ = h.ask(new, .None, by, OFFICE_DAY)
     h.listen(new, new.addr())
@@ -500,7 +483,6 @@ test "a stranger who cannot get into a crowded network makes its controller try 
         now.mono += 100 * MILLI
     }
     assert tried == 2
-    // As soon as there is a place it gets in.
     n.hosted[0].deauthorize(numbered_key(7).addr(), vector_identity(), OFFICE_DAY)?
     let _ = ask_in(mut n, 0, one, .Some(from), now, mut out)
     assert turn_joins(mut n, 0, now) && n.hosted[0].is_member(one)
@@ -537,16 +519,13 @@ test "strangers who come to a crowded network keep the operator from nothing" {
     let _ = h.ask(one, .Some(from), by, OFFICE_DAY)
     h.set_name("still mine", by, OFFICE_DAY)?
     assert h.revision == calls + 1 && h.standing(one) == .Pending && !h.is_member(one)
-    // As soon as somebody is revoked there is a place.
     let _ = h.ask(one, .Some(from), by, OFFICE_DAY)
     h.deauthorize(numbered_key(7).addr(), by, OFFICE_DAY)?
     assert h.revision == calls + 2 && h.is_member(one)
-    // The next one waits. The operator cannot let it in either, and that leaves everything as it was.
     let two = numbered_key(5001)
     let _ = h.ask(two, .Some(from), by, OFFICE_DAY)
     assert (try h.authorize(two.addr(), 0, by, OFFICE_DAY)) is .Err(.Crowded) && (try h.set_groups_of(two.addr(), ["servers"], by, OFFICE_DAY)) is .Err(.Crowded)
     assert (try h.set_member(two.addr(), false, "two", by, OFFICE_DAY)) is .Err(.Crowded) && h.applicants.any({ a => a.key == two && a.stranger && a.unsigned && a.groups.is_empty() && a.name.is_empty() })
-    // Nor does it cost another one its place who has just come.
     let three = numbered_key(5010)
     let _ = h.ask(three, .Some(origin_at(Endpoint.v4(100, 64, 7, 1, 1))), by, OFFICE_DAY)
     assert (try h.authorize(two.addr(), 0, by, OFFICE_DAY)) is .Err(.Crowded) && h.applicants.any({ a => a.key == three && a.stranger && a.unsigned && a.v4 != 0 })
@@ -582,7 +561,6 @@ test "whoever is halfway through its part gets the rest of it, though the networ
     let m = std.bytes.Bytes.new()
     assert !h.past.has_part(ask, false) && h.put_share(ask, by, SECOND, mut m)
     assert read_message(m) is .Some(.NetPart { to, size, bytes, .. }) && to == first && all is .Some((_, before)) && size.to_u64() == before.len() && std.bytes.eq(bytes, before.view_of()[3 * CHUNK..4 * CHUNK])
-    // The same goes for what is new in a part, also if new rules would have all of it come next.
     let had = h.revision
     h.set_member(numbered_key(1).addr(), false, "first", by, OFFICE_DAY)?
     let news = Wish { who: who.addr(), from: had, to: h.revision, chunk: 0 }
@@ -591,7 +569,6 @@ test "whoever is halfway through its part gets the rest of it, though the networ
     h.set_rules(rules_for(h, "accept tcp from @laptops to @servers\ndrop"), by, OFFICE_DAY)?
     m.clear()
     assert h.put_share(Wish { chunk: 1, ..news }, by, SECOND, mut m) && read_message(m) is .Some(.NetPart { from: still, chunk, .. }) && still == had && chunk == 1
-    // One that had not begun yet gets all of it.
     m.clear()
     assert h.put_share(Wish { who: numbered_key(6).addr(), ..news }, by, SECOND, mut m) && read_message(m) is .Some(.NetPart { from: nothing, .. }) && nothing == 0
     // Whoever was not on the network then gets nothing of that, and one more revision ends it.

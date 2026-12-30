@@ -30,10 +30,8 @@ priv fn keys_of(send_first: u8, recv_first: u8, local_index: u32, peer_index: u3
     k
 }
 
-/// The initiator, whose peer has index a1b2c3d4.
 priv fn left() -> Session { Session.new(keys_of(0x40, 0x80, 0x11223344, 0xa1b2c3d4), true, T0) }
 
-/// The responder at the other end.
 priv fn right() -> Session { Session.new(keys_of(0x80, 0x40, 0xa1b2c3d4, 0x11223344), false, T0) }
 
 priv fn seal_error(mut s: Session, plain: [u8], now: u64, mut out: std.bytes.Bytes) -> Option<Error> {

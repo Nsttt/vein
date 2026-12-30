@@ -4,7 +4,6 @@
 /// nothing to compare, and then the answer is that nobody knows. A peer says of itself what its hearts show it, in OUTSIDE.
 namespace vein
 
-/// How others see a node.
 @derive(Copy, Eq, Show)
 pub enum Outside {
     /// Nobody can tell.
@@ -32,13 +31,10 @@ pub enum Obstacle {
     Stranger
     /// One of the two is a heart, and those look for none.
     Heart
-    /// No heart answers us.
     NoHeart
-    /// It does not answer.
     Away
     /// Nothing went between the two of late, so we look for none.
     Idle
-    /// The first tries are under way.
     Looking
     NoUdpHere
     NoUdpThere
@@ -72,7 +68,6 @@ pub enum LeftOut {
     Useless
 }
 
-/// What we know about the way to one peer.
 pub struct PathFacts {
     pub why: Obstacle
     /// How others see us, and how they see the peer.
@@ -102,7 +97,6 @@ priv fn wants_second_look(n: Node, i: u32) -> bool {
 /// Whether hearts `p` and `q` are at the same address. A router may treat them as one place.
 priv fn same_place(p: Peer, q: Peer) -> bool { p.post.homes.any({ e => q.post.homes.any({ o => o.ip == e.ip }) }) }
 
-/// How others see us now.
 priv fn our_outside(n: Node, t: u64) -> Outside {
     if n.on_tcp() { return .NoUdp }
     // Our own, one that the router gave us, or one that the operator says leads here.
@@ -125,7 +119,6 @@ priv fn our_outside(n: Node, t: u64) -> Outside {
     if steady { .Steady } else { .Unknown }
 }
 
-/// Tells peer `i` how others see us.
 priv fn say_outside(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     n.message.clear()
     put_outside(mut n.message, n.outside.code())
@@ -143,7 +136,6 @@ priv fn tick_outside(mut n: Node, now: Now, mut out: Outbox) {
     }
 }
 
-/// Notes the endpoints that peer `i` names.
 priv fn note_named(mut n: Node, i: u32, raw: [u8], t: u64) {
     let list: Vec<Endpoint> = []
     for k in 0..MAX_CANDIDATES {
@@ -193,7 +185,6 @@ priv fn obstacle(n: Node, i: u32, now: Now) -> Obstacle {
     }
 }
 
-/// What we know about the way to `who`, or nothing if we have no dealings with it.
 pub fn Node.path_facts(n: Node, who: Addr, now: Now) -> Option<PathFacts> {
     let i = n.by_addr.get_cloned(who)?
     let p = n.peers[i.to_u64()]

@@ -1,7 +1,4 @@
-/// The second key exchange: every message of it lost, twice, late or crossed, restarts on either side, and what a bare session does not carry.
 namespace vein
-
-// ---- One line, on which a chosen packet has bad luck ----
 
 @derive(Copy, Eq, Show)
 priv enum Luck {
@@ -67,7 +64,6 @@ priv fn look(mut l: Line, k: u64, packet: [u8], depth: u64) {
     if depth == 0 && read_message(plain) is .Some(.Relayed { packet: inner, .. }) { look(mut l, k, inner, 1) }
 }
 
-/// Lets `span` pass. Everybody ticks ten times a second.
 priv fn run(mut l: Line, span: u64) {
     let end = l.r.now.mono + span
     while l.r.now.mono < end {
@@ -144,7 +140,6 @@ priv fn restart(mut l: Line, i: u64, start: u8) {
 /// What happens to the pair before it has to meet, with a line that has been quiet for as long as it takes.
 @derive(Copy, Eq, Show)
 priv enum Case {
-    /// Nobody has talked to anybody.
     Start
     /// The pair knows its heart, and has never talked.
     First
@@ -152,7 +147,6 @@ priv enum Case {
     OneRestarts
     OtherRestarts
     HeartRestarts
-    /// The session is due for another one.
     Renewal
 }
 
@@ -182,7 +176,6 @@ priv fn worst_of(c: Case, fate: Luck, count: u64) -> u64 needs { std.test.Assert
         l.victims = [l.count + k]
         l.fate = fate
         let took = time_to_meet(mut l, 30_000)
-        // And they go on, whatever arrives late.
         for _ in 0..40u64 { speak(mut l, 1, 2, 3); speak(mut l, 2, 1, 4); run(mut l, 100 * MILLI) }
         if heard(l.r, 2, 3) < 30 || heard(l.r, 1, 4) < 30 { std.test.fail_msg("$c, packet $k $fate: only ${heard(l.r, 2, 3)} and ${heard(l.r, 1, 4)} of 40 frames after they had met") }
         if leaked(l) != 0 { std.test.fail_msg("$c, packet $k $fate: ${leaked(l)} messages in a bare session") }
@@ -249,7 +242,6 @@ test "a pair meets with many packets lost at random, and both opening at once" {
     }
 }
 
-/// Random numbers that are the same each time.
 priv fn random_from(seed: u8) -> Drbg { Drbg.new(mut [seed; 32]) }
 
 test "these messages pass in a bare session, and no others" {
@@ -306,8 +298,6 @@ test "a session without a key says that the peer has lost it, but only if the ke
     assert l.r.nodes[1].peers[at].exchange.proven.key == [0; 32]
 }
 
-// ---- How long a key is used ----
-
 test "a pair that never stops gets a new key for each session, and none is older than three minutes" {
     let l = stage(.First)
     let _ = time_to_meet(mut l, 5000)
@@ -360,7 +350,6 @@ test "the key of a pair that has stopped talking is gone after three minutes, on
     assert key != [0; 32] && l.r.nodes[2].peers[b].exchange.proven.key == key
     run(mut l, 181 * SECOND)
     assert l.r.nodes[1].peers[a].exchange.proven.key == [0; 32] && l.r.nodes[2].peers[b].exchange.proven.key == [0; 32]
-    // And with the next frame there is another one.
     assert time_to_meet(mut l, 5000) <= 400
     assert l.r.nodes[1].peers[a].exchange.proven.key != key && leaked(l) == 0
 }
@@ -396,8 +385,6 @@ test "when no exchange works any more, frames stop after a while and do not go o
     assert usable(l.r.nodes[1], peer_to(l.r, 1, 2).line.current, l.r.now.mono) && !carries(l.r.nodes[1], peer_no(l.r, 1, 2), l.r.now.mono)
 }
 
-// ---- Peers that cannot ----
-
 priv fn offer_of(number: u64, seed: u8) -> std.bytes.Bytes {
     let m = std.bytes.Bytes.new()
     // The ciphertext gives a secret like any other, which only its maker does not know.
@@ -427,7 +414,6 @@ test "a stranger at a heart gets four answers at once and then one a second, and
     let refused = r.nodes[0].refused
     bad.put_u16_le(first, 0x0d01)
     assert whisper(mut r, 0, mut s, bystander(1), bad).is_empty() && r.nodes[0].refused == refused + 1
-    // An answer to nothing, and one of the wrong length.
     let m = std.bytes.Bytes.new()
     put_answer(mut m, 7, std.bytes.Bytes.zeroed(ANSWER_LEN))
     assert whisper(mut r, 0, mut s, bystander(1), m).is_empty()
@@ -555,7 +541,6 @@ test "whatever offers, answers and greetings come, nobody traps, and a pair stil
                 start_handshake(mut l.r.nodes[2], foe, l.r.now, mut out)
                 fly(mut l, 2, out)
             }
-            // It starts again, and has no key.
             _ => if t.below(4) == 0 { restart(mut l, 2, (100 + t.below(100)).to_u8()) } else { speak(mut l, 1, 2, 7); speak(mut l, 2, 1, 7) }
         }
         if m.is_empty() { continue }
@@ -575,7 +560,6 @@ test "whatever offers, answers and greetings come, nobody traps, and a pair stil
         assert e.fresh.id < 1024 && e.proven.id < 1024
     }
     if seed <= 7 && !(bare > 0 && sealed > 20 && made > 5) { std.test.fail_msg("$bare bare, $sealed sealed, $made keys") }
-    // Node 2 comes to its senses, and says so.
     restart(mut l, 2, 77)
     run(mut l, 5 * SECOND)
     let took = time_to_meet(mut l, 60_000)
@@ -586,8 +570,6 @@ test "whatever offers, answers and greetings come, nobody traps, and a pair stil
     assert heard(l.r, 2, 3) == 10 && heard(l.r, 1, 4) == 10
     assert seal_of(l, 1, 2) != 0 && seal_of(l, 1, 2) == seal_of(l, 2, 1)
 }
-
-// ---- Bytes ----
 
 test "a handshake names a key in the last bits of its time, and the time stays one" {
     for wall in [0u64, 1, 1023, 1024, 999_999_999, 1_797_897_600 * SECOND + 999_999_488, 1_797_897_600 * SECOND + 123_456_789] {
@@ -624,8 +606,6 @@ test "an exchange goes in packets of at most 1280 bytes, through a heart too, an
     for m in [offer_of(1, 1), answer] { for one in cut_up(m) { sizes.push(one.len() + vein.session.OVERHEAD) } }
     assert sizes == [1232, 1200, 1184, 1200, 1088] && sizes.all({ n => is_exchange(n) })
 }
-
-// ---- Somebody who can break X25519 and Ed25519 ----
 
 /// The identity that [[identity_of]] gives `n`, as a quantum computer would give it to a thief: the same X25519 and Ed25519 keys, and other lasting ones.
 priv fn cracked(n: u8) -> Identity {
@@ -732,9 +712,6 @@ test "the first copy of an artery does not count from a thief with the X25519 an
     assert artery_at(r, 0) == .Some(0)
 }
 
-// ---- What arrives from whoever has not shown a lasting key ----
-
-/// Sends node 1 a frame of mark `mark` from member 2 over `s`, and returns whether it reached the interface.
 priv fn frame_arrives(mut r: Rig, mut s: vein.session.Session, from: Endpoint, mark: u8) -> bool {
     let m = std.bytes.Bytes.new()
     put_frame(mut m, r.net.tag(), rig_frame(r, 2, r.net.mac(r.nodes[1].address()), mark))

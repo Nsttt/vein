@@ -27,7 +27,6 @@ priv fn is_rush(h: Hosted) -> bool {
 /// Whether whoever is new has to wait for the operator now, although the network is open.
 pub fn Hosted.is_holding(h: Hosted) -> bool { h.held_since != 0 }
 
-/// Somebody new is about to get a place in an open network. Begins to hold if too many have come before.
 priv fn mind_rush(mut h: Hosted, wall: u64) { if h.approval_in_rush && !h.is_holding() && is_rush(h) { h.held_since = std.num.max(wall / MILLI, 1) } }
 
 /// Lets a network ask for approval by itself, or not any more. Members do not see this, so there is no new revision.
@@ -44,7 +43,6 @@ pub fn Hosted.end_hold(mut h: Hosted) {
     h.drop_untouched()
 }
 
-/// Begins to count anew.
 priv fn forget_rush(mut h: Hosted) {
     h.held_since = 0
     for i in 0..h.applicants.len() { h.applicants[i].came = .None }

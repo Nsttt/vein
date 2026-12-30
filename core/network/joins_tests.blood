@@ -10,7 +10,6 @@ priv fn open_host() -> Hosted fails { HostError } { Hosted.new(vector_net(), "la
 
 priv fn key_no(n: u64) -> Public { numbered_member(n, 0).key }
 
-/// Somewhere else for each `n`.
 priv fn elsewhere(n: u64) -> Origin { origin_at(Endpoint.v4(100, 64, (n >> 8).to_u8(), (n & 255).to_u8(), 1)) }
 
 priv fn six_at(sixth: u8, seventh: u8, eighth: u8, last: u8) -> Endpoint {
@@ -19,15 +18,12 @@ priv fn six_at(sixth: u8, seventh: u8, eighth: u8, last: u8) -> Endpoint {
 
 priv fn count_in(h: Hosted) -> u64 { h.applicants.filter({ a => a.authorized }).len() }
 
-/// A network with `count` strangers from different places, all signed for.
 priv fn with_strangers(count: u64, by: Identity) -> Hosted fails { HostError } {
     let h = open_host()?
     for n in 1..=count { let _ = h.ask(key_no(n), .Some(elsewhere(n)), by, DAWN) }
     let _ = h.turn(by, DAWN)
     h
 }
-
-// ---- One revision for many ----
 
 /// How many answers node `who` gets that asks a hundred times a second for two seconds.
 priv fn answers_to(mut r: Rig, net: NetId, who: u64) -> u64 {
@@ -55,7 +51,6 @@ test "a stranger who asks all the time is heard now and then, and a member as of
     // Somebody who waited is forgotten, and the others move up. That makes a stranger of nobody.
     r.nodes[0].hosted[0].remove_applicant(waits.addr(), by, r.now.wall)?
     assert answers_to(mut r, net, 2) == 200
-    // Nor is one that was revoked a member any more.
     r.nodes[0].hosted[0].deauthorize(member.addr(), by, r.now.wall)?
     assert answers_to(mut r, net, 2) == 23
 }
@@ -78,7 +73,6 @@ test "a hundred joins in ten seconds are a handful of revisions, and everybody g
         if !revisions.contains(n.hosted[0].revision) { revisions.push(n.hosted[0].revision) }
         saves += out.events.len()
         out.clear()
-        // The first one does not wait at all.
         if k == 0 { assert n.hosted[0].is_member(key_no(1)) }
     }
     assert revisions.len() == 6 && saves == 5
@@ -93,7 +87,6 @@ test "one who came a moment after another waits for the next revision, and is no
     let who = key_no(2)
     assert h.ask(who, .Some(elsewhere(2)), by, DAWN) == .Pending && h.ask(who, .Some(elsewhere(2)), by, DAWN) == .Pending
     assert h.standing(who) == .Pending && !h.is_member(who) && h.revision == revision && h.applicants.len() == 2
-    // Another one gets another address all the same.
     let _ = h.ask(key_no(3), .Some(elsewhere(3)), by, DAWN)
     assert h.applicants[1].v4 == 0x0a4d_0002 && h.applicants[2].v4 == 0x0a4d_0003
     assert h.turn(by, DAWN) is .Some(gone) && gone.is_empty() && h.revision == revision + 1
@@ -108,7 +101,6 @@ test "a change by the operator goes out at once and takes those who wait along" 
     h.deauthorize(key_no(1).addr(), by, DAWN)?
     let c = open_config(h.signed, by.public)?
     assert c.members.len() == 2 && !h.is_member(key_no(1)) && h.is_member(key_no(3)) && h.turn(by, DAWN) is .None
-    // One who is revoked before the revision that would have had it stays out.
     let _ = h.ask(key_no(4), .Some(elsewhere(4)), by, DAWN)
     h.deauthorize(key_no(4).addr(), by, DAWN)?
     assert h.turn(by, DAWN) is .None && h.ask(key_no(4), .Some(elsewhere(4)), by, DAWN) == .Pending && !h.is_member(key_no(4))
@@ -135,8 +127,6 @@ test "one who cannot be signed for is refused alone" {
     assert h.ask(key_no(8), .Some(elsewhere(5)), by, DAWN) == .Pending && h.turn(by, DAWN) is .Some(_) && h.is_member(key_no(8))
 }
 
-// ---- Places ----
-
 test "strangers from one address hold a quarter of the places, and others still get in" {
     let by = vector_identity()
     let h = open_host()?
@@ -144,7 +134,6 @@ test "strangers from one address hold a quarter of the places, and others still 
     for n in 1..=2000u64 { assert h.ask(key_no(n), .Some(here), by, DAWN) == .Pending }
     assert count_in(h) == MANY_WIDE && h.applicants.len() == MANY_WIDE
     let _ = h.turn(by, DAWN)
-    // The port makes no difference, nor does it when they ask again.
     assert h.ask(key_no(2000), .Some(origin_at(Endpoint.v4(203, 0, 113, 9, 2))), by, DAWN) == .Pending && count_in(h) == MANY_WIDE
     assert h.ask(key_no(3000), .Some(origin_at(Endpoint.v4(203, 0, 113, 10, 1))), by, DAWN) == .Pending && count_in(h) == MANY_WIDE + 1
     // Whom the operator has named or expects does not count, and gets in from there too.
@@ -170,7 +159,6 @@ test "a share that is full is counted once, whatever the number of /64s in it, a
     assert h.full_shares() == 2
     let _ = h.ask(key_no(2000 + MANY_NEAR), .Some(origin_at(six_at(1, 1, 2, 200))), by, DAWN)
     assert count_in(h) == 2 * MANY_WIDE && h.full_shares() == 2
-    // Whoever the operator names is no stranger any more.
     h.set_member(key_no(1).addr(), false, "one", by, DAWN)?
     assert h.full_shares() == 1
     h.set_open(false)
@@ -202,7 +190,6 @@ test "IPv6 counts by /64 and by /56, over UDP and TCP" {
     let by = vector_identity()
     let h = open_host()?
     let n: u64 = 0
-    // As many as want to, in each of three networks of one /56. The first has number 0.
     for net in 0..3u8 { for _k in 0..200u64 { n += 1; let _ = h.ask(key_no(n), .Some(origin_at(six_at(1, 2, net, (n & 255).to_u8()))), by, DAWN) }
         assert count_in(h) == std.num.min((net.to_u64() + 1) * MANY_NEAR, MANY_WIDE) }
     let _ = h.ask(key_no(9000), .Some(origin_at(six_at(1, 3, 0, 1))), by, DAWN)
@@ -253,8 +240,6 @@ test "a full network has room again when somebody goes, for one who waited" {
     assert h.ask(late, .Some(elsewhere(5000)), by, DAWN) == .Pending && h.turn(by, DAWN) is .Some(_) && h.is_member(late)
 }
 
-// ---- Gone ----
-
 priv const HOUR: u64 = 3600
 
 test "a stranger that is not heard of loses its place, and whom the operator touched does not" {
@@ -271,16 +256,13 @@ test "a stranger that is not heard of loses its place, and whom the operator tou
     h.set_rules([Rule { accept: true, syn: false, ethertype: .None, proto: .None, from: .Some(range("10.77.0.8/32")), to: .None, sport_lo: 0, sport_hi: 65535, dport_lo: 0, dport_hi: 65535 }], by, DAWN)?
     h.awake += HOUR
     assert h.turn(by, DAWN) is .None
-    // This one was heard a moment ago.
     h.note_seen(key_no(9), .None, DAWN)
     h.awake += 1
     let revision = h.revision
     assert h.turn(by, DAWN) is .Some(gone) && gone == [key_no(10), key_no(11), key_no(12)] && h.revision == revision + 1
     assert h.applicants.len() == 9 && open_config(h.signed, by.public)?.members.len() == 7
-    // Those who were revoked are not forgotten, and stay out.
     assert h.ask(key_no(4), .Some(elsewhere(4)), by, DAWN) == .Pending && h.ask(key_no(5), .Some(elsewhere(5)), by, DAWN) == .Denied
     assert h.turn(by, DAWN) is .None && !h.is_member(key_no(4))
-    // One that comes back gets a place, and the lowest address that is free by then.
     let _ = h.ask(key_no(20), .Some(elsewhere(20)), by, DAWN)
     let _ = h.ask(key_no(10), .Some(elsewhere(10)), by, DAWN)
     let _ = h.turn(by, DAWN)
@@ -348,8 +330,6 @@ test "time counts only while we hear somebody, and it is saved once an hour" {
     assert out.events.is_empty()
 }
 
-// ---- Through a heart ----
-
 /// Another machine at `at` asks node 1 of a rig to join `net`, through the heart. Answers what it is told, or `.None` for silence.
 priv fn apply(mut r: Rig, move who: Identity, at: Endpoint, net: NetId) -> Option<NetState> needs { std.test.Asserts } {
     let seed: [u8; 32] = [who.public.x[7]; 32]
@@ -361,7 +341,6 @@ priv fn apply(mut r: Rig, move who: Identity, at: Endpoint, net: NetId) -> Optio
     for _t in 0..60u64 {
         r.now.mono += 100 * MILLI
         r.now.wall += 100 * MILLI
-        // Its own packets come from `at`, and the answers go back to it.
         let _ = n.tick_checked(promise, r.now, mut out)
         let queue: Vec<Parcel> = []
         for d in out.datagrams { queue.push(Parcel { from: at, to: d.to, bytes: out.datagram(d).to_vec() }) }
@@ -401,13 +380,11 @@ test "one address behind a heart fills its share, and others behind that heart g
     assert apply(mut r, stranger(1), bystander(1), net) == .Some(.Ok)
     let a = r.nodes[1].hosted[0].applicants[0].clone()
     assert a.stranger && a.origin is .Some(o) && o.near[0] == 0xfe && o.near[1] == 0xff && o == tagged_origin(place_tags(r.nodes[0].identity, r.nodes[1].address(), bystander(1)))
-    // As many more from there as may be.
     let nobody = vector_identity()
     for n in 1..MANY_WIDE { let _ = r.nodes[1].hosted[0].ask(key_no(n), a.origin, nobody, r.now.wall) }
     assert apply(mut r, stranger(2), bystander(1), net) == .Some(.Pending)
     assert !r.nodes[1].hosted[0].applicants.any({ x => x.key == stranger(2).public }) && r.nodes[1].hosted[0].turned_away == 1
     assert apply(mut r, stranger(3), bystander(2), net) == .Some(.Ok)
-    // A closed network does not ask the heart where anybody is.
     r.nodes[1].hosted[0].set_open(false)
     assert apply(mut r, stranger(4), bystander(3), net) == .Some(.Pending)
     assert r.nodes[1].hosted[0].applicants.any({ x => x.key == stranger(4).public && x.origin is .None && !x.stranger })
@@ -426,14 +403,12 @@ test "who is turned away is counted once, however often it asks, and nothing is 
     let before = r.nodes[0].hosted[0].clone()
     let out = Outbox.new()
     let route = Route.Direct(bystander(1))
-    // It goes from one network to the next and back, as often as it is listened to.
     for _ in 0..30u64 { for net in nets { advance(mut r, 500 * MILLI); on_net_hello(mut r.nodes[0], i, route, net, 0, [], r.now, mut out) } }
     let counts = [h.turned_away for h in r.nodes[0].hosted]
     // For the last two it has no room to be remembered, and then it is not counted either.
     assert counts == [1, 1, 1, 1, 1, 1, 1, 1, 0, 0] && r.nodes[0].hosted[9].turned_away_at == r.now.wall / MILLI
     let h = r.nodes[0].hosted[0].clone()
     assert out.events.is_empty() && h.revision == before.revision && h.changes == before.changes && h.applicants.len() == before.applicants.len()
-    // The next one counts, and one from elsewhere gets in and does not.
     let _ = intrude(mut r, 0, stranger(2), bystander(1))
     let _ = intrude(mut r, 0, stranger(3), bystander(2))
     let .Some(j) = r.nodes[0].by_x.get_cloned(PeerKey { x: stranger(2).public.x }) else { assert false; return }
@@ -441,7 +416,6 @@ test "who is turned away is counted once, however often it asks, and nothing is 
     on_net_hello(mut r.nodes[0], j, route, nets[0], 0, [], r.now, mut out)
     on_net_hello(mut r.nodes[0], k, .Direct(bystander(2)), nets[0], 0, [], r.now, mut out)
     assert r.nodes[0].hosted[0].turned_away == 2 && seat_of(r.nodes[0].hosted[0], stranger(3).public) is .Some(_)
-    // Whom the operator expects gets in, and one that waits in a private network is on the list.
     r.nodes[0].hosted[0].expect(Expected { addr: stranger(4).public.addr(), name: "", v4: 0, bridge: false, description: "" })?
     let _ = intrude(mut r, 0, stranger(4), bystander(1))
     let .Some(l) = r.nodes[0].by_x.get_cloned(PeerKey { x: stranger(4).public.x }) else { assert false; return }

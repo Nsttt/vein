@@ -5,17 +5,12 @@
 /// `read_message` takes bytes from any peer, so it must never trap. Each value has one encoding.
 namespace vein
 
-/// Bytes before the body.
 pub const MESSAGE_HEADER: u64 = 4
-/// Most endpoints one ENDPOINTS message may list.
 pub const MAX_ENDPOINTS: u64 = 16
-/// Bytes of an endpoint on the wire.
 pub const ENDPOINT_LEN: u64 = 18
 /// Bytes of the pieces of a config in every NET_PART but the last.
 pub const CHUNK_LEN: u64 = 1024
-/// Most vessels one VESSELS message may list.
 pub const MAX_VESSELS: u64 = 16
-/// Bytes of one vessel in a VESSELS message.
 pub const VESSEL_REF_LEN: u64 = 19
 /// The field with a card, in HELLO and WHOIS_OK. Another kind of key gets a field of its own.
 pub const FIELD_CARD: u16 = 1
@@ -43,7 +38,6 @@ pub const FIELD_EXCHANGE: u16 = 14
 /// The first field of NET_REPORT, whose fields have numbers of their own: whether the sender passes packets on, one byte for IPv4 and
 /// one for IPv6. See [[Forwarding]].
 pub const REPORT_FORWARDING: u16 = 1
-/// The second one: how the sender reaches other members. See links.blood.
 pub const REPORT_LINKS: u16 = 2
 
 priv const MSG_HELLO: u8 = 0x01
@@ -77,7 +71,6 @@ priv const MSG_FRAME_PART: u8 = 0x21
 priv const MSG_GROUPS: u8 = 0x22
 priv const MSG_WAKE: u8 = 0x23
 priv const MSG_WAKE_OK: u8 = 0x24
-/// The flag of HELLO that says its sender is a heart.
 priv const HELLO_HEART: u8 = 1
 /// Bytes of a field before its value: what it is and how long, both u16be.
 priv const FIELD_HEAD: u64 = 4
@@ -156,7 +149,6 @@ pub enum Message {
     NetHello { net: NetId, have: u64, fields: [u8] }
     /// To somebody who is not a member: one of `.Pending`, `.Denied` and `.Unknown`.
     NetStatus { net: NetId, status: NetState }
-    /// The signed head of a config. See [[open_head]].
     NetHead { signed: [u8] }
     /// Asks for what is new in revision `to` for somebody who has `from`, or for everything if that is 0.
     NetFetch { net: NetId, from: u64, to: u64, chunk: u16 }
@@ -166,7 +158,6 @@ pub enum Message {
     Handover { net: NetId, number: u32, raw: [u8] }
     /// What a member tells the controller. `fields` have numbers of their own: see [[forwarding_in]] and [[links_in]].
     NetReport { net: NetId, fields: [u8] }
-    /// What came of the ticket with this mark.
     NetTicket { net: NetId, mark: [u8; 32], says: TicketSays }
     /// A member asks another one for news of a network. It knows of `number` handovers and has revision `have` of the config.
     NetAsk { net: NetId, number: u32, have: u64 }
@@ -313,7 +304,6 @@ pub fn read_message(plain: [u8]) -> Option<Message> {
     .Some(m)
 }
 
-/// The value of field `kind`, or `.None` if it is not among `fields`.
 pub fn field_of(fields: [u8], kind: u16) -> Option<[u8]> from { fields } {
     let at: u64 = 0
     while at + FIELD_HEAD <= fields.len() {
@@ -326,17 +316,14 @@ pub fn field_of(fields: [u8], kind: u16) -> Option<[u8]> from { fields } {
     .None
 }
 
-/// How many endpoints `Message.Endpoints.raw` holds.
 pub fn endpoint_count(raw: [u8]) -> u64 { raw.len() / ENDPOINT_LEN }
 
-/// Endpoint `i` of `Message.Endpoints.raw`, or `.None` past the end.
 pub fn endpoint_at(raw: [u8], i: u64) -> Option<Endpoint> {
     if i >= endpoint_count(raw) { return .None }
     let r = std.bytes.Reader.new(raw[i * ENDPOINT_LEN..(i + 1) * ENDPOINT_LEN])
     take_endpoint(mut r)
 }
 
-/// Vessel `i` of `Message.Vessels.raw`, or `.None` past the end.
 pub fn vessel_ref_at(raw: [u8], i: u64) -> Option<VesselRef> {
     if i >= raw.len() / VESSEL_REF_LEN { return .None }
     let r = std.bytes.Reader.new(raw[i * VESSEL_REF_LEN..(i + 1) * VESSEL_REF_LEN])
@@ -347,7 +334,6 @@ pub fn vessel_ref_at(raw: [u8], i: u64) -> Option<VesselRef> {
 // bytes, a card that is not 128 bytes, a chunk that is empty or over 1024) writes nothing: such
 // input can come from a peer, and a trap would take the daemon down.
 
-/// Appends a HELLO of our version. `boot` is the random number of this start.
 pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) {
     let len = 3 + FIELD_HEAD + CARD_LEN + FIELD_HEAD + 8 + FIELD_HEAD + 1
     if card.len() != CARD_LEN || !open_message(mut out, MSG_HELLO, len) { return }
@@ -362,7 +348,6 @@ pub fn put_hello(mut out: std.bytes.Bytes, heart: bool, card: [u8], boot: u64) {
     close_message(mut out, len)
 }
 
-/// Appends a PROBE.
 pub fn put_probe(mut out: std.bytes.Bytes, txid: u64) {
     if !open_message(mut out, MSG_PROBE, 8) { return }
     out.push_u64_be(txid)
@@ -377,10 +362,8 @@ pub fn put_probe_ack(mut out: std.bytes.Bytes, txid: u64, seen: Endpoint) {
     close_message(mut out, 8 + ENDPOINT_LEN)
 }
 
-/// Appends a WHOIS.
 pub fn put_whois(mut out: std.bytes.Bytes, addr: Addr) { put_parts(mut out, MSG_WHOIS, addr.b, []) }
 
-/// Appends a WHOIS_OK, with the place of the client if there is one to tell.
 pub fn put_whois_ok(mut out: std.bytes.Bytes, card: [u8], place: Option<[u8; 16]>) {
     let len = FIELD_HEAD + CARD_LEN + (if place is .Some(_) { FIELD_HEAD + 16 } else { 0 })
     if card.len() != CARD_LEN || !open_message(mut out, MSG_WHOIS_OK, len) { return }
@@ -389,15 +372,12 @@ pub fn put_whois_ok(mut out: std.bytes.Bytes, card: [u8], place: Option<[u8; 16]
     close_message(mut out, len)
 }
 
-/// Appends a RELAY.
 pub fn put_relay(mut out: std.bytes.Bytes, dst: Addr, packet: [u8]) { put_parts(mut out, MSG_RELAY, dst.b, packet) }
 
-/// Appends a RELAYED.
 pub fn put_relayed(mut out: std.bytes.Bytes, src: Addr, packet: [u8]) {
     put_parts(mut out, MSG_RELAYED, src.b, packet)
 }
 
-/// Appends an ENDPOINTS with the first `MAX_ENDPOINTS` of `list`.
 pub fn put_endpoints(mut out: std.bytes.Bytes, list: [Endpoint]) {
     let count = std.num.min(list.len(), MAX_ENDPOINTS)
     if !open_message(mut out, MSG_ENDPOINTS, 1 + count * ENDPOINT_LEN) { return }
@@ -406,10 +386,8 @@ pub fn put_endpoints(mut out: std.bytes.Bytes, list: [Endpoint]) {
     close_message(mut out, 1 + count * ENDPOINT_LEN)
 }
 
-/// Appends an UNREACHABLE.
 pub fn put_unreachable(mut out: std.bytes.Bytes, addr: Addr) { put_parts(mut out, MSG_UNREACHABLE, addr.b, []) }
 
-/// Appends a VESSELS with the first `MAX_VESSELS` of `list`.
 pub fn put_vessels(mut out: std.bytes.Bytes, list: [VesselRef]) {
     let count = std.num.min(list.len(), MAX_VESSELS)
     if !open_message(mut out, MSG_VESSELS, 1 + count * VESSEL_REF_LEN) { return }
@@ -422,15 +400,12 @@ pub fn put_vessels(mut out: std.bytes.Bytes, list: [VesselRef]) {
     close_message(mut out, 1 + count * VESSEL_REF_LEN)
 }
 
-/// Appends a VESSEL.
 pub fn put_vessel(mut out: std.bytes.Bytes, signed: [u8]) {
     if signed.len() >= MIN_VESSEL_LEN && signed.len() <= MAX_VESSEL_LEN { put_parts(mut out, MSG_VESSEL, signed, []) }
 }
 
-/// Appends an OUTSIDE.
 pub fn put_outside(mut out: std.bytes.Bytes, code: u8) { put_parts(mut out, MSG_OUTSIDE, [code], []) }
 
-/// Appends an OFFER or an ANSWER of the second key exchange.
 priv fn put_exchange(mut out: std.bytes.Bytes, kind: u8, number: u64, value: [u8]) {
     let len = 9 + value.len()
     if !open_message(mut out, kind, len) { return }
@@ -443,7 +418,6 @@ priv fn put_exchange(mut out: std.bytes.Bytes, kind: u8, number: u64, value: [u8
 /// Appends a KEY: our lasting public key, or nothing to ask for the other one's.
 pub fn put_key(mut out: std.bytes.Bytes, key: [u8]) { put_parts(mut out, MSG_KEY, key, []) }
 
-/// Appends a LONG.
 priv fn put_long(mut out: std.bytes.Bytes, number: u32, size: u16, index: u8, piece: [u8]) {
     let len = LONG_HEAD + piece.len
     if !open_message(mut out, MSG_LONG, len) { return }
@@ -457,7 +431,6 @@ priv fn put_long(mut out: std.bytes.Bytes, number: u32, size: u16, index: u8, pi
 /// Appends an OFFER with an ML-KEM-768 public key and a ciphertext.
 pub fn put_offer(mut out: std.bytes.Bytes, number: u64, key: [u8]) { put_exchange(mut out, MSG_OFFER, number, key) }
 
-/// Appends the ANSWER to offer `number`.
 pub fn put_answer(mut out: std.bytes.Bytes, number: u64, ciphertext: [u8]) { put_exchange(mut out, MSG_ANSWER, number, ciphertext) }
 
 /// Appends a NET_HELLO with what this machine says about itself and what it knows. Texts that are too long are cut. `more` has whole
@@ -480,7 +453,6 @@ pub fn put_net_hello(mut out: std.bytes.Bytes, net: NetId, have: u64, claim: Cla
     close_message(mut out, len)
 }
 
-/// The start of `text` that fits into `most` bytes.
 priv fn cut(text: str, most: u64) -> view str { if text.len() <= most { text } else { text[0..text.floor_char_boundary(most)] } }
 
 /// Appends a NET_STATUS. A member hears it only when nothing has changed for it. Nothing is written for what a node can only say to itself.
@@ -489,12 +461,10 @@ pub fn put_net_status(mut out: std.bytes.Bytes, net: NetId, status: NetState) {
     put_parts(mut out, MSG_NET_STATUS, net.octets(), [code])
 }
 
-/// Appends a NET_HEAD.
 pub fn put_net_head(mut out: std.bytes.Bytes, signed: [u8]) {
     if signed.len() == HEAD_LEN { put_parts(mut out, MSG_NET_HEAD, signed, []) }
 }
 
-/// Appends a NET_FETCH.
 pub fn put_net_fetch(mut out: std.bytes.Bytes, net: NetId, from: u64, to: u64, chunk: u16) {
     if !open_message(mut out, MSG_NET_FETCH, 30) { return }
     out.push_bytes(net.octets())
@@ -504,7 +474,6 @@ pub fn put_net_fetch(mut out: std.bytes.Bytes, net: NetId, from: u64, to: u64, c
     close_message(mut out, 30)
 }
 
-/// Appends a NET_PART.
 pub fn put_net_part(mut out: std.bytes.Bytes, net: NetId, from: u64, to: u64, size: u32, chunk: u16, bytes: [u8]) {
     let len = bytes.len()
     if len == 0 || len > CHUNK_LEN || !open_message(mut out, MSG_NET_PART, 34 + len) { return }
@@ -528,7 +497,6 @@ pub fn put_handover(mut out: std.bytes.Bytes, net: NetId, number: u32, signed: [
     close_message(mut out, len)
 }
 
-/// Appends a NET_ASK, for another member.
 pub fn put_net_ask(mut out: std.bytes.Bytes, net: NetId, number: u32, have: u64) {
     if !open_message(mut out, MSG_NET_ASK, 24) { return }
     out.push_bytes(net.octets())
@@ -537,7 +505,6 @@ pub fn put_net_ask(mut out: std.bytes.Bytes, net: NetId, number: u32, have: u64)
     close_message(mut out, 24)
 }
 
-/// Appends a NET_NEWS, for another member.
 pub fn put_net_news(mut out: std.bytes.Bytes, number: u32, signed: [u8]) {
     if signed.len() != HEAD_LEN || !open_message(mut out, MSG_NET_NEWS, 4 + HEAD_LEN) { return }
     out.push_u32_be(number)
@@ -545,7 +512,6 @@ pub fn put_net_news(mut out: std.bytes.Bytes, number: u32, signed: [u8]) {
     close_message(mut out, 4 + HEAD_LEN)
 }
 
-/// Appends a NET_REPORT, for the controller.
 pub fn put_net_report(mut out: std.bytes.Bytes, net: NetId, is: Forwarding) {
     let len = 12 + FIELD_HEAD + 2
     if !open_message(mut out, MSG_NET_REPORT, len) { return }
@@ -555,7 +521,6 @@ pub fn put_net_report(mut out: std.bytes.Bytes, net: NetId, is: Forwarding) {
     close_message(mut out, len)
 }
 
-/// Appends a NET_TICKET: what came of the ticket with this mark.
 pub fn put_net_ticket(mut out: std.bytes.Bytes, net: NetId, mark: [u8; 32], says: TicketSays) {
     if !open_message(mut out, MSG_NET_TICKET, 45) { return }
     out.push_bytes(net.octets())
@@ -564,7 +529,6 @@ pub fn put_net_ticket(mut out: std.bytes.Bytes, net: NetId, mark: [u8; 32], says
     close_message(mut out, 45)
 }
 
-/// What the fields of a NET_REPORT say about forwarding, or `.None` if they do not mention it.
 pub fn forwarding_in(fields: [u8]) -> Option<Forwarding> {
     let .Some(v) = field_of(fields, REPORT_FORWARDING) else { return .None }
     if v.len() != 2 { return .None }
@@ -573,7 +537,6 @@ pub fn forwarding_in(fields: [u8]) -> Option<Forwarding> {
 
 priv fn yes_or_no(code: u8) -> Option<bool> { match code { 1 => .Some(true), 2 => .Some(false), _ => .None } }
 
-/// Appends a FRAME.
 pub fn put_frame(mut out: std.bytes.Bytes, tag: u32, frame: [u8]) {
     let len = 4 + frame.len()
     if !open_message(mut out, MSG_FRAME, len) { return }
@@ -582,7 +545,6 @@ pub fn put_frame(mut out: std.bytes.Bytes, tag: u32, frame: [u8]) {
     close_message(mut out, len)
 }
 
-/// Appends a WAKE.
 pub fn put_wake(mut out: std.bytes.Bytes, net: NetId, txid: u64, mac: Mac) {
     if !open_message(mut out, MSG_WAKE, 26) { return }
     out.push_bytes(net.octets())
@@ -591,7 +553,6 @@ pub fn put_wake(mut out: std.bytes.Bytes, net: NetId, txid: u64, mac: Mac) {
     close_message(mut out, 26)
 }
 
-/// Appends a WAKE_OK.
 pub fn put_wake_ok(mut out: std.bytes.Bytes, txid: u64, code: u8, lans: u8) {
     if !open_message(mut out, MSG_WAKE_OK, 10) { return }
     out.push_u64_be(txid)
@@ -628,7 +589,6 @@ pub fn put_groups(mut out: std.bytes.Bytes, tag: u32, boot: u64, number: u32, ki
     close_message(mut out, len)
 }
 
-/// The plaintext length of a message with a `len`-byte body.
 priv fn padded_len(len: u64) -> u64 { (MESSAGE_HEADER + len + 15) / 16 * 16 }
 
 /// Writes the header, or nothing when the length field cannot hold `len`.
@@ -644,7 +604,6 @@ priv fn close_message(mut out: std.bytes.Bytes, len: u64) {
     out.resize(out.len() + padded_len(len) - MESSAGE_HEADER - len, 0)
 }
 
-/// A whole message whose body is `a || b`.
 priv fn put_parts(mut out: std.bytes.Bytes, kind: u8, a: [u8], b: [u8]) {
     let len = a.len() + b.len()
     if !open_message(mut out, kind, len) { return }

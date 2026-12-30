@@ -1,12 +1,9 @@
-/// A controller and a spare with the same key: which one members follow, and that neither loses a change without a word.
 namespace vein
 
 priv fn boss_node(l: vein.sim.Lab) -> view Node { l.w.hosts[LAB_CONTROLLER.to_u64()].node }
 
-/// The network as the controller has it now, to restore later like an old backup.
 priv fn copy_of(l: vein.sim.Lab) -> Hosted { boss_node(l).hosted[0].clone() }
 
-/// Starts the controller again from `old`, as somebody would who has nothing but a backup from that time.
 priv fn start_from(mut l: vein.sim.Lab, old: Hosted, made: u64) {
     l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0] = old.clone()
     l.w.hosts[LAB_CONTROLLER.to_u64()].node.hosted[0].backed_up_at = made
@@ -53,9 +50,7 @@ test "one that is behind stops, turns nobody away, and says what the other one s
     let h = boss_node(l).hosted[0].clone()
     assert h.has_rival() && h.rival[0].head.revision == newest && h.rival[0].config.len() == 1 && h.rival[0].config[0].name == "newer"
     assert l.w.events.filter({ e => e.2 == Event.Superseded(l.net) }).len() == 1
-    // Everybody is still on the network as the spare left it, also C, which this controller does not know.
     for m in [LAB_A, LAB_B, LAB_C] { assert config_at(l.w, m).revision == newest }
-    // It signs nothing, whatever is asked of it, and nothing of that stays.
     let me = boss_node(l).identity.clone()
     let wall = l.w.clock().wall
     let g = h.clone()
@@ -77,7 +72,6 @@ test "it goes on with what the other one signed, and keeps what only it knows" {
     l.w.run(5 * SECOND)
     let old = copy_of(l)
     l.w.run(70 * SECOND)
-    // Later C came and B was revoked.
     vein.sim.change(mut l) { mut h, by, wall => let _ = try h.authorize(c, 0, by, wall); let _ = try h.deauthorize(b, by, wall); let _ = try h.set_mtu(1400, by, wall); let _ = try h.rename_group("old", "new", by, wall); let _ = try h.set_groups_of(a, ["new"], by, wall); h.reign.heir = .None }
     l.w.run(5 * SECOND)
     let newest = boss_node(l).hosted[0].revision
@@ -161,7 +155,6 @@ test "above the highest revision there is a controller signs nothing, and says w
         let _ = hear(mut l.w, LAB_CONTROLLER, LAB_A, news_message(0, next))
         let _ = hear(mut l.w, LAB_CONTROLLER, LAB_A, part_message(l.net, highest, next))
         assert boss_node(l).hosted[0].has_rival()
-        // Either way goes above the other one, if there is anything above.
         for theirs in [true, false] {
             if highest == std.u64.MAX {
                 l.w.with_node(LAB_CONTROLLER) { mut n, now, mut _out => assert (try n.go_on(0, theirs, now)) is .Err(.Last) }
@@ -204,7 +197,6 @@ test "a guest whose time came while there were two controllers stays out, whiche
 
 test "the one that others have overtaken hears of it as well, so no change goes without a word" {
     let l = settled_lab(905, 2)
-    // The old one was switched on, and changed something before anybody told it anything.
     let mine = copy_of(l)
     l.w.run(70 * SECOND)
     vein.sim.change(mut l) { mut h, by, wall => let _ = try h.set_name("old one", by, wall) }
@@ -227,7 +219,6 @@ test "nobody can stop a controller by saying that they have something newer" {
     }
     let _ = hear(mut l.w, LAB_CONTROLLER, LAB_A, hello)
     assert read_message(last_said(l, LAB_CONTROLLER)) is .Some(.NetHead { .. })
-    // A head that it has not signed, one that is older, and one of another network of its own.
     let liar = l.w.hosts[LAB_A.to_u64()].node.identity.clone()
     let forged = sign_unchecked(NetConfig { revision: FUTURE, ..config_at(l.w, LAB_A) }, [], liar)
     let elsewhere = NetConfig { revision: FUTURE, id: NetId { controller: l.net.controller, number: l.net.number + 1 }, ..config_at(l.w, LAB_A) }.sign(boss_node(l).identity)
@@ -293,7 +284,6 @@ test "a head that somebody forged with the Ed25519 key of the controller does no
         assert hear(mut l.w, LAB_CONTROLLER, LAB_A, part_message(l.net, FUTURE, forged)).events.is_empty()
         assert !boss_node(l).hosted[0].has_rival() && boss_node(l).hosted[0].claims.is_empty()
     }
-    // It goes on as before.
     vein.sim.change(mut l) { mut h, by, wall => let _ = try h.set_name("still here", by, wall) }
     l.w.run(3 * SECOND)
     assert config_at(l.w, LAB_B).name == "still here"

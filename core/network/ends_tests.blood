@@ -17,13 +17,11 @@ priv fn hosted_rig() -> Rig fails { HostError } {
 
 priv fn state_of(r: Rig, i: u64) -> Option<NetState> { if network_at(r.nodes[i], r.net) is .Some(k) { .Some(r.nodes[i].networks[k].state) } else { .None } }
 
-/// How many members node `i` works with.
 priv fn known_to(r: Rig, i: u64) -> u64 {
     let .Some(k) = network_at(r.nodes[i], r.net) else { return 0 }
     if r.nodes[i].networks[k].config.is_empty() { 0 } else { r.nodes[i].networks[k].config[0].members.len() }
 }
 
-/// Gives member `i` an end `span` from now, and everybody hears of it.
 priv fn ends_in(mut r: Rig, i: u64, span: u64) fails { HostError } {
     let who = r.nodes[i].address()
     let by = r.nodes[1].identity.clone()
@@ -35,7 +33,6 @@ priv fn ends_in(mut r: Rig, i: u64, span: u64) fails { HostError } {
     pass(mut r, 3 * SECOND, [0, 1, 2, 3, 4])
 }
 
-/// Whether a frame of `from` reaches `to`.
 priv fn talks(mut r: Rig, from: u64, to: u64, mark: u8) -> bool {
     say(mut r, from, to, mark)
     pass(mut r, 2 * SECOND, [0, 2, 3, 4])
@@ -76,7 +73,6 @@ test "a date that came while the controller was off is seen to as soon as it run
     let r = hosted_rig()?
     ends_in(mut r, 2, 60 * SECOND)?
     let h = r.nodes[1].hosted[0].clone()
-    // A week later, from what it had on the disk.
     let now = Now { mono: 5 * SECOND, wall: r.now.wall + 168 * AN_HOUR }
     let n = node_of(2, false, now)
     n.hosted.push(move h)
@@ -107,7 +103,6 @@ test "without the controller all stop with a member an hour after its end, and i
     let .Some(k) = network_at(r.nodes[3], r.net) else { return }
     let gone = r.nodes[2].address()
     assert r.nodes[3].networks[k].config[0].barred.any({ b => b.addr == gone && b.v4 != 0 })
-    // It goes on asking, and is back once the controller has a later date for it.
     let who = r.nodes[2].address()
     let by = r.nodes[1].identity.clone()
     r.nodes[1].hosted[0].set_until(who, 0, by, r.now.wall)?
@@ -131,18 +126,15 @@ priv fn pass_wrong(mut r: Rig, span: u64, ahead: u64) {
 test "a wrong clock revokes nobody while the controller answers" {
     let r = hosted_rig()?
     ends_in(mut r, 2, 24 * AN_HOUR)?
-    // The clocks of the members say next week.
     let ahead = 168 * AN_HOUR
     r.now.wall += ahead
     pass_wrong(mut r, 400 * SECOND, ahead)
     for i in [2u64, 3, 4] { assert state_of(r, i) == .Some(.Ok); assert known_to(r, i) == 3 }
-    // Nobody hears of it any more.
     r.hold = .Some(1)
     pass(mut r, 100 * SECOND, [0, 2, 3, 4])
     for i in [2u64, 3, 4] { assert state_of(r, i) == .Some(.Ok) && known_to(r, i) == 3 }
     pass(mut r, 150 * SECOND, [0, 2, 3, 4])
     assert state_of(r, 2) == .Some(.Over) && known_to(r, 3) == 2 && known_to(r, 4) == 2
-    // It answers again, with the same revision as before, and all is as it was.
     r.hold = .None
     r.held.clear()
     pass_wrong(mut r, 150 * SECOND, ahead)
@@ -204,7 +196,6 @@ test "nobody comes back by itself after its end, by an open network or with an i
     let ticket: [u8; 16] = [7; 16]
     h.add_ticket(ticket, false, 1, "ann", "", later)?
     assert h.redeem(key_no(1), ticket, by, later) == .NotYou
-    // One that waited with a date, and was never in.
     h.open = false
     assert h.admit(key_no(3), by, later) == .Pending
     h.set_until(key_no(3).addr(), later / SECOND + 1, by, later)?
@@ -224,10 +215,8 @@ test "a date has to be ahead, and one that cannot be signed changes nothing" {
     let revision = h.revision
     h.set_until(key_no(1).addr(), now + 9, by, DAWN)?
     assert h.revision == revision + 1
-    // The same again is no news.
     h.set_until(key_no(1).addr(), now + 9, by, DAWN)?
     assert h.revision == revision + 1
-    // The greatest number there is stops nothing.
     h.set_until(key_no(1).addr(), std.u64.MAX, by, DAWN)?
     assert open_config(h.signed, by.public)?.members[0].until == std.u64.MAX && h.end(by, std.u64.MAX).is_empty()
 }
@@ -257,7 +246,6 @@ test "an expiry date is written as another program writes it, and one of another
     assert short_hex(c.sign_after(first, id)) == VEC_UNTIL
     let back = open_config(config_vec(VEC_UNTIL), id.public)?
     assert back.members[0].until == 0 && back.members[1].until == 1_700_086_400 && back.members[1].v4 == 0x0a0700fe
-    // Only the certificate of that member is new.
     assert config_changes(first, config_vec(VEC_UNTIL)) is .Some(x) && !x.0 && x.1 == [vector_peer().public.addr()]
     let key = vector_peer().public
     for (len, value, good) in [(8u64, 5u8, true), (8, 0, false), (7, 5, false), (9, 5, false), (0, 5, false)] {
@@ -324,7 +312,6 @@ test "whoever takes over a network has its expiry dates, and those whose time ca
         let h = l.w.hosts[LAB_A.to_u64()].node.hosted[0]
         let .Some(i) = h.find(who) else { assert false; return }
         assert h.applicants[i].until != 0 && h.applicants[i].v4 == v4 && v4 != 0 && h.applicants[i].authorized != waits
-        // The new controller revokes the others on time.
         if !waits { l.w.run(60 * SECOND) }
         assert !l.w.hosts[LAB_A.to_u64()].node.hosted[0].applicants[i].authorized && config_at(l.w, LAB_B).members.len() == 2
         assert l.w.hosts[LAB_C.to_u64()].node.config(0) is .None && boss_of(l, LAB_B) == address_of(l.w, LAB_A)

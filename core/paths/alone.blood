@@ -9,7 +9,6 @@
 /// signature decides.
 namespace vein
 
-/// Most members whose place is remembered, and most to call.
 pub const MAX_REMEMBERED: u64 = 256
 priv const MAX_CALLED: u64 = 64
 /// How long no heart may answer before we call. At the start a heart takes a moment.
@@ -27,7 +26,6 @@ pub struct Remembered {
     pub reached: u64
 }
 
-/// Whether we remember where `p` was, and call it when we are alone.
 priv fn is_called(n: Node, p: Peer) -> bool { p.live && (p.net.shared || may_free_us(n, p)) && !p.post.heart && p.path.reached != 0 && p.path.last_direct is .Some(e) && !e.is_stream() }
 
 /// Where members were last reached directly, the latest first, for the caller to save. A heart has nothing to save: its clients come to it.
@@ -53,7 +51,6 @@ pub fn Node.remember(mut n: Node, list: [Remembered]) {
     }
 }
 
-/// Calls the members that we remember, while no heart answers.
 priv fn tick_alone(mut n: Node, now: Now, mut out: Outbox) {
     let t = now.mono
     if n.is_heart || n.hearts.any({ r => heart_answers(n, r, t) }) {

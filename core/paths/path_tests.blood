@@ -1,10 +1,8 @@
 /// What tests pretend about a path, since only this name space may change it, and what a path does by itself.
 namespace vein.paths
 
-/// We do not look for a direct path now.
 fn Path.stop_punching(mut p: Path) { p.punch_until = 0 }
 
-/// The path in use has just answered.
 fn Path.answered(mut p: Path, t: u64) { p.direct_ack = t }
 
 priv const T: u64 = 1000 * vein.SECOND
@@ -12,7 +10,6 @@ priv const RTT: u64 = 100 * vein.MILLI
 
 priv fn place(k: u8) -> vein.Endpoint { vein.Endpoint.v4(192, 0, 2, k, 9) }
 
-/// A path to place 1 that works.
 priv fn settled() -> Path {
     let p = Path.new()
     assert p.move_to(place(1), T, RTT, false, T)
@@ -161,7 +158,6 @@ test "the trace knows what was named last, and when the time before that was" {
     r.name([place(1)], T)
     r.name([place(2)], T + 5)
     assert r.named == [place(2)] && r.named_before == T && r.named_at == T + 5
-    // How long a heart sees us in one place.
     r.see(true, T)
     r.see(false, T + 7)
     assert r.seen_from == T && r.seen_till == T + 7

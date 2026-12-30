@@ -17,7 +17,6 @@ priv fn message_of(bytes: [u8]) -> [u8; 32] {
     m
 }
 
-/// Numbers that look random, the same each time.
 priv fn numbers(seed: u8) -> vein.Drbg { vein.Drbg.new(mut [seed; 32]) }
 
 priv fn random_poly(mut d: vein.Drbg) -> Poly {
@@ -26,7 +25,6 @@ priv fn random_poly(mut d: vein.Drbg) -> Poly {
     p
 }
 
-/// The rest of any whole number, from 0 to q - 1.
 priv fn rest(x: i64) -> i64 { ((x % 3329) + 3329) % 3329 }
 
 test "NIST: keys follow from the seed" {
@@ -166,7 +164,6 @@ test "random and damaged keys and ciphertexts are refused or give a secret, and 
             let (c, s): ([u8; 1088], [u8; 32]) = ([0; 1088], [0; 32])
             mlkem768_encaps_deterministic_into(ek, [7; 32], mut c, mut s)
         }
-        // Whatever comes as a ciphertext, there is a secret, and only the true one gives the right one.
         let bent: Vec<u8> = ct[..].to_vec()
         for _j in 0..t.below(4) { bent[t.below(1088)] = (t.next() & 255).to_u8() }
         mlkem768_decaps_into(dk, bent, mut ours)?

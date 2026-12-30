@@ -13,19 +13,15 @@ pub const MAX_MEMBERS: u64 = 1024
 /// Most members in one that hides them from each other. Beyond [[MAX_MEMBERS]] each of them may see that many others on average, or a change would cost as much
 /// as if nobody was hidden.
 pub const MAX_HIDDEN: u64 = 16_384
-/// Most rules in a network.
 pub const MAX_RULES: u64 = 256
 /// Longest network or member name, in bytes of UTF-8.
 pub const MAX_NAME: u64 = 63
-/// Most routes in a network.
 pub const MAX_ROUTES: u64 = 128
-/// Most name servers in a network.
 pub const MAX_DNS_SERVERS: u64 = 4
 /// Longest domain name DNS can carry, written with dots.
 pub const MAX_DOMAIN: u64 = 253
 /// IPv6 needs links of at least 1280 bytes, and every member has an IPv6 address.
 pub const MIN_MTU: u16 = 1280
-/// Jumbo frames.
 pub const MAX_MTU: u16 = 9000
 /// Fits a relayed frame into a 1500-byte IPv6 path.
 pub const DEFAULT_MTU: u16 = 1320
@@ -39,7 +35,6 @@ pub const MAX_CERTIFICATE_LEN: u64 = 1024
 priv const MAX_ENTRIES: u64 = 2 * MAX_HIDDEN
 /// The most that a fetch can bring: 8 MB, which is as many quarters as a number of one can count. The longest certificates of today take 5 MB for [[MAX_HIDDEN]] members.
 pub const MAX_PIECES_LEN: u64 = 8 << 20
-/// Size of the largest signed config.
 pub const MAX_CONFIG_LEN: u64 = HEAD_LEN + MAX_PIECES_LEN
 
 priv const CONFIG_VERSION: u8 = 5
@@ -49,10 +44,8 @@ priv const HEAD_CONTEXT: [u8; 12] = b"vein head v5"
 
 /// Version, suite and network, which every piece starts with.
 priv const START_LEN: u64 = 14
-/// Where the fields of a charter and of a certificate begin.
 priv const CHARTER_FIELDS: u64 = START_LEN + 8
 priv const CERTIFICATE_FIELDS: u64 = START_LEN + 10 + 8
-/// Of the signature that ends a head.
 priv const SIGNATURE_LEN: u64 = 64
 
 /// The bit of a kind that says: whoever does not know this field must not go on without it.
@@ -61,7 +54,6 @@ priv const CHARTER_NAME: u16 = 1
 priv const CHARTER_ROUTES: u16 = 2
 priv const CHARTER_DNS: u16 = 3
 priv const CHARTER_GROUPS: u16 = 9
-// 9 is given out.
 priv const CHARTER_HANDOVER_KEY: u16 = 10
 priv const CHARTER_ASK_LINKS: u16 = 11
 priv const CHARTER_MTU: u16 = 0x8004
@@ -80,7 +72,6 @@ priv const MEMBER_LASTING: u16 = 0x8008
 priv const MEMBER_V4: u16 = 0x8004
 priv const MEMBER_BRIDGE: u16 = 0x8005
 priv const MEMBER_GROUPS: u16 = 0x8006
-// 0x8006 is for groups, #10.
 priv const MEMBER_UNTIL: u16 = 0x8007
 priv const MEMBER_NUMBER: u16 = 0x8009
 // All fields of a rule have to be known, so these need no bit.
@@ -166,15 +157,11 @@ pub struct NetConfig {
     pub dns: Option<Dns> = .None
     /// Whether frames to ff:ff:ff:ff:ff:ff may pass. ARP always may.
     pub broadcast: bool = true
-    /// The controller would like to hear how members reach each other. See links.blood.
     pub ask_links: bool = false
-    /// What the groups are called, by number. Rules and members have only the numbers.
     pub groups: Vec<NamedGroup> = []
     /// Hours without a later date from the controller after which a member stops, or 0 for never. See limit.blood.
     pub limit: u32 = 0
-    /// The key that may hand the network over to another controller. See handover.blood.
     pub heir: Option<Heir> = .None
-    /// Members get only the certificates of those that they see. See hidden.blood.
     pub hides: bool = false
     /// The numbers of certificates that count no more, rising, and the first revision whose parts still count at all.
     pub void: Vec<[u8; 16]> = []
@@ -218,7 +205,6 @@ fn NetConfig.sign_with_parts(c: NetConfig, addrs: Vec<Addr>, before: [u8], by: I
     (move signed, move parts)
 }
 
-/// How many members it can have.
 pub fn NetConfig.most_members(c: NetConfig) -> u64 { if c.hides { MAX_HIDDEN } else { MAX_MEMBERS } }
 
 /// Reads a signed config. Fails unless `controller` runs this network, signed these exact bytes, and
@@ -360,7 +346,6 @@ priv fn push_entry(mut out: std.bytes.Bytes, b: [u8], e: Entry) {
     if e.gone { out.push_bytes(e.addr.b) } else { out.push_bytes(b[e.from..e.to]) }
 }
 
-/// The hash of the hashes of all certificates, by address.
 priv fn list_hash(b: [u8], p: Pieces) -> [u8; 32] {
     let all = std.bytes.Bytes.with_capacity(32 * p.entries.len())
     for e in p.entries { all.push_bytes(std.crypto.blake2s_256(b[e.from..e.to])) }
@@ -438,10 +423,8 @@ priv fn pieces_of(signed: [u8], charter: bool, move touched: Vec<Addr>) -> Vec<u
     out.into_vec()
 }
 
-/// Whether a config keeps to every limit. A controller calls it before it signs.
 pub fn NetConfig.check(c: NetConfig) fails { BadInput } { check_with(c, c.addresses())? }
 
-/// The same with the [[NetConfig.addresses]] of `c`.
 priv fn check_with(c: NetConfig, own: Vec<Addr>) fails { BadInput } {
     if c.members.len() + c.barred.len() > c.most_members() || c.rules.len() > MAX_RULES || c.name.len() > MAX_NAME { fail .Length }
     if c.routes.len() > MAX_ROUTES { fail .Length }
@@ -490,7 +473,6 @@ priv fn check_with(c: NetConfig, own: Vec<Addr>) fails { BadInput } {
 @derive(Copy, Eq, Ord)
 priv struct KeyBytes { b: [u8; 32] }
 
-/// The host part of an IPv4 mask with `prefix` network bits.
 priv fn host_bits(prefix: u8) -> u32 {
     if prefix == 0 { 0xffff_ffff } else { (1u32 << (32 - prefix.to_u32())) - 1 }
 }
@@ -580,7 +562,6 @@ priv fn dns_ok(d: Dns) -> bool {
     label > 0 && last != '-'
 }
 
-/// The bits of an address that a prefix fixes, as two big-endian halves.
 priv fn prefix_mask(prefix: u8) -> (u64, u64) {
     let n = prefix.to_u64()
     let hi = if n == 0 { 0 } else if n >= 64 { std.u64.MAX } else { std.u64.MAX << (64 - n) }
@@ -588,14 +569,12 @@ priv fn prefix_mask(prefix: u8) -> (u64, u64) {
     (hi, lo)
 }
 
-/// Whether `ip` is in the range.
 pub fn Cidr.contains(c: Cidr, ip: [u8; 16]) -> bool {
     let (hi, lo) = prefix_mask(c.prefix)
     (std.bytes.load_u64_be(c.ip, 0) ^ std.bytes.load_u64_be(ip, 0)) & hi == 0
         && (std.bytes.load_u64_be(c.ip, 8) ^ std.bytes.load_u64_be(ip, 8)) & lo == 0
 }
 
-/// Whether all of `inner` is in the range.
 pub fn Cidr.covers(c: Cidr, inner: Cidr) -> bool { c.prefix <= inner.prefix && c.contains(inner.ip) }
 
 /// Whether the prefix is possible and no bit is set after it. This also refuses an IPv4 range wider than IPv4,
@@ -677,10 +656,8 @@ priv fn push_start(mut out: std.bytes.Bytes, id: NetId) {
     out.push_bytes(id.octets())
 }
 
-/// Writes the charter. What is not set has no field.
 priv fn write_charter(mut out: std.bytes.Bytes, c: NetConfig) { write_charter_as(mut out, c, c.issued_at, c.void) }
 
-/// The same with another date, and with these numbers of certificates that count no more.
 priv fn write_charter_as(mut out: std.bytes.Bytes, c: NetConfig, issued_at: u64, void: Vec<[u8; 16]>) {
     push_start(mut out, c.id)
     out.push_u64_be(issued_at)
@@ -740,7 +717,6 @@ priv fn write_charter_as(mut out: std.bytes.Bytes, c: NetConfig, issued_at: u64,
     }
 }
 
-/// Writes the certificate of `m`, whose address is `a`.
 priv fn write_certificate(mut out: std.bytes.Bytes, c: NetConfig, m: Member, a: Addr) {
     push_start(mut out, c.id)
     out.push_bytes(a.b)
@@ -766,7 +742,6 @@ priv fn write_certificate(mut out: std.bytes.Bytes, c: NetConfig, m: Member, a: 
     if m.number is .Some(x) { push_field(mut out, MEMBER_NUMBER, x) }
 }
 
-/// An action, and a field for each condition.
 priv fn write_rule(mut out: std.bytes.Bytes, r: Rule) {
     out.push_byte(if r.accept { 1 } else { 0 })
     if r.syn { push_field_head(mut out, RULE_SYN, 0) }
@@ -812,7 +787,6 @@ priv fn push_field(mut out: std.bytes.Bytes, kind: u16, value: [u8]) {
     out.push_bytes(value)
 }
 
-/// One field: its kind, and where its value is.
 @derive(Copy)
 priv struct Field { kind: u16, from: u64, to: u64 }
 
@@ -833,7 +807,6 @@ priv fn read_fields(b: [u8]) -> Option<Vec<Field>> {
     .Some(list)
 }
 
-/// Whether a piece is of our version, suite and network.
 priv fn starts_well(b: [u8], id: NetId) -> bool {
     b.len() >= START_LEN && b[0] == CONFIG_VERSION && b[1] == SUITE && std.bytes.eq(b[2..START_LEN], id.octets())
 }
@@ -1037,7 +1010,6 @@ priv fn read_rule(b: [u8]) -> Option<Rule> {
     .Some(r)
 }
 
-/// A text that is there: 1 to `max` bytes.
 priv fn text_of(v: [u8], max: u64) -> Option<str> {
     if v.is_empty() || v.len() > max { return .None }
     (try std.bytes.to_str(v)).ok()
@@ -1079,7 +1051,6 @@ pub struct IpRoute {
     pub via: Option<[u8; 16]>
 }
 
-/// Name servers for one domain of the network.
 @derive(Eq)
 pub struct Dns {
     pub domain: str

@@ -1,4 +1,3 @@
-/// What members tell the controller of a network without being asked.
 namespace vein
 
 priv const NO: Forwarding = Forwarding { v4: .Some(false), v6: .Some(false) }
@@ -13,7 +12,6 @@ priv fn four_of(r: Rig, i: u64) -> [u8; 16] {
 priv fn six_of(r: Rig, i: u64) -> [u8; 16] { r.nodes[1].hosted[0].id.v6(r.nodes[i].address()) }
 priv fn says(r: Rig, via: [u8; 16]) -> Option<bool> { r.nodes[1].hosted[0].forwards(via, r.now.mono) }
 
-/// Four nodes: a heart, the controller, and two members of its open network, which know both that they do not forward.
 priv fn office() -> Rig {
     let r = rig(3)
     let net = host_on(mut r, 1, true)
@@ -48,7 +46,6 @@ test "the member that a route leads through says whether it forwards, for each k
     assert r.nodes[1].hosted[0].heard.is_empty() && says(r, four) is .None
     lead(mut r, [(7, four), (8, four)])
     pass(mut r, SECOND, [0, 1, 2, 3])
-    // One answer for both routes. It knows about IPv6 too, and nobody asked.
     assert says(r, four) == .Some(false) && says(r, six) is .None && r.nodes[1].hosted[0].heard.len() == 1
     lead(mut r, [(7, four), (9, six)])
     pass(mut r, SECOND, [0, 1, 2, 3])
@@ -85,14 +82,12 @@ test "what a member says counts for three minutes, and it says it every minute" 
     let four = four_of(r, 2)
     lead(mut r, [(7, four)])
     pass(mut r, SECOND, [0, 1, 2, 3])
-    // One got lost on the way, and nobody noticed.
     r.nodes[1].hosted[0].heard.clear()
     pass(mut r, 55 * SECOND, [0, 1, 2, 3])
     assert says(r, four) is .None
     pass(mut r, 6 * SECOND, [0, 1, 2, 3])
     assert says(r, four) == .Some(false)
     for _ in 0..5u64 { pass(mut r, 50 * SECOND, [0, 1, 2, 3]); assert says(r, four) == .Some(false) }
-    // It is switched off.
     pass(mut r, 115 * SECOND, [0, 1, 3])
     assert says(r, four) == .Some(false)
     pass(mut r, 70 * SECOND, [0, 1, 3])
@@ -106,7 +101,6 @@ test "an answer goes with the route, with the member and with its address" {
     lead(mut r, [(7, four)])
     pass(mut r, SECOND, [0, 1, 2, 3])
     assert says(r, four) == .Some(false)
-    // Another route, the same gateway: nothing about that member has changed.
     lead(mut r, [(8, four)])
     assert says(r, four) == .Some(false)
     lead(mut r, [])
@@ -114,14 +108,12 @@ test "an answer goes with the route, with the member and with its address" {
     assert says(r, four) is .None
     pass(mut r, SECOND, [0, 1, 2, 3])
     assert says(r, four) == .Some(false)
-    // Its address goes to somebody else, who has said nothing.
     let (gone, next) = (r.nodes[2].address(), r.nodes[3].address())
     r.nodes[1].hosted[0].authorize(gone, 0x0a01_0063, by, r.now.wall)?
     assert says(r, four) is .None
     r.nodes[1].hosted[0].authorize(next, 0x0a01_0002, by, r.now.wall) ?? {}
     r.nodes[1].hosted[0].authorize(next, std.bytes.load_u32_be(four, 12), by, r.now.wall)?
     assert says(r, four) is .None && says(r, mapped_v4(0x0a01_0063)) is .None
-    // Whoever is revoked and let in again starts anew.
     pass(mut r, 5 * SECOND, [0, 1, 2, 3])
     let out = Outbox.new()
     let now = r.now
@@ -189,7 +181,6 @@ test "a controller hears a report anew with each session, and a member that send
     tell(mut r, 1, 2, hello_of(r, 1))
     pass(mut r, 200 * MILLI, [0, 1, 2, 3])
     assert says(r, four) == .Some(false)
-    // A member whose administrator does not want reports never says anything.
     let q = office()
     let net = q.nodes[1].hosted[0].id
     q.nodes[2].set_forwarding(net, Forwarding {})

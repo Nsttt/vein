@@ -7,7 +7,6 @@ priv const LAB_A: u32 = 2
 priv const LAB_B: u32 = 3
 priv const LAB_C: u32 = 4
 
-/// A lab that has settled, with `count` open members that have all exchanged a frame.
 priv fn settled_lab(seed: u64, count: u64) -> vein.sim.Lab {
     let kinds: Vec<vein.sim.Nat> = Vec.filled(count, vein.sim.Nat.Open)
     let l = vein.sim.lab(seed, kinds)
@@ -40,7 +39,6 @@ priv fn hear(mut w: vein.sim.World, host: u32, from: u32, plain: [u8]) -> Outbox
     if i == NONE { std.test.fail_msg("host ${host} does not know host ${from}") }
     let route = Route.Direct(w.hosts[from.to_u64()].endpoint)
     let now = w.clock()
-    // One message, or several in a row.
     let at: u64 = 0
     while at < plain.len {
         let end = std.num.min(plain.len, at + padded_len(if plain.len - at < 4 { 0 } else { std.bytes.load_u16_be(plain, at + 2).to_u64() }))
@@ -54,7 +52,6 @@ priv fn hear(mut w: vein.sim.World, host: u32, from: u32, plain: [u8]) -> Outbox
     out
 }
 
-/// The frame of `sim_tests`, inside the FRAME message that carries it.
 priv fn frame_message(net: NetId, frame: [u8]) -> std.bytes.Bytes {
     let m = std.bytes.Bytes.new()
     put_frame(mut m, net.tag(), frame)
@@ -76,8 +73,6 @@ priv fn session_age(w: vein.sim.World, host: u32, other: u32) -> u64 {
     if s == NONE { return std.u64.MAX }
     (w.now - w.hosts[host.to_u64()].node.slots[s.to_u64()].session[0].born) / SECOND
 }
-
-// ---- Who is believed ----
 
 test "frames are taken from members only, even from the heart and the controller" {
     let l = settled_lab(31, 2)
@@ -150,7 +145,6 @@ priv fn lone_node(tag: u8, is_heart: bool, now: Now) -> Node {
     Node.new(Identity.from_secret(mut secret), Drbg.new(mut seed), is_heart, now)
 }
 
-/// Gives every datagram in `out` to `to`, and returns its answers.
 priv fn hand_over(out: Outbox, mut to: Node, from: Endpoint, now: Now) -> Outbox {
     let answers = Outbox.new()
     for d in out.datagrams { to.on_datagram(from, out.datagram(d), now, mut answers) }
@@ -183,8 +177,6 @@ test "a card must vouch for the key of the session it comes in" {
     assert heart.by_addr.get_cloned(liar.address()) is .Some(_)
 }
 
-// ---- Configs ----
-
 /// Above any revision the lab reaches: revisions follow the clock, in Unix milliseconds.
 priv const FUTURE: u64 = 9_000_000_000_000
 
@@ -206,14 +198,12 @@ priv fn next_config(l: vein.sim.Lab, host: u32, revision: u64, name: str) -> Vec
     c.sign(l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity)
 }
 
-/// The NET_HEAD of a signed config.
 priv fn head_message(signed: [u8]) -> std.bytes.Bytes {
     let m = std.bytes.Bytes.new()
     put_net_head(mut m, signed[..HEAD_LEN])
     m
 }
 
-/// All NET_PART of a signed config, one after the other.
 priv fn part_message(net: NetId, revision: u64, signed: [u8]) -> std.bytes.Bytes {
     let m = std.bytes.Bytes.new()
     let pieces = signed[HEAD_LEN..]
@@ -224,7 +214,6 @@ priv fn part_message(net: NetId, revision: u64, signed: [u8]) -> std.bytes.Bytes
 test "nobody but the controller can feed a config download" {
     let l = settled_lab(36, 2)
     let next = next_config(l, LAB_A, FUTURE, "next")
-    // Nor announce one.
     for liar in [LAB_B, LAB_HEART] { assert hear(mut l.w, LAB_A, liar, head_message(next)).datagrams.is_empty() }
     assert hear(mut l.w, LAB_A, LAB_CONTROLLER, head_message(next)).datagrams.len() == 1
     let chunk = std.bytes.Bytes.new()
@@ -247,7 +236,6 @@ test "an old config cannot replace a newer one" {
     assert newer > revision
     let controller = l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity.public
     let out = Outbox.new()
-    // It is genuine: a fresh node takes it.
     assert (try open_config(old, controller)).is_ok()
     assert !l.w.hosts[LAB_A.to_u64()].node.restore(old, controller, l.w.clock(), mut out)
     assert config_at(l.w, LAB_A).revision == newer
@@ -322,7 +310,6 @@ test "a controller remembers when and where it last heard a member ask" {
     let out = hear(mut l.w, LAB_CONTROLLER, LAB_A, hello)
     assert out.events.is_empty() && seat_at(l, LAB_A).last_seen == l.w.clock().wall / MILLI
     assert seat_at(l, LAB_A).seen_at == .Some(l.w.hosts[LAB_A.to_u64()].endpoint)
-    // The same for one that fetches.
     l.w.run(SECOND)
     let get = std.bytes.Bytes.new()
     put_net_fetch(mut get, l.net, 0, revision, 0)
@@ -353,7 +340,6 @@ test "one that was let in before it asked joins a closed network by itself, and 
     }
     l.w.run(2 * SECOND)
     for m in l.members { assert l.w.hosts[m.to_u64()].node.network_infos()[1].state == .Denied && l.w.hosts[m.to_u64()].node.config(k) is .None }
-    // It asks now and then, and stays out.
     l.w.run(60 * SECOND)
     assert l.w.hosts[LAB_A.to_u64()].node.network_infos()[1].state == .Denied
 }
@@ -368,12 +354,9 @@ test "a new network gets a number at random that no other has" {
     }
     // With the lowest free one, all would be under 51.
     assert seen.filter({ x => x > 1000 }).len() > 40 && n.hosted[0].created_at == WALL / SECOND
-    // One that is deleted does not come back with the next.
     let gone = n.hosted.pop()?
     assert n.host("lab", 0x0a4d_0000, 24, true, Now { mono: 1, wall: WALL })? != gone.id
 }
-
-// ---- Relaying ----
 
 test "only a heart can say a peer is unreachable" {
     let l = vein.sim.lab(41, [.Open, .Open, .Open])
@@ -467,8 +450,6 @@ test "only a heart may relay, and only to a node that chose it" {
     assert hear(mut l.w, LAB_A, LAB_HEART, relayed).datagrams.len() == 1
 }
 
-// ---- Endpoints ----
-
 test "endpoints are traded only with peers of a shared network" {
     let l = settled_lab(44, 2)
     let m = std.bytes.Bytes.new()
@@ -506,8 +487,6 @@ test "a peer cannot aim our probes at groups, ourselves or the network itself" {
     assert l.w.hosts[LAB_A.to_u64()].node.peers[b.to_u64()].path.candidates == [good, good6]
 }
 
-// ---- Sessions over time ----
-
 test "sessions with members and hearts are renewed before they are 145 seconds old" {
     let l = settled_lab(46, 2)
     for _k in 0..35u64 {
@@ -519,7 +498,6 @@ test "sessions with members and hearts are renewed before they are 145 seconds o
     assert vein.sim.got(l, 0, 1) == 875 && vein.sim.got(l, 1, 1) == 875
 }
 
-/// Sends one frame from member 0 to member 1 every 200 ms.
 priv fn one_way(mut l: vein.sim.Lab, rounds: u64, mark: u8) {
     for _r in 0..rounds {
         let f = vein.sim.frame_to(l, 0, vein.sim.mac_of(l, 1), mark)
@@ -587,8 +565,6 @@ priv fn check_cookie_retry(uptime: u64) needs { std.test.Asserts } fails { vein.
 test "a loaded node asks for a cookie, and the sender returns with it at once" { check_cookie_retry(60 * SECOND)? }
 test "a cookie works at once on a machine that has just started" { check_cookie_retry(500 * MILLI)? }
 
-// ---- Paths ----
-
 test "a heart answers a client where it last spoke, for 45 seconds" {
     let l = settled_lab(49, 1)
     let i = slot_for(l.w, LAB_HEART, LAB_A)
@@ -641,7 +617,6 @@ test "traffic moves to a path only if it is a fifth faster, and to the second on
     l.w.hosts[LAB_A.to_u64()].node.peers[b].path.answered(l.w.now)
     ack_after(mut l.w, other, 63 * MILLI)
     assert l.w.hosts[LAB_A.to_u64()].node.peers[b].path.direct == .Some(other)
-    // The one before stays as the second.
     assert l.w.hosts[LAB_A.to_u64()].node.peers[b].path.spare.at == .Some(home)
     // One that we did not know has to win once. 63 ms are the measure now.
     ack_after(mut l.w, third, 51 * MILLI)
@@ -650,9 +625,6 @@ test "traffic moves to a path only if it is a fifth faster, and to the second on
     assert l.w.hosts[LAB_A.to_u64()].node.peers[b].path.direct == .Some(third)
 }
 
-// ---- Frames ----
-
-/// How many datagrams leave at once when A sends `frame`.
 priv fn copies_sent(mut l: vein.sim.Lab, frame: [u8]) -> u64 {
     l.w.log_wire = true
     let before = l.w.wire.len()
@@ -681,8 +653,6 @@ test "a broadcast from the wire goes to the TAP and nowhere else" {
     assert out.deliveries.len() == 1
     assert out.datagrams.is_empty()
 }
-
-// ---- Tables ----
 
 test "leaving a network forgets its members" {
     let l = settled_lab(54, 2)
@@ -730,8 +700,6 @@ test "a peer that only listens keeps the session alive" {
     assert l.w.hosts[LAB_A.to_u64()].node.slots[still].index == index
 }
 
-// ---- Networks that go away, and our own ----
-
 /// Where `host` stands in the network it joined as number `k`.
 priv fn standing_of(w: vein.sim.World, host: u32, k: u64) -> NetState { w.hosts[host.to_u64()].node.network_infos()[k].state }
 
@@ -754,7 +722,6 @@ test "a network that is deleted goes down everywhere at once, also on its contro
     l.w.heal()
     l.w.run(5 * SECOND)
     assert !has_config(l.w, LAB_B, 0) && standing_of(l.w, LAB_B, 0) == .Unknown
-    // Whoever knows is not told again.
     l.w.run(5 * SECOND)
     assert l.w.hosts[LAB_CONTROLLER.to_u64()].node.notices.is_empty()
 }
@@ -784,7 +751,6 @@ test "our own network that is gone does not come back from its file" {
     let signed = n.config_blob(id) ?? []
     let key = n.identity.public
     let gone = n.hosted.pop()?
-    // However it went, the membership goes with it.
     out.clear()
     n.tick(Now { mono: 2 * SECOND, wall: WALL }, mut out)
     assert n.config(0) is .None && n.network_infos()[0].state == .Unknown && out.events == [Event.NetworkDown(id)]
@@ -803,7 +769,6 @@ test "a controller that was taken off its own list can come back" {
     n.tick(now, mut out)
     assert n.network_infos()[0].state == .Pending && out.events == [Event.HostedChanged(id)]
     let changes = n.hosted[0].changes
-    // Nothing is asked twice, and nothing is saved for it.
     out.clear()
     n.tick(Now { mono: 100 * SECOND, wall: WALL }, mut out)
     assert out.events.is_empty() && n.hosted[0].changes == changes
@@ -850,7 +815,6 @@ test "whoever has confirmed is not told again, and counts like anybody else when
     let left: Vec<(u64, bool, u64, bool)> = [(keys.find_index({ k => k == w.key }) ?? 9, w.net == other, w.sent, w.wake) for w in n.notices]
     left.sort()
     assert left == [(0, true, 3, true), (1, false, 1, false), (2, false, 0, true), (3, false, 3, true)]
-    // What is done with keeps nobody here either.
     for k in [2u64, 3] {
         let i = (peer_for(mut n, keys[k].x) ?? NONE).to_u64()
         n.peers[i].net.set_shared(true)
@@ -920,6 +884,5 @@ test "one timer that changes shows in the marks of its node, whichever peer it b
             seen.push(after)
         }
     }
-    // Two numbers that change places, and one that is there twice.
     assert marks_of([1, 2]) != marks_of([2, 1]) && marks_of([1]) != marks_of([1, 1]) && marks_of([1, 0]) != marks_of([1, 0, 0])
 }

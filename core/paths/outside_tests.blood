@@ -1,4 +1,3 @@
-/// Every reason for a relayed path, in a situation that has it, and none where nobody can know.
 namespace vein.sim
 
 /// Members behind these gateways, with a second heart if `two`.
@@ -38,7 +37,6 @@ test "with one heart nobody knows what the routers do, and with two it shows" {
             let two = seen_lab(seed, [a, b], true)
             chatter(mut two, 0, 1, 65, 1)
             if whys(two) != (here, there) { std.test.fail_msg("$a and $b, seed $seed: ${whys(two).0} ${whys(two).1}") }
-            // It stays so while the tries go on, and there is always something that was tried.
             for _k in 0..20u64 {
                 chatter(mut two, 0, 1, 10, 1)
                 assert whys(two) == (here, there) && !facts(two, 0, 1).tried.is_empty()
@@ -67,7 +65,6 @@ test "a way that works in one direction only, and one that works in none" {
         let l = seen_lab(seed, [.PortRestricted, .PortRestricted], true)
         l.w.cut(l.members[0], l.members[1], 1000)
         chatter(mut l, 0, 1, 60, 1)
-        // One of them hears the other, and the other hears nothing.
         for _k in 0..40u64 { chatter(mut l, 0, 1, 7, 1); assert whys(l) == (.OneWay, .Filtered) }
         l.w.cut(l.members[1], l.members[0], 1000)
         chatter(mut l, 0, 1, 700, 1)
@@ -94,7 +91,6 @@ test "no port that has only changed counts as one that differs from place to pla
         let more = l.w.add_gateway(.PortRestricted)
         let m = l.members[0].to_u64()
         for k in 0..400u64 {
-            // The router forgets everything, or the machine moves to another one.
             if k % 80 == 40 { l.w.gateways[0].mappings.clear(); l.w.gateways[0].next_port += 100 }
             if k == 200 { l.w.move_host(l.members[0], .Some(more)) }
             say(mut l, 0, 1)
@@ -107,7 +103,6 @@ test "no port that has only changed counts as one that differs from place to pla
 test "addresses that may not be used, and those that say nothing outside a LAN" {
     let l = seen_lab(3, [.Symmetric, .Symmetric], false)
     let m = l.members[0]
-    // Its LAN has the range of one of our networks, and so has its public address.
     l.w.use_ranges(m, [vein.Cidr { ip: vein.Endpoint.v4(192, 168, 1, 0, 0).ip, prefix: 120 }, vein.Cidr { ip: vein.Endpoint.v4(203, 0, 113, 2, 0).ip, prefix: 128 }])
     chatter(mut l, 0, 1, 60, 1)
     let f = facts(l, 0, 1)

@@ -1,7 +1,6 @@
 /// Which config counts, and what a node does with one that it cannot read. The rules are in docs/SPEC.md, section 4.
 namespace vein
 
-/// Has A hear the controller say `m`.
 priv fn told(mut l: vein.sim.Lab, m: [u8]) -> Outbox needs { std.test.Asserts } { hear(mut l.w, LAB_A, LAB_CONTROLLER, m) }
 
 priv fn say_status(net: NetId, state: NetState) -> std.bytes.Bytes {
@@ -10,7 +9,6 @@ priv fn say_status(net: NetId, state: NetState) -> std.bytes.Bytes {
     m
 }
 
-/// Has A put `signed` in force as revision `revision`, all in one piece.
 priv fn deliver(mut l: vein.sim.Lab, revision: u64, signed: [u8]) -> Outbox needs { std.test.Asserts } {
     let _ = told(mut l, head_message(signed))
     let m = part_message(l.net, revision, signed)
@@ -21,7 +19,6 @@ priv fn state_of_a(l: vein.sim.Lab) -> NetState { l.w.hosts[LAB_A.to_u64()].node
 priv fn fetches(l: vein.sim.Lab) -> u64 { l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch.len() }
 priv fn is_up(l: vein.sim.Lab) -> bool { l.w.hosts[LAB_A.to_u64()].node.config(0) is .Some(_) }
 
-/// What `signed` says, as revision `revision`.
 priv fn next_config_of(l: vein.sim.Lab, signed: [u8], revision: u64) -> Vec<u8> needs { std.test.Asserts } {
     let by = l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity
     let c = open_config(signed, by.public) catch { _ => { std.test.fail_msg("it does not open"); bare_config() } }
@@ -35,7 +32,6 @@ priv fn a_waits(mut l: vein.sim.Lab, span: u64) {
     l.w.with_node(LAB_A) { mut n, now, mut out => n.tick(now, mut out); out.clear() }
 }
 
-/// `piece` with one more field, in its place among the others.
 priv fn longer(piece: [u8], kind: u16, start: u64) -> std.bytes.Bytes {
     let at = start
     for f in read_fields(piece[start..]) ?? [] { if f.kind < kind { at = start + f.to } }
@@ -72,12 +68,10 @@ test "two configs under one revision: the first stays, and the node says so once
     let l = settled_lab(71, 1)
     let one = next_config(l, LAB_A, FUTURE, "one")
     let two = next_config(l, LAB_A, FUTURE, "two")
-    // While the first is on its way.
     assert told(mut l, head_message(one)).datagrams.len() == 1
     let out = told(mut l, head_message(two))
     assert out.datagrams.is_empty() && out.events == [Event.TwoHeads(l.net)]
     assert told(mut l, part_message(l.net, FUTURE, one)).events.contains(Event.NetworkUp(l.net))
-    // And when it is in force.
     let again = told(mut l, head_message(two))
     assert again.datagrams.is_empty() && again.events.is_empty() && fetches(l) == 0
     assert config_at(l.w, LAB_A).name == "one"
@@ -156,7 +150,6 @@ test "a member that puts a change off knows that it is not up to date" {
         taken += 1
     }
     assert taken > 30 && taken <= 40 && fetches(l) == 0
-    // So it asks again in a moment and does not wait for a minute.
     assert !l.w.hosts[LAB_A.to_u64()].node.networks[0].settled
 }
 
@@ -202,12 +195,9 @@ test "a refusal in the middle of a fetch stays a refusal, until the controller a
         let _ = told(mut l, head_message(next))
         let out = told(mut l, say_status(l.net, state))
         assert out.events == [Event.NetworkDown(l.net)] && fetches(l) == 0 && !is_up(l) && state_of_a(l) == state
-        // Nothing but the head that it had, to compare.
         assert (l.w.hosts[LAB_A.to_u64()].node.config_blob(l.net) ?? []).len() == HEAD_LEN
-        // What was on its way.
         assert told(mut l, part_message(l.net, FUTURE, next)).events.is_empty()
         assert told(mut l, head_message(next)).datagrams.is_empty() && fetches(l) == 0 && state_of_a(l) == state
-        // Now it asks, and is told that it is on the network again.
         a_waits(mut l, SECOND)
         let _ = told(mut l, head_message(next))
         assert fetches(l) == 1 && l.w.hosts[LAB_A.to_u64()].node.networks[0].fetch[0].from == 0
@@ -227,7 +217,6 @@ test "a refusal in the middle of the first fetch is one too" {
     let _ = told(mut l, say_status(net, .Denied))
     let _ = told(mut l, head_message(next))
     assert fetches(l) == 0 && told(mut l, part_message(net, FUTURE, next)).events.is_empty() && !is_up(l)
-    // It asks, and is refused once more.
     a_waits(mut l, 11 * SECOND)
     assert !l.w.hosts[LAB_A.to_u64()].node.networks[0].refused
     let _ = told(mut l, say_status(net, .Unknown))
@@ -275,7 +264,6 @@ test "a config that needs a newer Vein takes the network down, and no restart br
         let next = with_field(l, plain, if whose == 0 { .None } else { .Some(me) }, 0xfff0)
         assert deliver(mut l, FUTURE, next).events == [Event.NetworkDown(l.net)]
         assert !is_up(l) && state_of_a(l) == .Outdated && l.w.hosts[a].node.config_blob(l.net) == .Some(next.clone())
-        // The controller goes on saying so.
         a_waits(mut l, 70 * SECOND)
         assert told(mut l, head_message(next)).events.is_empty() && state_of_a(l) == .Outdated && fetches(l) == 0
         let n = lone_node(9, false, l.w.clock())
@@ -285,7 +273,6 @@ test "a config that needs a newer Vein takes the network down, and no restart br
         let _ = n.join(l.net)
         assert n.restore(next, boss, l.w.clock(), mut out) && n.config(0) is .None && n.network_infos()[0].state == .Outdated
         assert !n.restore(older, boss, l.w.clock(), mut out) && n.config(0) is .None
-        // Until there is one that it understands.
         let c = open_config(plain, boss)?
         let good = NetConfig { revision: FUTURE + 1, ..c }.sign(l.w.hosts[LAB_CONTROLLER.to_u64()].node.identity)
         assert deliver(mut l, FUTURE + 1, good).events == [Event.NetworkUp(l.net)] && state_of_a(l) == .Ok
@@ -319,7 +306,6 @@ test "a network of a kind that only a newer Vein knows is turned off, and does n
         l.w.hosts[0].online = false
         l.w.reboot(LAB_A)
         assert state_of_a(l) == .Outdated && !is_up(l)
-        // One that it understands ends that.
         assert deliver(mut l, FUTURE + 1, next_config_of(l, plain, FUTURE + 1)).events.contains(Event.NetworkUp(l.net)) && is_up(l)
     }
 }
@@ -362,7 +348,6 @@ test "a network that is off until Vein is updated comes back without a heart, al
         if restarts { l.w.reboot(LAB_A) }
         assert state_of_a(l) == .Outdated && l.w.hosts[LAB_A.to_u64()].node.remembered().len() == 1
         l.w.run(5 * SECOND)
-        // The operator takes back what was too new.
         vein.sim.change(mut l) { mut h, by, wall =>
             h.revision = FUTURE
             h.set_mtu(1300, by, wall) ?? {}
@@ -416,9 +401,7 @@ test "a member that we do not understand is left alone, and nobody else gets its
     assert deliver(mut l, FUTURE, next).events == [Event.NetworkUp(l.net)]
     let c = config_at(l.w, LAB_A)
     assert c.members.len() == 1 && c.barred.len() == 1 && c.barred[0].addr == b && v4 is .Some(x) && x.v4 == c.barred[0].v4 && x.v4 != 0
-    // There is no session left through which it could say anything.
     assert slot_for(l.w, LAB_A, LAB_B) == NONE
-    // Nor does a frame go there, or an answer to who has its address.
     let ours = vein.sim.frame_to(l, 0, l.net.mac(b), 1)
     let s = vein.l2.Switch.new(l.net, address_of(l.w, LAB_A))
     s.configure(c, 1)
@@ -443,9 +426,6 @@ test "a field that may be skipped does not stop anybody" {
     assert deliver(mut l, FUTURE, next).events == [Event.NetworkUp(l.net)] && config_at(l.w, LAB_A).name == "later"
 }
 
-// ---- Only what changed ----
-
-/// Somebody who asks for pieces.
 priv const WHO: Addr = Addr { b: [1; 10] }
 priv const OTHER: Addr = Addr { b: [2; 10] }
 
@@ -455,7 +435,6 @@ priv fn sent_to_a(l: vein.sim.Lab) -> u64 {
     l.w.hosts[LAB_CONTROLLER.to_u64()].node.peers[at].line.tx_bytes
 }
 
-/// Renames the member that A is, and waits until A has heard.
 priv fn rename_a(mut l: vein.sim.Lab, name: str) {
     let who = address_of(l.w, LAB_A)
     vein.sim.change(mut l) { mut h, by, wall => h.set_member(who, false, name, by, wall) ?? {} }
@@ -555,7 +534,6 @@ test "after any changes, whoever fetches what is new ends where whoever fetches 
     verify.property(seed: 82, trials: 60) { mut t =>
         let .Ok(h) = try hosted(true) else { return false }
         if (try h.publish(by, WALL)) is .Err(_) { return false }
-        // Three members that fetch now and then, and what they have.
         let held: Vec<Vec<u8>> = [h.signed.clone(), h.signed.clone(), []]
         for step in 0..50u64 {
             let who = applicant(1 + t.pick(12))
@@ -594,7 +572,6 @@ test "a controller remembers the last 1024 changes, and whole revisions of them"
     assert h.past.changed.len() == 1024 && fetch_all(mut h, start, false).0 == start
     h.set_member(applicant(1).addr(), false, "x", by, WALL)?
     assert h.past.changed.len() <= 1024 && fetch_all(mut h, start, false).0 == 0 && fetch_all(mut h, first, false).0 == first
-    // One that names a revision that never was, or is still to come.
     assert fetch_all(mut h, h.revision + 5, false).0 == 0
     // Whatever members ask, it keeps no more than this.
     for k in 0..40u64 { let _ = fetch_all(mut h, first + k, false) }
@@ -781,7 +758,6 @@ test "random and damaged pieces of a config are refused or mean exactly their by
             let under = whole[..HEAD_LEN].to_vec()
             for b in pieces { under.push(b) }
             assert refused_or_whole(under, whole, key)
-            // As news for somebody who has something else.
             for base in [whole.clone(), without.clone(), under.clone()] {
                 if patch_config(base, whole[..HEAD_LEN], pieces) is .Some(made) { assert refused_or_whole(made, whole, key) }
             }
@@ -797,8 +773,6 @@ test "a member that asks for pieces notices within seconds that nobody answers" 
     assert told(mut l, head_message(next)).datagrams.len() == 1
     assert l.w.hosts[LAB_A.to_u64()].node.peers[i].line.asked == l.w.now
 }
-
-// ---- Pieces that do not get through ----
 
 priv fn fetch_of(from: u64) -> Option<Fetch> {
     let .Ok(h) = try hosted(true) else { return .None }
@@ -861,12 +835,10 @@ test "whole chunks and quarters make the same pieces, in any order" {
             let c = list[t.pick(list.len())]
             let (unit, start) = chunk_span(c)
             let end = std.num.min(start + unit, size)
-            // One with a byte too few, and one that begins behind the end.
             if end - start > 1 && take_chunk(mut f, 0, size, c, all.view_of()[start..end - 1], now) { return false }
             if take_chunk(mut f, 0, size, QUARTERS | ((size + QUARTER - 1) / QUARTER).to_u16(), all.view_of()[0..1], now) { return false }
             let had = f.left
             let new = take_chunk(mut f, 0, size, c, all.view_of()[start..end], now)
-            // The same one again is nothing new.
             if take_chunk(mut f, 0, size, c, all.view_of()[start..end], now) { return false }
             if !new && f.left != had { return false }
             now += 100 * MILLI

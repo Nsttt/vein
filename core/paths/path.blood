@@ -9,7 +9,6 @@ priv const PATH_DEAD: u64 = 2 * vein.SECOND
 /// How long after its last answer the second path can be used without asking.
 priv const SPARE_TTL: u64 = 40 * vein.SECOND
 
-/// Another direct path to a peer, beside the one in use.
 @derive(Copy)
 struct Spare {
     priv at: Option<vein.Endpoint> = .None
@@ -29,7 +28,6 @@ struct Spare {
     priv shunned: bool = false
 }
 
-/// Whether the second path can be used without asking.
 fn Spare.is_fresh(s: Spare, t: u64) -> bool { s.at is .Some(_) && s.ack != 0 && s.ack + SPARE_TTL > t && s.missed < vein.SPARE_TRIES }
 
 /// The answers to the last 64 PROBEs on the path in use to a peer.
@@ -50,7 +48,6 @@ priv fn Tally.settle(mut t: Tally, lost: bool) {
 }
 
 struct Path {
-    /// The direct path in use, and when it last answered.
     priv direct: Option<vein.Endpoint> = .None
     priv direct_ack: u64 = 0
     /// When its first unanswered probe left, or 0.
@@ -65,7 +62,6 @@ struct Path {
     /// The round trip through the heart, or 0, and what the direct path loses. See links.blood.
     priv far_rtt: u64 = 0
     priv tally: Tally = Tally {}
-    // When a path dies.
     priv spare: Spare = Spare {}
     priv spare_sought: u64 = 0
     /// When the first frame left along the path in use since anything came from there, or 0. For a heart, the first packet through it.
@@ -83,20 +79,16 @@ struct Path {
     priv together: bool = false
     /// Where its frames came from when it left that path.
     priv led: Option<vein.Endpoint> = .None
-    // Looking for one.
     priv candidates: Vec<vein.Endpoint> = []
     /// The endpoints it named that lie in a range of our networks, for when that is no longer so.
     priv passed_over: Vec<vein.Endpoint> = []
     priv punch_until: u64 = 0
     priv next_probe: u64 = 0
     priv endpoints_sent: u64 = 0
-    /// Offers of endpoints since the last direct path.
     priv offers: u64 = 0
 }
 
 fn Path.new() -> Path { Path {} }
-
-// ---- What can be said of it ----
 
 /// Whether the path in use works, for all we know. It may be silent for `ttl`.
 fn Path.is_alive(p: Path, ttl: u64, t: u64) -> bool {
@@ -109,8 +101,6 @@ fn Path.is_doubted(p: Path, t: u64) -> bool { p.doubt != 0 && p.doubt + vein.PAT
 /// Whether frames should take the second path already, which the next tick makes the first.
 fn Path.is_turning(p: Path, t: u64) -> bool { p.is_doubted(t) && p.spare.at is .Some(_) && p.spare.ack >= p.doubt }
 
-// ---- Where the peer may be ----
-
 /// It may be at `e`.
 fn Path.add_place(mut p: Path, e: vein.Endpoint) {
     if p.candidates.len() < vein.MAX_CANDIDATES && !p.candidates.contains(e) { p.candidates.push(e) }
@@ -119,12 +109,8 @@ fn Path.add_place(mut p: Path, e: vein.Endpoint) {
 /// It may be at `e`, which lies in a range of our networks. So nothing goes there until that changes.
 fn Path.pass_over(mut p: Path, e: vein.Endpoint) { if p.passed_over.len() < vein.MAX_CANDIDATES { p.passed_over.push(e) } }
 
-/// Forgets both, and answers what they were.
 fn Path.take_places(mut p: Path) -> (Vec<vein.Endpoint>, Vec<vein.Endpoint>) { (std.mem.take(mut p.candidates), std.mem.take(mut p.passed_over)) }
 
-// ---- Looking for a direct path ----
-
-/// We tell it where we are.
 fn Path.offer(mut p: Path, t: u64) {
     p.endpoints_sent = t
     p.offers += 1
@@ -139,10 +125,7 @@ fn Path.punch(mut p: Path, t: u64) {
     p.punch_until = t + vein.PUNCH_FOR
 }
 
-/// The next look at the path is due at `t`.
 fn Path.look_at(mut p: Path, t: u64) { p.next_probe = t }
-
-// ---- The path in use ----
 
 /// Frames go straight to `to` from now on, which answered at `ack`. If that was a while ago it is asked at once, and has as long to answer as any. The one
 /// before it becomes the second path. `alive` says whether that one still counts. True unless this only confirms the path in use.
@@ -175,7 +158,6 @@ fn Path.follow(mut p: Path, from: vein.Endpoint, t: u64) {
     p.direct_ack = t
 }
 
-/// Nothing is owed on the path, because it has answered or there is none any more.
 fn Path.settle(mut p: Path) {
     p.direct_late = 0
     p.doubt = 0
@@ -183,7 +165,6 @@ fn Path.settle(mut p: Path) {
     p.sent = 0
 }
 
-/// There is no direct path any more.
 fn Path.lose(mut p: Path) {
     p.direct = .None
     p.settle()
@@ -212,8 +193,6 @@ fn Path.forget_last(mut p: Path) { p.last_direct = .None }
 
 /// The lane of that place is shut, and the place may be reached over the main one.
 fn Path.forget_lane(mut p: Path) { if p.last_direct is .Some(e) { p.last_direct = .Some(vein.on_main(e)) } }
-
-// ---- What comes and goes along it ----
 
 /// A frame leaves along the path in use, or a packet for somebody else through a heart.
 fn Path.note_sent(mut p: Path, t: u64) { if p.sent == 0 { p.sent = t } }
@@ -246,12 +225,9 @@ fn Path.note_apart(mut p: Path, t: u64) { if p.apart == 0 { p.apart = t } }
 /// Its frames come from `to` now.
 fn Path.lead(mut p: Path, to: vein.Endpoint) { p.led = .Some(to) }
 
-// ---- When it says nothing ----
-
 /// The path in use owes an answer since `t`, or for longer.
 fn Path.owe(mut p: Path, t: u64) { if p.direct_late == 0 { p.direct_late = t } }
 
-/// From now on the path in use has to answer soon.
 fn Path.begin_doubt(mut p: Path, t: u64) {
     if p.doubt == 0 { p.doubt = t }
     p.owe(t)
@@ -265,19 +241,14 @@ fn Path.doubt_at_once(mut p: Path, t: u64) {
     p.doubt = std.num.max(t.saturating_sub(vein.PATH_QUIET + p.rtt), 1)
 }
 
-// ---- The second path ----
-
-/// We ask the second path.
 fn Path.ask_spare(mut p: Path, t: u64) {
     if p.spare.missed > 0 { p.spare.wins = 0 }
     p.spare.probed = t
     p.spare.missed += 1
 }
 
-/// We look for a second path among the places that the peer has named.
 fn Path.seek_spare(mut p: Path, t: u64) { p.spare_sought = t }
 
-/// The one to `to` is the second path from now on.
 fn Path.keep_spare(mut p: Path, to: vein.Endpoint, t: u64) { p.spare = Spare { at: .Some(to), probed: t } }
 
 /// The second path has answered. If it is `quicker` than the one in use that counts for it, but only once in `gap`. Two equal paths must not take turns, nor
@@ -292,14 +263,10 @@ fn Path.hear_spare(mut p: Path, rtt: u64, quicker: bool, gap: u64, t: u64) {
     }
 }
 
-/// We have just left it for the sake of the peer.
 fn Path.shun_spare(mut p: Path) { p.spare.shunned = true }
 
 fn Path.drop_spare(mut p: Path) { p.spare = Spare {} }
 
-// ---- Through a heart ----
-
-/// It is reached through `heart` when there is no direct path.
 fn Path.go_via(mut p: Path, heart: u32) { p.via = heart }
 
 /// How long an answer took: through a heart, or 0 if it came straight.
@@ -307,8 +274,6 @@ fn Path.measure_far(mut p: Path, rtt: u64) { p.far_rtt = rtt }
 
 /// How long the answer of a heart took.
 fn Path.measure(mut p: Path, rtt: u64) { p.rtt = rtt }
-
-// ---- What it loses ----
 
 /// Counts the PROBE with number `txid` to `to`, which is the path in use. Only the one that comes every 5 s is worth counting: those that
 /// follow when it has no answer are sent because something is wrong, and would make a short trouble look like a bad path.

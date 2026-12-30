@@ -7,7 +7,6 @@ namespace vein
 
 /// How often a member says it again. A report can get lost, and a controller forgets them all when it stops.
 priv const REPORT_EVERY: u64 = 60 * SECOND
-/// How long an answer counts: until three reports in a row have not come.
 priv const REPORT_TTL: u64 = 3 * REPORT_EVERY
 
 /// Whether a machine passes packets on, for each kind. `.None` when nobody knows.
@@ -19,7 +18,6 @@ pub struct Forwarding {
 
 fn Forwarding.is_silent(f: Forwarding) -> bool { f.v4 is .None && f.v6 is .None }
 
-/// What the member at address `via` said last, and when.
 @derive(Copy)
 pub struct Heard {
     priv via: [u8; 16]
@@ -28,7 +26,6 @@ pub struct Heard {
     priv at: u64
 }
 
-/// The IPv4 (or `v6`) routes of network `c` whose gateway is member `me`, and its address there.
 pub fn routes_through(c: NetConfig, me: Public, v6: bool) -> Option<([u8; 16], Vec<Cidr>)> {
     let own = c.id.v6(me.addr())
     if !v6 {
@@ -39,8 +36,6 @@ pub fn routes_through(c: NetConfig, me: Public, v6: bool) -> Option<([u8; 16], V
     let targets = [r.target for r in c.routes.filter({ r => r.via == .Some(own) })]
     if targets.is_empty() { .None } else { .Some((own, move targets)) }
 }
-
-// ---- The member ----
 
 /// Sets whether this machine passes on what comes for its address in network `id`. The controller hears it if a route leads through us.
 pub fn Node.set_forwarding(mut n: Node, id: NetId, is: Forwarding) {
@@ -71,7 +66,6 @@ priv fn to_report(n: Node, k: u64, t: u64) -> Option<Forwarding> {
     if carries(n, c, t) { .Some(is) } else { .None }
 }
 
-/// Tells it, unless it has heard so lately.
 priv fn tick_report(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     if n.networks[k].reported != 0 && n.networks[k].reported + REPORT_EVERY > now.mono { return }
     let .Some(is) = to_report(n, k, now.mono) else { return }
@@ -87,8 +81,6 @@ priv fn tick_report(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     }
     n.networks[k].reported = now.mono
 }
-
-// ---- The controller ----
 
 priv fn on_net_report(mut n: Node, i: u32, net: NetId, fields: [u8], now: Now) {
     if !n.peers[i.to_u64()].vouched { return }

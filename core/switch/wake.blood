@@ -6,11 +6,9 @@
 /// packet on the LAN.
 namespace vein
 
-/// Bytes of a magic packet.
 pub const MAGIC_LEN: u64 = 102
 /// The Ethernet type of a frame with a magic packet and nothing around it.
 priv const ETHER_WAKE: u16 = 0x0842
-/// How long we try to reach the other side.
 priv const WAKE_PATIENCE: u64 = 12 * SECOND
 /// How long the outcome stays for whoever asks.
 priv const WAKE_KEPT: u64 = 60 * SECOND
@@ -29,13 +27,10 @@ pub fn magic_packet(m: Mac) -> [u8; 102] {
     p
 }
 
-/// Whether a network card can have this MAC.
 pub fn Mac.is_card(m: Mac) -> bool { !m.is_group() && m != Mac { b: [0; 6] } }
 
-/// What came of one way to wake a machine.
 @derive(Copy, Eq, Show)
 pub enum Woken {
-    /// Not known yet.
     Asking
     /// The member sent the packet on this many LANs.
     Sent(u8)
@@ -44,9 +39,7 @@ pub enum Woken {
     /// The owner of that machine does not let members of this network do it.
     NotAllowed
     TooOften
-    /// It is on no LAN where the packet could go.
     NoLan
-    /// It does not answer.
     Away
     /// The network carries no broadcasts, so nothing passes a bridge.
     NoBroadcast
@@ -76,7 +69,6 @@ priv struct WakeAsk {
     ended: u64 = 0
 }
 
-/// How far one way is.
 pub struct WakeInfo {
     pub who: Addr
     pub net: NetId
@@ -90,7 +82,6 @@ pub enum WakeError {
     BadMac
     /// It is on no network that is up here, or it is this node.
     NotMember
-    /// No member of our networks bridges.
     NoBridge
     Busy
 }
@@ -98,7 +89,6 @@ pub enum WakeError {
 /// Lets members of network `id` wake machines on the LANs of this one, or stops that.
 pub fn Node.let_wake(mut n: Node, id: NetId, on: bool) { if network_at(n, id) is .Some(k) { n.networks[k].may_wake = on } }
 
-/// Whether they may.
 pub fn Node.lets_wake(n: Node, id: NetId) -> bool { n.networks.any({ w => w.id == id && w.may_wake }) }
 
 /// Room for one more, if need be in the place of the oldest that is over.

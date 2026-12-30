@@ -143,7 +143,6 @@ test "a heart that restarts is found again over TCP" {
     assert heard_both(mut l, 5) >= 49
 }
 
-/// Member 1 sends 5 frames a second to member 0, which says nothing itself. Answers how many arrived.
 fn listen(mut l: Lab, rounds: u64, mark: u8) -> u64 {
     for _r in 0..rounds {
         let f = frame_to(l, 1, mac_of(l, 0), mark)
@@ -158,7 +157,6 @@ test "a listener gets everything while UDP only gets out, and while it returns" 
     set_udp(mut l, 0, false)
     l.w.run(15 * vein.SECOND)
     assert heard_both(mut l, 1) >= 49
-    // Now its probes reach the heart, and nothing comes back.
     set_udp(mut l, 0, true)
     l.w.cut(HEART, l.members[0], 1000)
     l.w.cut(l.members[1], l.members[0], 1000)
@@ -225,7 +223,6 @@ test "an artery is fetched from its seed over TCP by a node that knows nobody el
     s.l.w.graft(alone, s.artery, s.artery, true)
     s.l.w.run(20 * vein.SECOND)
     assert artery_version(s, alone) == 1 && role_at(s, alone, s.artery) == .Some(.Artery)
-    // The seed is a heart now, with the same connection.
     s.l.w.run(120 * vein.SECOND)
     assert role_at(s, alone, s.artery) == .Some(.Artery) && s.l.w.pipes_of(alone) == 1
     let id = s.l.w.hosts[s.artery.to_u64()].node.address()
@@ -280,7 +277,6 @@ test "an interface the user wants left alone carries nothing either way" {
     let before = l.w.hosts[l.members[0].to_u64()].node.refused
     assert heard_both(mut l, 1) >= 49 && !path_is_direct(l, 0, 1) && !path_is_direct(l, 1, 0)
     assert l.w.hops.any({ h => h.from == l.members[1] && h.lan }) && !l.w.hops.any({ h => h.from == l.members[0] && h.lan })
-    // Not even looked at.
     let bad: Vec<u8> = Vec.filled(148, 0u8)
     bad[0] = 1
     let from = vein.Endpoint.v4(192, 168, 5, 77, 1)

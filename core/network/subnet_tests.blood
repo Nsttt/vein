@@ -2,7 +2,6 @@ namespace vein
 
 priv fn four(text: str) -> u32 { std.bytes.load_u32_be(range(text).ip, 12) }
 
-/// Works out the move to `text`.
 priv fn plan(h: Hosted, text: str) -> SubnetMove { h.plan_move(four(text), range(text).prefix - 96) }
 
 priv fn snags(h: Hosted, text: str) -> Vec<Snag> { plan(h, text).snags.clone() }
@@ -80,11 +79,9 @@ test "a wider range around the old one leaves every address as it is" {
     let p = plan(h, "10.77.0.0/16")
     assert p.snags.is_empty() && !p.machines.any({ x => x.old != x.new })
     h.set_subnet(move p, by, WALL)?
-    // The rule about the whole network is still about all of it.
     assert rules_of(h) == ["drop from 10.77.0.0/16", "drop to 10.77.5.128/25", "drop to 10.77.5.200/32", "drop to 10.0.0.0/8"]
     assert signed_members(h)? == [(applicant(1).addr(), four("10.77.5.1")), (applicant(2).addr(), four("10.77.5.2"))]
     assert h.routes[0].via == .Some(range("10.77.5.200").ip)
-    // Back again. A narrower one inside the old range keeps those that are in it, too.
     assert snags(h, "10.77.5.0/24").is_empty()
     // Somebody in the lowest addresses would move to where another one stays.
     h.authorize(applicant(2).addr(), four("10.77.0.1"), by, WALL)?

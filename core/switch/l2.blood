@@ -1,11 +1,7 @@
-/// The virtual Ethernet switch of one network: where a frame goes, what it may claim to be, and
-/// the ARP and neighbour discovery answers a member never needs the wire for.
 namespace vein.l2
 
-/// Why the switch dropped a frame.
 @derive(Copy, Eq, Show)
 pub enum DropReason {
-    /// Too short for an Ethernet header.
     Runt
     /// Longer than the network carries, or than the member it is for can take.
     Oversize
@@ -13,7 +9,6 @@ pub enum DropReason {
     SpoofedSource
     /// It speaks for an IP address the controller gave to another member.
     SpoofedAddress
-    /// A flow rule said drop.
     Rule
     /// Over the limit for frames that go to several members.
     Storm
@@ -35,7 +30,6 @@ pub struct Drops {
 
 pub fn Drops.new() -> Drops { Drops {} }
 
-/// The place of `why` in [[Drops]].
 priv fn DropReason.place(why: DropReason) -> u64 {
     match why { .Runt => 0, .Oversize => 1, .SpoofedSource => 2, .SpoofedAddress => 3, .Rule => 4, .Storm => 5, .Loop => 6, .NoRoute => 7, .NotMember => 8, .Broadcast => 9 }
 }
@@ -57,9 +51,7 @@ pub enum Plan {
     Answer
     /// Send to one member, by index in the config.
     Unicast(u32)
-    /// Send to every bridge member.
     Bridges
-    /// Send to every member.
     Flood
     /// Send to every bridge, and to the members that listen to this group: its MAC address as a number.
     Group(u64)
@@ -129,12 +121,10 @@ priv fn find(rows: Vec<Row>, hi: u64, lo: u64) -> Option<u32> {
 priv struct Peer {
     mac: u64
     bridge: bool
-    /// How many learned MACs are behind this bridge.
     stations: u64
     storm: Bucket
 }
 
-/// A MAC learned behind bridge `member`.
 @derive(Copy)
 priv struct Station {
     mac: u64
@@ -162,7 +152,6 @@ pub struct Switch {
     /// Where this node answers for names, as in [[Row]]. Nobody else speaks for it.
     priv server: (u64, u64)
     priv server_mac: u64
-    /// Every name, if this node answers for them.
     priv names: Option<vein.NameBook> = .None
     /// Whether the rules have a bare `drop`, which ends them. Then there is a [[Shelf]] for each member, and one more for machines behind some bridge.
     /// What we opened to them is in the first, and what they opened to us in the second.
@@ -353,16 +342,12 @@ priv fn Switch.place_of(s: Switch, to: u64, now: u64) -> u64 {
     if i < s.stations.len() && s.stations[i].mac == to && since(now, s.stations[i].seen) < MAX_AGE { s.stations[i].member.to_u64() } else { s.peers.len() }
 }
 
-// ---- Frames ----
-
-/// The MAC at `at` as a 48-bit number.
 priv fn mac_bits(b: [u8], at: u64) -> u64 {
     (std.bytes.load_u16_be(b, at).to_u64() << 32) | std.bytes.load_u32_be(b, at + 2).to_u64()
 }
 
 priv fn is_group(mac: u64) -> bool { mac & 0x0100_0000_0000 != 0 }
 
-/// Whether a machine can have this MAC: not a group address and not zero.
 priv fn usable(mac: u64) -> bool { mac != 0 && !is_group(mac) }
 
 /// Whether the network's broadcast setting stops this frame. ARP passes, because without it nobody finds a machine
@@ -377,15 +362,12 @@ priv fn unwanted_broadcast(c: vein.NetConfig, to: u64, frame: [u8]) -> bool {
 /// behind a bridge sends what is usual on a LAN.
 pub fn carried(mtu: u16) -> u16 { std.num.max(mtu, vein.FULL_MTU) }
 
-/// Whether the packet in `frame` is longer than `mtu`.
 pub fn is_long(frame: [u8], mtu: u16) -> bool { bad_size(frame, mtu) is .Some(.Oversize) }
 
 priv fn bad_size(frame: [u8], mtu: u16) -> Option<DropReason> {
     let .Some((_, payload)) = ether(frame) else { return .Some(.Runt) }
     if frame.len > payload + mtu.to_u64() { .Some(.Oversize) } else { .None }
 }
-
-// ---- The address guard ----
 
 /// Whether a frame from member `from` speaks for an IP address the controller gave to another member: as the sender
 /// of an ARP packet or an IP packet, or as the target of a neighbour advertisement. Any other address is fine, so a
@@ -436,9 +418,6 @@ priv fn Switch.owner_of(s: Switch, ip: [u8; 16]) -> Option<u32> {
     if hi == 0 && lo >> 32 == 0xffff { find(s.v4s, 0, lo & 0xffff_ffff) } else { find(s.v6s, hi, lo) }
 }
 
-// ---- Learned MACs ----
-
-/// The index of the first station at or after `mac`.
 priv fn station_at(list: Vec<Station>, mac: u64) -> u64 {
     let from: u64 = 0
     let to = list.len()
@@ -491,8 +470,6 @@ priv fn sweep(mut s: Switch, now: u64) {
     }
     s.stations.truncate(kept)
 }
-
-// ---- ARP and neighbour discovery ----
 
 /// Writes the answer to an ARP request or neighbour solicitation for another member's address.
 /// Our own address gets no answer: the kernel answers for it, and answering a probe for it would
@@ -568,9 +545,6 @@ priv fn options_ok(options: [u8], probe: bool) -> bool {
     true
 }
 
-// ---- Names ----
-
-/// Whether an IPv6 packet goes to the name server.
 priv fn is_for_server(s: Switch, frame: [u8]) -> bool {
     frame.len >= 54 && std.bytes.load_u16_be(frame, 12) == IPV6 && std.bytes.load_u64_be(frame, 38) == s.server.0 && std.bytes.load_u64_be(frame, 46) == s.server.1
 }

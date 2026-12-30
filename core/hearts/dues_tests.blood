@@ -1,10 +1,8 @@
 /// What tests pretend about a peer, since only this name space may change it.
 namespace vein.hearts
 
-/// All allowances of it are whole again.
 pub fn Dues.forgive(mut d: Dues) { d = Dues { carried: d.carried, spoke_to: d.spoke_to } }
 
-/// Takes from an allowance until it says no, and answers how often it said yes.
 priv fn drain(mut d: Dues, now: u64, f: |mut Dues, u64| -> bool from {}) -> u64 {
     let count: u64 = 0
     while f(mut d, now) { count += 1; if count > 10_000 { return count } }

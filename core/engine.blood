@@ -32,7 +32,6 @@ priv const BUSY_FOR: u64 = 60 * SECOND
 priv const HEART_PROBE: u64 = 20 * SECOND
 /// Probes a second apart to the other place of a heart, before the address it told us there is taken for gone.
 priv const OTHER_TRIES: u64 = 5
-/// How often to check a heart that is carrying our traffic.
 priv const HEART_PROBE_BUSY: u64 = 5 * SECOND
 priv const HEART_TTL: u64 = 45 * SECOND
 /// How long after one of our own hearts has come a pair moves there from one of the aorta. By then the peer is likely there too.
@@ -96,7 +95,6 @@ priv const CHANGE_BURST: u64 = 40 * CHANGE_COST
 priv const HEAD_COST: u64 = SECOND
 priv const HEAD_BURST: u64 = 80 * HEAD_COST
 
-/// A datagram to send: `Outbox.datagram` has its bytes.
 @derive(Copy)
 pub struct Datagram {
     pub to: Endpoint
@@ -106,7 +104,6 @@ pub struct Datagram {
     priv len: u64
 }
 
-/// A frame for the TAP of network `net`: `Outbox.frame` has its bytes.
 @derive(Copy)
 pub struct Delivery {
     pub net: u32
@@ -114,7 +111,6 @@ pub struct Delivery {
     priv len: u64
 }
 
-/// Something the operator may want to know, or the daemon must act on.
 @derive(Copy, Eq)
 pub enum Event {
     PeerUp(Addr)
@@ -200,13 +196,10 @@ priv fn push_frame(mut o: Outbox, net: u32, frame: [u8]) {
 @derive(Copy, Eq, Show)
 pub enum Fit {
     Ok
-    /// Its version is older than what we still take.
     PeerTooOld
-    /// It no longer takes ours.
     WeAreTooOld
 }
 
-/// How a packet arrived, or how one should leave.
 @derive(Copy, Eq)
 pub enum Route {
     Direct(Endpoint)
@@ -271,13 +264,10 @@ priv struct Peer {
     /// The sessions with it, and the keys that seal them. See line.blood and seal_keys.blood.
     line: vein.session.Line
     exchange: vein.session.Exchange = vein.session.Exchange.new()
-    /// The way to it, and what we remember of looking for one. See path.blood and trace.blood.
     path: vein.paths.Path = vein.paths.Path.new()
     trace: vein.paths.Trace = vein.paths.Trace.new()
-    /// What it is to us as a heart, and how much we still do because of it. See post.blood and dues.blood.
     post: vein.hearts.Post = vein.hearts.Post.new()
     dues: vein.hearts.Dues = vein.hearts.Dues.new()
-    /// What it is to us because of networks. See dealings.blood.
     net: vein.network.Dealings = vein.network.Dealings.new()
 }
 
@@ -332,13 +322,11 @@ priv fn wants_of(mut f: Fetch, relayed: bool, t: u64) -> Vec<u16> {
     list
 }
 
-/// Adds the quarters of chunk `j` that are missing. Until we know how long all of it is, that is only the first one.
 priv fn want_quarters(f: Fetch, j: u64, mut list: Vec<u16>) {
     let count = if f.size == 0 { 1 } else { quarters_in(f.size, j) }
     for q in 0..count { if f.quarters[j] & quarter_bit(q) == 0 { list.push(QUARTERS | (4 * j + q).to_u16()) } }
 }
 
-/// How many quarters chunk `j` has when all of it is `size` long.
 priv fn quarters_in(size: u64, j: u64) -> u64 { std.num.min(4, (size - j * CHUNK + QUARTER - 1) / QUARTER) }
 
 priv fn quarter_bit(q: u64) -> u8 { 1u8 << q.to_u8() }
@@ -398,7 +386,6 @@ priv struct Notice {
 /// Whether it is not needed any more. The next tick drops it, with all others like it: to close the gap after each one would take far longer when a large network confirms.
 fn is_done(w: Notice) -> bool { w.next == std.u64.MAX }
 
-/// One joined network.
 priv struct Network {
     id: NetId
     tag: u32
@@ -408,7 +395,6 @@ priv struct Network {
     signed: Vec<u8>
     /// The revision of `signed`, or 0 without one. With a config that is too new for us there is one and no `config`.
     revision: u64 = 0
-    /// Who signed `signed`.
     signer: Option<Public> = .None
     /// Who runs it now, and how that came. See handover.blood.
     controller: Addr
@@ -453,12 +439,10 @@ priv struct Network {
     /// Which groups our system listens to, and which each member does, by member index.
     wanted: Wanted = Wanted {}
     ears: Vec<Ear> = []
-    /// What lets this machine in by itself. See tickets.blood.
     pass: Pass = Pass {}
     /// The members in `signed` that have an end, the first one first, and how many of them are left out of `config`. See ends.blood.
     ends: Vec<(u64, Addr)> = []
     over: u64 = 0
-    /// What members say to each other about the config. See passing.blood.
     gossip: Gossip = Gossip {}
 }
 
@@ -466,7 +450,6 @@ priv struct Network {
 priv struct Graft {
     kind: VesselType
     id: Addr
-    /// Who may give us the first copy.
     seed: Option<Addr>
     /// The seed's key and place, when the user knows them.
     at: Option<(Public, Endpoint)>
@@ -485,19 +468,16 @@ priv struct Standing {
     homes: Vec<Endpoint>
 }
 
-/// A vein node.
 pub struct Node {
     pub identity: Identity
     /// Our card. Signing it for every HELLO would let peers spend our time.
     priv card: [u8; 192]
     /// Random, and new at each start. Two of them in use at once for one identity are two machines.
     priv boot: u64
-    /// What we say about this machine to the controllers of our networks.
     priv claim: Claim = Claim {}
     /// Whether controllers that ask hear how we reach others.
     priv tells_links: bool = false
     priv addr: Addr
-    /// Serve as a heart whatever the vessels say.
     priv always_heart: bool
     priv is_heart: bool
     priv drbg: Drbg
@@ -518,7 +498,6 @@ pub struct Node {
     priv victims_second: u64 = 0
     /// Strangers that had to make room for others.
     priv pushed_out: u64 = 0
-    /// Whom we take nothing from, and how many packets that were. See blocked.blood.
     priv blocked: Vec<Span> = []
     priv blocked_packets: u64 = 0
     priv by_x: std.SecureMap<PeerKey, u32>
@@ -529,9 +508,7 @@ pub struct Node {
     priv forgotten: Vec<Addr>
     priv networks: Vec<Network>
     pub hosted: Vec<Hosted>
-    /// Those that we hosted until they were handed over.
     pub handed: Vec<Handed> = []
-    /// By key, once somebody looks for one: see [[notices_for]].
     priv notices: Vec<Notice>
     priv notices_sorted: bool = true
     priv probes: Vec<Probe>
@@ -544,7 +521,6 @@ pub struct Node {
     priv inside: Option<Vec<Cidr>>
     /// Our local addresses changed since the last tick.
     priv moved: bool
-    /// Our ways out. See lanes.blood.
     priv main: Lane
     priv lanes: Vec<Lane>
     /// Cards for emergencies may be used, and until when after another one works again.
@@ -565,7 +541,6 @@ pub struct Node {
     /// The two pieces of a long frame to send, and one that came in two.
     priv halves: [std.bytes.Bytes; 2]
     priv whole: std.bytes.Bytes
-    /// The members that the frame in hand goes to.
     priv targets: Vec<u32>
     priv shelves: Shelves
     priv second: u64
@@ -573,14 +548,12 @@ pub struct Node {
     /// Handshakes this second from each address that proved itself.
     priv sources: std.SecureMap<Source, u32>
     priv tolls: Tolls
-    /// The last second of [[tick_joins]].
     priv joins_second: u64
     /// Machines that we have others wake, and when the allowance for those that others have us wake is whole again.
     priv asks: Vec<WakeAsk> = []
     priv wake_whole: u64 = 0
     /// Packets that failed authentication or came from strangers.
     pub refused: u64
-    /// Messages of which some pieces have come. See long.blood.
     priv longs: Vec<LongIn> = []
 }
 
@@ -622,7 +595,6 @@ pub fn Node.address(n: Node) -> Addr { n.addr }
 /// controls or is on have places beside those, so strangers cannot take them.
 pub fn Node.set_room(mut n: Node, clients: u64) { n.room = std.num.clamp(clients, DEFAULT_ROOM, MOST_ROOM) }
 
-/// How many nodes can be there at one time.
 fn Node.places(n: Node) -> u64 { std.num.min(n.room + n.kin, (SLOT_MASK.to_u64() + 1) / SLOTS_EACH) }
 
 /// Counts anew who may come because of a network. One that is on two of them has two places.
@@ -631,8 +603,6 @@ priv fn count_kin(mut n: Node) {
     for h in n.hosted { for a in h.applicants { if a.authorized { n.kin += 1 } } }
     for w in n.networks { if !w.config.is_empty() && w.controller != n.addr { n.kin += w.config[0].members.len() } }
 }
-
-// ---- Peers and slots ----
 
 /// Finds or creates the peer with X25519 key `x`. Fails when the table is full of peers we need.
 priv fn peer_for(mut n: Node, x: [u8; 32]) -> Option<u32> {
@@ -787,8 +757,6 @@ priv fn usable(n: Node, slot: u32, now: u64) -> bool {
     n.slots[at].session.len() == 1 && !n.slots[at].session[0].expired(now)
 }
 
-// ---- Routes and sending ----
-
 priv fn heart_alive(n: Node, i: u32, now: u64) -> bool {
     if i == NONE { return false }
     let p = n.peers[i.to_u64()]
@@ -818,7 +786,6 @@ priv fn distance(n: Node, i: u32) -> u64 {
     if rtt == 0 { 3600 * SECOND } else { rtt }
 }
 
-/// Whether heart `p` is one of our own: the user set it by hand, or it is in an artery. The others are for everybody.
 priv fn is_own(p: Peer) -> bool { p.post.artery || !p.post.hand.is_empty() }
 
 /// Whether we ask heart `a` before heart `b`: our own come first, wherever they are, and among those the nearest.
@@ -872,7 +839,6 @@ priv fn home_turn(n: Node, i: u32, now: u64) -> u64 {
 
 priv fn route_to(n: Node, i: u32, now: u64) -> Option<Route> { route_through(n, i, n.peers[i.to_u64()].path.via, now) }
 
-/// The route to peer `i`, by the heart `prefer` if it takes one.
 priv fn route_through(n: Node, i: u32, prefer: u32, now: u64) -> Option<Route> {
     let p = n.peers[i.to_u64()]
     // A member that is also a seed has better paths than the endpoint someone typed.
@@ -890,7 +856,6 @@ priv fn route_through(n: Node, i: u32, prefer: u32, now: u64) -> Option<Route> {
     if p.path.last_direct is .Some(e) { .Some(Route.Direct(e)) } else { .None }
 }
 
-/// The live heart to ask after `last`, in the order of [[goes_before]] and then from the start again.
 priv fn next_heart(n: Node, last: u32, now: u64) -> u32 {
     let first = NONE
     let next = NONE
@@ -915,7 +880,6 @@ priv fn handshake_route(n: Node, i: u32, now: u64) -> Option<Route> {
     if heart == NONE { route_to(n, i, now) } else { .Some(Route.Relay { heart, addr }) }
 }
 
-/// Picks where the next handshake to a heart goes: to the endpoint in use first, then to each of the others.
 priv fn next_home(mut n: Node, i: u32) {
     let at = i.to_u64()
     let count = landings(n, at)
@@ -930,7 +894,6 @@ priv fn next_home(mut n: Node, i: u32) {
     }
 }
 
-/// Sends an outer packet that is already sealed.
 priv fn send_packet(mut n: Node, route: Route, packet: [u8], now: u64, mut out: Outbox) -> bool {
     match route {
         .Direct(to) => {
@@ -962,7 +925,6 @@ priv fn forward(mut n: Node, i: u32, src: Addr, packet: [u8], now: u64, mut out:
     seal_to(mut n, i, to, now, mut out)
 }
 
-/// Where a heart or a client of ours is.
 priv fn known_endpoint(n: Node, i: u32) -> Option<Endpoint> {
     let p = n.peers[i.to_u64()]
     if outlet(p) is .Some(e) { .Some(e) } else { p.path.direct }
@@ -992,7 +954,6 @@ priv fn note_sent(mut n: Node, i: u32, plain: [u8], now: u64) {
     if asks { n.peers[at].line.ask(now) }
 }
 
-/// Seals `plain` to peer `i` along `route`.
 priv fn send_on(mut n: Node, i: u32, route: Route, plain: [u8], now: u64, mut out: Outbox) -> bool {
     let at = i.to_u64()
     if !usable(n, n.peers[at].line.current, now) || !(passes_bare(plain) || carries(n, i, now)) { return false }
@@ -1021,7 +982,6 @@ priv fn send_on(mut n: Node, i: u32, route: Route, plain: [u8], now: u64, mut ou
     true
 }
 
-/// Opens a new session with peer `i` if the one in use is old.
 priv fn renew_if_due(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     if n.slots[n.peers[i.to_u64()].line.current.to_u64()].session[0].wants_rekey(now.mono) { renew(mut n, i, now, mut out) }
 }
@@ -1052,8 +1012,6 @@ priv fn send_message(mut n: Node, i: u32, route: Option<Route>, now: Now, mut ou
     n.message = move m
 }
 
-// ---- Handshakes ----
-
 priv fn fresh_ephemeral(mut n: Node) -> vein.noise.Keypair {
     let secret: [u8; 32] = [0; 32]
     n.drbg.fill(mut secret)
@@ -1064,7 +1022,6 @@ priv fn fresh_ephemeral(mut n: Node) -> vein.noise.Keypair {
 /// is the likely reason. They slow down, so an answer that takes seconds still finds its handshake.
 fn patience(tries: u64) -> u64 { if tries <= 2 { SECOND } else if tries <= 20 { 2 * SECOND } else { 5 * SECOND } }
 
-/// Gives up the handshake with the peer at `at` that is under way.
 priv fn drop_pending(mut n: Node, at: u64) {
     let old = n.peers[at].line.hang_up()
     free_slot(mut n, old)
@@ -1248,7 +1205,6 @@ priv fn on_response(mut n: Node, route: Route, packet: [u8], now: Now, mut out: 
     if route is .Direct(from) { meet(mut n, i, from, now, mut out) }
 }
 
-/// Whether peer `i` was out of reach until now.
 priv fn is_away(n: Node, i: u32, now: u64) -> bool { !usable(n, n.peers[i.to_u64()].line.current, now) || is_silent(n, i, now) }
 
 priv fn session_ready(mut n: Node, i: u32, returned: bool, now: Now, mut out: Outbox) {
@@ -1267,7 +1223,6 @@ priv fn session_ready(mut n: Node, i: u32, returned: bool, now: Now, mut out: Ou
     if n.peers[at].net.shared && !(direct_alive(n, i, now.mono)) { offer_endpoints(mut n, i, now, mut out) }
 }
 
-/// Whether a message of this type has a frame, or a piece of one, for a network.
 priv fn is_frame(kind: u8) -> bool { kind == FRAME || kind == FRAME_PART }
 
 /// Whether peer `i` may still get a message that has waited. It may have been removed from the network meanwhile.
@@ -1286,7 +1241,6 @@ priv fn say_hello(mut n: Node, i: u32, route: Option<Route>, now: Now, mut out: 
     show_lasting(mut n, i, route, now, mut out)
 }
 
-/// Whether the fields of a HELLO say that its sender does the second key exchange as we do.
 priv fn does_exchange(fields: [u8]) -> bool { field_of(fields, FIELD_EXCHANGE) is .Some(v) && v.find_byte(0, v.len, ML_KEM_768) < v.len }
 
 priv fn heard_from(mut n: Node, i: u32, now: u64) {
@@ -1296,9 +1250,6 @@ priv fn heard_from(mut n: Node, i: u32, now: u64) {
     if n.peers[at].post.heart { n.peers[at].path.note_heard() } else { n.peers[at].line.hear_answer() }
 }
 
-// ---- Receiving ----
-
-/// Handles one UDP datagram from `from`.
 pub fn Node.on_datagram(mut n: Node, from: Endpoint, packet: [u8], now: Now, mut out: Outbox) {
     // Anyone can write such a sender on a datagram, and the answer would go into somebody's connection.
     if from.is_stream() || n.is_ignored(from) { return }
@@ -1575,8 +1526,6 @@ priv fn on_message(mut n: Node, i: u32, slot: u32, route: Route, m: Message, now
     }
 }
 
-// ---- Paths ----
-
 priv fn direct_alive(n: Node, i: u32, now: u64) -> bool {
     let p = n.peers[i.to_u64()]
     // A heart's client is silent between its probes, so its endpoint is good for longer.
@@ -1596,7 +1545,6 @@ pub fn may_probe(e: Endpoint) -> bool {
     !zero && e.ip[0] != 0xff
 }
 
-/// Whether `e` is where the user wants no packets of ours to go. See [[Node.set_ignored]].
 pub fn Node.is_ignored(n: Node, e: Endpoint) -> bool { !n.ignored.is_empty() && n.ignored.any({ c => c.contains(e.ip) }) }
 
 /// Whether `e` is in a range of [[Node.set_inside]]. Nothing is ever sent there, not even an answer.
@@ -1680,7 +1628,6 @@ fn our_places(n: Node) -> Vec<Endpoint> {
     list
 }
 
-/// Tells peer `i` where we might be reached.
 priv fn offer_endpoints(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     let list = our_places(n)
     n.peers[i.to_u64()].path.offer(now.mono)
@@ -1748,8 +1695,6 @@ priv fn offer_again(mut n: Node, now: Now, mut out: Outbox) {
         if is_busy(n, i.to_u32(), now.mono) { offer_endpoints(mut n, i.to_u32(), now, mut out) }
     }
 }
-
-// ---- Networks: member side ----
 
 priv fn network_at(n: Node, id: NetId) -> Option<u64> { n.networks.find_index({ w => w.id == id }) }
 
@@ -1833,7 +1778,6 @@ pub fn Node.signer(n: Node, id: NetId) -> Option<Public> {
     n.controller_key(id)
 }
 
-/// The key of who controls network `id` now, once known.
 pub fn Node.controller_key(n: Node, id: NetId) -> Option<Public> {
     let now = id.controller
     if network_at(n, id) is .Some(k) {
@@ -2075,7 +2019,6 @@ priv fn on_net_head(mut n: Node, i: u32, signed: [u8], now: Now, mut out: Outbox
     start_fetch(mut n, k, head, signed, from, NONE, now, mut out)
 }
 
-/// Says once that the controller contradicts itself.
 priv fn report_torn(mut n: Node, k: u64, mut out: Outbox) {
     n.networks[k].settled = true
     if n.networks[k].torn { return }
@@ -2090,7 +2033,6 @@ priv fn start_fetch(mut n: Node, k: u64, head: Head, signed: [u8], from: u64, gi
     pump_fetch(mut n, k, now, mut out)
 }
 
-/// Asks for the first missing chunks, again if an earlier request had no answer. Until we know how many there are, only for the first.
 priv fn pump_fetch(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     if n.networks[k].fetch.is_empty() { return }
     let id = n.networks[k].id
@@ -2123,7 +2065,6 @@ priv fn on_net_part(
     finish_fetch(mut n, k, now, mut out)
 }
 
-/// All chunks are here. Makes the new config out of them and what we have, and puts it in force if it is the one the head stands for.
 priv fn finish_fetch(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     let taken = std.mem.take(mut n.networks[k].fetch)
     let done = taken[0]
@@ -2161,7 +2102,6 @@ priv fn on_whois_answer(mut n: Node, key: Public) {
     found_wanted(mut n, w, i)
 }
 
-/// Peer `i` is the one entry `w` of `n.wanted` looks for.
 priv fn found_wanted(mut n: Node, w: u64, i: u32) {
     let a = n.wanted[w].0
     let _ = try n.wanted.swap_remove(w)
@@ -2169,15 +2109,12 @@ priv fn found_wanted(mut n: Node, w: u64, i: u32) {
     if n.grafts.any({ o => is_waiting_for(o, a) }) { settle_hearts(mut n) }
 }
 
-/// Stops looking for controllers of networks we left and seeds of arteries we no longer want.
 priv fn drop_wanted(mut n: Node) {
     let old = std.mem.take(mut n.wanted)
     for w in old {
         if n.networks.any({ k => k.tag != 0 && k.controller == w.0 }) || n.grafts.any({ o => is_waiting_for(o, w.0) }) { n.wanted.push(w) }
     }
 }
-
-// ---- Networks: controller side ----
 
 fn hosted_at(n: Node, id: NetId) -> Option<u64> { n.hosted.find_index({ h => h.id == id }) }
 
@@ -2194,7 +2131,6 @@ priv fn put_same(mut n: Node, h: u64) {
     put_net_status(mut n.message, n.hosted[h].id, .Ok)
 }
 
-/// The same for a network we do not host.
 priv fn put_gone(mut n: Node, net: NetId) {
     n.message.clear()
     put_net_status(mut n.message, net, .Unknown)
@@ -2240,7 +2176,6 @@ priv fn begins_fetch(mut n: Node, net: NetId, key: Public, now: u64) {
     if done is .Some(old) { n.notices[old] = fresh } else { n.notices.insert(at, fresh) ?? {} }
 }
 
-/// After an absence: asks about every network we joined, and tells the members of every network we host.
 priv fn catch_up(mut n: Node, now: u64) {
     for k in 0..n.networks.len() { if n.networks[k].controller != n.addr { n.networks[k].asked = 0 } }
     n.notices.retain({ w => !w.wake })
@@ -2280,7 +2215,6 @@ priv fn tick_notices(mut n: Node, now: Now, mut out: Outbox) {
     drop_done(mut n)
 }
 
-/// Counts a change to hosted network `h`, and has it saved.
 priv fn note_change(mut n: Node, h: u64, now: Now, mut out: Outbox) {
     n.hosted[h].touch(now.wall)
     n.hosted[h].kept = n.hosted[h].awake
@@ -2289,7 +2223,6 @@ priv fn note_change(mut n: Node, h: u64, now: Now, mut out: Outbox) {
     if !out.events.contains(e) { out.events.push(e) }
 }
 
-/// Lets `who` ask to join hosted network `h`, from `from` if it matters, and says where it stands.
 priv fn ask_in(mut n: Node, h: u64, who: Public, from: Option<Origin>, now: Now, mut out: Outbox) -> NetState {
     let before = n.hosted[h].applicants.len()
     let known = seat_of(n.hosted[h], who) is .Some(_)
@@ -2307,7 +2240,6 @@ priv fn ask_in(mut n: Node, h: u64, who: Public, from: Option<Origin>, now: Now,
     state
 }
 
-/// Where a packet came from, unless a heart passed it on.
 priv fn place_of(route: Route) -> Option<Endpoint> { if route is .Direct(e) { .Some(e) } else { .None } }
 
 /// Peer `i` has just shown its card. If it controls a network that we have a ticket for, it is asked again at once: the first question left
@@ -2319,7 +2251,6 @@ priv fn show_ticket(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     }
 }
 
-/// Sets what the controllers of our networks hear about this machine, and has them hear it soon.
 pub fn Node.set_claim(mut n: Node, move claim: Claim) {
     if n.claim == claim { return }
     n.claim = move claim
@@ -2327,7 +2258,6 @@ pub fn Node.set_claim(mut n: Node, move claim: Claim) {
     for h in 0..n.hosted.len() { claim_own(mut n, h) }
 }
 
-/// Writes down on hosted network `h` what we say about ourselves, if we are on it.
 priv fn claim_own(mut n: Node, h: u64) {
     if seat_of(n.hosted[h], n.identity.public) is .Some(i) {
         n.hosted[h].applicants[i].claim = n.claim.clone()
@@ -2451,7 +2381,6 @@ pub fn Node.unhost(mut n: Node, h: u64, now: Now, mut out: Outbox) {
     if network_at(n, gone.id) is .Some(k) { take_down(mut n, k, .Unknown, mut out) }
 }
 
-/// A controller that is also a member takes its config straight from itself.
 priv fn install_own(mut n: Node, h: u64, now: Now, mut out: Outbox) {
     let place = network_at(n, n.hosted[h].id)
     n.hosted[h].note_own(n.identity.public, place is .Some(_))
@@ -2505,8 +2434,6 @@ pub fn Node.host(mut n: Node, name: str, v4_net: u32, v4_prefix: u8, open: bool,
     n.hosted.push(move h)
     id
 }
-
-// ---- Frames ----
 
 /// Takes one frame from the TAP of network `net`. The frame is `buffer[HEADROOM..HEADROOM + len]`, and the
 /// buffer has [[TAILROOM]] bytes after it.
@@ -2602,7 +2529,6 @@ priv fn tick_groups(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     }
 }
 
-/// A member says what it listens to, or that it has heard what we do.
 priv fn on_groups(mut n: Node, i: u32, tag: u32, boot: u64, number: u32, kind: GroupsKind, raw: [u8], now: Now, mut out: Outbox) {
     let .Some((k, m)) = seat_by_tag(n, i, tag) else { return }
     if kind is .Heard {
@@ -2623,13 +2549,11 @@ priv fn send_frame(mut n: Node, k: u64, member: u32, plain: [u8], now: Now, mut 
     send_plain(mut n, i, plain, now, mut out)
 }
 
-/// Counts a frame of our own side that is longer than we can send.
 priv fn too_long(mut n: Node, k: u64, now: Now) {
     n.networks[k].drops.note(.Oversize)
     n.networks[k].long_at = now.mono
 }
 
-/// Sends a frame that does not fit into one packet, in two pieces.
 priv fn split_frame(mut n: Node, k: u64, frame: [u8], now: Now, mut out: Outbox) {
     if frame.len > MAX_SPLIT { too_long(mut n, k, now); return }
     for h in 0..2u64 {
@@ -2693,8 +2617,6 @@ priv fn on_frame_from(mut n: Node, i: u32, tag: u32, frame: [u8], now: Now, mut 
     push_frame(mut out, k.to_u32(), frame)
 }
 
-// ---- Vessels and hearts ----
-
 /// Adds one heart by hand, or moves it. Its key must come from somewhere trusted.
 pub fn Node.add_heart(mut n: Node, key: Public, at: Endpoint) { n.place_heart(key, [at]) }
 
@@ -2707,12 +2629,10 @@ pub fn Node.place_heart(mut n: Node, key: Public, move places: Vec<Endpoint>) {
     settle_hearts(mut n)
 }
 
-/// Whether this node serves as a heart.
 pub fn Node.is_heart(n: Node) -> bool { n.is_heart }
 
 priv fn graft_of(n: Node, kind: VesselType, id: Addr) -> Option<u64> { n.grafts.find_index({ o => o.kind == kind && o.id == id }) }
 
-/// Whether `o` is an artery that we want and that `seed` may give us.
 priv fn is_waiting_for(o: Graft, seed: Addr) -> bool { o.vessel.is_empty() && o.seed == .Some(seed) }
 
 /// One place is always left for the aorta, so that VESSELS can name everything.
@@ -2741,7 +2661,6 @@ pub fn Node.add_vessel(mut n: Node, signed: [u8]) -> bool {
     true
 }
 
-/// Whether there is a place for artery `id`, or it has one.
 pub fn Node.can_graft(n: Node, id: Addr) -> bool { graft_of(n, .Artery, id) is .Some(_) || has_room(n) }
 
 /// Asks for artery `id`. Its first copy may come from `seed`, which the node looks up through its hearts, or from
@@ -2786,7 +2705,6 @@ pub struct VesselInfo {
     pub hearts: Vec<VesselHeart>
 }
 
-/// The vessels we hold and the arteries we want.
 pub fn Node.vessel_infos(n: Node) -> Vec<VesselInfo> {
     let list: Vec<VesselInfo> = []
     for o in n.grafts {
@@ -2798,7 +2716,6 @@ pub fn Node.vessel_infos(n: Node) -> Vec<VesselInfo> {
     list
 }
 
-/// The signed vessel in force, to save.
 pub fn Node.vessel_blob(n: Node, kind: VesselType, id: Addr) -> Option<Vec<u8>> {
     let .Some(k) = graft_of(n, kind, id) else { return .None }
     if n.grafts[k].signed.is_empty() { .None } else { .Some(n.grafts[k].signed.clone()) }
@@ -2815,7 +2732,6 @@ priv fn put_vessel_in_force(mut n: Node, k: u64, move w: Vessel, signed: [u8]) {
     settle_hearts(mut n)
 }
 
-/// Whether we would take vessel `o` from the peer with key `x` and address `a`: it is one of its hearts, or the seed that we wait for.
 priv fn may_give(o: Graft, x: [u8; 32], a: Option<Addr>) -> bool {
     if o.vessel.is_empty() { a is .Some(_) && o.seed == a } else { o.vessel[0].hearts.any({ h => h.key.x == x }) }
 }
@@ -2873,7 +2789,6 @@ priv fn on_vessel(mut n: Node, i: u32, signed: [u8], now: Now, mut out: Outbox) 
     n.peers[i.to_u64()].post.took_vessel()
 }
 
-/// Adds what one list says about the heart in peer slot `peer`.
 priv fn add_standing(mut list: Vec<Standing>, peer: u32, kind: Option<VesselType>, endpoints: [Endpoint]) {
     let k = list.find_index({ s => s.peer == peer }) ?? list.len()
     if k == list.len() { list.push(Standing { peer, aorta: false, artery: false, homes: [] }) }
@@ -2948,7 +2863,6 @@ priv fn settle_hearts(mut n: Node) {
     if serve != n.is_heart { serve_as_heart(mut n, serve) }
 }
 
-/// The first endpoint of heart `i` that is not inside one of our own networks.
 priv fn first_home(n: Node, i: u64) -> Endpoint {
     for e in n.peers[i].post.homes { if !is_overlay(n, e) { return e } }
     n.peers[i].post.homes[0]
@@ -2964,7 +2878,6 @@ priv fn change_role(mut n: Node, i: u64) {
     n.peers[i].line.forget_trouble()
 }
 
-/// A vessel made us a heart, or no longer lists us.
 priv fn serve_as_heart(mut n: Node, serve: bool) {
     n.is_heart = serve
     for i in 0..n.peers.len() {
@@ -2974,8 +2887,6 @@ priv fn serve_as_heart(mut n: Node, serve: bool) {
         if !serve && n.hosted.is_empty() && may_evict(n.peers[i]) { drop_peer(mut n, i.to_u32()) }
     }
 }
-
-// ---- Time ----
 
 /// Sets the local addresses other members may try, for peers on the same LAN.
 pub fn Node.set_local(mut n: Node, move list: Vec<Endpoint>) {
@@ -3136,7 +3047,6 @@ priv fn other_home(n: Node, i: u32) -> Option<Endpoint> {
     if list.is_empty() { .None } else { .Some(Endpoint { lane: home.lane, ..list[p.post.other_late % list.len()] }) }
 }
 
-/// How long to wait after a probe to the other place of heart `p` before the next one.
 priv fn other_gap(p: Peer) -> u64 { if p.post.other_late == 0 || p.post.other_late > OTHER_TRIES { HEART_PROBE } else { SECOND } }
 
 /// Asks a heart that has both IPv4 and IPv6 how it sees us over the one we do not use to it. Peers may have only that one.
@@ -3159,7 +3069,6 @@ priv fn tick_other_home(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     n.peers[at].post.ask_soon()
 }
 
-/// How long to wait after a probe to heart `i` before the next one.
 priv fn heart_gap(n: Node, i: u32, t: u64) -> u64 {
     let p = n.peers[i.to_u64()]
     // Until the heart has said how it sees us, ask often: peers need the answer to reach us directly.
@@ -3272,7 +3181,6 @@ priv fn tick_network(mut n: Node, k: u64, now: Now, mut out: Outbox) {
     ask_controller(mut n, k, c, now, mut out)
 }
 
-/// Asks peer `c`, the controller of network `k`, where we stand, and says what we have.
 priv fn ask_controller(mut n: Node, k: u64, c: u32, now: Now, mut out: Outbox) {
     let id = n.networks[k].id
     n.networks[k].asked = now.mono
@@ -3288,18 +3196,13 @@ priv fn ask_controller(mut n: Node, k: u64, c: u32, now: Now, mut out: Outbox) {
     ask_for_more(mut n, k, now, mut out)
 }
 
-// ---- Status ----
-
 /// What a peer is to us. A heart that is several of these has the first.
 @derive(Copy, Eq, Show)
 pub enum PeerRole {
-    /// A heart of the aorta.
     Aorta
-    /// A heart of an artery.
     Artery
     /// A heart set by hand.
     Heart
-    /// Shares a network with us.
     Member
     Other
 }
@@ -3350,13 +3253,11 @@ pub fn Node.peer_infos(n: Node, now: Now) -> Vec<PeerInfo> {
     list
 }
 
-/// What the operator sees of one network.
 pub struct NetworkInfo {
     pub id: NetId
     pub number: u32
     pub state: NetState
     pub up: bool
-    /// Frames that the switch refused, by reason.
     pub drops: vein.l2.Drops
     /// When a frame that this machine wanted to send was last too long, or 0.
     pub long_at: u64

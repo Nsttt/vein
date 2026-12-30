@@ -18,7 +18,6 @@ priv const ZERO_NONCE: [u8; 12] = [0; 12]
 // Both the cookie secret and a received cookie live this long.
 priv const COOKIE_LIFE: u64 = 120 * vein.SECOND
 
-/// Why a handshake message was refused.
 @derive(Copy, Eq, Show)
 pub enum Error {
     Length
@@ -41,7 +40,6 @@ pub fn Keypair.from_secret(mut secret: [u8; 32]) -> Keypair {
     k
 }
 
-/// Erases the secret half.
 pub fn Keypair.wipe(mut k: Keypair) { std.mem.volatile_zero(mut k.secret) }
 
 // A wiped handshake has an all-zero key that anyone can compute, so its stage must refuse use.
@@ -418,7 +416,6 @@ pub struct CookieGate {
     priv born: u64
 }
 
-/// A gate for messages addressed to `local_public`.
 pub fn CookieGate.new(local_public: [u8; 32], mut d: vein.Drbg, now: u64) -> CookieGate {
     let g = CookieGate {
         mac1_key: hash2(LABEL_MAC1, local_public), cookie_key: hash2(LABEL_COOKIE, local_public),
@@ -428,7 +425,6 @@ pub fn CookieGate.new(local_public: [u8; 32], mut d: vein.Drbg, now: u64) -> Coo
     g
 }
 
-/// Whether `message` is a well-formed handshake message with a valid mac1.
 pub fn CookieGate.mac1_ok(g: CookieGate, message: [u8]) -> bool {
     (try check_handshake(message)) is .Ok(_) && mac1_matches(message, g.mac1_key)
 }
@@ -445,7 +441,6 @@ priv fn cookie_for(mut g: CookieGate, from: vein.Endpoint, now: u64, mut d: vein
     mac(g.secret, from.ip, port)
 }
 
-/// Whether `message` carries the current cookie of `from` in mac2.
 pub fn CookieGate.mac2_ok(
     mut g: CookieGate, message: [u8], from: vein.Endpoint, now: u64, mut d: vein.Drbg,
 ) -> bool {
@@ -483,7 +478,6 @@ pub struct CookieJar {
     priv awaiting: bool
 }
 
-/// An empty jar for messages sent to `peer`.
 pub fn CookieJar.new(peer: [u8; 32]) -> CookieJar {
     CookieJar {
         cookie_key: hash2(LABEL_COOKIE, peer), cookie: [0; 16], born: 0, held: false, mac1: [0; 16], awaiting: false,

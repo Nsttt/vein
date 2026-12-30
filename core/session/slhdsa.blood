@@ -12,7 +12,6 @@ namespace vein.slhdsa
 
 /// Bytes of every hash in here, for the security of AES-128.
 priv const N: u64 = 16
-/// Longest context of a signature.
 pub const SLH_MAX_CONTEXT: u64 = 255
 
 /// Digits of a WOTS+ signature: 32 for the message, 3 for their sum. Each is below 16.
@@ -32,7 +31,6 @@ pub const SLH_128S: SlhSet = SlhSet { layers: 7, height: 9, fors: 14, fors_heigh
 /// Quick to make, and 17,088 bytes long.
 pub const SLH_128F: SlhSet = SlhSet { layers: 22, height: 3, fors: 33, fors_height: 6 }
 
-/// Bytes of a signature.
 pub fn SlhSet.signature_len(s: SlhSet) -> u64 { N * (1 + s.fors * (1 + s.fors_height) + s.layers * (DIGITS + s.height)) }
 
 /// A secret key. Not `Copy`: wipe it when it retires.
