@@ -22,12 +22,18 @@ class Needed(unittest.TestCase):
             (["web/site/src/content/docs/docs/network/own-page.md"], {"build", "site"}),
             (["web/console/DESIGN.md", "core/engine.blood"], {"build", "site"}),
             (["something/new"], {"build"}),
-            ([".github/workflows/ci.yml"], {"build"}),
+            ([".github/workflows/ci.yml"], {"build", "site"}),
+            (["tools/ci/needed.py"], {"build", "site"}),
             ([".github/workflows/site.yml"], {"build", "site"}),
             ([], set()),
         ):
             got = {part for part, w in n.PARTS.items() if n.needed(files, n.paths_of(text(w)))}
             self.assertEqual(got, want, files)
+
+    def test_nobody_leaves_out_what_they_change(self):
+        for own in (".github/workflows/main.yml", "tools/ci/needed.py"):
+            self.assertTrue(n.needed(["node/api/api.blood", own], ["**", "!node/api/**", "!.github/**", "!tools/ci/**"]), own)
+        self.assertFalse(n.needed(["node/api/api.blood"], ["**", "!node/api/**"]))
 
     def test_patterns(self):
         self.assertTrue(n.fits("README.md", "**/*.md") and n.fits("a/b/c.md", "**/*.md") and n.fits("a/b", "a/**") and n.fits("a/b", "a/*"))
