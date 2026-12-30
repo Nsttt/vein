@@ -55,8 +55,11 @@ for ((i = 0; i < 100; i++)); do ! xdotool getdisplaygeometry >/dev/null 2>&1 || 
 openbox >/dev/null 2>&1 &
 DBUS_SESSION_BUS_ADDRESS=$(setpriv --reuid=ann --regid=ann --clear-groups env HOME=/home/ann dbus-daemon --session --fork --print-address 2>/dev/null)
 export DBUS_SESSION_BUS_ADDRESS
-python3 /test.py 2>&1 | grep -v "dbus-daemon\|dbind-WARNING\|^$"
-exit "${PIPESTATUS[0]}"
+# The libraries below Python can crash it, and then it prints nothing by itself.
+python3 -X faulthandler /test.py 2>&1 | { grep -v "dbus-daemon\|dbind-WARNING\|^$" || :; }
+code=${PIPESTATUS[0]}
+[ "$code" -lt 128 ] || echo "FAIL  signal $((code - 128)) ended the test itself"
+exit "$code"
 END
 }
 

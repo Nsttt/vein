@@ -12,6 +12,7 @@ import sys
 import time
 import traceback
 import warnings
+from collections import namedtuple
 
 import gi
 
@@ -122,6 +123,75 @@ class Administrator:
 
     def do_use_artery(self, of):
         os.rename(f"{WORK}/{of}.artery", f"{WORK}/ctl/arteries.d/{of}.artery")
+
+
+# What a screen reader can say of something that is on the screen.
+Thing = namedtuple("Thing", "role name text checked focused")
+
+
+class Eyes:
+    """Reads and uses the windows as a screen reader does. The library for that is not to be trusted for longer than one look on Debian 12: it crashes now and
+    then when it is told to forget what it has seen, and when it is not, it may never see a window that has just opened. So each look is a process of its own,
+    which has seen nothing yet. They come from one that was split off before anything here had threads or a bus."""
+
+    def __init__(self):
+        self.here, there = multiprocessing.Pipe()
+        if os.fork() == 0:
+            self.here.close()
+            while True:
+                try:
+                    what, words = there.recv()
+                except EOFError:
+                    os._exit(0)
+                look = os.fork()
+                if look == 0:
+                    try:
+                        Atspi.init()
+                        answer = True, getattr(self, "do_" + what)(*words)
+                    except Exception as e:
+                        answer = False, str(e)
+                    there.send(answer)
+                    os._exit(0)
+                how = os.waitpid(look, 0)[1]
+                if how:
+                    there.send((False, f"the look for {what} {words} ended with {os.waitstatus_to_exitcode(how)}"))
+        there.close()
+
+    def __getattr__(self, what):
+        def ask(*words):
+            self.here.send((what, words))
+            good, answer = self.here.recv()
+            if not good:
+                raise LookupError(answer)
+            return answer
+        return ask
+
+    def do_windows(self):
+        return len(list(tops()))
+
+    def do_things(self):
+        found = []
+        for node in on_screen():
+            states, text = node.get_state_set(), node.get_text_iface()
+            found.append(Thing(node.get_role_name(), node.get_name() or "", Atspi.Text.get_text(text, 0, -1) if text else None,
+                               states.contains(Atspi.StateType.CHECKED), states.contains(Atspi.StateType.FOCUSED)))
+        return found
+
+    def do_place(self, role, name):
+        at = self.node(role, name).get_component_iface().get_extents(Atspi.CoordType.WINDOW)
+        return at.x, at.y, at.width, at.height
+
+    def do_press(self, role, name):
+        self.node(role, name).get_action_iface().do_action(0)
+
+    def do_write(self, role, text):
+        self.node(role).get_editable_text_iface().set_text_contents(text)
+
+    def node(self, role, name=None):
+        for node in on_screen():
+            if node.get_role_name() in role and (name is None or node.get_name() == name):
+                return node
+        raise LookupError(f"no {role[0]} {name}")
 
 
 class Desktop:
@@ -235,9 +305,9 @@ def contrast(text=None):
     subprocess.run(["import", "-window", front, "/tmp/screen.png"], check=True)
     only = []
     if text:
-        at = find(("label",), text).get_component_iface().get_extents(Atspi.CoordType.WINDOW)
-        assert at.width > 0 and at.height > 0, "the text is nowhere"
-        only = ["-crop", f"{at.width}x{at.height}+{at.x}+{at.y}", "+repage"]
+        x, y, width, height = eyes.place(("label",), text)
+        assert width > 0 and height > 0, "the text is nowhere"
+        only = ["-crop", f"{width}x{height}+{x}+{y}", "+repage"]
     said = subprocess.run(["convert", "/tmp/screen.png", *only, "-alpha", "off", "-depth", "8", "-format", "%c", "histogram:info:-"], capture_output=True, text=True, check=True).stdout
     colours = {tuple(bytes.fromhex(c)): int(n) for n, c in re.findall(r"(\d+): .*?#([0-9A-F]{6})", said)}
     light = lambda c: sum(share * (v / 3294.6 if v <= 10 else ((v / 255 + 0.055) / 1.055) ** 2.4) for share, v in zip((0.2126, 0.7152, 0.0722), c)) + 0.05
@@ -247,6 +317,8 @@ def contrast(text=None):
     # The edges of letters are paler than the letters.
     return max(max(behind, r) / min(behind, r) for r in letters)
 
+
+# These four look by themselves, so only Eyes may call them.
 
 def tree(node, depth=0):
     if node is None:
@@ -266,16 +338,10 @@ def visible(node):
 def tops():
     """The windows of the app."""
     desktop = Atspi.get_desktop(0)
-    desktop.clear_cache()
     for i in range(desktop.get_child_count()):
         app = desktop.get_child_at_index(i)
         if app and "vein" in (app.get_name() or "").lower():
-            app.clear_cache()
             yield from (w for w in (app.get_child_at_index(k) for k in range(app.get_child_count())) if w and visible(w))
-
-
-def windows():
-    return len(list(tops()))
 
 
 def on_screen():
@@ -284,21 +350,20 @@ def on_screen():
         yield from (node for node in tree(window) if visible(node))
 
 
+def windows():
+    return eyes.windows()
+
+
 def words():
-    found = []
-    for node in on_screen():
-        found.append(node.get_name() or "")
-        text = node.get_text_iface()
-        if text:
-            found.append(Atspi.Text.get_text(text, 0, -1))
-    return "\n".join(found)
+    return "\n".join(w for thing in eyes.things() for w in (thing.name, thing.text) if w is not None)
 
 
 def find(role, name=None):
-    for node in on_screen():
-        if node.get_role_name() in role and (name is None or node.get_name() == name):
-            return node
-    raise LookupError(f"no {role[0]} {name} in:\n" + "\n".join(f"{n.get_role_name()} {n.get_name()}" for n in on_screen()))
+    things = eyes.things()
+    for thing in things:
+        if thing.role in role and (name is None or thing.name == name):
+            return thing
+    raise LookupError(f"no {role[0]} {name} in:\n" + "\n".join(f"{thing.role} {thing.name}" for thing in things))
 
 
 BUTTON, CHECK, FIELD = ("button", "push button"), ("check box",), ("text", "entry", "editable text")
@@ -306,13 +371,13 @@ BUTTON, CHECK, FIELD = ("button", "push button"), ("check box",), ("text", "entr
 
 def press(name, role=BUTTON):
     until(f"the button {name}", lambda: find(role, name))
-    find(role, name).get_action_iface().do_action(0)
+    eyes.press(role, name)
 
 
 def space(name):
     """Goes to a field with the Tab key alone, and presses the space bar."""
     for _ in range(60):
-        if any(n.get_name() == name and n.get_state_set().contains(Atspi.StateType.FOCUSED) for n in on_screen()):
+        if any(thing.name == name and thing.focused for thing in eyes.things()):
             key("space")
             return
         key("Tab")
@@ -325,8 +390,8 @@ def says(text):
 
 
 def write(text):
-    field = until("a field", lambda: find(FIELD)).get_editable_text_iface()
-    field.set_text_contents(text)
+    until("a field", lambda: find(FIELD))
+    eyes.write(FIELD, text)
 
 
 def key(*names):
@@ -383,12 +448,14 @@ NAME = "<b>lab_1</b> %s {0} & friends of the house"
 
 
 def main():
+    global eyes
     root = Administrator()
     who = pwd.getpwnam(USER)
     os.setgroups([])
     os.setgid(who.pw_gid)
     os.setuid(who.pw_uid)
     os.environ.update(HOME=HOME, USER=USER)
+    eyes = Eyes()
     vein = root.vein
     root.start("ctl", "--serve-heart")
     me = vein("ctl", "id").split()[1]
@@ -443,7 +510,6 @@ def main():
         assert until("an answer", lambda: said) == [None]
 
     bus = Gio.bus_get_sync(Gio.BusType.SESSION)
-    Atspi.init()
     desk = Desktop(bus)
     entry = lambda name: until(f"the menu has {name}", lambda: name in desk.menu)
     icon = lambda name, line: until(f"the icon is {name} and says {line}", lambda: (desk.item["IconName"], desk.item["ToolTip"][2]) == (name, line) or (_ for _ in ()).throw(AssertionError(str(desk.item["IconName"]) + str(desk.item["ToolTip"][2:]))))
@@ -505,12 +571,12 @@ exit 1
         child = app(program=stand_in("old", {"networks": networks}, "echo 'vein: the disk is full' >&2\nexit 1\n"))
         entry("new: 10.9.0.1 / On")
         assert "old: 10.9.0.1 / On" not in desk.menu and "old: 10.9.0.1 / Leave…" in desk.menu
-        marks = lambda: [n for n in on_screen() if n.get_role_name() in CHECK and n.get_name().endswith(": On")]
-        assert [n.get_name() for n in until("the window has it", marks)] == ["new: On"]
+        marks = lambda: [thing for thing in eyes.things() if thing.role in CHECK and thing.name.endswith(": On")]
+        assert [thing.name for thing in until("the window has it", marks)] == ["new: On"]
         space("new: On")
         says("The disk is full")
         press("Close")
-        until("the mark is back", lambda: marks()[0].get_state_set().contains(Atspi.StateType.CHECKED))
+        until("the mark is back", lambda: marks()[0].checked)
         stop(child)
         desk.stop()
 
@@ -660,7 +726,7 @@ exit 1
         off = "Nothing is sent or received, and nobody on the network sees this machine. Its settings are kept."
         labels = ["Assign an address and private routes", "Use public IP ranges", "Send all internet traffic through the network", "Use the network's DNS names"]
         inside = lambda above: [e.removeprefix(above) for e in desk.menu if e.startswith(above)]
-        marked = lambda: find(CHECK, "home: On").get_state_set().contains(Atspi.StateType.CHECKED)
+        marked = lambda: find(CHECK, "home: On").checked
         assert inside(before)[:3] == ["Connected", "On", "Copy 10.77.0.1"], inside(before)
         assert desk.menu[before + "On"][1]["toggle-state"] == 1 and until("the mark", marked)
         desk.click(before + "On")
@@ -721,7 +787,7 @@ exit 1
         space(label)
         shot("settings-question")
         press("Cancel")
-        checked = lambda: until("the mark", lambda: find(CHECK, label)).get_state_set().contains(Atspi.StateType.CHECKED)
+        checked = lambda: until("the mark", lambda: find(CHECK, label)).checked
         until("the mark goes back", lambda: not checked())
         space("Use the network's DNS names")
         until("it is off", lambda: desk.menu[before + "Use the network's DNS names"][1]["toggle-state"] == 0)
