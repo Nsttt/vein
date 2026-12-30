@@ -148,8 +148,6 @@ class Tray:
             self.shown = shown
             self.changed()
 
-    # What it shows.
-
     def update(self, icon, line, more, items):
         """Shows `icon`, with `line` and `more` for the pointer and for screen readers, and the entries `items`. It never says that
         it needs attention: some trays blink then, or put a red box behind the icon, and to wait for approval is no alarm."""
@@ -194,8 +192,6 @@ class Tray:
             self.bus.emit_signal(None, path, interface, signal, words)
         except GLib.Error:
             pass
-
-    # What the desktop asks.
 
     def _get(self, bus, sender, path, interface, name):
         if interface == MENU and name in ("Status", "IconThemePath"):

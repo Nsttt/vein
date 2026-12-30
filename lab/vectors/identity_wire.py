@@ -185,7 +185,6 @@ def pieces(charter, certificates, gone=()):
 
 
 def vessel_of(by, after):
-    # An artery with two hearts, the first at two places.
     places = [endpoint(bytes(10) + b"\xff\xff" + bytes([198, 51, 100, 1]), 9797), endpoint(bytes.fromhex("20010db8000000000000000000000007"), 443)]
     hearts = [(b"\x11" * 32 + b"\x12" * 32 + b"\x13" * 32, places), (b"\x21" * 32 + b"\x22" * 32 + b"\x23" * 32, [endpoint(bytes(10) + b"\xff\xff\x7f\0\0\1", 1)])]
     body = (b"\x02\x7f" + bytes(range(1, 11)) + struct.pack(">Q", 1_797_897_600_000) + by.public + after.public + bytes([len(hearts)])

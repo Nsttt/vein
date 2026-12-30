@@ -18,8 +18,6 @@ def mutant(id, file, what, old, new, equivalent=None):
     MUTANTS.append(m)
 
 
-# ---- names ----
-
 mutant('DN01', 'names', 'find the first of two members with one name',
        'if shared { .None } else', 'if false { .None } else')
 mutant('DN02', 'names', 'give an IPv4 address to a machine that is not in the range',
@@ -43,8 +41,6 @@ mutant('DN10', 'controller', 'give a member the name of another one',
        '    if h.applicants[i].authorized && name != h.applicants[i].name && name_taken(h, who, name) { fail .NameTaken }\n', '')
 mutant('DN11', 'controller', 'expect somebody with the name of a member',
        '    if renamed && name_taken(h, e.addr, e.name) { fail .NameTaken }\n', '')
-
-# ---- due ----
 
 mutant('DU01', 'due', 'forget that our addresses changed',
        'if n.moved || !n.forgotten',
@@ -184,8 +180,6 @@ mutant('DU52', 'due', 'forget the memory for pieces',
        'std.num.min(std.num.min(alone_due(n, t), places_due(n)), n.shelves.due())',
        'std.num.min(alone_due(n, t), places_due(n))')
 
-# ---- controller ----
-
 mutant('C01', 'controller', 'admit everyone to a closed network',
        '    if !h.open || h.is_holding() { return .Pending }\n',
        '    if h.is_holding() { return .Pending }\n')
@@ -237,7 +231,6 @@ mutant('C16', 'controller', 'let a route take the IPv6 address of someone who is
 mutant('C17', 'controller', 'expect someone whose IPv6 address a route has',
        '    if v6_routed_away(h.id, h.routes, e.addr) { fail .BadRoute }\n',
        '')
-# ---- engine ----
 
 mutant('E01', 'engine', 'accept frames from non-members',
        'w.tag == tag && w.seats.contains(i) && !w.config.is_empty() && !is_stale(w) }) else { return .None }\n    let .Some(m) = n.networks[k].seats.get_cloned(i) else { return .None }\n',
@@ -418,7 +411,6 @@ mutant('E63', 'engine', 'let another aorta replace the one we have',
        '        if w.kind is .Artery && !replaces(n.grafts[k].vessel[0], signed) { return false }\n')
 mutant('E64', 'engine', 'keep paths found before a peer became a heart, or was one',
        '        if n.peers[i].post.heart != was_heart { change_role(mut n, i) }\n', '')
-# ---- vessel ----
 
 mutant('P01', 'vessel', 'open a vessel without checking its signature',
        '    if !signature_holds(signed, r.signer) { fail .Value }\n',
@@ -450,7 +442,6 @@ mutant('P09', 'vessel', 'accept bytes after the last heart',
 mutant('P10', 'vessel', 'accept version 0, which means none',
        ' || w.timestamp == 0 {',
        ' {')
-# ---- l2 ----
 
 mutant('L01', 'l2', 'let members use any source MAC',
        '.None => if !bridge { return .Some(.SpoofedSource) },',
@@ -476,7 +467,6 @@ mutant('L07', 'l2', 'answer ARP for our own address',
 mutant('L90', 'l2', "let a member speak for another member's address",
        'if (!bridge && speaks_for_other(s, from, frame)) || speaks_for_server(s, frame) {',
        'if speaks_for_server(s, frame) {')
-# ---- netconf ----
 
 mutant('F01', 'netconf', "skip the controller's signature",
        '    if !controller.verify(HEAD_CONTEXT, signed[..end], signed[end..]) { return .None }\n',
@@ -493,7 +483,6 @@ mutant('F04', 'netconf', 'accept a member address outside the subnet',
 mutant('F05', 'netconf', 'accept two spellings of one X25519 key',
        '        if !x_canonical(m.key.x) { fail .Value }\n',
        '')
-# ---- noise ----
 
 mutant('N01', 'noise', 'compare mac1 in variable time',
        'std.crypto.ct_eq_fixed(mac(key, message[0..end], b""), message[end..end + 16])',
@@ -514,7 +503,6 @@ mutant('N05', 'noise', 'leave the chaining key in a wiped handshake',
 mutant('N06', 'noise', 'the cookie secret never changes',
        '        d.fill(mut g.secret)\n        g.born = now\n',
        '        g.born = now\n        let _ = d\n')
-# ---- rules ----
 
 mutant('R01', 'rules', 'let through packets that hide a field a rule names',
        '.Unknown => return (.Drop, i),',
@@ -528,7 +516,6 @@ mutant('R03', 'rules', 'leave out the last port of a range',
 mutant('R04', 'rules', 'match an IPv4 range on a mapped IPv6 address',
        '|| is_v4(c) != (family == 4) {',
        '|| (family == 4 && !is_v4(c)) {')
-# ---- session ----
 
 mutant('S01', 'session', 'mark a replay counter before the tag is checked',
        '|| !s.window.fresh(counter) {',
@@ -545,7 +532,6 @@ mutant('S04', 'session', 'both sides ask to rekey',
 mutant('S05', 'session', 'a window one counter too wide',
        'if last - counter > reach {',
        'if last - counter > reach + 1 {')
-# ---- sim ----
 
 mutant('M01', 'sim', 'a symmetric NAT maps like a cone',
        'let symmetric = claimable || w.gateways[g].kind is .Symmetric',
@@ -571,7 +557,6 @@ mutant('M07', 'sim', 'a full cone NAT filters by address',
 mutant('M90', 'sim', 'a stray packet claims nothing on a Linux gateway',
        '        if target is .None { claim_port(mut w, f.from, f.to) }\n',
        '')
-# ---- wire ----
 
 mutant('W01', 'wire', 'accept padding that is not zero',
        '    for b in plain[end..] { if b != 0 { return .None } }\n',
@@ -625,7 +610,6 @@ mutant('E70', 'engine', 'load our own network again when it is gone',
 mutant('E71', 'engine', 'ask for a place on our own network only once',
        'if asked != 0 && (seat_of(n.hosted[h], me) is .Some(_) || asked + NET_POLL_IDLE > now.mono) { return }',
        'if asked != 0 { return }')
-# ---- the daemon: files and programs of others ----
 
 mutant('G01', 'node/guard', 'trust a program that belongs to somebody else',
        '    if uid != 0 && uid != me { return true }\n',
@@ -660,7 +644,6 @@ mutant('G10', 'node/state', 'believe an identity in a directory that everybody c
 mutant('G11', 'node/tap_linux', "run what the user's PATH calls ip",
        '"-i", "PATH=/usr/sbin',
        '"VEIN=/usr/sbin')
-# ---- the daemon: the local API ----
 
 mutant('A01', 'node/http', 'answer a page whose name was made to point here',
        '    if !local { fail refusal(403, "the Host header must be 127.0.0.1 or localhost") }\n',
@@ -683,7 +666,6 @@ mutant('A06', 'node/http', 'take a lone line feed inside a header',
 mutant('A07', 'node/text', 'take a domain that looks like an option',
        "if !letter && (label == 0 || (c != '-' && c != '.'))",
        "if !letter && c != '-' && c != '.'")
-# ---- the daemon: what a network may take ----
 
 mutant('H01', 'node/lan', 'take a route through one of our networks for the LAN',
        'if is_link_name(w[0]) { inner.push(c) } else { near.push(c) }',
@@ -703,8 +685,6 @@ mutant('H05', 'node/settings', 'protect the guess instead of the subnet',
 mutant('H06', 'node/settings', 'protect nothing around an address whose subnet is unknown',
        '        if e.is_v4() { u.links.push(vein.Cidr { ip: base, prefix: 120 }) }\n',
        '')
-
-# ---- streams ----
 
 mutant('K01', 'streams', 'follow a client to UDP as soon as it tries it',
        'plain.len > 0 && plain[0] == PROBE && !from.is_stream()',
@@ -750,8 +730,6 @@ mutant('K15', 'streams', 'take a short loss for blocked UDP',
 mutant('K16', 'node/tcp', 'wait a second before the next place of a heart',
        'priv const DIAL_GAP: u64 = 250 * vein.MILLI',
        'priv const DIAL_GAP: u64 = vein.SECOND')
-
-# ---- when a path dies ----
 
 mutant('D01', 'path', 'leave a path after one lost packet',
        'p.doubt != 0 && p.doubt + vein.PATH_QUIET + p.rtt <= t', 'p.doubt != 0')
@@ -811,8 +789,6 @@ mutant('D12', 'path', 'let a frame keep a path alive',
        'p.direct is .Some(_) && p.direct_ack + ttl > t && (p.direct_late == 0', 'p.direct is .Some(_) && p.direct_ack + ttl > t && (p.on_it || p.direct_late == 0')
 mutant('D13', 'paths', 'follow a peer again and again',
        '    if n.peers[at].path.moved_at + MOVE_REST > t && !(n.peers[at].path.together && !lesser) { n.peers[at].path.begin_doubt(t); return }\n', '')
-
-# ---- more than one way out ----
 
 mutant('I01', 'lanes', 'leave the card of the system for a faster one',
        'if l.reserve { 0 } else if l.card == n.main.card { 2 } else { 1 }',
@@ -879,8 +855,6 @@ mutant('VP08', 'node/exits', 'take a heart in a LAN for one on the internet',
        '!is_internet(e.ip) || count',
        'false || count')
 
-# ---- rows of datagrams on Linux ----
-
 mutant('RW01', 'node/udp', 'send rows to a Linux that damages them',
        '    !(numbers[0] == 7 && (',
        '    !(false && (')
@@ -893,8 +867,6 @@ mutant('RW03', 'node/udp', 'send rows to a system that nobody knows',
 mutant('RW04', 'node/conf', 'send rows although the file says no',
        'c.send_rows ?? sends',
        'c.send_rows.is_some() || sends')
-
-# ---- who may ask what, and the queue behind the Windows driver ----
 
 mutant('A08', 'node/invite', 'take an invite that was cut off',
        '    if parts.len() != end + 1 || !parts[end].is_empty() {',
@@ -978,8 +950,6 @@ mutant('Q03', 'node/fair_queue', 'forget the lane of the ports',
        'if ports != 0 && ports + 4 <= f.len {',
        'if ports != 0 && ports + 4 > f.len {')
 
-# ---- the token of users ----
-
 mutant('U01', 'node/api', 'let a user change the networks this node controls',
        'first == "status" || first == "watch" || first == "network" || first == "artery" || first == "newer" || first == "machine" || first == "wake" }',
        'first == "status" || first == "watch" || first == "network" || first == "artery" || first == "newer" || first == "machine" || first == "wake" || first == "controller" }')
@@ -1017,8 +987,6 @@ mutant('U12', 'node/app_users', 'keep the mode of a copy that its user opened to
        '    // A file that is there would pass on its mode, and its user may have opened it to others.\n    drop_ticket(path)?\n',
        '')
 
-# ---- versions ----
-
 mutant('V01', 'engine', 'take everything from a peer whose version does not fit',
        '    if n.peers[at].line.fit != .Ok && !(m is .Hello { .. }) { return }\n', '')
 mutant('V02', 'engine', 'do not notice that a peer no longer takes our version',
@@ -1044,8 +1012,6 @@ mutant('V09', 'wire', 'keep a claim of any length',
 mutant('V10', 'node/conf', 'say who we are though vein.conf has a mistake',
        ' || !c.problem.is_empty() { return vein.Claim {} }',
        ' { return vein.Claim {} }')
-
-# ---- what a heart passes on ----
 
 mutant('X01', 'tolls', 'count each key and not each address',
        'std.num.max(all, here)',
@@ -1074,8 +1040,6 @@ mutant('X08', 'engine', 'say UNREACHABLE without limit',
 mutant('X09', 'tolls', 'forget what each address owes once a second',
        'known ?? n.tolls.places_before.get_cloned(place) ?? 0',
        'known ?? 0')
-
-# ---- strangers in an open network ----
 
 mutant('J01', 'joins', 'sign a revision for each stranger',
        'n.hosted[h].turned + JOIN_EVERY > now.mono',
@@ -1122,8 +1086,6 @@ mutant('J16', 'node/state', 'take somebody for a member who is in no config yet'
        'if h.applicants[i].authorized && !signed.contains(h.applicants[i].key) { h.applicants[i].unsigned = true }',
        '{}')
 
-# ---- what members report ----
-
 mutant('Y01', 'reports', 'report although no route leads through us',
        '    if routes_through(n.networks[k].config[0], me, true) is .None { is.v6 = .None }\n',
        '')
@@ -1151,7 +1113,6 @@ mutant('Y09', 'node/conf', 'report though vein.conf has a mistake',
 mutant('Y10', 'node/forwarding', 'report though the owner does not want it',
        '        if may { for p in list',
        '        if true { for p in list')
-# ---- how members reach each other ----
 
 mutant('LR01', 'links', 'report although the network does not ask',
        ' && n.networks[k].config[0].ask_links }',
@@ -1235,8 +1196,6 @@ mutant('J21', 'joins', 'say that shares are full in a private network',
 mutant('J22', 'joins', 'let in a stranger under the MAC of someone who is expected',
        ' || h.expected.any({ e => id.mac(e.addr) == mac })', '')
 
-# ---- an open network that fills up quickly ----
-
 mutant('OF01', 'rush', 'ask for approval although the operator does not want it',
        'if h.approval_in_rush && !h.is_holding()',
        'if !h.is_holding()')
@@ -1280,16 +1239,12 @@ mutant('OF14', 'node/api', 'say nothing among the problems when a network holds'
        '    for h in n.hosted { if h.is_holding() { list.push(rush_text(h)) } }\n',
        '')
 
-# ---- the network for games ----
-
 mutant('Z01', 'node/settings', 'have two networks for games',
        '{ permits[i].games = false; changed.push(permits[i].net) }',
        '{ changed.push(permits[i].net) }')
 mutant('Z02', 'node/system_linux', 'do nothing for the network for games',
        '    if c.games {\n',
        '    if false {\n')
-
-# ---- waking machines ----
 
 mutant('WK01', 'wake', 'wake machines although the owner has not allowed it',
        'if !n.networks[k].may_wake { .NotAllowed }',
@@ -1318,8 +1273,6 @@ mutant('WK10', 'node/wake', 'send the packet to a LAN that this machine is not o
        '        let .Some(i) = own.find_index({ e => l.contains(e.ip) }) else { continue }\n',
        '        let i: u64 = 0\n')
 
-# ---- our own hearts first ----
-
 mutant('OH01', 'engine', 'take the nearest heart, whoever runs it',
        '    if own != is_own(n.peers[b.to_u64()]) { return own }\n', '')
 mutant('OH02', 'engine', 'forget that a heart set by hand is our own',
@@ -1343,16 +1296,12 @@ mutant('OH10', 'engine', 'open one session after the other when our own heart ha
 mutant('OH11', 'engine', 'take the move to our own heart for one more try of what was refused before',
        '    if goes_home(n, i, now.mono) { n.peers[at].line.try_anew() }\n', '')
 
-# ---- invites without an artery ----
-
 mutant('IV01', 'node/invite', 'give an invite with the aorta although there is an artery',
        'if w.kind is .Aorta { if rank == 0 { best', 'if w.kind is .Aorta { if true { rank = 9; best')
 mutant('IV02', 'node/invite', 'say nothing about another aorta',
        '    if aorta != id { return', '    if false { return')
 mutant('IV03', 'node/asked', 'join all the same without the aorta of the invite',
        'if !problem.is_empty() && link_at(d.links, i.net) is .None { fail BadText { message: problem } }', 'let _ = problem')
-
-# ---- a heart for many ----
 
 mutant('HM01', 'engine', 'keep one that has spoken since on the list of those to go',
        ' || p.line.last_rx != v.heard { continue }', ' { continue }')
@@ -1373,8 +1322,6 @@ mutant('HM08', 'node/blocked', 'block a heart that this node uses',
 mutant('HM09', 'node/blocked', 'say that a range is blocked although it could not be saved',
        '    save_blocked(d.dir, next)?\n    d.blocked = move next\n', '    d.blocked = move next\n    save_blocked(d.dir, d.blocked)?\n')
 
-# ---- what a heart learns ----
-
 mutant('HL01', 'node/daemon', 'write a diary of the clients of a heart',
        '.PeerUp(a) if n.knows(a) => "$a is up"', '.PeerUp(a) => "$a is up"')
 mutant('HL02', 'engine', 'tell every heart about all arteries',
@@ -1385,8 +1332,6 @@ mutant('HL04', 'tolls', 'remember the addresses of the last second until the nex
        '        n.tolls.places.clear()\n        n.tolls.places_before.clear()\n', '        let _ = now\n')
 mutant('HL05', 'engine', 'take whoever asks to join for somebody we know',
        'a.authorized && a.addr == who', 'a.addr == who')
-
-# ---- without any heart ----
 
 mutant('AL01', 'alone', 'wait until somebody wants to talk',
        'if n.calls.is_empty() && n.next_round <= t {', 'if false {')
@@ -1420,8 +1365,6 @@ mutant('AL08', 'node/remembered', 'keep whoever is revoked until the next time t
        'let gone = d.remembered.any({ r => !n.knows(r.who) })', 'let gone = false')
 mutant('AL09', 'node/remembered', 'write the file whenever something is new',
        '!(moved && d.next_remember <= now)', '!moved')
-
-# ---- parts ----
 
 mutant('B01', 'parts', 'keep the pieces of any number of peers',
        'priv const MAX_SHELVES: u64 = 256',
@@ -1468,8 +1411,6 @@ mutant('B15', 'engine', 'do not take a long frame for a sign of life of its path
 mutant('B16', 'engine', 'keep the pieces of a peer that is forgotten',
        '    n.shelves.drop(i, n.peers[at].shelf)\n',
        '')
-
-# ---- groups ----
 
 mutant('GR01', 'engine', 'send multicast to everybody',
        '.Group(g) => n.networks[k].config[0].members[m].bridge || may_want(n, k, m, g, now)',
@@ -1535,8 +1476,6 @@ mutant('GR23', 'groups', 'forget the group that was asked in last',
        'if e.asked_until[i] < e.asked_until[at] { at = i }',
        'if e.asked_until[i] > e.asked_until[at] { at = i }')
 
-
-# ---- the pieces of a config ----
 
 mutant('CV01', 'netconf', 'skip the hash of the charter',
        'if charter.to == charter.from || std.crypto.blake2s_256(pieces[charter.from..charter.to]) != head.charter { fail .Value }',
@@ -1674,8 +1613,6 @@ mutant('CV49', 'engine', 'wait for a heart to say who the controller is that has
        '    if n.networks[k].state is .Outdated | .Over { on_whois_answer(mut n, controller) }\n',
        '')
 
-# ---- what members know ----
-
 mutant('KN01', 'known', 'take one that says nothing for one that knows all of today',
        'if known.is_empty() { return knows(FIRST_KNOWN, k) }', 'if known.is_empty() { return true }')
 mutant('KN02', 'known', 'keep all that somebody says',
@@ -1695,8 +1632,6 @@ mutant('KN09', 'node/state', 'forget over a restart what machines know',
        'known: std.enc.hex_str(a.known),', 'known: "",')
 mutant('KN10', 'engine', 'leave it to the next question to show a ticket',
        ' && !n.networks[k].pass.secret.is_empty() { ask_controller(mut n, k, i, now, mut out) }', ' && !n.networks[k].pass.secret.is_empty() {}')
-
-# ---- answers in a network that closes ----
 
 mutant('AN01', 'rules', 'let answers past any rule that drops',
        'else if r == blank(false) { .End }', 'else if true { .End }')
@@ -1729,8 +1664,6 @@ mutant('AN14', 'answers', 'remember without a limit',
 mutant('AN15', 'answers', 'forget all with each new config',
        '        s.notes[i] = n\n', '        s.notes[i].until = 0\n')
 
-# ---- groups of members ----
-
 mutant('GN01', 'rules', 'let anybody pass for the group of a rule',
        'if r.from_group is .Some(g) && (ends.from.to_u64() >= members.len() || !members[ends.from.to_u64()].is_in(g)) { return false }', '')
 mutant('GN02', 'member_groups', 'forget those who are in no group',
@@ -1762,8 +1695,6 @@ mutant('GN14', 'node/changes', 'write numbers for groups into the log',
 mutant('GN15', 'node/changes', 'say that a rule is new when a group has another name',
        'if a.rules != b.rules { note_lines(', 'if true { note_lines(')
 
-# ---- ML-KEM ----
-
 mutant('PQ01', 'mlkem', 'give the secret away for a ciphertext that was changed',
        '    std.crypto.ct_copy_if(is_other, mut shared, refused)\n', '')
 mutant('PQ02', 'mlkem', 'take a public key with numbers that are too large',
@@ -1778,7 +1709,6 @@ mutant('PQ06', 'mlkem', 'use the matrix the wrong way round',
        'draw_entry(rho, i.to_u8(), j.to_u8(), mut entry)\n            add_product(mut sum, entry, y[j])',
        'draw_entry(rho, j.to_u8(), i.to_u8(), mut entry)\n            add_product(mut sum, entry, y[j])')
 
-# Issue 13: the log of changes, and what else is about who may do what.
 mutant('ED01', 'node/console_desk', 'do not tell the node who is signed in',
        'node_request(h.method, path, f.conf.node.port, token, .User(who.user.clone()), body)',
        'node_request(h.method, path, f.conf.node.port, token, .Program, body)')
@@ -1831,8 +1761,6 @@ mutant('ED17', 'node/api', 'give out the ID of a deleted network again',
        'n.hosted.len() == last || d.log.gone.contains(n.hosted[last].id.number)',
        'n.hosted.len() == last')
 
-# ---- versions of a vessel that somebody missed: versions.blood. Lower numbers are for the other parts of #14 ----
-
 mutant('HO41', 'versions', 'send only the present version',
        '    if have != 0 { for o in n.grafts[k].older', '    if false { for o in n.grafts[k].older')
 mutant('HO42', 'versions', 'keep versions that do not lead to the present one',
@@ -1847,7 +1775,6 @@ mutant('HO46', 'node/artery_file', 'sign with the key that is spent',
        '    if !spent { return d.clone() }', '    if true { return d.clone() }')
 mutant('HO47', 'node/vessels', 'forget older versions when somebody puts a new file there',
        '    all.push(move signed)\n', '    let _ = signed.len()\n')
-# ---- the list of the newest release ----
 
 mutant('RL01', 'node/newer', 'take a list that nobody has signed',
        'if list.len() > LIST_MOST || !is_signed(list, signature, keys)', 'if list.len() > LIST_MOST')
@@ -1886,7 +1813,6 @@ mutant('RL17', 'node/behind', 'forget what the first of two said when a newer on
        'second = std.mem.replace(mut first, a.claim.version.clone())', 'first = a.claim.version.clone()')
 mutant('RL18', 'node/behind', 'count who is not in the network',
        'a.authorized && is_behind(', 'is_behind(')
-# ---- one key on two machines: twice.blood. Lower numbers are for the other parts of #14 ----
 
 mutant('HO31', 'twice', 'believe a HELLO that was held back',
        ' || newest.first + START_MARGIN > born { return }', ' { return }')
@@ -1903,7 +1829,6 @@ mutant('HO36', 'twice', 'say it for ever',
        '    if twice == 0 || twice + TWICE_FOR <= now.mono { return .None }', '    if twice == 0 { return .None }')
 mutant('HO37', 'twice', 'say nothing of where a machine is that comes through a heart',
        '        if may_probe(place) && !is_near(place) { n.peers[at].net.place_start(k, place); return }\n', '        let _ = place\n')
-# ---- another key for a member: replace.blood. HO01 to HO16 are for handover.blood ----
 
 mutant('HO21', 'replace', 'let the old key back into an open network',
        '        h.applicants[i].denied = true\n', '')
@@ -1923,7 +1848,6 @@ mutant('HO28', 'replace', 'forget the groups',
        '        h.applicants[i].groups = place.groups.clone()\n', '')
 mutant('HO29', 'replace', 'forget whose machine it is',
        '        h.applicants[i].owner = place.owner.clone()\n', '')
-# ---- another controller for a network: handover.blood ----
 
 mutant('HO01', 'handover', 'follow a handover without a look at its signature',
        '|| !handover_holds(one) { return moved }', '{ return moved }')
@@ -1965,7 +1889,6 @@ mutant('HO17', 'handover', 'believe a handover about the keys of a peer',
        '            name_peer(mut n, i, c, false)', '            name_peer(mut n, i, c, true)')
 mutant('HO18', 'engine', 'call an old controller without a pause',
        ' || (calls && !up && sent >= NOTICE_REPEATS_AWAY) {', ' {')
-# Issue 13: tickets.
 mutant('ED18', 'tickets', 'let a ticket for one machine work twice',
        '    if h.tickets[t].once { let _ = h.tickets.try_remove(t) } else { h.tickets[t].used += 1 }',
        '    h.tickets[t].used += 1')
@@ -1998,14 +1921,12 @@ mutant('ED27', 'tickets', 'keep a ticket that is of no use any more',
 mutant('ED28', 'tickets', 'believe anybody who says that the ticket is gone',
        '    if n.peers[i.to_u64()].addr != .Some(n.networks[k].controller) { return }\n', '')
 
-# Issue 13: the owner of a machine.
 mutant('ED29', 'controller', 'forget the owner of a machine that was let in ahead',
        'owner: x.owner.clone(), until: x.until, whole: x.whole,',
        'until: x.until, whole: x.whole,')
 mutant('ED30', 'controller', 'let a newcomer push out one that has only an owner',
        ' && a.owner.is_empty() && a.until == 0', ' && a.until == 0')
 
-# Issue 13: expiry dates of members.
 mutant('ED31', 'ends', 'revoke a member a second after its end',
        'until != 0 && until <= wall / SECOND', 'until != 0 && until < wall / SECOND')
 mutant('ED32', 'ends', 'go by the own clock while the controller answers',
@@ -2049,8 +1970,6 @@ mutant('ED49', 'replace', 'forget the expiry date with a new key',
 mutant('ED50', 'replace', 'forget the expiry date of the old key',
        'groups: a.groups, until: a.until, whole',
        'groups: a.groups, whole')
-
-# ---- the second key exchange ----
 
 mutant('PQ07', 'exchange', 'send frames in a bare session',
        '|| kind == MSG_LONG\n', '|| kind == MSG_LONG || kind >= MSG_FRAME\n')
@@ -2310,14 +2229,10 @@ mutant('PS41', 'node/age', 'take a key with a wrong letter',
 mutant('PS42', 'node/state', 'forget over a restart that another controller is ahead',
        'rival: if h.has_rival() { std.enc.hex_str(h.rival[0].proof) } else { "" }', 'rival: ""')
 
-# ---- machines that speak another version ----
-
 mutant('OV01', 'passing', 'tell and ask members that speak another version',
        'priv fn may_pass(n: Node, i: u32, t: u64) -> bool { carries(n, i, t) }', 'priv fn may_pass(n: Node, i: u32, t: u64) -> bool { usable(n, n.peers[i.to_u64()].line.current, t) }')
 mutant('OV02', 'reports', 'stay awake for a controller that speaks another version',
        '    if carries(n, c, t) { .Some(is) } else { .None }\n', '    if n.peers[c.to_u64()].line.current != NONE { .Some(is) } else { .None }\n')
-
-# ---- networks that hide their members: sight.blood, hidden.blood, hiding.blood and news.blood ----
 
 mutant('HD01', 'hiding', 'forget the old numbers with the next revision',
        'if (first != 0 && first <= v.revision) || (seat', 'if (first != 0 && h.revision == v.revision) || (seat')
@@ -2453,8 +2368,6 @@ mutant('HD77', 'node/state', 'forget over a restart who has only a part',
        'part_only: a.part_only, part_at: a.part_at,\n', 'part_at: a.part_at,\n')
 mutant('HD78', 'hiding', 'forget the machine that was forgotten last when the list of those is full',
        '        t.gone.sort_by { a, b => a.revision.cmp(b.revision) }\n', '')
-
-# ---- very many members ----
 
 mutant('LM01', 'hiding', 'have all of a large network see all others',
        'count > MAX_MEMBERS && seen > count * MAX_MEMBERS && seen > before[0].seen_in_all()', 'false')

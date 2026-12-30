@@ -1,4 +1,3 @@
-// The first screen: whether this phone is connected, and its networks, each with a switch.
 import { Fragment } from 'react';
 import { Button, CopyRow, Flag, Head, Line, Page, Part, Row, SwitchRow, Words } from './parts';
 import { howIs, isDeaf } from './status';

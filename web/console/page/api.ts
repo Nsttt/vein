@@ -73,7 +73,6 @@ export interface Joined {
 export interface Ticket { id: string; name: string; once: boolean; until: number; used: number; by: string }
 export interface TicketInvite { invite: string; once: boolean; until: number }
 
-/** A network that this controller runs. */
 export interface Network {
   id: string;
   name: string;
@@ -92,7 +91,6 @@ export interface Network {
   enableBroadcast: boolean;
   askLinks: boolean;
   limitHours: number;
-  /** A machine sees only those that the rules let it reach, or be reached by. */
   hides: boolean;
   strangerHours: number;
   approvalInRush: boolean;

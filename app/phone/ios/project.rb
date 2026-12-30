@@ -12,7 +12,6 @@ shared = {
   "MARKETING_VERSION" => version, "CURRENT_PROJECT_VERSION" => (major * 1_000_000 + minor * 1000 + patch).to_s, "CODE_SIGN_STYLE" => "Automatic",
   # The scripts of a build write beside the project.
   "ENABLE_USER_SCRIPT_SANDBOXING" => "NO", "SWIFT_OBJC_BRIDGING_HEADER" => "Shared/vein.h",
-  # build.sh puts the node there.
   "LIBRARY_SEARCH_PATHS" => ["$(inherited)", "$(SRCROOT)/../../../out/ios/$(PLATFORM_NAME)"], "OTHER_LDFLAGS" => ["$(inherited)", "-lvein"]
 }
 

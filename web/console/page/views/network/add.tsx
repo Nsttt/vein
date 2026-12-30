@@ -47,7 +47,6 @@ export const OnNode = ({ id, line }: { id: string; line: string }) => (
   </>
 );
 
-/** Why there is no invite, and how to change that. */
 const NoInvite = () => (
   <div className="notice">
     <p>

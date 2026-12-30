@@ -1,4 +1,3 @@
-// What all screens are made of.
 import type { ReactNode } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useColours, type Colour } from './look';
@@ -50,7 +49,6 @@ export function Line({ above = 0 }: { above?: number }) {
 
 type Row = { title: string; below?: string; bad?: boolean; onPress?: () => void };
 
-/** One row: what it is, and in smaller letters how it is. Red says that it needs a look. */
 export function Row({ title, below, bad, onPress }: Row) {
   const c = useColours();
   return (
@@ -62,7 +60,6 @@ export function Row({ title, below, bad, onPress }: Row) {
   );
 }
 
-/** A row with something to copy. */
 export function CopyRow({ title, below, text }: { title: string; below: string; text: string }) {
   const [copied, copy] = useCopy();
   return <Row title={title} below={copied ? 'Copied' : below} onPress={() => copy(text)} />;
@@ -86,7 +83,6 @@ export function SwitchRow({ on, onTurn, ...row }: Row & Turn) {
   );
 }
 
-/** A switch with its words beside it, which turn it as well. */
 export function TurnRow({ label, on, onTurn }: Turn & { label: string }) {
   return (
     <Pressable onPress={() => onTurn(!on)} accessible={false} style={[s.side, s.low]}>

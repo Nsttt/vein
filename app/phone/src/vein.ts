@@ -19,7 +19,6 @@ function publish(next: Known) {
   for (const w of watchers) w();
 }
 
-/** Asks the node how it is, now and then again and again. */
 async function look(): Promise<Known> {
   clearTimeout(timer);
   const l = await Vein.look();
@@ -132,7 +131,6 @@ async function allowed() {
 
 export const say = (title: string, text: string) => Alert.alert(title, text, [{ text: 'OK' }], { cancelable: true });
 
-/** Asks before something is done. */
 export const ask = (title: string, text: string, yes: string, harm = false) => new Promise<boolean>(done => Alert.alert(title, text, [
   { text: 'Cancel', style: 'cancel', onPress: () => done(false) },
   { text: yes, style: harm ? 'destructive' : 'default', onPress: () => done(true) },

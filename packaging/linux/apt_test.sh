@@ -29,7 +29,6 @@ check() { local said; said=$(in_box "$2" 2>&1); report $? "$1" "$said"; } # DESC
 here_check() { local what=$1 said; shift; said=$("$@" 2>&1); report $? "$what" "$said"; } # DESCRIPTION COMMAND...
 refuses() { local what=$1 why=$2 said; shift 2; said=$("$@" 2>&1); [ $? != 0 ] && grep -q "$why" <<<"$said"; report $? "$what" "$said"; } # DESCRIPTION WORDS COMMAND...
 
-# ---- The keys and two releases ----
 mkdir -m 700 "$GNUPGHOME"
 for k in one two other; do
   ssh-keygen -q -t ed25519 -N '' -C x -f "$work/$k"
@@ -63,7 +62,6 @@ APT_KEYS=$work/other.asc; gpg --armor --export other@vein.invalid one@vein.inval
 cp -R "$work/web/b" "$work/web/bent"; for f in "$work"/web/bent/pool/*/vein_*.deb; do printf x | dd of="$f" bs=1 seek=2000 conv=notrunc 2>/dev/null; done
 AT=$((now - 91 * 86400)) apt_repo new late one >/dev/null
 
-# ---- A machine ----
 docker network create $box >/dev/null || exit 1
 docker run -d --network $box --name $box-web -v "$work/web:/srv:ro" busybox:1.37 httpd -f -h /srv >/dev/null || exit 1
 docker run -d --network $box --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp --name $box $image >/dev/null || exit 1

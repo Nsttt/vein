@@ -1,6 +1,5 @@
 // The Vein engine on its simulated internet, as WebAssembly. web/demo/exports.blood has the calls.
 export const HEART = 0, CONTROLLER = 1, NOBODY = 0xffffffff;
-/** The routers a machine can sit behind. */
 export const NAT = { open: 0, full: 1, address: 2, port: 3, symmetric: 4 } as const;
 
 export interface Peer { h: number; up: boolean; shared: boolean; path?: "direct" | "relay"; at?: string; ping?: number }

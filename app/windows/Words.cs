@@ -15,10 +15,8 @@ sealed class Entry {
     public static readonly Entry Line = new Entry();
 }
 
-/// <summary>How the icon looks.</summary>
 enum Look { Off, On, Wait }
 
-/// <summary>What the entries of the menu do.</summary>
 interface IDeeds {
     void Join();
     void Copy(string text);

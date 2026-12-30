@@ -25,7 +25,6 @@ async function node(dir, ...args) {
   return child;
 }
 
-/** Starts the app and lets `do` tell it what to do. */
 function open(env, ...args) {
   const child = spawn(join(APP, "Contents/MacOS/Vein"), args, { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, ...env } });
   children.push(child);
@@ -47,7 +46,6 @@ function open(env, ...args) {
   a.key = text => until(`the key ${text}`, () => a.do("key", { text }), 3000);
   a.type = text => until(`a field for ${text}`, () => a.do("type", { text }), 3000);
   a.look = () => a.do("look");
-  /** Waits until what it shows is as `f` wants it, and returns that. */
   a.shows = async (what, f, ms) => {
     let l;
     await until(what, async () => { l = await a.look(); return f(l); }, ms).catch(e => { throw new Error(`${what}: ${e.message}\nIt shows ${JSON.stringify(l, null, 1)}`); });
@@ -201,7 +199,6 @@ async function realNodes() {
     assert.equal(inside[1], OFF);
     assert.deepEqual(inside.slice(2), ["-", "On", "-", ...Object.values(SETTINGS), "-", "Leave…"]);
     assert(!item(l, "home", "On").on && item(l, "home", SETTINGS.allowManaged).on);
-    // Whoever turned it off knows, so the icon asks for nothing.
     assert.equal(l.icon, "connected");
     await a.shootMenu("submenu-off", "open submenu", "home");
     await a.shootMenu("menu-off");
@@ -343,7 +340,6 @@ exit 1
     let l = await a.shows("the member", l => item(l, "nas  is reached through a heart"));
     assert.deepEqual(titles(item(l, "nas  is reached through a heart")).join(" "), help);
     assert(!l.menu.find(i => i.title.startsWith("xxx")).items, "without a reason there is nothing to open");
-    // Slower is not broken.
     assert.equal(l.icon, "connected");
     assert.deepEqual(titles(l).slice(0, 6).map(t => t.slice(0, 20)), ["Connected", "-", "home", "-", "nas  is reached thro", "x".repeat(20)]);
     await a.shootMenu("menu-slow");

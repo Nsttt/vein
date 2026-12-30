@@ -137,7 +137,6 @@ refute() { local what=$1; shift; check "$what" fails "$@"; }
 address_of() { "$VEIN" --dir "$STATE/$1" id | awk '/^address/ {print $2}'; }
 key_of() { "$VEIN" --dir "$STATE/$1" id | awk '/^key/ {print $2}'; }
 
-# A heart and a controller on public addresses, and the network called "lab".
 backbone() { # [RANGE, a /24]
   RANGE=${1:-$RANGE}
   internet; public heart 1; public ctl 2
@@ -148,7 +147,6 @@ backbone() { # [RANGE, a /24]
   NET=$(vein_in ctl net new lab "$RANGE")
 }
 
-# Joins NAME to the network at address LAST of its range.
 admit() { # NAME LAST [heart string]
   node "$1" --heart "${3:-$HEART}"
   wait_for 5 vein_in "$1" status
@@ -157,7 +155,6 @@ admit() { # NAME LAST [heart string]
   vein_in ctl net approve "$NET" "$(address_of "$1")" "${RANGE%.*}.$2" >/dev/null
   vein_in ctl net name "$NET" "$(address_of "$1")" "$1" >/dev/null
 }
-# The same, and waits for its interface.
 member() { admit "$@"; wait_for 10 has_addresses "$1" "$2"; }
 has_addresses() { in_ns "$1" ip -4 addr show dev vein0 to "${RANGE%.*}.$2" up | grep -q . && [ -n "$(v6_of "$1")" ]; }
 v6_of() { in_ns "$1" ip -6 -o addr show dev vein0 scope global -tentative 2>/dev/null | awk '{print $4}' | cut -d/ -f1; }
@@ -210,7 +207,6 @@ listening() { [ -n "$(in_ns "$1" ss -Hltn "sport = :$2")" ]; } # MACHINE PORT
 
 # Stops a node and passes on its status. `node` with the same name starts it again.
 stop() { local p; eval "p=\$PID_$1"; kill "-${2:-TERM}" "$p"; wait "$p" 2>/dev/null; } # NAME [SIGNAL]
-# Kills a node without letting it say goodbye.
 crash() { stop "$1" KILL; return 0; }
 
 seconds() { date +%s.%N; }
@@ -219,7 +215,6 @@ since() { awk -v a="$1" -v b="$(seconds)" 'BEGIN { printf "%.1f", b - a }'; }
 # One number from what a node says about its network: netconfRevision, dropped, members.
 network_says() { vein_in "$1" networks --json | grep -o "\"$2\":[0-9]*" | cut -d: -f2; } # NAME FIELD
 
-# Passes when every ping of COMMAND had an answer. Shows the summary line.
 lossless() { "$@" >"$STATE/lossless"; grep 'packet loss' "$STATE/lossless"; grep -q ' 0% packet loss' "$STATE/lossless"; }
 
 # Whether a ping that was stopped with SIGINT had every answer. It counts the request that was still on its way

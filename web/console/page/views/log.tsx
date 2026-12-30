@@ -5,7 +5,6 @@ import { Cell, Code, Fold, Named, ShowAll, Table, When } from "../parts";
 import { logs, open, state } from "../state";
 import { clean, seen } from "../text";
 
-/** A log of changes that folds out. */
 export const LogPart = ({ id, about }: { id: string; about: string }) => (
   <section className="rail">
     <div className="head">

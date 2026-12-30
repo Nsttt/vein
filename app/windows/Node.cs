@@ -70,7 +70,6 @@ sealed class Network {
     }
 }
 
-/// <summary>How a command of vein ended: what it printed, or why it failed as a sentence.</summary>
 sealed class Outcome {
     public bool Good;
     public string Text;

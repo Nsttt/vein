@@ -79,7 +79,6 @@ for arch in "$@"; do
   install -m 755 "$work/vein-$arch" "$root/usr/bin/vein"
   install -m 644 "$work/vein.service" "$root/usr/lib/systemd/system/"
   packaging/linux/docs.sh "$root/usr/share/doc/vein"
-  # The common hearts, for a machine that has never run Vein.
   if [ -e packaging/aorta ]; then install -D -m 644 packaging/aorta "$root/usr/share/vein/aorta"; fi
   # Where Debian looks for the license.
   install -m 644 LICENSE "$root/usr/share/doc/vein/copyright"

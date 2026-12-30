@@ -181,7 +181,6 @@ export function LinksGlance({ n }: { n: Network }) {
   );
 }
 
-/** What packet loss means, once there is a number. */
 const LossHint = ({ v }: { v: Links }) =>
   v.pairs.some(p => p.says.some(s => s?.asked)) && (
     <p className="soft">

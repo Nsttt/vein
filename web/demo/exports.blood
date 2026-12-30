@@ -9,7 +9,6 @@ pub fn vein_new(seed: u64) -> u64 { std.hot.box_new<Demo>(Demo.new(seed)) }
 @export("vein_free")
 pub fn vein_free(demo: u64) -> bool { std.hot.try_box_drop<Demo>(demo) }
 
-/// `nat`: 0 public, 1 full cone, 2 address-restricted, 3 port-restricted, 4 symmetric.
 @export("vein_add")
 pub fn vein_add(demo: u64, nat: u32, delay_ms: u32, name: [u8]) -> u32 {
     if name.len == 0 || name.len > 63 || delay_ms > 2000 { return NOBODY }
@@ -39,7 +38,6 @@ pub fn vein_approve(demo: u64, host: u32) -> bool { std.hot.try_with_box_mut<Dem
 @export("vein_revoke")
 pub fn vein_revoke(demo: u64, host: u32) -> bool { std.hot.try_with_box_mut<Demo, bool>(demo) { mut d => d.revoke(host) } ?? false }
 
-/// Whether the network is open, so that the controller approves anyone who asks.
 @export("vein_admit_all")
 pub fn vein_admit_all(demo: u64, on: bool) -> bool {
     std.hot.try_with_box_mut<Demo, bool>(demo) { mut d => { d.admit_all(on); true } } ?? false

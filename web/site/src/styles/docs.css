@@ -1,4 +1,3 @@
-/* Starlight, as a part of this site. */
 @import "./look.css";
 :root, :root[data-theme="dark"] {
   --sl-font: var(--text); --sl-font-mono: var(--code);

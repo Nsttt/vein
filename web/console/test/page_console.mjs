@@ -371,7 +371,6 @@ async function story({ look, test, until, sleep, AUDIT, visit, signIn, isUser, f
     const mayMove = () => v.eval(`document.getElementById("range-go-${n.id}") !== null`);
     assert.equal(await mayMove(), false);
     await look(v, "console-range-refused");
-    // What was looked at is gone as soon as the range is another one.
     await v.type("IPv4 range", "10.90.4.0/24");
     await v.lacks("Cannot change range");
     await v.click("Preview changes");
@@ -492,7 +491,6 @@ async function story({ look, test, until, sleep, AUDIT, visit, signIn, isUser, f
     await until("it is changed", () => state.users.get("admin").password === "new and longer");
     await t.sees("admin · Admin");
     await until("the fields are empty", async () => await t.eval(`${field("own-now")}.value + ${field("own-next")}.value`) === "");
-    // From long ago, in another view.
     await t.click("Sign out");
     await t.sees("Unsaved changes will be lost: Description, office.");
     await t.click("Sign out anyway");
@@ -525,7 +523,6 @@ async function story({ look, test, until, sleep, AUDIT, visit, signIn, isUser, f
     await t.click("Account");
     await t.sees("Change password");
     assert(state.asked.slice(before).every(a => a.startsWith("GET ")));
-    // What an admin takes away is gone at the next request that needs it.
     state.users.get("viewer").role = "admin";
     await t.click("Sign out");
     await signIn(t, "viewer");
@@ -545,7 +542,6 @@ async function story({ look, test, until, sleep, AUDIT, visit, signIn, isUser, f
     await t.sees("Details");
     state.down = true;
     await t.sees("is not responding.");
-    // What was so a moment ago is not said to be so now.
     await t.sees("docker compose logs node");
     await t.sees("Unknown");
     assert(!/online|direct|relayed/i.test(await t.eval("document.querySelector('.side').innerText + document.querySelector('.people').innerText + document.querySelector('.glance').innerText")));
@@ -572,7 +568,6 @@ async function story({ look, test, until, sleep, AUDIT, visit, signIn, isUser, f
   });
 }
 
-/** Tests that need nothing from each other, already on their way. */
 function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field }) {
   const all = [];
   const side = (what, f) => { all.push(test(what, f)); };
@@ -583,7 +578,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await signIn(v, "admin");
     await v.sees("2 pending");
     await at(`/console/hosted/${id}`);
-    // What somebody chose is still there after a reload.
     await v.click("Add machine");
     await v.click("macOS");
     await v.settings("Name");
@@ -627,13 +621,11 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     assert.deepEqual(await v.eval("[...document.querySelectorAll('.settings h2')].map(e => e.innerText)"), ["Name", "Access", "Rules", "Groups", "Visibility", "Routes", "DNS", "IPv4 range", "Broadcast and MTU", "Connection reports", "Offline limit", "Handover key", "Activity", "Delete network"]);
     assert.equal(await v.eval("document.querySelectorAll('.settings form, .settings input').length"), 0, "every form is closed");
     await look(v, "console-settings");
-    // A key opens a row, and closes it again.
     await v.eval(`${field(`set-name-${n.id}-change`)}.focus()`);
     await v.key(...ENTER);
     assert.equal(await expanded("Name"), "true");
     await v.key(...ENTER);
     assert.equal(await expanded("Name"), "false");
-    // With something in it that is not saved it stays open, and says why.
     await v.settings("Name", "Groups");
     await v.type("Description (optional)", "half a thought");
     await v.click("Close name");
@@ -646,7 +638,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await v.click("Sign out");
     await v.sees("Unsaved changes will be lost: Description, office.");
     await v.click("Cancel");
-    // A question is a no when somebody closes the row, and is not there when they come back.
     await v.settings("Access");
     await v.click("Open");
     await v.sees("Open this network?");
@@ -666,7 +657,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await v.click("Close broadcast and MTU");
     assert.equal(await expanded("Broadcast and MTU"), "false");
     await v.sees("Forwarded to all members · 1320 bytes");
-    // A reload stays on the page, and so does a link that somebody keeps.
     await v.click("Save");
     await until("it is saved", () => n.description === "half a thought");
     assert.equal(await expanded("Name"), "true", "the form does not go from under who has just saved it");
@@ -674,7 +664,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await until("the page is new", () => v.eval("document.querySelector('.settings') !== null && document.querySelectorAll('.settings form').length === 0"));
     assert.equal(await v.path(), `/console/hosted/${n.id}/settings`);
     await v.sees("half a thought");
-    // Another network has a page of its own, with nothing of this one open.
     await v.settings("Name");
     await v.to(`/console/hosted/${m.state.networks[1].id}/settings`);
     await v.sees("cameras.internal");
@@ -765,7 +754,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await v.sees("Network admin");
     await v.sees("Expires ");
     await look(v, "console-users-limited");
-    // What that user sees.
     m.state.asked.length = 0;
     const w = await visit(m, "/console/");
     await signIn(w, "viewer");
@@ -837,7 +825,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     const m = await startMock(), n = m.state.networks[0], v = await visit(m, `/console/hosted/${n.id}`), nas = n.members.find(x => x.name === "nas"), all = n.members.filter(x => x.authorized).length;
     await signIn(v, "admin");
     await v.sees("Members");
-    // How to close a network has a word on older ones too.
     await v.lacks("a version older than");
     await v.lacks("(outdated)");
     Object.assign(nas, { claimedVersion: "0.1.0", behind: true });
@@ -877,14 +864,12 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await until("no name for that", () => v.eval(`document.getElementById("ticket-name-${n.id}") === null`));
     await v.click("Create invite");
     await v.sees("Unlimited uses · Expires");
-    // Who goes to another place and comes back does not see it again.
     await v.click("Peers");
     await v.sees("Machines connected to this controller.");
     await v.click("Networks");
     await v.click("office");
     await v.sees("Unlimited uses · 0 joined");
     assert(!(await v.eval("document.body.innerHTML")).includes("vein1-secret"));
-    // After a handover it says who the controller is.
     n.handoverKey = "k".repeat(52); n.handovers = 1; n.revision++;
     await v.settings();
     await v.sees("Handed over once");
@@ -899,7 +884,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     n.members[0].invitedBy = "ada"; n.revision++;
     await v.unfold("nas");
     await v.sees("Invite by ada");
-    // A viewer sees which ones there are, and gets none.
     const w = await visit(m, `/console/hosted/${n.id}`);
     await signIn(w, "viewer");
     await w.click("Add machine");
@@ -920,7 +904,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await v.sees("1 of 12");
     await look(v, "console-owner");
     await v.type("Search members", "");
-    // Somebody else gives it another owner meanwhile.
     await v.type("Owner (optional)", "Bob");
     at("nas").owner = "Eve"; n.revision++;
     await v.sees("Changed by another user.");
@@ -945,7 +928,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
 
   side("console: machines that may still connect to a revoked one are named, until they say that they know", async () => {
     const m = await startMock(), n = m.state.networks[0], at = name => n.members.find(x => x.name === name), day = 86400000;
-    // All are there but one.
     for (const x of n.members) if (x.authorized) x.on = true;
     const yard = Object.assign(at("camera yard"), { on: false, lastSeen: Date.now() - 3 * day });
     m.state.peers.delete(yard.address);
@@ -976,7 +958,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     for (const o of n.revoked) o.time -= 60000;
     n.revision++;
     await v.sees("but 2 machines may still connect to it: camera yard (last seen 3 days ago), phone of Grace (last seen");
-    // Both say that they know.
     delete phone.mute; yard.on = true; n.revision++;
     await v.lacks("may still connect to it");
     // A key that was replaced: the machine has the name of the one that has its place, so its address says which of the two it is.
@@ -985,7 +966,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     assert.equal(await v.eval(`fetch("/api/controller/network/${n.id}/member/${key}", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"replacedBy":"${next.address}"}' }).then(r => r.status)`), 200);
     await v.sees(`Access revoked for print server (${key}), but 1 machine may still connect to it: camera yard`);
     await m.close();
-    // A viewer reads it, and cannot set a limit.
     const o = await startMock({}), w = o.state.networks[0], u = await visit(o, `/console/hosted/${w.id}`), off = w.members.find(x => x.authorized && x.name && !x.on);
     w.members[0].authorized = false; w.revision++; w.revoked.push({ address: w.members[0].address, name: "nas", revision: w.revision, time: Date.now() });
     await signIn(u, "viewer");
@@ -1026,7 +1006,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
       await until("the one before is back", () => nas.owner === was);
       if (!overtaken) { await v.type("Owner (optional)", "eve"); await v.click("Save owner"); await until("eve once more", () => nas.owner === "eve"); }
     }
-    // What is the same as the saved one is no draft.
     await until("nothing is unsaved", async () => !(await v.eval('(() => { const e = new Event("beforeunload", { cancelable: true }); dispatchEvent(e); return e.defaultPrevented; })()')));
     await m.close();
   });
@@ -1045,7 +1024,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     assert.equal(nas.until, new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(), "the end of that day, where the person is");
     await v.sees("Expires");
     await look(v, "console-expiry-date");
-    // A day that is over is refused, and says so at the field.
     await pick("2020-01-01");
     await v.click("Save expiry date");
     await v.sees("The expiry date is in the past.");
@@ -1053,7 +1031,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await v.click("Save expiry date");
     await told("Expiry date removed");
     assert.equal(nas.until, 0);
-    // Members that are too old for it are named first.
     const old = m.addMember(n, { name: "old nas", authorized: true, ip: n.range.at + 99, on: true, old: true });
     await pick(text);
     await v.click("Save expiry date");
@@ -1062,7 +1039,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await v.click("Continue anyway");
     await until("the expiry date", () => nas.until > 0);
     old.authorized = false;
-    // It comes.
     Object.assign(nas, { authorized: false, until: Date.now() - 1000 }); n.revision++;
     await v.click("Revoked (4)");
     await v.sees("Expired");
@@ -1076,7 +1052,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await v.click("Restore access for nas");
     await told("Access restored for nas without an expiry date");
     assert.deepEqual([nas.authorized, nas.until], [true, 0]);
-    // A network that this machine is a member of.
     m.state.access = "full";
     m.state.joined.push({ id: n.id, nwid: n.id, name: "office", mac: "", status: "ENDED", mtu: 1320, bridge: false, broadcastEnabled: true, netconfRevision: 1, portDeviceName: "", portError: "", allowManaged: true, allowGlobal: false, allowDefault: false, allowDNS: false, assignedAddresses: [], routes: [], dns: { domain: "", servers: [] }, members: 0, dropped: 0 });
     await v.click("Joined networks");
@@ -1208,7 +1183,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await v.twice(`Approve ${first.address}`);
     await v.sees("2 pending");
     assert.deepEqual([first.authorized, second.authorized, third.authorized], [true, false, false]);
-    // Another admin lets one in just before the click.
     const at = await v.spot(`Approve ${second.address}`);
     await sleep(600);
     second.authorized = true; second.ip = n.range.at + 700; n.revision++;
@@ -1279,7 +1253,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await v.key(...ESCAPE);
     await v.lacks("Open this network?");
     assert.deepEqual(await v.eval(`[${field(`ask-${n.id}`)}.checked, ${field(`free-${n.id}`)}.checked]`), [true, false]);
-    // The other choice is a no as well.
     await v.click("Open");
     await v.click("Require approval");
     await v.lacks("Open this network?");
@@ -1287,7 +1260,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await v.click("Open network");
     await until("it is open", () => !n.private);
     await v.lacks("Open this network?");
-    // What the node does with who waits.
     const came = n.members.filter(x => !x.authorized && !x.denied && !x.ip);
     came.forEach((x, i) => { x.authorized = true; x.ip = n.range.at + 800 + i; });
     n.revision++;
@@ -1316,7 +1288,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     // Its address lets one in, also here, now that asking does not.
     await v.sees("Approve by address");
     await look(v, "console-crowd");
-    // What it names is on the other page, and is open when somebody comes from here.
     await v.eval("document.querySelector('.notice.bad a').click()");
     await v.sees("Require approval");
     assert.equal(await v.path(), `/console/hosted/${n.id}/settings`);
@@ -1327,7 +1298,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     n.turnedAway = 0; n.fullShares = 2;
     await v.sees("2 internet addresses have reached the limit");
     await v.lacks("turned away, the last one");
-    // A day later nobody has to look any more.
     Object.assign(n, { turnedAway: 9, lastTurnedAway: Date.now() - 25 * 60 * minute, fullShares: 0 });
     await until("nothing to say", async () => (await notice()) === "");
     n.lastTurnedAway = Date.now(); n.private = true;
@@ -1376,7 +1346,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await v.people();
     await until("it is off", async () => await v.eval('document.getElementById("links") === null'));
     await m.close();
-    // In a large network those with a trouble come first, and one can look for a machine.
     const g = await startMock({ members: 500 }), w = await visit(g, "/console/");
     g.state.networks[0].askLinks = true;
     await signIn(w, "viewer");
@@ -1410,7 +1379,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await until("it is on", () => n.approvalInRush === true);
     await v.people();
     assert.equal(await notice(), "");
-    // They come, and then it holds.
     const nas = m.addMember(n, { authorized: true, name: "nas", ip: n.range.at + 9, creationTime: Date.now() - 9000 * minute });
     const crowd = Array.from({ length: 12 }, (_, i) => m.addMember(n, { authorized: true, stranger: true, on: true, ip: n.range.at + 20 + i, creationTime: Date.now() - (20 - i) * minute }));
     const waits = m.addMember(n, { on: true, creationTime: Date.now() - minute, claimedName: "bens-laptop" });
@@ -1447,7 +1415,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await until("it is over", () => n.approvalSince === 0 && !n.members.includes(waits));
     await until("nothing to say", async () => (await notice()) === "");
     await v.sees("Open");
-    // The list says it too, and a viewer can look and not end it.
     n.approvalSince = Date.now(); n.revision++;
     await v.to(`/console/hosted`);
     await v.sees("Approval required for now");
@@ -1482,7 +1449,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     assert.deepEqual([await said("192.168.7."), await said("192.168.8."), await said("192.168.9."), await said("172.20.")], ["Forwarding", "Not forwarding", "Forwarding unknown", ""]);
     await v.sees("is not forwarding drops this traffic");
     await look(v, "console-routes");
-    // Only the one that does not do its job is red.
     assert.deepEqual(await v.eval(`[...document.getElementById("routes").closest("li").querySelectorAll(".state")].map(e => e.className)`), ["state good", "state bad", "state off"]);
     n.members[1].forwards = true;
     await v.lacks("Not forwarding");
@@ -1528,7 +1494,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await v.click("Replace key", ".ask");
     await v.sees("A new key has a new address.");
     assert(nas.authorized);
-    // Somebody who has a place already is no new machine.
     await v.type("New machine address", n.members[1].address);
     await v.click("Replace key", ".ask");
     await v.sees("That machine is a member with a name");
@@ -1536,7 +1501,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await v.click("Replace key", ".ask");
     await until("it has the place", () => waits.authorized && waits.name === "nas" && waits.ip === ip && waits.until === last && !nas.authorized && nas.denied && !nas.until);
     await v.sees("Revoked (3)");
-    // Escape takes it back, and one that nobody has heard of is expected.
     const next = "zyxwvtsrqpnmkjhg";
     await v.unfold("nas");
     await v.click("Replace key of nas");
@@ -1557,7 +1521,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await o.close();
   });
 
-  /** What the page says for a moment, below everything else. */
   const notes = (v, what) => until(`the page says "${what}"`, async () => (await v.eval("document.getElementById('note').innerText")).includes(what)).catch(async e => { throw new Error(`${e.message}. It shows:\n${await v.text()}`); });
   side("console: backups are made for a public key, downloaded, and restored on a node without networks", async () => {
     const m = await startMock({}), v = await visit(m, "/console/");
@@ -1586,7 +1549,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await v.lacks("Restore backup");
     await look(v, "console-backups");
     await m.close();
-    // A node that controls nothing, such as a new one.
     const o = await startMock({}), w = await visit(o, "/console/"), key = `AGE-SECRET-KEY-1${"Q".repeat(58)}`;
     o.state.networks.length = 0; o.state.secret = key;
     await signIn(w, "admin");
@@ -1601,7 +1563,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     assert.equal(o.state.sent, "x".repeat(300000));
     await look(w, "console-restore");
     await o.close();
-    // A viewer has none of this.
     const p = await startMock({}), x = await visit(p, "/console/");
     await signIn(x, "viewer");
     await x.sees("office");
@@ -1656,7 +1617,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await until("the row says it", async () => /Unreachable members are hidden/.test(await row("visibility")));
     await look(v, "console-hide");
     assert.match(await row("handover"), /No member can take over\. None has the whole member list\./);
-    // Whom one machine sees, and why.
     await more(ada);
     await v.click("Show");
     await v.sees(`nas · Outbound: ${rule}`);
@@ -1702,7 +1662,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     n.revision++;
     await v.sees("Access revoked for third, but 1 machine may still connect to it: camera yard (");
     await v.sees("Access revoked for laptop of Ada, but 1 machine may still connect to it: print server (");
-    // When the rules hide nobody it says that too.
     n.rules = []; n.revision++;
     await v.settings("Visibility");
     await v.sees("The rules connect all members, so none are hidden.");
@@ -1712,7 +1671,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     // Whoever missed something while they were hidden has still missed it.
     await v.people();
     await v.sees("Access revoked for laptop of Ada, but 1 machine may still connect to it: print server (");
-    // A new network that is closed begins with it.
     await v.eval(`location.assign("/console/hosted")`);
     await v.sees("Networks managed by this controller.");
     await v.type("Name", "quiet");
@@ -1722,7 +1680,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await until("it is there", () => m.state.networks.some(x => x.name === "quiet"));
     assert.equal(m.state.networks.at(-1).hides, true);
     await m.close();
-    // A viewer reads all of it and changes nothing.
     const o = await startMock({}), w = o.state.networks[0], u = await visit(o, `/console/hosted/${w.id}`);
     w.hides = true; w.rules = ["drop"]; w.members[0].whole = true; w.revision++;
     await signIn(u, "viewer");
@@ -1756,7 +1713,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await pick(168);
     await says("7 days", "#limit + .stack");
     assert.deepEqual(await v.eval("saw.limit"), ["0", "168"]);
-    // Three times, before the first is saved.
     await tick(3);
     await until("the node has the last one", () => n.askLinks);
     await says("On", "#reports + .stack");
@@ -1863,7 +1819,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await v.lacks("Restored from a backup");
     await v.lacks("[object");
     await look(v, "console-rival");
-    // Who comes to change a setting has to hear why that is not possible.
     await v.settings();
     await v.sees("Editing is locked until an admin resolves this");
     await look(v, "console-rival-settings");
@@ -1916,7 +1871,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await fresh.sees("zyxwvtsrqpnmkjhg");
     await look(fresh, "console-handed-over");
     await m.close();
-    // A viewer reads it.
     const o = await startMock({}), w = await visit(o, "/console/");
     await signIn(w, "viewer");
     await w.click("office");
@@ -1944,12 +1898,10 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await look(v, "console-strangers");
     await choose(24);
     await until("a day", () => n.strangerHours === 24);
-    // The last one counts, also when they come faster than they are saved.
     m.state.slow = 200;
     for (const x of [168, 8760, 0]) await choose(x);
     m.state.slow = 0;
     await until("for ever", () => n.strangerHours === 0);
-    // What somebody has set by hand is among them.
     n.strangerHours = 36; n.revision++;
     await until("36 hours", async () => await v.eval(`${pick}.value`) === "36" && (await v.eval(`${pick}.options[0].textContent`)) === "After 36 hours");
     await v.people();
@@ -2002,7 +1954,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     }
     n.rules = rules; n.revision++;
     await v.sees("1 rule · Unmatched traffic blocked");
-    // Another name goes into the rules too. One that a rule names stays.
     await v.click("@servers, edit name of group servers");
     await v.type("Name of group servers", "machines");
     await v.key(...ENTER);
@@ -2096,7 +2047,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await v.sees("theirs.example");
     await v.click("Use theirs");
     assert.equal(await v.eval(`${field(`domain-${n.id}`)}.value`), "theirs.example");
-    // A route is added to those that are there now.
     await v.type("Destination", "192.168.60.0/24");
     n.routes = [{ target: "192.168.50.0/24", via: "10.77.0.2" }];
     await v.key(...ENTER);
@@ -2104,7 +2054,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     n.routes.push({ target: "192.168.70.0/24", via: null });
     await v.click("Remove route to 192.168.50.0/24");
     await until("only that one is gone", () => n.routes.map(r => r.target).join() === "192.168.60.0/24,192.168.70.0/24");
-    // A name where it stands, and a note.
     await v.people();
     await v.click("nas, edit name");
     await v.send("Input.insertText", { text: "mine" });
@@ -2170,7 +2119,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await v.type("Name", "in the attic");
     await v.settings();
     await until("that one is saved", () => nas.name === "in the attic");
-    // Somebody makes a viewer of this admin, who then clicks.
     const at = await v.spot("Save rules");
     m.state.users.get("admin").role = "viewer";
     await sleep(600);
@@ -2232,7 +2180,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     n.routes = [{ target: "192.168.50.0/24", via: "10.77.0.1" }]; n.groups = ["g".repeat(32)]; n.handoverKey = "k".repeat(52); n.revision++;
     await v.settings();
     await v.sees("k".repeat(52));
-    // Closed, and then with everything open.
     await narrow();
     await v.settings("Name", "Access", "Groups", "Routes", "DNS", "IPv4 range", "Broadcast and MTU", "Connection reports", "Offline limit", "Handover key", "Activity", "Rules");
     await v.type("Rules, one per line", "accept tcp");
@@ -2241,7 +2188,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await narrow();
     await look(v, "console-long-settings");
     await v.click("Use theirs");
-    // Lines stay lines: in what is shown, in the field, and in what is saved.
     await v.type("Description (optional)", "first line\nsecond line");
     await v.click("Save");
     await until("two lines", () => n.description === "first line\nsecond line");
@@ -2298,7 +2244,6 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await u.twice("Approve one");
     await until("it is in", () => n.members.find(m => m.name === "one").authorized);
     assert.equal(n.members.find(m => m.name === "two").authorized, false);
-    // Its message goes when what it says is over.
     own.state.down = true;
     await text("is not responding");
     own.state.down = false;

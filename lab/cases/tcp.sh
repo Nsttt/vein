@@ -11,7 +11,6 @@ NET=$(vein_in ctl net new lab 10.77.0.0/24)
 nat gw1 11; nat gw2 12
 behind alice gw1 2; behind bob gw2 2
 
-# Only the web and nothing else gets out of alice's network.
 wall() { for m in "$@"; do in_ns gw1 iptables "$m" FORWARD -i lan -p udp -j DROP; in_ns gw1 iptables "$m" FORWARD -i lan -p tcp ! --dport 443 -j DROP; done; }
 wall -I
 check "the heart listens for nodes without UDP on its port and on 443" wait_for 10 eval 'listening heart 9797 && listening heart 443'

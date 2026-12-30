@@ -1,5 +1,4 @@
 #!/bin/bash
-# Runs one part of test.sh inside the container.
 set -u
 part=$1 at=/root/run; mkdir "$at"; cp /bin-app/* "$at/"; cd "$at"
 Xvfb :9 -screen 0 1100x760x24 >/dev/null 2>&1 &

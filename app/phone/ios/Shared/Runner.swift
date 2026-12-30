@@ -39,7 +39,6 @@ final class Runner {
             guard let wish = try? JSONSerialization.jsonObject(with: text) as? [String: String], let host = wish["find"] else { return }
             self?.tell(["found": ["host": host, "addresses": addressesOf(host)]])
         }
-        // It is told again whenever anything about the way out changes, and when the phone wakes up.
         paths.pathUpdateHandler = { [weak self] p in self?.tell(["around": around(p)]) }
         paths.start(queue: DispatchQueue(label: "vein.paths"))
     }

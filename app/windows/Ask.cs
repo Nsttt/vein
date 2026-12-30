@@ -1,4 +1,3 @@
-// The window that asks for one text: an invite, or where the page of the console is.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -47,7 +46,6 @@ sealed class Ask : Form {
     /// <summary>How Vein is now, above the question. Empty for nothing.</summary>
     public string Status { set { if (status.Text != value) { status.Text = value; if (IsHandleCreated) Arrange(); } } }
 
-    /// <summary>To the front, with the text selected so that typing replaces it.</summary>
     public void Raise() {
         Show();
         Activate();

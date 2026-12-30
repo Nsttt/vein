@@ -44,7 +44,6 @@ crash home; node home; wait_for 10 vein_in home status
 [ $A = 0 ] && loser=two || loser=one
 refute "a controller that was killed does not take it once more" eval 'vein_in $loser leave "$NET"; vein_in $loser join "$BOTH"'
 
-# The controller is off, and the machine starts again before it is back.
 LATE=$(invite once); crash home
 check "without the controller the command says that it goes on by itself" says "goes on asking by itself" vein_in late join "$LATE"
 crash late; node late; node home

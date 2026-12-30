@@ -26,7 +26,6 @@ PINGS=$LAST_PID
 sleep 1
 
 echo "--- The crowd"
-# Every revision that members are told of, as the controller has them.
 ( while :; do hosted .revision; sleep 0.1; done ) >"$STATE/revisions" 2>/dev/null &
 PIDS+=($!)
 START=$(date +%s)

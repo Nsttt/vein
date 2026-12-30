@@ -1,4 +1,3 @@
-/** The page around the views: where somebody can go, who they are, and what is wrong for all of it. */
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import { fullLabel, signOut } from "../ask";
@@ -53,7 +52,6 @@ function Places({ all, at }: { all: Place[]; at: Place }) {
 /** `view` is what the address names. Somebody who may not see that gets the first view that they have. */
 export function Frame({ view, first, children }: { view: string; first: ReactNode; children: ReactNode }) {
   const all = places(), named = all.find(p => p.id === view), at = named || all[0]!;
-  // Without a draft there is nothing to ask about.
   const [out, outAsks] = losing()
     ? careful({
         id: "sign-out", label: "Sign out", className: "small", yes: "Sign out anyway", doing: "Signing out…", act: signOut,
@@ -139,7 +137,6 @@ function Troubles() {
   );
 }
 
-/** For somebody who may do less than before: that it is so, and what they were typing. */
 const Demotion = () =>
   state.demoted && (
     <div className="notice" role="group" aria-label="Role changed">

@@ -1,4 +1,3 @@
-// All pages of the docs in one file.
 import type { APIRoute } from "astro";
 import { answer } from "../data/agents.mjs";
 import { pages } from "../data/llms";

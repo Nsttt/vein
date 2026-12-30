@@ -4,7 +4,6 @@ import AppKit
 
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     static let pageKey = "page"
-    /// Asks the copy that runs already to show itself.
     static let showYourself = Notification.Name("\(Bundle.main.bundleIdentifier ?? "vein.app").show")
 
     let atLogin: Bool
@@ -66,8 +65,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DispatchQueue.main.async { if self.menu.highlightedItem == nil { self.menu.fill(self.entries()) } }
     }
 
-    // ---- What the menu does ----
-
     func change(_ s: Setting, of n: Status.Network, to on: Bool) {
         let name = "“\(plain(n.name))”"
         if on && !s.question.isEmpty {
@@ -118,7 +115,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let text = UserDefaults.standard.string(forKey: Self.pageKey), let url = pageURL(text) { browse(url) } else { askPage() }
     }
 
-    /// Asks where the page is, and opens it.
     func askPage() {
         let field = NSTextField(string: UserDefaults.standard.string(forKey: Self.pageKey) ?? "http://localhost:9798")
         field.frame = NSRect(x: 0, y: 0, width: 300, height: 24)
@@ -177,7 +173,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 }
 
-/// Brings `window` to the front with the keyboard in it.
 func present(_ window: NSWindow) {
 #if TESTING
     // Whoever works at the machine that runs the tests keeps the keyboard, and sees nothing.

@@ -95,7 +95,6 @@ final class Drive {
                 return d
             }
         }
-        // As the menu is when somebody opens it.
         if app.menu.highlightedItem == nil { app.menu.fill(app.entries()) }
         var d: [String: Any] = ["icon": app.icon == nil ? "none" : app.look.rawValue, "words": app.icon?.button?.toolTip ?? "", "label": app.icon?.button?.accessibilityLabel() ?? "", "menu": tree(app.menu)]
         d["clipboard"] = clipboard.string(forType: .string) ?? ""

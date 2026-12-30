@@ -311,7 +311,6 @@ jobs:
       - run: app/android/test/library.sh
       # The machine has the tools of Android. This gets the ones that are missing, and nothing if none is.
       - run: yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.14206865' 'cmake;3.30.5' >/dev/null || true
-      # Signed with a key that is gone after this job, so this is a test and no release.
       - run: ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865 app/android/build.sh out/android/vein.apk
         env: { COREPACK_ENABLE_DOWNLOAD_PROMPT: 0 }
       - run: app/android/test/sign.sh out/android/vein.apk

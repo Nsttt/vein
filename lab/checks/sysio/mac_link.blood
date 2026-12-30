@@ -85,7 +85,6 @@ priv fn serve(mut t: veind.TapEnds) needs { veind.Native } fails { std.sys.IoErr
     }
 }
 
-/// `mac_link [NAME]`, with setups on standard input.
 pub fn main() -> u8 {
     provide { veind.Native } {
         let args = std.os.args()

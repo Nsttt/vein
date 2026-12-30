@@ -43,7 +43,6 @@ const link = new URL(at, Astro.site).href, picture = new URL("/og.png", Astro.si
       <div class="huge" aria-hidden="true"><Mark title="" /></div>
     </footer>
     <script>
-      // Copy buttons, wherever there is a command.
       for (const box of document.querySelectorAll<HTMLElement>(".command")) {
         const b = document.createElement("button"), pre = box.querySelector("pre")!;
         b.type = "button"; b.className = "copy"; b.textContent = "Copy";

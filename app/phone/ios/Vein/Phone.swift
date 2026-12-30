@@ -40,7 +40,6 @@ final class Phone: NSObject {
         let size = (try? f.seekToEnd()) ?? 0, from = size > logMost ? size - logMost : 0
         guard (try? f.seek(toOffset: from)) != nil, let part = try? f.readToEnd() else { return "" }
         let text = String(decoding: part, as: UTF8.self)
-        // Not from the middle of a line.
         return from == 0 ? text : String(text.drop { $0 != "\n" }.dropFirst())
     }
 }

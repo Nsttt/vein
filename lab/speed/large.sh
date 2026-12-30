@@ -29,7 +29,6 @@ worked() { local p; eval "p=\$PID_$1"; cat /proc/"$p"/task/*/schedstat | awk '{s
 sent() { in_ns ctl cat /sys/class/net/eth0/statistics/tx_bytes; }
 clock() { date +%s%3N; }
 of_network() { vein_in ctl net list --json | jq ".[] | select(.id == \"$NET\") | .$1"; }
-# Whether all are let in and have what there is for them.
 all_in() { # COUNT
   local n; for n in 1 2 3 4; do grep -q "^in " "$STATE/crowd$n" || return 1; done
   [ "$(of_network authorizedMembers)" = "$1" ] && node_has nas "$(of_network revision)"

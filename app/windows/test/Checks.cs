@@ -55,7 +55,6 @@ static class Checks {
                 Same("inside", Texts(menu[2].Inside), "Off .\nNothing is sent or received, and nobody on the network sees this .\nmachine. Its settings are kept. .\n-\n&On\n-\n" + settings);
                 menu[2].Inside.Find(e => e.Text == "&On").Do();
                 Same("deeds", string.Join(";", d.Done), "set 0123456789abcdefgh00 on True");
-                // Whoever turned it off knows, so the icon asks for nothing.
                 Same("look", Words.LookOf(v) + Words.Tip(v), "OnVein: Connected");
                 var old = On(Net("home", "ok", "Connected", "").Replace("\"on\":true,", ""));
                 Same("old", Texts(Words.Menu(old, false, d)[2].Inside), "Connected .\n-\nCopy 10.77.0.2\nCopy fd00::1\n-\n" + settings);
@@ -82,7 +81,6 @@ static class Checks {
                 var menu = Words.Menu(v, false, new Deeds());
                 Same("menu", Texts(menu), "Connected .\n-\nhome: Connected (10.77.0.2)\n-\nR&&D is reached through a heart\nx .\n-\n&Join a network…\n&Open the console…\n-\n&Quit");
                 Same("why", Texts(menu[4].Inside), "Both routers change ports: every place sees another one, so .\nneither side knows where to send. .");
-                // Slower is not broken.
                 Same("look", Words.LookOf(v), Look.On);
             });
             check("machines to wake, if there are any", () => {

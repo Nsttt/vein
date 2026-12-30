@@ -1,10 +1,7 @@
-// The menu of the icon.
 import AppKit
 
-/// One item, as it should be.
 struct Entry {
     var title = ""
-    /// Below the title, in small letters.
     var subtitle = ""
     /// For what is only there to be read: a headline or the text below it. Choosing it does nothing, but it is not turned off either,
     /// since that would make it pale and hard to read, and the arrow keys would skip it.
@@ -30,7 +27,6 @@ struct Entry {
     }
 }
 
-/// What an item does when it is chosen.
 private final class Deed: NSObject {
     let run: () -> Void
     init(_ run: @escaping () -> Void) { self.run = run }

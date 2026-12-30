@@ -1,4 +1,3 @@
-// The window that takes an invite.
 import AppKit
 
 final class JoinWindow: NSObject, NSTextViewDelegate {
@@ -72,7 +71,6 @@ final class JoinWindow: NSObject, NSTextViewDelegate {
         all.setCustomSpacing(16, after: noticeHelp)
         all.setCustomSpacing(12, after: troubleRow)
         all.setCustomSpacing(16, after: about)
-        // The window is as high as what is in it, and no higher.
         for stack in [all, troubleRow, buttons] { stack.setHuggingPriority(.required, for: .vertical) }
         all.edgeInsets = NSEdgeInsets(top: 16, left: 20, bottom: 20, right: 20)
         all.translatesAutoresizingMaskIntoConstraints = false
@@ -100,7 +98,6 @@ final class JoinWindow: NSObject, NSTextViewDelegate {
         field.selectAll(nil)
     }
 
-    /// Says at the top when the node cannot be asked now, and why.
     func follow(_ s: Status) {
         deaf = s.isDeaf
         notice.stringValue = plain(s.line, 80)
@@ -163,7 +160,6 @@ private func copiedInvite() -> String? {
     return text
 }
 
-/// Text to read, which can be selected and copied too.
 private func words(_ text: String, small: Bool = false) -> NSTextField {
     let t = NSTextField(wrappingLabelWithString: text)
     if small { t.font = .systemFont(ofSize: NSFont.smallSystemFontSize); t.textColor = .secondaryLabelColor }

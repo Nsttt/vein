@@ -8,20 +8,14 @@ import { clean, seen, sentence, since } from "./text";
 /** Whether the page itself is moving the focus, so that a field that loses it is not one that somebody has left. */
 export const moving = { focus: false };
 
-// ---- Text ----
-
 export const Named = ({ children }: { children: ReactNode }) => <bdi>{clean(children)}</bdi>;
 export const Code = ({ children }: { children: ReactNode }) => <code>{clean(children)}</code>;
 export const Fact = ({ name, children }: { name: string; children: ReactNode }) => <><dt>{name}</dt><dd>{children}</dd></>;
 
-/** The name of a network, or what stands for it. */
 export const LabelOf = ({ n }: { n: { id: string; name: string } }) => seen(n.name) ? <Named>{n.name}</Named> : n.name ? n.id : "Unnamed network";
-/** The first few of `nets`, in a sentence. */
 export const Listed = ({ nets }: { nets: (Network | Joined)[] }) => nets.slice(0, 3).map((n, i) => <Fragment key={n.id}>{i > 0 && ", "}“<LabelOf n={n} />”</Fragment>);
-/** Says that a range is also that of `nets`, if there are any. */
 export const Clash = ({ nets }: { nets: (Network | Joined)[] }) => nets.length > 0 && <p className="notice" role="status">Overlaps with <Listed nets={nets} />. A machine on both networks can reach only one of them.</p>;
 
-/** How long ago that was, with the whole date for who points at it. */
 export function When({ at }: { at: number }) {
   if (!(at > 0 && at < 8e15)) return "–";
   const d = new Date(at);
@@ -34,8 +28,6 @@ export const State = ({ kind, children }: { kind: Kind; children: ReactNode }) =
 export const Live = ({ kind, children }: { kind: Kind; children: ReactNode }) => state.problem ? <State kind="off">Unknown</State> : <State kind={kind}>{children}</State>;
 
 export const Brand = () => <p className="brand"><img src="/console/mark.svg" alt="Vein" /></p>;
-
-// ---- Buttons ----
 
 interface ButtonOptions {
   id?: string;
@@ -75,8 +67,6 @@ async function putOnClipboard(text: string) {
   if (back instanceof HTMLElement) back.focus();
   if (!done) throw new Error();
 }
-
-// ---- Forms ----
 
 const Plain = memo((props: ComponentProps<"input">) => <input {...props} />);
 /** A box or field to type into. React writes the attributes of an `<input>` again whenever something around it is drawn, so this one is
@@ -134,7 +124,6 @@ export function Field({ form, id, label, saved = "", ...o }: FieldOptions & { fo
   </div>;
 }
 
-/** A box or dot with its label, that does nothing by itself. */
 export const Pick = ({ id, label, hint, on, group, onPick, children }: { id: string; label: ReactNode; hint?: ReactNode; on: boolean; group?: string; onPick: (on: boolean) => void; children?: ReactNode }) =>
   <div className="tick">
     <Input type={group ? "radio" : "checkbox"} id={id} name={group} checked={on} aria-describedby={hint ? `${id}-hint` : undefined} onChange={e => onPick(e.target.checked)} />
@@ -178,8 +167,6 @@ export function Meanwhile<T>({ form, now, fields, send }: { form: string; now: T
   </div>;
 }
 
-// ---- Questions ----
-
 interface Asked { id: string; label: string; why: ReactNode; yes: string; doing: string; act: () => void }
 
 /** Asks once more. `why` says what will happen. */
@@ -200,8 +187,6 @@ export function careful(q: Asked & { about?: string; className?: string }): [pre
     on ? <Question key={`${id}-ask`} {...q} /> : errors.has(id) && <ErrorLine key={`${id}-error`} form={id} />];
 }
 
-// ---- Tables ----
-
 export const Table = ({ label, head, className, children }: { label: string; head: ReactNode[]; className?: string; children: ReactNode }) =>
   <table role="table" aria-label={label} className={className}>
     <thead role="rowgroup"><tr role="row">{head.map((t, i) => typeof t === "object" ? t : <th key={i} scope="col" role="columnheader">{t || <span className="unseen">Actions</span>}</th>)}</tr></thead>
@@ -215,8 +200,6 @@ export const belowRow = (columns: number, ...parts: ReactNode[]) => parts.some(B
 /** What is shown of a long list, until somebody wants to see all of it. The button goes then, and `next` has the focus. */
 export const ShowAll = ({ id, label = "Show all", next = "", children }: { id: string; label?: string; next?: string; children: ReactNode }) =>
   <div className="row"><p className="soft">{children}</p><Button onPress={() => { open.add(id); state.focusNext = next; draw(); }} id={id}>{label}</Button></div>;
-
-// ---- A value that becomes a field ----
 
 /** A value that becomes a field where it stands. Enter saves it, and so does leaving the field. Escape puts it back. `now` asks the node
  * for the value of this moment. */

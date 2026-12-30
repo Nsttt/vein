@@ -26,7 +26,6 @@ pub struct TunRequest {
     pub rest: [u8; 22]
 }
 
-/// The one C call a TUN interface needs beyond `std.os.Libc`.
 @target(os: "linux", os: "macos")
 pub shareable extern service TunSys {
     @target(os: "linux")
@@ -217,7 +216,6 @@ priv fn serve(move o: Options) needs { std.sys.Host, std.os.Libc, TunSys, veind.
     }
 }
 
-/// Runs until it is killed.
 pub fn main() -> u8 {
     provide { std.sys.Host, std.os.Libc, TunSys, veind.UdpSys } {
         let why = try {

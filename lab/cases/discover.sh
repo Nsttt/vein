@@ -6,7 +6,6 @@ here=$(cd "$(dirname "$0")" && pwd)
 backbone 192.168.12.0/24
 nat gw1 11; nat gw2 12; nat gw3 13
 behind alice gw1 2; behind bob gw2 2; behind carol gw3 2
-# In bob's home, without Vein.
 behind printer gw2 50
 A=192.168.12.201 C=192.168.12.202 P=192.168.12.50
 admit alice 201; admit carol 202; admit bob 2

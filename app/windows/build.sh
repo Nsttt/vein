@@ -23,7 +23,6 @@ if [ ! -f "$have" ] || [ "$(sum "$have")" != $refs_sum ]; then
   curl -sSfL "https://api.nuget.org/v3-flatcontainer/$refs/$refs_version/$refs.$refs_version.nupkg" -o "$have.$$"; mv "$have.$$" "$have"
   [ "$(sum "$have")" = $refs_sum ] || { echo "$refs is not the file it was" >&2; exit 1; }
 fi
-# Only what the app uses.
 mkdir -p "$work/ref" "$work/src"
 unzip -q -j "$have" $(for n in mscorlib System System.Core System.Drawing System.Windows.Forms System.Runtime.Serialization System.Xml; do echo "build/.NETFramework/v4.8/$n.dll"; done) -d "$work/ref"
 

@@ -7,7 +7,6 @@ nat gw1 11; nat gw2 12; nat gw3 13
 behind alice gw1 2; behind bob gw2 2; behind carol gw3 2
 member alice 1; member bob 2; member carol 3
 
-# The office: a switch, two machines, and bob's second port.
 space office
 in_ns office ip link add sw type bridge
 in_ns office ip link set sw up

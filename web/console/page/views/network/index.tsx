@@ -47,7 +47,6 @@ const Pages = ({ n }: { n: Network }) => (
   </nav>
 );
 
-/** The members of a network, and the machines that are pending. */
 export function NetworkView({ id }: { id: string }) {
   const n = state.hosted.find(x => x.id === id),
     m = members.get(id);

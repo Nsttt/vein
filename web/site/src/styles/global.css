@@ -26,7 +26,6 @@ svg { display: block; }
 .drenched::before { content: ""; position: absolute; inset: -5px 0 auto; height: 14px; background: var(--blood); filter: url(#ink-wide); pointer-events: none; }
 .stamp { position: relative; isolation: isolate; background: none; color: var(--specimen); font-weight: 800; padding-inline: .22em; margin-inline: .04em; white-space: nowrap; }
 .stamp::before { content: ""; position: absolute; z-index: -1; inset: .08em 0 .02em; background: var(--stamp); border-radius: 2px; filter: url(#ink); }
-/* A part: what it is about at the side, and something that works beside it. */
 .part { display: grid; grid-template-columns: minmax(0, 20rem) minmax(0, 1fr); gap: 2.5rem clamp(2.5rem, 6vw, 6rem); padding-block: var(--gap); align-items: start; }
 .part > .rail { position: sticky; top: 2rem; display: grid; gap: 1.125rem; } .rail h2 { font-size: clamp(2.125rem, 1.6rem + 1.5vw, 3rem); line-height: 1; } .rail p { color: var(--soft); }
 @media (max-width: 62rem) { .part { grid-template-columns: minmax(0, 1fr); } .part > .rail { position: static; max-width: 40rem; } }

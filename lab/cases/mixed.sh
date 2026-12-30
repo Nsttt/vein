@@ -37,7 +37,6 @@ works() { # WHEN
   check "$1: and bob her" wait_for 20 pings_to bob 10.77.0.1 direct alice
   check "$1: over IPv6 too, with frames of full size" in_ns bob ping -6 -c3 -i0.2 -W3 -M do -s 1272 "$(v6_of alice)"
   check "$1: two that cannot be direct use the heart" wait_for 20 pings_to carol 10.77.0.4 relayed dave
-  # A change that the controller makes now, for members of both versions.
   vein_in ctl net name "$NET" "$(address_of bob)" "bob-$2" >/dev/null
   check "$1: a change reaches both" wait_for 15 eval 'vein_in alice peers --json | grep -q bob-'"$2"' && [ "$(network_says alice netconfRevision)" = "$(network_says bob netconfRevision)" ]'
 }
@@ -54,7 +53,6 @@ becomes ctl new; check "the controller has its network, its members and its rule
 works "the controller is new" 3
 becomes alice new; check "alice has her identity, her network and her settings" wait_for 15 kept
 works "all but carol are new" 4
-# Who does not like the new one goes back.
 becomes alice old; check "alice goes back, with all she had" wait_for 15 kept
 works "alice is old again" 5
 complete

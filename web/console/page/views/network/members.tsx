@@ -279,7 +279,6 @@ export function SilentPart({ n, list }: { n: Network; list: Member[] }) {
   );
 }
 
-/** Who was revoked or denied, out of the way, and how to take that back. */
 export function AwayPart({ n, list }: { n: Network; list: Member[] }) {
   const away = list.filter(isAway),
     id = `away-${n.id}`;

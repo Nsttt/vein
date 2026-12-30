@@ -8,13 +8,11 @@ const BASE = "/console/";
 /** The address that somebody came with. The router may write it in another way. */
 export const arrival = typeof location === "undefined" ? { path: "", search: "", hash: "" } : { path: location.pathname, search: location.search, hash: location.hash };
 
-/** The parts of the address after `/console/`: the name of the view, and what it shows. */
 const parts = () => location.pathname.startsWith(BASE) ? location.pathname.slice(BASE.length).split("/") : [];
 export const viewName = () => parts()[0] || "hosted";
 /** The hosted network on the screen, if one is. */
 export const shownNetwork = () => { const [view, id] = parts(); return view === "hosted" && id && /^[0-9a-z]{20}$/.test(id) ? id : ""; };
 
-/** Whether the settings of that network are on the screen, and not its members. */
 export const onSettings = () => shownNetwork() !== "" && parts()[2] === "settings";
 
 let router: AnyRouter | null = null, there: (() => void)[] = [];
@@ -57,7 +55,6 @@ export function follow(r: AnyRouter) {
 /** Where the login was asked for, if that is a place on this site. Anybody can put anything into a link. */
 export function wayBack() {
   const to = new URLSearchParams(arrival.search).get("to");
-  // Somebody opened the login itself.
   if (to === null) return new URL("../", location.href).href;
   if (!/^\/(?![/\\])[\x21-\x7e]*$/.test(to)) return "";
   const at = new URL(to, location.origin);

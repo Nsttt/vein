@@ -267,7 +267,6 @@ def main():
     jobs = queue.Queue()
     for m in chosen:
         jobs.put(m)
-    # Only the tests that these mutants will meet.
     groups = sorted({g for m in chosen for g in GROUPS[Path(m["file"]).parts[0]]})
     results, lock = {}, threading.Lock()
     state = {"fault": None, "groups": groups, "baseline": {}, "nearest": sorted({m["file"] for m in chosen}), "again": [], "ready": threading.Event()}

@@ -5,7 +5,6 @@ LAB=${LAB:-cli}; . "$(dirname "$0")/../lib.sh"
 tidy() { umount "$STATE/full" 2>/dev/null; rm -rf "/etc/netns/$(ns late)" "/etc/netns/$(ns solo)" "/tmp/$LAB-bin" "/tmp/$LAB-user"; finish; }
 trap tidy EXIT
 
-# Runs vein as NAME and checks its exit status, and that it says TEXT.
 expect() { # DESCRIPTION STATUS TEXT NAME [vein arguments]
   local what=$1 want=$2 text=$3 name=$4 got; shift 4
   timeout 40 ip netns exec "$(ns "$name")" "$VEIN" --dir "$STATE/$name" "$@" >"$STATE/out" 2>&1; got=$?
@@ -199,7 +198,6 @@ check "delete the next one too" says ' 200' api ctl DELETE "/controller/network/
 
 echo "--- Many changes"
 BOB=$(address_of bob); cp "$STATE/ctl/hosted/$NET.json" "$STATE/old.json"
-# A change per call, more than one a second.
 for k in $(seq 30); do vein_in ctl net name lab "$BOB" "bob$k" >/dev/null; done
 check "alice follows thirty quick changes" wait_for 5 up_to_date alice
 

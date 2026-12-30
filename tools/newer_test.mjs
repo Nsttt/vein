@@ -53,13 +53,11 @@ async function main() {
   copyFileSync(join(import.meta.dirname, "release.sh"), at("repo/tools/release.sh"));
   for (const k of ["k1", "k2"]) execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "x", "-f", at(k)]);
   writeFileSync(at("repo/docs/release-signers"), ["k1", "k2"].map(k => `releases@vein namespaces="vein-release" ${readFileSync(at(`${k}.pub`), "utf8").split(" ").slice(0, 2).join(" ")}\n`).join(""));
-  // A clock for release.sh.
   writeFileSync(at("bin/date"), "#!/bin/sh\necho \"$AT\"\n"); chmodSync(at("bin/date"), 0o755);
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", at("key.pem"), "-out", at("cert.pem"), "-days", "2", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"], { stdio: "ignore" });
   // Settings that would say who asks, if curl read them.
   writeFileSync(at("home/.curlrc"), 'user-agent = "somebody"\nheader = "X-Who: me"\n');
 
-  // Every request, as it came.
   const asked = [];
   let served = null, how = "good";
   const server = createServer({ key: readFileSync(at("key.pem")), cert: readFileSync(at("cert.pem")) }, (q, a) => {
@@ -140,7 +138,6 @@ async function main() {
     writeFileSync(join(last, `vein-${next}.pkg`), "evil");
     assert.match(await fails("m", "check", join(last, `vein-${next}.pkg`)), /not the file that was signed/);
     rmSync(join(last, `vein-${next}.pkg`));
-    // For the next test.
     served = last;
   });
 

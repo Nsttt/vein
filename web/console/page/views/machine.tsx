@@ -2,7 +2,6 @@ import { Code, Copied, Fact, State } from "../parts";
 import { state, status } from "../state";
 import { clean, HERE, sentence } from "../text";
 
-/** Whether the router forwards the port, and where to or why not. */
 function forwarding(): [now: string, more: string] {
   const { portMapping: says, mappedEndpoint: at } = status();
   if (at) return ["Forwarded", `Public address: ${at}`];

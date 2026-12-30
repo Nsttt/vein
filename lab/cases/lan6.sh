@@ -30,7 +30,6 @@ for m in alice bob; do in_ns $m ip -6 route add default via fd00:11::1; done
 # One more that lasts, and then those that alice must keep to herself.
 six alice fd00:11::2a/64 nodad
 six alice fd00:11::d/64 nodad preferred_lft 0 valid_lft 3600
-# The gateway has this one already.
 IF=lan six gw1 fd00:11::9/64 nodad; six alice fd00:11::9/64
 in_ns alice ip link add vpn0 type dummy; in_ns alice ip link set vpn0 up; IF=vpn0 six alice fd00:99::1/64 nodad
 mkdir -m 700 "$STATE/alice"; echo '{"interfacePrefixBlacklist": ["vpn"]}' >"$STATE/alice/vein.conf"
@@ -76,7 +75,6 @@ check "alice has an address in another network ($INNER)" [ -n "$INNER" ]
 check "bob was not told of it" unsent "$INNER"
 in_ns alice ip -6 addr del fd00:11::2a/64 dev eth0
 
-# --- Another address ---
 FEW=5
 start_ping() { background "$1" "$2" ping -D -i0.1 "$3"; PING=$LAST_PID; } # FILE FROM ADDRESS
 stop_ping() { kill -INT "$PING"; wait "$PING"; }

@@ -1,7 +1,6 @@
 // What `vein look` says, which is a line of `vein watch`: node/watch.blood says what the fields mean. A field that is missing is empty.
 // Nothing in here needs a phone, so test/ tries it with Node alone.
 
-/** One network that this phone is on, or wants to be on. */
 export type Net = {
   id: string;
   name: string;
@@ -9,7 +8,6 @@ export type Net = {
   line: string;
   help: string;
   addresses: string[];
-  /** Whether the user has it on. */
   on: boolean;
   allowed: Record<Permission, boolean>;
 };
@@ -75,7 +73,6 @@ function read(view: string): Status | null {
   };
 }
 
-/** How it is, from what the node says and what the phone knows of the VPN. */
 export function statusOf(look: { on: boolean; trouble: string; view: string }): Status {
   const s = read(look.view);
   const none = { address: '', problems: [], slow: [], networks: [] };

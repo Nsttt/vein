@@ -1,4 +1,3 @@
-// One network: our addresses there, what it may do to this phone, and how to leave it.
 import { Fragment, useEffect } from 'react';
 import { Button, CopyRow, Flag, Head, Line, Page, Part, TurnRow, Words } from './parts';
 import { isDeaf, type Net, type Permission } from './status';

@@ -92,7 +92,6 @@ check "alice and bob noticed nothing" unbroken "$STATE/alice-bob"
 sed 's/^/      /' "$STATE/last"
 stop6 -D
 
-# No aorta here: both places come from the name.
 nat gw5 15; six_nat gw5; behind erin gw5 2; six_behind erin gw5 2
 wait_for 10 in_ns erin ping -6 -c1 -W1 2001:db8::1
 mkdir -p "/etc/netns/$(ns erin)"; printf '198.51.100.1 heart.lab\n2001:db8::1 heart.lab\n' >"/etc/netns/$(ns erin)/hosts"

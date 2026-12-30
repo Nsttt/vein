@@ -1,4 +1,3 @@
-// The `vein` program, which does all the work: one child that says how this machine is, and short ones that change something.
 import Foundation
 
 /// One line of `vein watch`. node/watch.blood says what the fields mean. A field that is missing is empty, and one we do not know
@@ -93,13 +92,11 @@ nonisolated struct Setting: Sendable {
 /// The installed program, and never one from PATH. VEIN names another one for tests. Both are run without a shell.
 nonisolated let program = URL(fileURLWithPath: ProcessInfo.processInfo.environment["VEIN"] ?? "/Library/Vein/vein")
 
-/// How a command of `vein` ended: what it printed, or what went wrong.
 nonisolated struct Outcome: Sendable {
     let good: Bool, text: String
     var wrong: String? { good ? nil : text }
 }
 
-/// Runs `vein` with `words`.
 nonisolated func runVein(_ words: [String]) async -> Outcome {
     await withCheckedContinuation { done in
         DispatchQueue.global(qos: .userInitiated).async {
