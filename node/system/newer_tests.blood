@@ -26,7 +26,7 @@ mb20Wp6UWBPFPogBD+V4mbBA==
 /// 2027-01-10T08:00:00Z.
 priv const TEST_SIGNED: u64 = 1_799_568_000
 
-/// Signs as `ssh-keygen` does. The test above it shows that the reader takes what the real one makes.
+/// Signs as `ssh-keygen` does. The first test below shows that the reader takes what the real one makes.
 priv fn sign_as(seed: u8, list: str) -> str {
     let secret: [u8; 32] = [seed; 32]
     let blob = signature_start(signer(seed))

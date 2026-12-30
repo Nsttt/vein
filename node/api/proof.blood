@@ -3,7 +3,7 @@
 ///
 /// `GET /proof` with `X-Vein-Nonce: NONCE`, 64 hex digits that were never used before, needs no token. The answer has
 /// one proof for each token that the node takes, always all of them and in the same order. Whoever knows none of the
-/// tokens learns nothing from it, and whoever knows one learns that it is right and nothing about the other.
+/// tokens learns nothing from it, and whoever knows one learns that it is right and nothing about the others.
 ///
 /// The TCP port that was asked is in each proof, so a program that passes the question on to a node at another port gets
 /// an answer that nobody believes. Two things this cannot stop. A machine that has taken the address of the node can

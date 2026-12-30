@@ -42,7 +42,7 @@ pub struct KeptLink {
 pub enum TapError {
     Unsupported
     BadName { name: str }
-    /// IPv6 does not run on links under 1280 bytes, and the kernel takes at most 65521.
+    /// IPv6 does not run on links under 1280 bytes, and Linux takes at most 65521.
     BadMtu { mtu: u16 }
     /// `/dev/net/tun` did not open.
     Device { code: i32 }
@@ -152,7 +152,7 @@ pub fn open_tap(name: str, mac: vein.Mac, mark: str = "") -> TapEnds needs { Fit
 }
 
 /// Removes what a node that was killed left behind. Call it once at the start, before the first [[open_tap]]. Only
-/// macOS needs it: Windows removes an interface with the process that opened it, and for Linux there is [[Tap.tidy]].
+/// macOS needs it: on Windows the next run finds the adapter of a network again, and for Linux there is [[Tap.tidy]].
 pub fn Tap.sweep() needs { Fitting } { if std.os.target() is .MacOs { MacTap.sweep() } }
 
 /// Interfaces stay on Linux while no node runs. This takes the addresses and routes off those that are `wanted` again, and removes the

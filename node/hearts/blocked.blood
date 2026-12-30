@@ -8,7 +8,7 @@ priv struct BlockedFile { blocked: Vec<str> }
 
 priv fn blocked_path(dir: str) -> str { std.path.join(dir, "blocked.json") }
 
-/// The ranges that were blocked, sorted.
+/// The ranges that were blocked, in the order of the file.
 pub fn load_blocked(dir: str) -> Vec<vein.Cidr> needs { std.sys.Fs } fails { StateError } {
     let path = blocked_path(dir)
     let .Some(text) = read_if_there(path)? else { return [] }

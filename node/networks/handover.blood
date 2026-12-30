@@ -1,7 +1,7 @@
 /// Handing a network over to another controller: the key for it, which its owner keeps, the lines that people copy between machines, and what
 /// is saved of it. core/network/handover.blood has the rules.
 ///
-///     vein-key1/KEY/          a handover key, signed with itself, so that a wrong letter is noticed
+///     vein-key1/KEY/          a handover key with a check at its end, so that a wrong letter is noticed
 ///     vein-ask1/NETWORK/NUMBER/KEY/
 ///                             what the next controller wants signed: the number of the handover, and its own key
 ///     vein-handover1/SIGNED/  the answer
@@ -12,7 +12,7 @@ namespace veind
 priv const KEY_MARK: str = "vein-key1"
 priv const ASK_MARK: str = "vein-ask1"
 priv const SIGNED_MARK: str = "vein-handover1"
-/// A key and its signature.
+/// A key and the start of its hash.
 priv const KEY_LEN: u64 = 40
 priv const KEY_CONTEXT: str = "vein handover key v2"
 priv const KEY_FILE: str = "handover.json"

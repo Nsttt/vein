@@ -458,7 +458,7 @@ priv fn read_if_there(path: str) -> Option<str> needs { std.sys.Fs } fails { Sta
     .Some(std.bytes.to_str(bytes) catch { _ => fail StateError { message: "$path: not UTF-8" } })
 }
 
-/// Forgets a saved network. `kind` is "networks" or "hosted".
+/// Forgets a saved network. `kind` is "networks", "hosted" or "handed".
 pub fn forget(dir: str, kind: str, id: vein.NetId) needs { std.sys.Fs } fails { StateError } {
     remove_file(std.path.join(std.path.join(dir, kind), "${id.text()}.json"))?
 }

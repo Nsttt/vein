@@ -6,7 +6,7 @@ namespace veind
 
 /// Longest request line and headers together, with the empty line.
 pub const HEAD_MAX: u64 = 8192
-/// Longest body. A full set of rules is far below this.
+/// Longest body. A piece of a backup is the largest, with 174,764 bytes in base64.
 pub const BODY_MAX: u64 = 262_144
 
 pub struct RequestHead {

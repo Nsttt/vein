@@ -76,7 +76,7 @@ test "the controller hears of each kind for itself, and nothing if the owner doe
         b.n.tick(NOW, mut b.out)
         let id = vein.NetId.parse(net)?
         let six = ip_text(id.v6(b.n.identity.public.addr()))
-        // The first two lead through this machine, and the third through one that is behind a bridge.
+        // The first two gateways are this machine, and the third is one that is behind a bridge.
         let routes = "{\"routes\":[{\"target\":\"192.168.7.0/24\",\"via\":\"10.77.0.1\"},{\"target\":\"192.168.8.0/24\",\"via\":\"10.77.0.1\"},{\"target\":\"fd99::/64\",\"via\":\"$six\"},{\"target\":\"192.168.9.0/24\",\"via\":\"10.77.0.9\"},{\"target\":\"10.5.0.0/16\"}]}"
         let v = view<HostedView>(mut b, "POST /controller/network/$net", routes)?
         assert [g.via.clone() for g in v.gateways] == ["10.77.0.1", six, "10.77.0.9"] && v.gateways.all({ g => g.forwards is .None })

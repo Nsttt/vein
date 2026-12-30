@@ -1,4 +1,4 @@
-/// A node inside an app, on a system where a program of its own cannot run or cannot reach the network settings: Android now, and iOS later.
+/// A node inside an app, on a system where a program of its own cannot run or cannot reach the network settings: Android and iOS.
 ///
 /// The node is the same as elsewhere. What it cannot do itself the app does for it, and the two talk through pairs of sockets, one line of JSON at a
 /// time:
