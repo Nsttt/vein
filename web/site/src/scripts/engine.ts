@@ -53,7 +53,6 @@ export class Engine {
   }
   join(h: number) { this.w.vein_join(this.demo, h); }
   ping(a: number, b: number) { return this.w.vein_ping(this.demo, a, b) >>> 0; }
-  power(h: number, on: boolean) { this.w.vein_power(this.demo, h, on); }
   /** Moves the clock and says how many packets are on their way. */
   step(micros: number) { return this.w.vein_step(this.demo, Math.max(0, Math.round(micros))) >>> 0; }
   skip(seconds: number) { for (let i = 0; i < seconds * 10; i++) this.step(100_000); }

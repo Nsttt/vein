@@ -11,7 +11,7 @@ const TALK = [[0, 1], [3, 0], [2, 3], [1, 2], [0, 3], [1, 0], [3, 2], [2, 1]] as
 const SLOW = .07, MIDDLING = .3, FAST = 1.2;
 
 export async function startHero(hero: HTMLElement) {
-  const canvas = hero.querySelector("canvas")!, said = hero.querySelector<HTMLElement>("[data-said]")!, power = hero.querySelector<HTMLButtonElement>("[data-power]")!, pause = hero.querySelector<HTMLButtonElement>("[data-pause]")!;
+  const canvas = hero.querySelector("canvas")!, heard = hero.querySelector<HTMLElement>("[data-heard]")!;
   const seats = [...hero.querySelectorAll<HTMLButtonElement>("[data-seat]")], still = matchMedia("(prefers-reduced-motion: reduce)");
   const resin = Resin.on(canvas);
   // Without WebGL 2 there is no tree and nothing to press in it. The page is complete without them.
@@ -22,13 +22,13 @@ export async function startHero(hero: HTMLElement) {
   const box = (el: Element, pad = 0): Box => { const a = el.getBoundingClientRect(), o = hero.getBoundingClientRect(); return { x: a.left - o.left - pad, y: a.top - o.top - pad, w: a.width + 2 * pad, h: a.height + 2 * pad }; };
 
   function plant() {
-    const w = hero.clientWidth, h = hero.clientHeight, small = w < 992, seat = seats.map(s => box(s.querySelector("svg")!));
-    const root = { x: w * (small ? .5 : .715), y: h + BELOW }, top = small ? box(said).y + box(said).h : 0, tall = h - top;
+    const w = hero.clientWidth, h = hero.clientHeight, small = w < 992, say = box(hero.querySelector(".say")!), under = say.y + say.h, seat = seats.map(s => box(s.querySelector("svg")!));
+    const root = { x: w * (small ? .5 : .715), y: h + BELOW }, top = small ? under + 36 : 0, tall = h - top;
     const middle = (b: Box): Point => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
     const ends = seat.map(b => { const m = middle(b); return m.y > h - tall * .45 ? { x: m.x, y: b.y + Math.min(16, b.h * .2) } : { x: m.x > root.x ? b.x + b.w * .1 : b.x + b.w * .9, y: b.y + b.h * .78 }; });
     const cx = small ? w * .5 : w * .7, cy = top + tall * (small ? .55 : .5);
     tree = growTree({
-      w, h, seed: 21, root, ends, roof: small ? 0 : box(hero.querySelector(".say")!).y + box(hero.querySelector(".say")!).h + 24, thick: small ? 9 : 17, count: small ? 1900 : 5200,
+      w, h, seed: 21, root, ends, roof: small ? 0 : under + 24, thick: small ? 9 : 17, count: small ? 1900 : 5200,
       trunk: [{ x: root.x - w * .004, y: h - tall * .24 }, { x: root.x + w * .012, y: h - tall * .52 }, { x: root.x - w * .012, y: h - tall * .78 }],
       // Words at the left edge keep the margin beside them clear too.
       keep: [...document.querySelectorAll("[data-keep]")].map(el => box(el, 16)).map(b => b.x < 70 && b.w > w * .2 ? { ...b, x: -99, w: b.x + b.w + 99 } : b),
@@ -49,21 +49,20 @@ export async function startHero(hero: HTMLElement) {
   plant();
 
   // Seconds since the page began, for what grows.
-  let grownAt = still.matches ? -1e6 : performance.now(), running = true, seen = true, before = -1, next = 0, clockLeft = 0, turn = 0, wait = still.matches ? 0 : 1300, heartOn = true;
+  let grownAt = still.matches ? -1e6 : performance.now(), seen = true, before = -1, next = 0, clockLeft = 0, turn = 0, wait = still.matches ? 0 : 1300;
   let engine: Engine | null = null, state: State | null = null;
   const seatOf = (h: number) => h - 2, flights: { vessel: number; route: number; from: number; to: number; sent: number; lands: number; shown: number }[] = [];
   const draw = () => resin.draw(look);
-  const say = (words: string) => { if (said.textContent !== words) said.textContent = words; };
-  // The line on the page changes by itself all the time. A screen reader only hears what the visitor asked for.
-  const heard = hero.querySelector<HTMLElement>("[data-heard]")!, answer = (words: string) => { say(words); heard.textContent = words; };
+  // The tree shows each packet. A screen reader only hears of those that the visitor asked for.
   let waiting = 0;
   const ms = (us: number) => `${Math.round(us / 1000)} ms`;
 
   function ping(a: number, b: number, asked = false) {
     if (!engine) return;
     const id = engine.ping(a + 2, b + 2);
-    if (asked) waiting = id;
-    if (asked) answer(`${MACHINES[a][0]} is calling ${MACHINES[b][0]}.`);
+    if (!asked) return;
+    waiting = id;
+    heard.textContent = `${MACHINES[a][0]} is calling ${MACHINES[b][0]}.`;
   }
   function listen() {
     const news = engine!.news();
@@ -80,27 +79,24 @@ export async function startHero(hero: HTMLElement) {
       }
     }
     PAIRS.forEach(([a, b], i) => {
-      const now = state!.hosts.find(h => h.i === a + 2)?.peers.some(p => p.h === b + 2 && p.path === "direct") ?? false;
-      if (now && !open[i]) say(`${MACHINES[a][0]} and ${MACHINES[b][0]} are connected directly now.`);
-      open[i] = now;
+      open[i] = state!.hosts.find(h => h.i === a + 2)?.peers.some(p => p.h === b + 2 && p.path === "direct") ?? false;
     });
     for (const p of news.pings) {
       const a = MACHINES[seatOf(p.from)]?.[0], b = MACHINES[seatOf(p.to)]?.[0];
-      if (!a || !b) continue;
-      (p.id === waiting ? answer : say)(p.end === "answered" ? `${a} reached ${b} ${p.direct ? "directly " : ""}in ${ms(p.rtt)}.` : `${a} cannot reach ${b} right now.`);
+      if (!a || !b || p.id !== waiting) continue;
+      heard.textContent = p.end === "answered" ? `${a} reached ${b} ${p.direct ? "directly " : ""}in ${ms(p.rtt)}.` : `${a} cannot reach ${b} right now.`;
     }
   }
 
   const near = (a: number, b: number, k: number) => Math.abs(b - a) < .5 ? b : a + (b - a) * k;
   function frame(now: number) {
-    if (!running || !seen) return;
+    if (!seen) return;
     next = requestAnimationFrame(frame);
     // The first frame after a rest has nothing to measure from.
     const dt = before < 0 ? 0 : Math.max(0, Math.min(50, now - before)) / 1000;
     before = now;
     const age = Math.max(0, (now - grownAt) / 2600);
     look.grown[0] = still.matches ? 1e5 : (tree.longest + 160) * (1 - 2 ** (-7 * Math.min(1, age))) / (1 - 2 ** -7);
-    look.empty[0] = near(look.empty[0] * 1000, heartOn ? 0 : 1000, 1 - .02 ** dt) / 1000;
     open.forEach((on, i) => { look.grown[i + 1] = near(look.grown[i + 1], on ? lengths[i] + 170 : 0, still.matches ? 1 : 1 - .06 ** dt); });
     look.pulses = [];
     if (engine && state) {
@@ -118,9 +114,8 @@ export async function startHero(hero: HTMLElement) {
   }
   const go = () => { cancelAnimationFrame(next); before = -1; next = requestAnimationFrame(frame); };
 
-  new ResizeObserver(() => { if (Math.abs(hero.clientWidth - width) > 1) { plant(); grownAt = -1e6; if (!running || !seen) draw(); } }).observe(hero);
-  new IntersectionObserver(([e]) => { const was = seen; seen = e.isIntersecting; if (seen && !was && running) go(); }).observe(hero);
-  pause.onclick = () => { running = !running; pause.textContent = running ? "Pause" : "Play"; if (running) go(); };
+  new ResizeObserver(() => { if (Math.abs(hero.clientWidth - width) > 1) { plant(); grownAt = -1e6; if (!seen) draw(); } }).observe(hero);
+  new IntersectionObserver(([e]) => { const was = seen; seen = e.isIntersecting; if (seen && !was) go(); }).observe(hero);
   go();
 
   engine = await Engine.load("/vein.wasm");
@@ -130,13 +125,5 @@ export async function startHero(hero: HTMLElement) {
   engine.skip(3);
   engine.news();
   state = engine.state();
-  power.disabled = false;
-  power.onclick = () => {
-    heartOn = !heartOn;
-    engine!.power(HEART, heartOn);
-    power.textContent = heartOn ? "Stop the heart" : "Start the heart";
-    if (heartOn) say(""); else answer("Machines that are connected directly keep talking.");
-    wait = 2200;
-  };
-  seats.forEach((s, i) => { s.disabled = false; let k = 0; s.onclick = () => { const others = [0, 1, 2, 3].filter(x => x !== i); ping(i, others[k++ % 3], true); wait = 2500; if (!running) pause.click(); }; });
+  seats.forEach((s, i) => { s.disabled = false; let k = 0; s.onclick = () => { const others = [0, 1, 2, 3].filter(x => x !== i); ping(i, others[k++ % 3], true); wait = 2500; }; });
 }

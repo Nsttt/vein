@@ -6,38 +6,34 @@ import { PAGES } from "../src/data/sidebar.mjs";
 const base = process.env.BASE ?? "http://localhost:4321", browser = await chromium.launch({ channel: "chrome", args: ["--use-angle=metal", "--enable-gpu", ...(process.env.AT ? [`--host-resolver-rules=MAP ${new URL(base).host} ${process.env.AT}`] : [])] });
 // The demo with a clock that `until` and `runFor` put forward, so that half a minute of it does not take half a minute. It also ticks
 // by itself: one that stands still draws no frame, and what waits for a frame would wait forever.
-const demo = async p => { await p.clock.install(); await p.goto(base); await p.waitForSelector("[data-power]:not([disabled])", { state: "attached" }); };
+const demo = async p => { await p.clock.install(); await p.goto(base); await p.waitForSelector("[data-seat]:not([disabled])", { state: "attached" }); };
 const until = async (p, f, arg) => { for (let i = 0; !await p.evaluate(f, arg); i++) { assert.ok(i < 240, `a minute went by without ${JSON.stringify(arg) ?? f}`); await p.clock.runFor(250); } };
 const checks = {
-  "the heart stops, direct pairs go on, the laptop on its hotspot does not": async p => {
-    // The line changes all the time, so this keeps everything it said.
-    await p.addInitScript(() => addEventListener("DOMContentLoaded", () => { window.all_ = []; const el = document.querySelector("[data-said]"); if (el) new MutationObserver(() => window.all_.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true }); }));
-    const heard = (what, from = 0) => until(p, ([w, n]) => window.all_.slice(n).some(t => new RegExp(w).test(t)), [what, from]), now = () => p.evaluate(() => window.all_.length);
-    await demo(p); await heard("connected directly now");
-    let n = await now(); await p.click("[data-power]"); await heard("keep talking", n); await heard("reached .* directly", n); await heard("cannot reach", n);
-    n = await now(); await p.click("[data-power]"); await heard("Laptop reached Home PC|Home PC reached Laptop", n);
-  },
   "a screen reader hears what was asked, and not each packet": async p => {
-    await demo(p); await until(p, () => /reached/.test(document.querySelector("[data-said]").textContent)); assert.equal(await p.textContent("[data-heard]"), "");
+    await demo(p); await p.clock.runFor(15000); assert.equal(await p.textContent("[data-heard]"), "");
     await p.click('[data-seat="2"]'); await until(p, () => /^Server reached/.test(document.querySelector("[data-heard]").textContent));
   },
-  "pause and play at once run one clock": async p => {
+  "the tree rests while nobody sees it, and goes on with one clock": async p => {
     await p.addInitScript(() => { window.frames_ = 0; const ask = requestAnimationFrame; window.requestAnimationFrame = f => ask(t => { window.frames_++; f(t); }); });
-    await p.goto(base); await p.waitForTimeout(1200); await p.evaluate(() => { const b = document.querySelector("[data-pause]"); for (let i = 0; i < 10; i++) b.click(); });
-    const [mine, all] = await p.evaluate(() => new Promise(r => { let n = 0, from = window.frames_; const tick = () => { if (++n < 30) requestAnimationFrame(tick); else r([n, window.frames_ - from]); }; requestAnimationFrame(tick); })); assert.ok(all <= mine * 2 + 2, `${all} for ${mine}`);
-  },
-  "pause holds the picture still": async p => {
-    await demo(p); await p.clock.runFor(3500); await p.click("[data-pause]"); await p.mouse.move(5, 300); await p.waitForTimeout(300);
-    const a = await p.screenshot(), b = (await Promise.all([p.clock.runFor(700), p.waitForTimeout(700)]), await p.screenshot()); assert.ok(a.equals(b)); assert.equal(await p.textContent("[data-pause]"), "Play");
+    // How many frames all of the page asked for, while this asked for 30.
+    const count = () => p.evaluate(() => new Promise(r => { let n = 0, from = window.frames_; const tick = () => { if (++n < 30) requestAnimationFrame(tick); else r(window.frames_ - from); }; requestAnimationFrame(tick); }));
+    const scroll = async to => { await p.evaluate(y => scrollTo(0, y), to); await p.waitForTimeout(150); };
+    await p.goto(base); await p.waitForTimeout(1200); await scroll(3000); const away = await count(); assert.ok(away <= 32, `${away} for 30 out of sight`);
+    for (let i = 0; i < 4; i++) { await scroll(0); await scroll(3000); }
+    await scroll(0); const back = await count(); assert.ok(back > 45 && back <= 62, `${back} for 30 in sight`);
   },
   "less motion: the tree is there at once": async p => {
     await p.emulateMedia({ reducedMotion: "reduce" }); await demo(p); await p.clock.runFor(900);
     const red = await p.evaluate(() => { const c = document.querySelector("canvas"), t = document.createElement("canvas"); t.width = 60; t.height = 60; return new Promise(r => requestAnimationFrame(() => { r(c.width); })); }); assert.ok(red > 300);
-    await until(p, () => /reached/.test(document.querySelector("[data-said]").textContent));
+    await p.clock.runFor(15000); await p.click('[data-seat="2"]'); await until(p, () => /^Server reached/.test(document.querySelector("[data-heard]").textContent));
+  },
+  "without the engine the tree and the machines are there": async p => {
+    await p.route("**/vein.wasm", r => r.abort()); await p.goto(base); await p.waitForTimeout(3500); assert.ok(await p.isVisible(".hero canvas"));
+    assert.equal(await p.locator("[data-seat]:disabled").count(), 4);
   },
   "without WebGL the page is complete": async p => {
     await p.addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...a) { return k === "webgl2" ? null : get.call(this, k, ...a); }; });
-    await p.goto(base); await p.waitForTimeout(500); assert.ok(await p.isVisible("h1")); assert.ok(await p.isVisible(".words .pill")); assert.ok(!await p.isVisible(".desk")); assert.ok(!await p.isVisible(".seat"));
+    await p.goto(base); await p.waitForTimeout(500); assert.ok(await p.isVisible("h1")); assert.ok(await p.isVisible(".words .pill")); assert.ok(!await p.isVisible(".seat"));
   },
   "the search answers, by keyboard alone": async p => {
     await p.goto(base + "/docs/"); await p.keyboard.press("ControlOrMeta+k"); await p.waitForSelector("#starlight__search input"); await p.keyboard.type("allowDefault");

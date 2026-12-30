@@ -21,6 +21,6 @@ STORY: My machines share one bloodstream. I reach them from anywhere, nobody els
 
 FIRST VIEWPORT: Headline "Your machines, one bloodstream." top left at up to 7.25rem in three lines, two sentences with one stamp, the red "Get Vein" pill below. The tree rises from the bottom edge right of the middle, fills the right and the bottom, grows around the words and reaches a home PC, an office PC, a server and a laptop. It grows out of the red section below.
 
-FORM: The Cast, first on the list of grounded directions of the second hand; chosen over the rolled one. seed:371ff9e0663dcb05. Signature: the tree grows on load, then swells where the engine really sends a packet. When two machines find a direct path, a vessel grows between them. Stop the heart, and the tree drains to grey bone while direct vessels keep beating.
+FORM: The Cast, first on the list of grounded directions of the second hand; chosen over the rolled one. seed:371ff9e0663dcb05. Signature: the tree grows on load, then swells where the engine really sends a packet. When two machines find a direct path, a vessel grows between them.
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance

@@ -170,7 +170,7 @@ This file covers `web/site/` only: the home page, `/get/`, `/security/`, the doc
 - One look, and it is dark. There is no light scheme.
 - Very large, heavy headlines in sentence case, and plain text that is easy to read.
 - Key words in red stamps with uneven edges and dark letters.
-- A tree of vessels that shows what really happens, and drains to bone when it stops.
+- A tree of vessels that shows what really happens.
 - Pill buttons, and hairlines instead of cards.
 
 ## Colors
@@ -212,7 +212,7 @@ black ground, which is too little for text. Lit has 5.6 to 1.
 
 **The Drenched Rule.** A region is black or fully red. There is no tint, no gradient and no red panel in between.
 
-**The Bone Rule.** Grey vessels mean that no blood runs there. A vessel is grey only when it is stopped, cut off or not taken.
+**The Bone Rule.** Grey vessels mean that no blood runs there. A vessel is grey only when it is cut off or not taken.
 
 ## Typography
 
@@ -309,10 +309,10 @@ The mark of the system. It is drawn with WebGL, in `web/site/src/scripts/grow.ts
 - **Load:** it grows once, in 2.6 seconds, fast at first and slow at the end.
 - **A pulse:** a vessel swells and gets lighter where the engine sends a packet.
 - **A direct path:** when two machines find one, a vessel of its own grows between them.
-- **Stopped:** the tree drains to bone, and direct vessels stay red.
 - **Cut:** on the page for a wrong address, it is red below the cut and bone above it.
-- **Control:** Pause stops it, and it rests when nobody sees it. A line of text says what happens. For people who asked for less
-  motion it is there at once, without pulses. Without WebGL 2 the page is complete without it.
+- **Control:** it has no buttons or text of its own. A click on a machine sends a message from it, and a screen reader hears how that
+  went. It rests when nobody sees it. For people who asked for less motion it is there at once, without pulses. Without WebGL 2 the
+  page is complete without it.
 
 ### Stamps
 
@@ -324,7 +324,7 @@ The mark of the system. It is drawn with WebGL, in `web/site/src/scripts/grow.ts
 - **Main:** a pill, white on Blood, 800, at least 3.25rem high. In the head of the page it is 2.75rem high. Under the pointer it
   gets darker and lifts. The colour changes in 0.2s.
 - **Quiet:** a pill on Sheet with an outline of 2px in Ink, 700, at least 2.75rem high. Under the pointer it turns round to dark
-  letters on Ink. It is for controls, and for downloads.
+  letters on Ink. It is for downloads.
 - **Not ready:** 55% strong.
 - **Focus:** a ring of 3px in Ink, 3px away. On red it is white. In the search of the docs it is Lit Red.
 
@@ -387,7 +387,7 @@ Thin white lines keep them apart.
   file is there.
 - **Do** use everyday words on the home page. Hearts, arteries, controllers and protocols belong to the docs.
 - **Do** use `blood` for fills, `lit` for red text and lines on black, and `stamp` under dark letters.
-- **Do** let the tree show what the engine does, and say the same in words beside it.
+- **Do** let the tree show what the engine does, without words beside it.
 - **Do** keep the space around words free of vessels.
 - **Do** set commands and addresses in the code face, and all sentences in the text face.
 
