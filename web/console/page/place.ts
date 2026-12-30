@@ -1,7 +1,4 @@
-/** Where somebody is on the page, and how they get to another view.
- *
- * Each view has an address below `/console/`, such as `/console/hosted/ID`. Before 0.2 it was `/console/#hosted/ID`, and the start
- * page leads such an address on, since people keep them. */
+/** Where somebody is on the page, and how they get to another view. Each has an address below `/console/`, such as `/console/hosted/ID`. */
 import type { AnyRouter } from "@tanstack/react-router";
 import { poll } from "./ask";
 import { cells, draw, drafts, errors, issued, leaving, say, state } from "./state";
@@ -19,9 +16,6 @@ export const shownNetwork = () => { const [view, id] = parts(); return view === 
 
 /** Whether the settings of that network are on the screen, and not its members. */
 export const onSettings = () => shownNetwork() !== "" && parts()[2] === "settings";
-
-/** The view that an address from before means, such as `#hosted/ID`. */
-export const fromBefore = (hash: string) => /^#(hosted|networks|peers|arteries|machine|users|account)(\/[0-9a-z]{20})?$/.test(hash) ? `/${hash.slice(1)}` : "";
 
 let router: AnyRouter | null = null, there: (() => void)[] = [];
 
@@ -64,7 +58,7 @@ export function follow(r: AnyRouter) {
 export function wayBack() {
   const to = new URLSearchParams(arrival.search).get("to");
   // Somebody opened the login itself.
-  if (to === null) return arrival.hash ? "" : new URL("../", location.href).href;
+  if (to === null) return new URL("../", location.href).href;
   if (!/^\/(?![/\\])[\x21-\x7e]*$/.test(to)) return "";
   const at = new URL(to, location.origin);
   // The browser keeps what follows the # to itself when it is sent here.

@@ -3,7 +3,7 @@
  * The console has the page at /console/, behind a login, and passes on at /api/ what the page asks of the node. A viewer sees
  * everything but cannot change it. */
 import type { Artery, Backups, Change, Handed, Joined, Links, Member, Network, Peer, Session, Sight, Status, User } from "./api";
-import { arrival, fromBefore, goInstead, onLoginPath, onSettings, shownNetwork, viewName, wayBack } from "./place";
+import { goInstead, onLoginPath, onSettings, shownNetwork, viewName, wayBack } from "./place";
 import * as s from "./state";
 import { accepted, busy, drafts, draw, errors, isAdmin, labels, links, logs, members, ofSome, open, opened, cameIn, overtaken, say, sights, state, typed, unsaved, unsettled, type Watched } from "./state";
 import { ADDRESS, clean, nameOf, NETWORK_ID, sentence, tidy, whoIs } from "./text";
@@ -312,7 +312,7 @@ function enter(now: Session) {
   if (state.problem === "login") state.problem = "";
   if (!onLoginPath()) return;
   const to = wayBack();
-  if (to) location.replace(to); else goInstead(fromBefore(arrival.hash) || "/");
+  if (to) location.replace(to); else goInstead("/");
 }
 
 /** What a field is called, and whose it is. */
