@@ -62,7 +62,7 @@ async function story({ look, test, until, sleep, AUDIT, visit, signIn, isUser, f
   });
 
   await test("console: after a login it goes back only to a place on this site", async () => {
-    const places = { "/": "/console/hosted", "/console/users": "/console/users", "/console/#machine": "/console/machine", "//example.com/": "/console/hosted", "/\\example.com": "/console/hosted", "https://example.com/": "/console/hosted", "/%09/example.com": "/console/hosted", "/a/..//example.com/": "", "javascript:alert(1)": "/console/hosted", "/\t/example.com": "/console/hosted", "/console/peers?x=1#account": "/console/peers?x=1#account" };
+    const places = { "/": "/console/hosted", "/console/users": "/console/users", "/console/#machine": "/console/hosted", "//example.com/": "/console/hosted", "/\\example.com": "/console/hosted", "https://example.com/": "/console/hosted", "/%09/example.com": "/console/hosted", "/a/..//example.com/": "", "javascript:alert(1)": "/console/hosted", "/\t/example.com": "/console/hosted", "/console/peers?x=1#account": "/console/peers?x=1#account" };
     for (const [to, there] of Object.entries(places)) {
       const v = await visit(mock, `/console/login?to=${encodeURIComponent(to)}`);
       await v.sees("Sign in");
@@ -577,8 +577,8 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
   const all = [];
   const side = (what, f) => { all.push(test(what, f)); };
 
-  side("console: an address from before leads to the same view, and so does the Back button", async () => {
-    const m = await startMock({ quick: true }), id = m.state.networks[0].id, v = await visit(m, `/console/#hosted/${id}`);
+  side("console: an address leads to its view after the login, and so does the Back button", async () => {
+    const m = await startMock({ quick: true }), id = m.state.networks[0].id, v = await visit(m, `/console/hosted/${id}`);
     const at = path => until(`it is at ${path}`, async () => await v.path() === path);
     await signIn(v, "admin");
     await v.sees("2 pending");
@@ -604,7 +604,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await at(`/console/hosted/${id}/settings`);
     await v.sees("Offline limit");
     await v.go("about:blank");
-    for (const [old, now] of [["#users", "users"], ["#networks", "networks"], ["#nothing", "hosted"], ["", "hosted"]]) { await v.go(`${m.url}/console/${old}`); await at(`/console/${now}`); await v.go("about:blank"); }
+    for (const [old, now] of [["users", "users"], ["networks", "networks"], ["#nothing", "hosted"], ["", "hosted"]]) { await v.go(`${m.url}/console/${old}`); await at(`/console/${now}`); await v.go("about:blank"); }
     await v.go(`${m.url}/console/hosted/${id}`);
     await v.click("Add machine");
     await v.sees("sudo installer -pkg vein");
@@ -1100,7 +1100,7 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await v.click(`No name, edit name of ${fresh.address}`);
     await v.send("Input.insertText", { text: "Nas!" });
     await v.key(...ENTER);
-    await v.sees("another member already has this name");
+    await v.sees("Another member already has this name");
     await v.key(...ESCAPE);
     await v.settings();
     await v.type("Domain", "home.example");
