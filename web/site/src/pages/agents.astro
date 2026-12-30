@@ -1,0 +1,44 @@
+---
+import Base from "../layouts/Base.astro";
+import { full, GROUPS } from "../data/prompts.mjs";
+const site = Astro.site!.origin;
+const asks = (text: string) => [...new Set([...text.matchAll(/\{([^}]+)\}/g)].map(m => m[1]))];
+/** What is to fill in stands out, and what is copied stays plain text. */
+const shown = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\{([^}]+)\}/g, "<b>$1</b>");
+---
+<Base title="For Agents" about="Prompts to copy for an AI agent that sets up Vein, looks after a network, or finds a fault.">
+  <main id="content">
+    <section class="pad top"><h1>Let your <mark class="stamp">agent</mark> set it up.</h1>
+      <p class="lead">Copy a prompt, fill in the <b>red words</b>, and give it to an AI agent that can run commands on your machine. It reads the right pages first, and asks you before it changes something.</p>
+      <nav aria-label="Prompts">{GROUPS.map(g => <a href={`#${g.id}`}>{g.name}</a>)}</nav></section>
+    {GROUPS.map(g => (
+      <section class="pad part" id={g.id}>
+        <div class="rail"><h2>{g.name}</h2><p>{g.about}</p></div>
+        <div class="prompts">{g.prompts.map(p => (
+          <article class="prompt" data-copy={p.id}>
+            <details open={p === GROUPS[0].prompts[0]}>
+              <summary><h3 id={p.id}>{p.name}</h3><p>{p.about}</p>{asks(p.text).length > 0 && <p>You fill in: <b>{asks(p.text).join(", ")}</b></p>}</summary>
+              <pre tabindex="0" aria-labelledby={p.id} set:html={shown(full(p, site))} />
+            </details>
+          </article>
+        ))}</div>
+      </section>
+    ))}
+    <section class="pad part more">
+      <div class="rail"><h2>Your own words</h2></div>
+      <p class="lead">An agent that has the <a href="/docs/reference/ai-assistants/#an-assistant-that-runs-commands">skill of Vein</a> needs no prompt from here. Tell it what you want. Every page of the docs is there <a href="/docs/reference/ai-assistants/">as Markdown</a> too.</p>
+    </section>
+  </main>
+</Base>
+<style>
+  .top { padding-block: clamp(2rem, 5vw, 4.5rem) 0; display: grid; gap: 1.75rem; } h1 { font-size: clamp(2.875rem, 1rem + 7vw, 7.25rem); line-height: 1.16; letter-spacing: -.04em; max-width: 9em; }
+  b, pre :global(b) { color: var(--lit); font-weight: 700; } nav { display: flex; flex-wrap: wrap; gap: .25rem 1.75rem; } nav a { padding-block: .375rem; font-weight: 600; }
+  .part { padding-block: calc(var(--gap) * .5); } .part:nth-of-type(2) { padding-top: var(--gap); } .more { padding-bottom: var(--gap); }
+  .prompts { min-width: 0; } article { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; align-items: start; border-top: 1px solid var(--line); } article:last-child { border-bottom: 1px solid var(--line); }
+  article :global(.copy) { margin: 1.125rem 0 0; }
+  summary { position: relative; display: block; padding: 1.25rem 0 1.25rem 2rem; cursor: pointer; } summary::-webkit-details-marker { display: none; }
+  summary::before { content: ""; position: absolute; left: .1875rem; top: 1.8125rem; width: .5rem; height: .5rem; border: solid var(--lit); border-width: 0 2.5px 2.5px 0; transform: rotate(-45deg); transition: transform .25s var(--ease); } [open] > summary::before { transform: translateY(-.125rem) rotate(45deg); }
+  summary:hover h3 { color: var(--lit); } summary p { margin-top: .25rem; color: var(--soft); max-width: 40rem; }
+  pre { margin: 0 0 1.5rem 2rem; padding: 1.125rem 1.25rem; max-width: 46rem; background: var(--sheet); border-radius: var(--round); font: 400 1.0625rem/1.6 var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+  @media (max-width: 42rem) { article { position: relative; grid-template-columns: minmax(0, 1fr); } article :global(.copy) { position: absolute; right: 0; top: 0; } summary { padding-left: 1.5rem; } summary h3 { padding-right: 5.5rem; } pre { margin-left: 0; padding: 1rem; } }
+</style>

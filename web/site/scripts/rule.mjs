@@ -18,9 +18,9 @@ const wrong = async (path, accept, type) => {
   return a.status !== 200 ? `${path} says ${a.status} to ${accept}` : !is.startsWith(type) ? `${path} gives ${is} to ${accept}` : !/\baccept\b/i.test(vary) ? `${path} has no Vary: Accept` : "";
 };
 const all = async list => (await Promise.all(list.map(l => wrong(...l)))).filter(Boolean);
-const PAGES = ["/", "/get/", "/docs/", "/docs/start/install/"], MD = "text/markdown; charset=utf-8";
+const PAGES = ["/", "/get/", "/agents/", "/docs/", "/docs/start/install/"], MD = "text/markdown; charset=utf-8";
 
-const early = dry ? [] : (await all(["/index.md", "/docs/index.md", "/docs/start/install/index.md"].map(p => [p, "*/*", MD])));
+const early = dry ? [] : (await all(["/index.md", "/agents/index.md", "/docs/index.md", "/docs/start/install/index.md"].map(p => [p, "*/*", MD])));
 if (early.length) { console.error(`rule: the Markdown is not online yet, so nothing was changed.\n  ${early.join("\n  ")}`); process.exit(1); }
 
 const now = await cf("rulesets", "entrypoint", "get", PHASE).catch(e => { if (/could not find entrypoint ruleset/.test(e.stdout + e.stderr)) return null; throw e; });

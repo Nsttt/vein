@@ -1,4 +1,4 @@
-/** Where the pages of the first site were, and where they are now. The last three are for people who work on Vein, and are read in the repository. */
+/** Where pages were, and where they are now. The last three are for people who work on Vein, and are read in the repository. */
 export const MOVED = {
   "/docs/install/": "/docs/start/install/",
   "/docs/first-network/": "/docs/start/first-network/",
@@ -14,6 +14,7 @@ export const MOVED = {
   "/docs/how-it-works/": "/docs/inside/how-it-works/",
   "/docs/try/": "/docs/inside/try/",
   "/docs/more/": "/docs/",
+  "/security/": "/docs/inside/security/",
   "/docs/protocol/": "https://github.com/Nsttt/vein/blob/main/docs/SPEC.md",
   "/docs/certificates/": "https://github.com/Nsttt/vein/blob/main/docs/CERTIFICATES.md",
   "/docs/testing/": "https://github.com/Nsttt/vein/blob/main/docs/TESTING.md",
