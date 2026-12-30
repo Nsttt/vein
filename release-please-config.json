@@ -12,7 +12,8 @@
       "extra-files": [
         { "type": "generic", "path": "core/package.blood" },
         { "type": "generic", "path": "node/package.blood" },
-        { "type": "generic", "path": "node/main.blood" }
+        { "type": "generic", "path": "node/main.blood" },
+        { "type": "json", "path": "web/site/src/data/release.json", "jsonpath": "$.version" }
       ]
     }
   }
