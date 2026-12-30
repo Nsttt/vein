@@ -1,6 +1,5 @@
 namespace veind
 
-/// Lets machine `seed` into the first network of `b`, and has it say that it has `version`.
 priv fn arrive(mut b: Bench, seed: u8, version: str) fails { vein.HostError } {
     let who = identity(seed).public
     let _ = b.n.hosted[0].admit(who, b.n.identity, NOW.wall)
@@ -47,7 +46,6 @@ test "members with an older version than two others have are behind, and one alo
         b.n.hosted[0].deauthorize(identity(25).public.addr(), b.n.identity, NOW.wall)?
         b.n.hosted[0].deauthorize(identity(21).public.addr(), b.n.identity, NOW.wall)?
         assert behind_now(mut b)?.0 == VERSION && behind_now(mut b)?.1 == 0
-        // Nor do strangers.
         b.n.hosted[0].authorize(identity(25).public.addr(), 0, b.n.identity, NOW.wall)?
         for a in mut b.n.hosted[0].applicants { if a.key == identity(25).public { a.stranger = true } }
         assert behind_now(mut b)?.0 == VERSION

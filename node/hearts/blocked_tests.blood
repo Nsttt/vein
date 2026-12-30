@@ -9,10 +9,8 @@ test "ranges are blocked, kept and unblocked, and only good ones are taken" {
         assert view<Vec<str>>(mut b, "POST /blocked/203.0.113.9/24", "")? == ["203.0.113.0/24"]
         assert view<Vec<str>>(mut b, "POST /blocked/2001:db8::/32", "")?.len() == 2
         assert view<Vec<str>>(mut b, "POST /blocked/198.51.100.7", "")? == ["198.51.100.7", "203.0.113.0/24", "2001:db8::/32"]
-        // The same again is there once.
         assert view<Vec<str>>(mut b, "POST /blocked/198.51.100.7/32", "")?.len() == 3
         assert b.n.turns_away(vein.Endpoint.v4(203, 0, 113, 77, 1)) && !b.n.turns_away(vein.Endpoint.v4(203, 0, 114, 1, 1))
-        // It went to the disk, and counts after a restart.
         assert load_blocked(t.path())? == b.d.blocked
         assert view<Vec<str>>(mut b, "DELETE /blocked/203.0.113.0/24", "")?.len() == 2 && !b.n.turns_away(vein.Endpoint.v4(203, 0, 113, 77, 1))
         assert status(mut b, "DELETE /blocked/203.0.113.0/24", "") == 404 && status(mut b, "GET /blocked/198.51.100.7", "") == 405 && status(mut b, "DELETE /blocked", "") == 405

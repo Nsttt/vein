@@ -8,7 +8,6 @@ pub const SESSION_MOST: u64 = 7 * 24 * 3600 * vein.SECOND
 /// Sessions of one user. A new one ends the one that was quiet longest.
 priv const SESSIONS_EACH: u64 = 16
 
-/// One browser that logged in.
 pub struct Session {
     /// SHA-256 of what the cookie holds. The cookie itself is only in the browser.
     priv mark: [u8; 32]
@@ -25,7 +24,6 @@ pub struct Sessions {
 
 pub fn Sessions.new() -> Sessions { Sessions { list: [] } }
 
-/// What the cookie `id` is kept as.
 priv fn mark_of(id: str) -> [u8; 32] { std.crypto.sha256(id) }
 
 /// Starts a session of `user` for the browser that gets the cookie `id`, which nobody can guess.
@@ -54,24 +52,18 @@ pub fn Sessions.find(s: Sessions, ids: Vec<str>, now: u64) -> Option<u64> {
 
 priv fn is_live(s: Session, now: u64) -> bool { now < s.seen + SESSION_IDLE && now < s.made + SESSION_MOST }
 
-/// The session at `i`, as [[Sessions.find]] answered it.
 pub fn Sessions.at(s: Sessions, i: u64) -> Option<Session> { s.list.get_cloned(i) }
 
-/// Notes that the session at `i` was used.
 pub fn Sessions.touch(mut s: Sessions, i: u64, now: u64) { if i < s.list.len() { s.list[i].seen = now } }
 
 /// Keeps the session at `i` alive though its user has a new password.
 pub fn Sessions.renew(mut s: Sessions, i: u64, stamp: str) { if i < s.list.len() { s.list[i].stamp = stamp.clone() } }
 
-/// Ends the sessions with one of the cookies `ids`.
 pub fn Sessions.end(mut s: Sessions, ids: Vec<str>) {
     for id in ids { let mark = mark_of(id); s.list.retain({ o => !std.crypto.ct_eq(o.mark, mark) }) }
 }
 
-/// Forgets those whose time is over, and those whose user and stamp are not in `users`.
 pub fn Sessions.sweep(mut s: Sessions, now: u64, users: Vec<(str, str)>) { s.list.retain({ o => is_live(o, now) && users.any({ u => u.0 == o.user && u.1 == o.stamp }) }) }
-
-// ---- Guessing ----
 
 /// Everybody shares this many counters. A name has one whether there is such a user or not, so nobody learns from the
 /// wait which names exist, and made-up names cost no memory.
@@ -91,7 +83,6 @@ priv const WAIT_NAME: u64 = 2 * vein.SECOND
 priv const FORGET_HERE: u64 = 300 * vein.SECOND
 priv const FORGET_MANY: u64 = 30 * vein.SECOND
 
-/// Wrong passwords so far.
 @derive(Copy)
 priv struct Guesses {
     count: u64
@@ -99,7 +90,6 @@ priv struct Guesses {
     until: u64
 }
 
-/// Makes people wait who get passwords wrong.
 pub struct Throttle {
     /// Which names share a counter is nobody's business.
     priv key: [u8; 32]
@@ -125,7 +115,6 @@ priv fn faded(g: Guesses, half: u64, now: u64) -> Guesses {
     Guesses { count: if steps > 63 { 0 } else { g.count >> steps.to_u32() }, last: if steps > 0 { now } else { g.last }, until: g.until }
 }
 
-/// How long to wait after wrong password number `count`.
 priv fn wait_after(count: u64, free: u64, most: u64) -> u64 {
     if count < free { return 0 }
     std.num.min(most, vein.SECOND << std.num.min(count - free, 20).to_u32())
@@ -146,7 +135,6 @@ pub fn Throttle.enter(mut t: Throttle, name: str, place: str, now: u64) -> Optio
     .None
 }
 
-/// The try at the password of `name` from `place` was a good one.
 pub fn Throttle.right(mut t: Throttle, name: str, place: str) {
     let all = t.counters(name, place)
     t.slots[all[0].0] = Guesses { count: 0, last: 0, until: 0 }

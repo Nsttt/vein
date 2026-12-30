@@ -1,7 +1,6 @@
 /// The queue between the Windows driver and the node.
 namespace veind
 
-/// An IPv4 frame of conversation `flow`, with a serial number at its end.
 priv fn numbered(flow: u8, serial: u64, len: u64) -> Vec<u8> {
     let f = Vec.zeroed_u8(std.num.max(len, 50))
     f[12] = 8
@@ -133,7 +132,6 @@ test "any bytes at all can wait in it" {
             }
         }
     }
-    // Room for less than the frame: what fits.
     q.push(numbered(1, 1, 1000), 0)
     let little: [u8; 10] = [0; 10]
     assert q.pop(0, mut little) == .Some(10)

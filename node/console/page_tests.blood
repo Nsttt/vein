@@ -15,7 +15,6 @@ test "the document and its style have nothing that the policy forbids" {
     let .Some(css) = page_file("/page.css") else { assert false; return }
     for word in ["<style", "style=", "onclick", "<script>", "javascript:"] { assert !html.text.contains(word) }
     let rest = css.text.clone()
-    // The fonts are ours.
     for name in ["text.woff2", "code.woff2"] {
         assert rest.contains("url(/console/$name)")
         rest = rest.replace("url(/console/$name)", "")

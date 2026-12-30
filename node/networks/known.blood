@@ -1,4 +1,3 @@
-/// Members that are too old for something in a network, in words. [[vein.Hosted.left_behind]] finds them.
 namespace veind
 
 /// What a kind is called. A new one that has to be known gets its words here.
@@ -18,7 +17,6 @@ priv fn kind_words(k: vein.Kind) -> str {
     }
 }
 
-/// The words for `kinds`, each once.
 priv fn what_for(kinds: Vec<vein.Kind>) -> Vec<str> {
     let list: Vec<str> = []
     for k in kinds { let w = kind_words(k); if !list.contains(w) { list.push(w) } }

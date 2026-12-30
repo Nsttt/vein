@@ -5,13 +5,11 @@ namespace veind
 /// The log starts anew at this size. The one before is kept, as vein.log.old.
 pub const LOG_MAX: u64 = 4_194_304
 
-/// Writes one line to the log.
 pub fn log(text: str) needs { std.sys.Stdio, std.sys.Clock } {
     if std.os.target() is .Linux { std.sys.Stdio.eprintln("vein: $text"); return }
     std.sys.Stdio.eprintln("${log_time(std.sys.Clock.wall())} vein: $text")
 }
 
-/// `t` to the second, in UTC.
 priv fn log_time(t: std.time.Timestamp) -> str {
     std.time.format_rfc3339(std.time.Timestamp { ns: t.ns - t.ns % 1_000_000_000 })
 }

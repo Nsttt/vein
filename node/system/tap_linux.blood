@@ -10,7 +10,6 @@ pub struct IfReq {
     pub rest: [u8; 22]
 }
 
-/// The one C call this needs beyond `std.os.Libc`.
 @target(os: "linux", os: "macos", os: "windows")
 pub shareable extern service TapSys {
     @target(os: "linux")
@@ -27,16 +26,13 @@ pub linear struct LinuxTap {
     priv found: bool
 }
 
-/// What is set for one interface.
 pub linear struct LinuxSetup {
     priv name: str
-    /// See [[link_mark]].
     priv mark: str
     /// What an earlier run has set for DNS may still be in force.
     priv found: bool
     /// The metric of our routes, once there may be some on other interfaces, or 0.
     priv metric: u64
-    /// The DNS settings in force.
     priv dns: Option<vein.Dns>
     /// We said that DNS does not work.
     priv told: bool
@@ -84,7 +80,6 @@ pub fn LinuxTap.open(name: str, mark: str) -> LinuxTap needs { Fitting } fails {
     move t
 }
 
-/// Nothing is set yet for the interface of `t`.
 pub fn LinuxSetup.new(t: LinuxTap, mark: str) -> LinuxSetup {
     LinuxSetup { name: t.name.clone(), mark: mark.clone(), found: t.found, metric: 0, dns: .None, told: false }
 }
@@ -123,7 +118,6 @@ priv fn linux_name_in(line: str) -> str {
     words[1].split(":")[0].split("@")[0].clone()
 }
 
-/// Our mark in such a line, or nothing.
 priv fn linux_mark_in(line: str) -> str {
     // A backslash is where `ip` would begin a new line.
     let words = line.replace("\\", " ").split_whitespace()
@@ -131,7 +125,6 @@ priv fn linux_mark_in(line: str) -> str {
     ""
 }
 
-/// The line about the interface `name`, or nothing when there is none.
 priv fn linux_link_line(name: str) -> str needs { std.sys.Process } {
     for l in linux_listed_links(ip("-o link show") ?? "") { if linux_name_in(l.1) == name { return l.1.clone() } }
     ""
@@ -140,7 +133,6 @@ priv fn linux_link_line(name: str) -> str needs { std.sys.Process } {
 /// Takes the addresses off an interface that stays, so that packets to members do not go into it while no node runs.
 priv fn linux_quiet(name: str) needs { std.sys.Process } { let _ = try ip("addr flush dev $name scope global") }
 
-/// What to do at the start with the interface in `line`, which an earlier run of node `who` may have left.
 @derive(Eq, Show)
 priv enum LinuxLeft { Keep, Remove, Other }
 
@@ -154,7 +146,6 @@ priv fn linux_left(line: str, who: str, wanted: Vec<KeptLink>) -> LinuxLeft {
     if !mark.is_empty() && mark.ends_with("/$who") { .Remove } else { .Other }
 }
 
-/// Puts in order what an earlier run of node `who` has left: see [[Tap.tidy]].
 pub fn linux_tidy(who: str, wanted: Vec<KeptLink>) needs { Fitting } {
     for l in linux_listed_links(ip("-o link show") ?? "") {
         let name = linux_name_in(l.1)
@@ -238,7 +229,6 @@ pub fn LinuxSetup.close(move s: LinuxSetup, stays: bool) needs { Fitting } {
     if dns is .Some(_) { let _ = try linux_set_dns(name, .None) }
 }
 
-/// Runs `ip` with space-separated `args` and returns what it printed.
 priv fn ip(args: str) -> str needs { std.sys.Process } fails { TapError } { linux_run("ip", args)? }
 
 /// A command that runs `program` of the system, and never one that the PATH of whoever started us puts before it.
@@ -341,7 +331,6 @@ pub fn LinuxSetup.configure(mut t: LinuxSetup, c: LinkConfig) needs { std.sys.Fs
     linux_set_routes(c, name, LINUX_METRIC_BASE + index, links)?
 }
 
-/// Gives the interface the addresses in `c`, and takes away others.
 priv fn linux_set_addresses(name: str, c: LinkConfig) needs { std.sys.Process } fails { TapError } {
     let v6 = "${std.sys.Ipv6Addr.from_octets(c.v6).text()}/48"
     let v4: str = if c.v4 is .Some(a) { "${std.sys.Ipv4Addr.from_bits(a.0).text()}/${a.1}" } else { "" }
@@ -372,7 +361,6 @@ priv fn linux_set_names(mut t: LinuxSetup, want: Option<vein.Dns>) needs { std.s
     }
 }
 
-/// Has `poll` report `token` when a frame is ready.
 pub fn LinuxTap.watch(mut t: LinuxTap, mut poll: std.sys.Poller, token: std.sys.Token)
     needs { std.sys.Poll } fails { std.sys.IoError } {
     std.sys.Poll.register(mut poll, t.fd(), token, std.sys.Interest.of(.Readable))?

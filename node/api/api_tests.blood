@@ -10,16 +10,13 @@ priv struct Bench {
 
 priv fn bench(dir: str) -> Bench { Bench { n: node(1), d: Desk.new(dir, 9797, []), out: vein.Outbox.new() } }
 
-/// Sends METHOD PATH and a body, as somebody with the token for `access`.
 priv fn by(mut b: Bench, access: Access, line: str, body: str) -> Reply needs { std.sys.Fs, std.os.Libc } {
     let words = line.split(" ")
     serve_request(words[0], words[1], body, access, mut b.d, mut b.n, NOW, mut b.out)
 }
 
-/// The same, with the token that may do everything.
 priv fn say(mut b: Bench, line: str, body: str) -> Reply needs { std.sys.Fs, std.os.Libc } { by(mut b, .Full, line, body) }
 
-/// The same, when only the status matters.
 priv fn status(mut b: Bench, line: str, body: str) -> u16 needs { std.sys.Fs, std.os.Libc } { say(mut b, line, body).status }
 
 priv fn view<T: std.Json>(mut b: Bench, line: str, body: str) -> T needs { std.sys.Fs, std.os.Libc } fails { std.json.Bad } {
@@ -75,7 +72,6 @@ test "joining picks the lowest free interface, and leaving frees it" {
         let ids = [vein.NetId { controller: identity(9).public.addr(), number: i.to_u16() }.text() for i in 1..=3]
         assert view<NetworkView>(mut b, "POST /network/${ids[0]}", "")?.port_device_name == "vein0"
         assert view<NetworkView>(mut b, "POST /network/${ids[1]}", "{}")?.port_device_name == "vein1"
-        // Joining again changes nothing.
         assert view<NetworkView>(mut b, "POST /network/${ids[1]}", "")?.port_device_name == "vein1" && b.d.links.len() == 2
         assert status(mut b, "DELETE /network/${ids[0]}", "") == 200
         assert b.out.events.contains(vein.Event.NetworkDown(vein.NetId.parse(ids[0])?))
@@ -101,7 +97,6 @@ test "what a network may do is kept, and forgotten when it is left" {
         assert !std.sys.Fs.exists(t.join("local.json")?)?
         let w = view<NetworkView>(mut b, "POST /network/$id", "{\"allowDefault\":true,\"allowDNS\":true}")?
         assert w.allow_managed && !w.allow_global && w.allow_default && w.allow_dns
-        // One setting leaves the others alone.
         assert view<NetworkView>(mut b, "POST /network/$id", "{\"allowManaged\":false}")?.allow_default
         let kept = permit_of(load_permits(t.path())?, id)
         assert !kept.managed && !kept.global && kept.default && kept.dns
@@ -140,7 +135,6 @@ test "a member's own network shows its addresses and settings" {
         let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false}")?.id
         assert status(mut b, "POST /network/$net", "") == 200
         b.n.tick(NOW, mut b.out)
-        // The configuration is here, and the interface is still to come.
         assert view<NetworkView>(mut b, "GET /network/$net", "")?.status == "PORT_STARTING"
         b.d.links[0].device = "vein0"
         let v = view<NetworkView>(mut b, "GET /network/$net", "")?
@@ -148,7 +142,6 @@ test "a member's own network shows its addresses and settings" {
         assert v.status == "OK" && v.name == "lab" && v.members == 1 && v.mtu == 1320 && v.mac == id.mac(b.n.address()).text()
         assert v.assigned_addresses == ["10.77.0.1/24", "${ip_text(id.v6(b.n.address()))}/48"]
         b.out.clear()
-        // The interface has to follow a change, so the daemon hears of it.
         assert view<NetworkView>(mut b, "POST /network/$net", "{\"allowManaged\":false}")?.assigned_addresses.len() == 1
         assert b.out.events == [vein.Event.NetworkUp(id)]
         let s = view<StatusView>(mut b, "GET /status", "")?
@@ -224,12 +217,10 @@ test "hosted networks and their members change through the API" {
         assert !b.n.hosted[0].is_member(who) && view<HostedView>(mut b, "GET $path", "")?.waiting_members == 1
         let m = view<MemberView>(mut b, "POST $member", "{\"authorized\":true,\"ipAssignments\":[\"10.77.0.7\"],\"name\":\"bob\",\"activeBridge\":true}")?
         assert m.address == who.addr().text() && m.name == "bob" && m.active_bridge && m.authorized && m.ip_assignments == ["10.77.0.7"] && m.creation_time == 1_800_000_000_000
-        // One setting leaves the others alone.
         let r = view<MemberView>(mut b, "POST $member", "{\"name\":\"rob\"}")?
         assert r.active_bridge && r.authorized && r.ip_assignments == ["10.77.0.7"]
         assert view<Vec<MemberView>>(mut b, "GET $path/member", "")?.len() == 1 && view<HostedView>(mut b, "GET $path", "")?.authorized_members == 1
         assert !view<MemberView>(mut b, "POST $member", "{\"authorized\":false}")?.authorized && !b.n.hosted[0].is_member(who)
-        // One that was revoked no longer waits for a decision.
         assert view<HostedView>(mut b, "GET $path", "")?.waiting_members == 0
         assert status(mut b, "DELETE $member", "") == 200 && b.n.hosted[0].applicants.is_empty() && status(mut b, "GET $member", "") == 404
         assert b.n.hosted[0].admit(who, b.n.identity, NOW.wall) == .Pending
@@ -252,7 +243,6 @@ test "an artery comes from its file or from a seed, and stays gone when it is le
         let v = view<ArteryView>(mut b, "POST /artery/$id", "{\"seed\":\"$id\"}")?
         assert v.waiting && v.seed == .Some(id.text()) && v.hearts.is_empty()
         assert load_vessels(t.path(), false, mut b.n)?.len() == 1
-        // Now somebody puts the file there.
         let file = t.join("arteries.d/$id.artery")?
         std.os.save_atomic(file, "nonsense")?
         assert status(mut b, "POST /artery/$id", "") == 500
@@ -307,7 +297,6 @@ test "the controller says how a new machine finds it" {
         assert view<ControllerView>(mut b, "GET /controller", "")?.arteries.is_empty()
         assert b.n.add_vessel(signed_artery(other, 7)?) && b.n.add_vessel(signed_artery(b.n.identity.public, 7)?)
         let list = view<ControllerView>(mut b, "GET /controller", "")?.arteries
-        // Also the one this node is a heart of.
         assert list.len() == 2 && list.any({ a => a.id == me.text() }) && list.any({ a => a.id == other.addr().text() && a.seeds == ["${other.text()}@192.0.2.1:9797"] })
         for a in list { for s in a.seeds { assert HeartLine.parse(s)?.key.addr().text() == a.id } }
         let p = view<PeerView>(mut b, "GET /peer/${other.addr()}", "")?
@@ -336,7 +325,6 @@ test "a description and an MTU are checked, and only what is signed is a new rev
         assert say(mut b, "POST $path", "{\"mtu\":100}").body == "{\"error\":\"the MTU has to be 1280 to 1900\"}"
         let wide = view<HostedView>(mut b, "POST $path", "{\"mtu\":1900}")?
         assert wide.mtu == 1900 && wide.revision > noted.revision && b.out.events == [vein.Event.HostedChanged(vein.NetId.parse(h.id)?)]
-        // A network that cannot be made leaves nothing.
         assert status(mut b, "POST /controller/network", "{\"name\":\"x\",\"subnet\":\"10.78.0.0/24\",\"mtu\":1}") == 400 && b.n.hosted.len() == 1
         let again = node(1)
         let _ = load_networks(t.path(), mut again, NOW, mut b.out)?
@@ -391,7 +379,6 @@ test "a machine is let in before it asks" {
         let now = view<Vec<MemberView>>(mut b, "GET /controller/network/${net.id}/member", "")?
         assert now.len() == 1 && !now[0].expected && now[0].authorized && now[0].identity == who.text() && now[0].name == "nas" && now[0].active_bridge
             && now[0].ip_assignments == ["10.77.0.7"] && now[0].description == "attic" && now[0].creation_time == 1_800_000_000_000
-        // It can be taken back in two ways.
         for (method, body) in [("DELETE", ""), ("POST", "{\"authorized\":false}")] {
             let other = "/controller/network/${net.id}/member/${identity(3).public.addr()}"
             assert status(mut b, "POST $other", "{\"authorized\":true}") == 200 && status(mut b, "$method $other", body) == 200
@@ -420,7 +407,6 @@ test "a machine nobody wants to hear of does not wait, and letting it in clears 
         b.out.clear()
         let m = view<MemberView>(mut b, "POST $member", "{\"denied\":true}")?
         assert m.denied && !m.authorized && view<HostedView>(mut b, "GET $path", "")?.waiting_members == 0
-        // It is told now and not when it asks next.
         assert b.out.events.len() == 1 && b.n.hosted[0].standing(who) == .Denied
         let again = node(1)
         let _ = load_networks(t.path(), mut again, NOW, mut b.out)?
@@ -461,7 +447,6 @@ test "members show when and where they were heard last" {
         assert view<MemberView>(mut b, "GET $member", "")?.physical_address == ""
         b.d.pipes = [(made_up, vein.Endpoint.v4(192, 0, 2, 7, 5555))]
         assert view<MemberView>(mut b, "GET $member", "")?.physical_address == "192.0.2.7:5555"
-        // This node is always there for itself, once it has joined.
         assert status(mut b, "POST /network/$net", "") == 200
         b.n.tick(NOW, mut b.out)
         let me = view<MemberView>(mut b, "GET /controller/network/$net/member/${b.n.address()}", "")?
@@ -495,12 +480,9 @@ test "whoever has not said that it knows of a member that was revoked is counted
         let again = node(1)
         let _ = load_networks(t.path(), mut again, NOW, mut b.out)?
         assert hosted_view(again.hosted[0], .None, NOW).revoked == h.revoked && [(a.has, a.given) for a in again.hosted[0].applicants] == [(a.has, a.given) for a in b.n.hosted[0].applicants]
-        // Once all know, it is not shown any more.
         for i in 1..4u64 { again.hosted[0].applicants[i].has = .Some(h.revision) }
         assert hosted_view(again.hosted[0], .None, NOW).revoked.is_empty()
-        // Whoever is let back in is not out any more.
         assert status(mut b, "POST $path/member/$laptop", "{\"authorized\":true}") == 200 && view<HostedView>(mut b, "GET $path", "")?.revoked.is_empty()
-        // This node has what it signs, once it is on the network itself.
         assert status(mut b, "POST /network/$net", "") == 200
         b.n.tick(NOW, mut b.out)
         assert view<MemberView>(mut b, "GET $path/member/${b.n.address()}", "")?.may_miss == 0
@@ -557,7 +539,6 @@ test "a graft that cannot be left stays, and one that has no room is not written
         }
         assert count > 1 && count < 100 && b.d.grafts.len() == count && b.n.vessel_infos().len() == count
         assert load_vessels(t.path(), false, mut b.n)?.len() == count
-        // One that is here already can still change where it comes from.
         assert view<ArteryView>(mut b, "POST /artery/$id", "{\"seed\":\"${identity(6).public.addr()}\"}")?.seed == .Some(identity(6).public.addr().text())
     }
 }
@@ -574,7 +555,6 @@ test "deleting a hosted network takes it down here too, and for good" {
         assert view<NetworkView>(mut b, "GET /network/$net", "")?.routes.len() == 1
         save_joined(t.path(), b.n, id, "vein0")?
         b.out.clear()
-        // The token of the controller is enough for it.
         assert serve_request("DELETE", "/controller/network/$net", "", .Controller, mut b.d, mut b.n, NOW, mut b.out).status == 200
         let v = view<NetworkView>(mut b, "GET /network/$net", "")?
         assert v.status == "REQUESTING_CONFIGURATION" && v.routes.is_empty() && v.assigned_addresses.is_empty() && b.out.events == [vein.Event.NetworkDown(id)]
@@ -636,7 +616,6 @@ test "forms that send every field can clear a name and the name servers" {
         assert view<MemberView>(mut b, "POST $member", "{\"name\":\"nas\"}")?.name == "nas"
         let m = view<MemberView>(mut b, "POST $member", "{\"name\":\"\",\"description\":\"\",\"authorized\":true,\"activeBridge\":false,\"ipAssignments\":[]}")?
         assert m.name == "" && m.authorized && status(mut b, "POST $member", "{\"name\":\" \"}") == 400
-        // A network needs one.
         assert status(mut b, "POST $path", "{\"name\":\"\"}") == 400
     }
 }
@@ -656,7 +635,6 @@ test "every change is counted, also one that is not signed" {
         for (line, body) in [("POST $path", "{\"name\":\"office\"}"), ("POST $path", "{\"description\":\"x\"}"), ("POST $path", "{\"private\":true}"), ("POST $early", "{\"authorized\":true}"), ("POST $early", "{\"name\":\"nas\"}"),
             ("DELETE $early", ""), ("ask", ""), ("POST $member", "{\"description\":\"x\"}"), ("POST $member", "{\"denied\":true}"), ("POST $member", "{\"denied\":false}"), ("DELETE $member", "")] {
             if line == "ask" {
-                // As if it had come over the network.
                 let _ = b.n.hosted[0].admit(who, b.n.identity, NOW.wall)
                 b.n.hosted[0].touch(NOW.wall)
             } else { assert status(mut b, line, body) == 200 }
@@ -664,7 +642,6 @@ test "every change is counted, also one that is not signed" {
             assert now > last && view<HostedView>(mut b, "GET $path", "")?.changes == now
             last = now
         }
-        // One that failed is none, and the count is still there after a restart.
         assert status(mut b, "POST $path", "{\"mtu\":1}") == 400 && view<HostedView>(mut b, "GET $path", "")?.changes == last
         save_hosted(t.path(), b.n.hosted[0])?
         let again = node(1)
@@ -725,7 +702,6 @@ test "a user joins, leaves and grafts, and does nothing else" {
             ("POST /network/$net", "{\"on\":false}"), ("POST /network/$net", "{\"on\":true}"),
             ("DELETE /network/$net", ""), ("GET /artery", ""), ("POST $artery", "{\"seed\":\"${heart.text()}@127.0.0.1:1\"}"), ("GET $artery", "")] { assert by(mut b, .User, line, body).status == 200 }
         assert by(mut b, .User, "GET /status", "").body.contains("\"access\":\"user\"")
-        // What the app asks for has the same three answers in it, and no more.
         assert by(mut b, .User, "POST /network/$net", "{}").status == 200 && say(mut b, "POST /machine/nas", "{\"mac\":\"02:11:22:33:44:55\"}").status == 200
         let (status, networks, machines) = (by(mut b, .User, "GET /status", "").body, by(mut b, .User, "GET /network", "").body, by(mut b, .User, "GET /machine", "").body)
         assert networks.contains(net) && machines.contains("nas")
@@ -754,7 +730,6 @@ test "a user takes away the arteries of users, and touches none of an administra
         // There is room left for an administrator.
         assert by(mut b, .User, "POST /artery/${identity(20).public.addr()}", seed).status == 409 && say(mut b, "POST /artery/${identity(20).public.addr()}", seed).status == 200
         assert by(mut b, .User, "DELETE /artery/${identity(11).public.addr()}", "").status == 200 && by(mut b, .User, "DELETE /artery/${identity(11).public.addr()}", "").status == 404
-        // It is in the file too.
         assert load_vessels(t.path(), false, mut b.n)?.filter({ g => g.user }).len() == 7
     }
 }
@@ -767,7 +742,6 @@ test "a machine is on a limited number of networks" {
         let who = identity(9).public.addr()
         for i in 0..MAX_JOINED { assert by(mut b, .User, "POST /network/${vein.NetId { controller: who, number: i.to_u16() }}", "").status == 200 }
         assert by(mut b, .User, "POST /network/${vein.NetId { controller: who, number: 500 }}", "").status == 409
-        // Those it is on can still be changed and left.
         assert by(mut b, .User, "POST /network/${vein.NetId { controller: who, number: 5 }}", "{\"allowDNS\":true}").status == 200
         assert by(mut b, .User, "DELETE /network/${vein.NetId { controller: who, number: 5 }}", "").status == 200
         assert by(mut b, .User, "POST /network/${vein.NetId { controller: who, number: 500 }}", "").status == 200
@@ -806,7 +780,6 @@ priv fn filled(n: u64) -> str { std.text.join(["\"" for _ in 0..n], "") }
 test "the list of the largest network there can be fits into one answer, for the console and for the command line" {
     let h = vein.Hosted.new(vein.NetId { controller: node(1).address(), number: 1 }, "lab", 0x0a4d_0000, 16, false)?
     h.hides = true
-    // Everything that is known of a member, as long as it can be.
     for k in 0..vein.MAX_GROUPS_OF { h.groups.push(vein.NamedGroup { number: (k + 1).to_u16(), name: "${filled(vein.MAX_GROUP_NAME - 2)}${k + 10}" }) }
     let key = identity(2).public
     let long = filled(vein.MAX_NAME)
@@ -892,7 +865,6 @@ test "members of a new network have names in DNS, and no two the same one" {
         let one = "$path/${identity(2).public.addr()}"
         let two = "$path/${identity(3).public.addr()}"
         assert view<MemberView>(mut b, "POST $one", "{\"authorized\":true,\"name\":\"NAS\"}")?.dns_name == "nas.our-home.internal"
-        // Nobody comes in with that name, gets it later, or is expected with it.
         assert status(mut b, "POST $two", "{\"authorized\":true,\"name\":\"nas!\"}") == 409 && !b.n.hosted[0].applicants[1].authorized && b.n.hosted[0].applicants[1].name.is_empty()
         assert view<MemberView>(mut b, "POST $two", "{\"authorized\":true,\"name\":\"nas 2\"}")?.dns_name == "nas-2.our-home.internal"
         assert status(mut b, "POST $two", "{\"name\":\"nas\"}") == 409
@@ -900,9 +872,7 @@ test "members of a new network have names in DNS, and no two the same one" {
         assert status(mut b, "POST $later", "{\"authorized\":true,\"name\":\"nas\"}") == 409
         assert view<MemberView>(mut b, "POST $later", "{\"authorized\":true,\"name\":\"tv\"}")?.dns_name == "tv.our-home.internal"
         assert status(mut b, "POST $two", "{\"name\":\"TV\"}") == 409
-        // One that has the name already keeps all else that can be changed.
         assert status(mut b, "POST $one", "{\"activeBridge\":true}") == 200
-        // Somebody who waits is in nobody's way, and comes in with a name of its own.
         let three = "$path/${identity(4).public.addr()}"
         assert view<MemberView>(mut b, "POST $three", "{\"name\":\"nas\"}")?.dns_name.is_empty()
         assert status(mut b, "POST $three", "{\"authorized\":true}") == 409 && view<MemberView>(mut b, "POST $three", "{\"authorized\":true,\"name\":\"box\"}")?.authorized
@@ -965,7 +935,6 @@ test "a network asks for approval by itself where that is set, says so everywher
         assert v.approval_since == NOW.wall / vein.MILLI && !v.private && v.authorized_members == 8 && v.waiting_members == 1
         assert say(mut b, "GET $path", "").body.contains("\"approvalInRush\":true,\"approvalSince\":1800000000000")
         assert view<StatusView>(mut b, "GET /status", "")?.problems[1] == "Network lab (${new.id}) filled up quickly and has required approval since 2027-01-15 08:00 UTC. Review the new members on its page or with vein net members ${new.id}. To open it again: vein net rush ${new.id} over"
-        // Other changes do not end it, nor does a time that somebody makes up.
         assert view<HostedView>(mut b, "POST $path", "{\"private\":false,\"description\":\"x\"}")?.approval_since == v.approval_since
         for bad in ["1", "1800000000000", "-1", "true"] { assert status(mut b, "POST $path", "{\"approvalSince\":$bad}") == 400 }
         let over = view<HostedView>(mut b, "POST $path", "{\"approvalSince\":0}")?
@@ -1030,7 +999,6 @@ test "a member's key is replaced in one request, which says nothing else" {
         let _ = view<MemberView>(mut b, "POST $path/$old", "{\"authorized\":true,\"name\":\"nas\",\"activeBridge\":true,\"description\":\"cellar\",\"ipAssignments\":[\"10.77.0.9\"],\"until\":$last}")?
         for (body, wanted) in [("{\"replacedBy\":\"$new\",\"name\":\"x\"}", 400u16), ("{\"replacedBy\":\"$old\"}", 400), ("{\"replacedBy\":\"x\"}", 400)] { assert status(mut b, "POST $path/$old", body) == wanted }
         assert status(mut b, "POST $path/$new", "{\"replacedBy\":\"$old\"}") == 404
-        // It answers the new one.
         let v = view<MemberView>(mut b, "POST $path/$old", "{\"replacedBy\":\"$new\"}")?
         let rows = view<Vec<ChangeRow>>(mut b, "GET /controller/network/$net/change", "")?
         assert rows[0].what == "replaced" && rows[0].member == old.text() && rows[0].text == "Replaced the key of nas. The new address is $new" && rows[1].what != "replaced"

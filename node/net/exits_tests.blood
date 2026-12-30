@@ -1,9 +1,7 @@
-/// Where the system would send things, and what follows from that.
 namespace veind
 
 priv const NEAR: Exit = .Card(1)
 
-/// One default route for each kind over card 1 "eth0", and a dearer one over card 2 "wlan0".
 priv fn two_cards(six: bool) -> Vec<WayOut> {
     let list = [way("eth0", 1, 100), way("wlan0", 2, 600)].to_vec()
     if six { list.push(way("eth0", 1, ONLY_SIX + 100)); list.push(way("wlan0", 2, ONLY_SIX + 600)) }
@@ -47,7 +45,6 @@ test "macOS between two cards has no way out for a moment, and that is no VPN" {
     let left = [WayOut { scoped: true, ..way("en1", 2, 1) }, WayOut { scoped: true, ..way("en1", 2, ONLY_SIX + 1) }].to_vec()
     let nowhere: Vec<(bool, Exit)> = [(false, .Nowhere), (true, .Nowhere)]
     assert is_between_cards(nowhere, left)
-    // Something goes out, into a tunnel, a network of ours or who knows where.
     for e in [Exit.Card(7), Exit.Card(2), Exit.Card(0), Exit.Ours] { assert !is_between_cards([(false, e), (true, .Nowhere)], left) && !is_between_cards([(false, .Nowhere), (true, e)], left) }
     // A default route that counts for everybody, and all the same nothing goes out: somebody has turned that off.
     left.push(way("en0", 1, 0))
@@ -115,7 +112,6 @@ test "the question to Linux and its answer have the shape that rtnetlink(7) give
     assert read_route_answer(refusal) is .None
     refusal[16] = 255
     assert read_route_answer(refusal) == .Some(NO_ANSWER)
-    // However it is cut or bent, it is an answer, no answer or a refusal, and never a trap.
     for n in 0..good.len() { assert read_route_answer(good.view_of()[..n]) == .Some(NO_ANSWER) }
     for i in 0..good.len() { for v in [0u8, 1, 3, 255] { let bad = good.clone(); bad[i] = v; let _ = read_route_answer(bad) } }
 }
@@ -147,12 +143,10 @@ test "nothing leaves on a card once the system says something else than before" 
         let to = vein.Endpoint { lane: 3, ..vein.Endpoint.v4(127, 0, 0, 1, near.local_port()) }
         c.places = [vein.Endpoint.v4(127, 0, 0, 1, 9)]
         c.answers = [c.asker.ask(c.places[0])]
-        // As the last look had it.
         c.send(to, false, b"one")
         c.flush()
         assert !c.halted
         assert receive_some(mut near, 1, 10 * vein.SECOND) == 1
-        // The system is between two cards. The socket is still there, and nothing leaves.
         c.between = .Some(1)
         c.send(to, false, b"held")
         c.send(to, true, b"back")

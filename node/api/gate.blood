@@ -4,11 +4,9 @@
 /// it can listen, and says so meanwhile.
 namespace veind
 
-/// How soon to try again.
 priv const GATE_EVERY: u64 = 5 * vein.SECOND
 
 pub linear struct Gate {
-    /// `.None` when nobody asked for it.
     priv at: Option<vein.Endpoint>
     priv from: Vec<vein.Cidr>
     /// One while it listens, or none.
@@ -35,10 +33,8 @@ pub fn Gate.close(move g: Gate) needs { std.sys.Net } {
 /// Why it does not listen, or empty.
 pub fn Gate.problem(g: Gate) -> str { g.problem.clone() }
 
-/// Whether the machine at `ip` may ask anything.
 pub fn Gate.allows(g: Gate, ip: [u8; 16]) -> bool { g.from.any({ c => c.contains(ip) }) }
 
-/// Listens if it should and does not. The poller then reports `token`.
 pub fn Gate.tick(mut g: Gate, mut poll: std.sys.Poller, token: u64, now: u64) needs { Native } {
     let .Some(at) = g.at else { return }
     if g.doors.len_linear() > 0 || now < g.next { return }

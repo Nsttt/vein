@@ -36,7 +36,6 @@ test "each invite is used once, also after a restart" {
         let b = bench(t.path())
         start_with(mut b, one)?
         assert on_networks(b) == [asked_net(1)] && b.d.grafts.len() == 1 && b.d.asked_problems.is_empty()
-        // The same again: nothing to do.
         start_with(mut b, one)?
         assert on_networks(b) == [asked_net(1)]
         // Somebody leaves it by hand.

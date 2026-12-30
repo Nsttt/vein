@@ -2,7 +2,6 @@
 /// addresses go through the kernel's own interface, which says what went wrong.
 namespace veind
 
-/// A length the kernel reads and writes back.
 @derive(Copy)
 @repr(C)
 pub struct MacSize { pub n: u64 }
@@ -12,7 +11,6 @@ pub struct MacSize { pub n: u64 }
 @repr(C)
 pub struct MacArg { pub b: [u8; 288] }
 
-/// The C calls the macOS port needs beyond `std.os.Libc`.
 @target(os: "linux", os: "macos", os: "windows")
 pub shareable extern service MacSys {
     @target(os: "macos")
@@ -33,7 +31,6 @@ pub shareable extern service MacSys {
     fn dup2(from: i32, to: i32) -> i32 fails { std.os.Errno } = "dup2";
 }
 
-/// An `int` behind a pointer.
 @derive(Copy)
 @repr(C)
 pub struct MacInt { pub v: i32 }
@@ -98,8 +95,6 @@ priv fn mac_mapped(a: u8, b: u8, c: u8, d: u8) -> [u8; 16] { [0, 0, 0, 0, 0, 0, 
 
 priv fn is_link_local(ip: [u8; 16]) -> bool { ip[0] == 0xfe && ip[1] & 0xc0 == 0x80 }
 
-// ---- Reading the kernel's tables ----
-
 priv fn mac_u16_at(b: [u8], at: u64) -> u16 { if at + 2 > b.len { 0 } else { b[at].to_u16() | (b[at + 1].to_u16() << 8) } }
 
 priv fn u32_at(b: [u8], at: u64) -> u32 { mac_u16_at(b, at).to_u32() | (mac_u16_at(b, at + 2).to_u32() << 16) }
@@ -123,7 +118,6 @@ priv fn kernel_table(what: i32) -> Vec<u8> needs { MacSys } {
     []
 }
 
-/// Whether macOS passes on packets that are for others.
 priv fn mac_forwards(v6: bool) -> Option<bool> needs { MacSys } {
     if !(std.os.target() is .MacOs) { return .None }
     let value: [u8; 4] = [0; 4]
@@ -236,8 +230,6 @@ priv fn read_links(table: [u8]) -> MacLinks {
     }
     all
 }
-
-// ---- Changing routes ----
 
 priv fn push_ip(mut m: std.bytes.Bytes, ip: [u8; 16]) {
     if is_mapped(ip) {
@@ -366,12 +358,9 @@ priv fn underlay_routes(table: [MacRoute], ours: [MacRoute], inner: Vec<u16>, en
     list
 }
 
-/// Whether two entries are the same route.
 priv fn same_route(a: MacRoute, b: MacRoute) -> bool {
     a.ip == b.ip && a.prefix == b.prefix && a.via == b.via && a.reject == b.reject && (a.reject || a.link == b.link)
 }
-
-// ---- Name servers ----
 
 /// Where our name servers are in the system's store of network settings. It forgets them at a restart.
 priv fn dns_key(link: str) -> str { "State:/Network/Service/vein-$link/DNS" }
@@ -411,7 +400,6 @@ priv fn scutil(script: str) -> str needs { std.sys.Process } fails { TapError } 
     } catch { e => fail TapError.Link { command: "scutil", reason: e.kind.message() } }
 }
 
-/// Sends questions about the network's domain to the network's servers.
 priv fn set_dns(link: str, d: vein.Dns) needs { std.sys.Process } fails { TapError } {
     if d.servers.is_empty() { return }
     if !is_domain(d.domain) { fail TapError.Link { command: "scutil", reason: "the network's DNS domain is not a domain" } }

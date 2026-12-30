@@ -27,7 +27,6 @@ priv fn open_either(who: str, m: PortNews, there: vein.Outside) -> str {
     "It would help to $here. Or the same where $who is: one of the two is enough."
 }
 
-/// Why nobody knows what the routers do.
 priv fn doubt(who: str, f: vein.PathFacts) -> str {
     match (f.here, f.there) {
         (.Unknown, .Unknown) => "whether the routers change ports shows only when hearts at two places see the same machine"
@@ -97,7 +96,6 @@ priv fn explain(mut v: PeerView, n: vein.Node, d: Desk, fit: vein.Fit, now: vein
     v.left_out = [LeftOutView { address: endpoint_text(x.0), reason: left_out_text(x.1) } for x in f.left_out]
 }
 
-/// Relayed members that the status names. The rest are only counted.
 priv const SLOW_NAMED: u64 = 8
 
 /// The members that we are talking to through a heart, now that no direct path was found.
@@ -131,7 +129,6 @@ priv fn find_peer(peers: Vec<PeerView>, text: str) -> PeerView fails { CommandEr
     found[0].clone()
 }
 
-/// What `vein path` prints about `p`.
 priv fn path_text(p: PeerView) -> str {
     let who = if p.name.is_empty() { p.address.clone() } else { "${shown(p.name)} (${p.address})" }
     let how: str = if p.relayed { "is reached through a heart" } else if p.online && !p.paths.is_empty() { "is reached directly${if p.paths[0].tcp { " over TCP" } else { "" }} at ${shown(p.paths[0].address)}${if p.latency < 0.0 { "" } else { ", ${p.latency} ms" }}" } else { "is not connected" }

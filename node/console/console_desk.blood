@@ -5,7 +5,6 @@
 /// back through [[Front.hashed]] or [[Front.told]].
 namespace veind
 
-/// Everything the console knows.
 pub struct Front {
     pub dir: str
     pub conf: ConsoleConf
@@ -29,7 +28,6 @@ pub struct Front {
     pub news: Vec<str>
 }
 
-/// Who asks, and with which session.
 pub struct Visitor {
     pub session: u64
     pub user: str
@@ -37,7 +35,6 @@ pub struct Visitor {
     pub networks: Vec<str>
 }
 
-/// A password to look at, or to make a hash of, or both.
 pub struct HashJob {
     /// The guest it is for.
     pub ticket: u64
@@ -53,7 +50,6 @@ pub struct HashDone {
     pub made: Option<PasswordHash>
 }
 
-/// What a request waits for the end of.
 pub enum Errand {
     /// Log in `user`, whose password has the hash `stamp`, and end the sessions `old` that the browser had.
     Login { user: str, stamp: str, old: Vec<str> }
@@ -61,26 +57,19 @@ pub enum Errand {
     Password { user: str, set: UserSet, own: bool, ids: Vec<str> }
     /// Say who `user` is and whether the node answers. `more` goes into the head of the answer.
     Whoami { user: str, role: UserRole, more: str }
-    /// Pass on what the node says.
     Api
-    /// The same, as far as somebody with these networks may see it.
     Part { how: Shown, networks: Vec<str> }
 }
 
-/// One change to the list of users.
 pub enum UserChange {
-    /// Only if there is no such user.
     Add { name: str, role: UserRole, password: PasswordHash }
-    /// Only if there is one.
     Password { name: str, password: PasswordHash }
     Put { name: str, set: UserSet }
     Drop { name: str }
 }
 
-/// What a request may need.
 pub bundle Serving = { std.sys.Fs, std.sys.Random, std.sys.Clock, std.os.Libc, OwnerSys }
 
-/// What to do about a request.
 pub enum Verdict {
     Say { reply: ConsoleReply }
     Hash { job: HashJob, errand: Errand }
@@ -96,7 +85,6 @@ priv struct LoginBody { user: str, password: str }
 @std.Json(deny_unknown_fields)
 priv struct UserBody { password: Option<str> = .None, role: Option<str> = .None, current: Option<str> = .None, networks: Option<Vec<str>> = .None, until: Option<u64> = .None }
 
-/// `networks` and `until` are there for who has them.
 @derive(std.Json)
 priv struct SessionView {
     user: str
@@ -150,7 +138,6 @@ pub fn Front.open(dir: str, node_dir: str, credentials: str) -> Front needs { st
 /// Keeps `line` for the log, unless there are many already.
 priv fn Front.note(mut f: Front, line: str) { if f.news.len() < NEWS_MOST { f.news.push(line.clone()) } }
 
-/// Reads the users again if the file is another one than last time.
 priv fn Front.read_users_again(mut f: Front) needs { std.sys.Fs } fails { StateError } {
     let path = users_path(f.dir)
     let now: Option<std.sys.Stat> = try { .Some(std.sys.Fs.stat(path)?) } catch {
@@ -166,7 +153,6 @@ priv fn Front.read_users_again(mut f: Front) needs { std.sys.Fs } fails { StateE
 
 pub fn Front.has_users(f: Front) -> bool { !f.users.is_empty() }
 
-/// Ends sessions that are over: of time, of users who are gone, and those from before a new password.
 pub fn Front.tick(mut f: Front, now: u64) {
     if !f.users_read { return }
     f.sessions.sweep(now, [(u.name.clone(), u.password.hash.clone()) for u in f.users if !u.is_over(f.wall)])
@@ -196,8 +182,6 @@ priv fn Front.fresh_users(mut f: Front) needs { std.sys.Fs } fails { ConsoleRepl
     } }
 }
 
-// ---- A request comes in ----
-
 /// Looks at the head of a request before anything reads its body. Answers a refusal, or `.None` to go on.
 pub fn Front.greet(mut f: Front, h: RequestHead, now: u64) -> Option<ConsoleReply> needs { std.sys.Fs } {
     let (path, _) = split_query(h.path)
@@ -211,12 +195,10 @@ pub fn Front.greet(mut f: Front, h: RequestHead, now: u64) -> Option<ConsoleRepl
     try { if f.visitor(h, now)? is .None { .Some(over()) } else { .None } } catch { r => .Some(r) }
 }
 
-/// Whether the request with the head `h` has a live session.
 pub fn Front.is_known(f: Front, h: RequestHead, now: u64) -> bool { f.sessions.find(cookie_ids(h, f.conf.https), now) is .Some(_) }
 
 priv fn over() -> ConsoleReply { sorry(401, "sign in first") }
 
-/// Decides about a whole request from `ticket`, which comes from the address `from`.
 pub fn Front.serve(mut f: Front, h: RequestHead, body: [u8], ticket: u64, from: str, now: u64) -> Verdict needs { Serving } {
     let (path, query) = split_query(h.path)
     try {
@@ -280,7 +262,6 @@ priv fn Front.token(mut f: Front) -> str needs { std.sys.Fs } fails { ConsoleRep
     fail sorry(503, "the console has no token for the node: its log says where it looked")
 }
 
-/// The token in the file at `path`, or `.None` if there is no such file.
 priv fn read_token_file(path: str) -> Option<str> needs { std.sys.Fs } fails { StateError } {
     let bytes = std.sys.Fs.read_regular_bounded(path, 4096) catch {
         std.sys.IoError { kind: .NotFound, .. } => return .None
@@ -299,7 +280,6 @@ priv fn Front.serve_session(mut f: Front, h: RequestHead, now: u64) -> Verdict n
     f.whoami(who.user, who.role, "")
 }
 
-/// Asks the node whether it is there, and then says who somebody is.
 pub fn Front.whoami(mut f: Front, user: str, role: UserRole, more: str) -> Verdict needs { std.sys.Fs } {
     let token = try f.token()
     let .Ok(t) = token else { return .Say { reply: f.who_reply(user, role, more, false) } }
@@ -339,8 +319,6 @@ priv fn Front.serve_login(mut f: Front, h: RequestHead, body: [u8], ticket: u64,
     let stamp = hash.hash.clone()
     .Hash { job: HashJob { ticket, check: .Some((std.bytes.of_str(b.password), move hash)), make: .None }, errand: .Login { user: b.user.clone(), stamp, old: cookie_ids(h, f.conf.https) } }
 }
-
-// ---- Users ----
 
 priv fn Front.serve_users(mut f: Front, h: RequestHead, path: str, body: [u8], ticket: u64, from: str, now: u64) -> Verdict needs { Serving } fails { ConsoleReply } {
     let who = f.must_know(h, now)?
@@ -391,7 +369,6 @@ priv fn Front.serve_users(mut f: Front, h: RequestHead, path: str, body: [u8], t
     }
 }
 
-/// Who changed what about the users.
 priv fn Front.serve_changes(mut f: Front, h: RequestHead, now: u64) -> Verdict needs { std.sys.Fs } fails { ConsoleReply } {
     let who = f.must_know(h, now)?
     if !(who.role is .Admin) { fail only_admin() }
@@ -422,7 +399,6 @@ priv fn Front.change(mut f: Front, c: UserChange, by: str) needs { Serving } fai
             fail sorry(500, "the console cannot save its list of users: its log says why")
         }
     }
-    // The next request reads it again.
     f.users_read = false
 }
 
@@ -451,8 +427,6 @@ pub fn change_users(dir: str, c: UserChange, author: Author) -> Vec<ConsoleUser>
     save_users(dir, users) catch { e => { let _ = try write_owned(dir, changes_path(dir), old); fail e } }
     users
 }
-
-// ---- What was waited for ----
 
 /// Does a [[HashJob]]. Runs on another thread, because it takes a while.
 pub fn do_hash(job: HashJob) -> HashDone {

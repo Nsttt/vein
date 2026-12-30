@@ -18,7 +18,6 @@ pub fn is_report(frame: [u8], mac: vein.Mac) -> bool {
     kind == 0x86dd && frame.len > 62 && frame[20] == 0 && frame[54] == 58 && (frame[62] == 131 || frame[62] == 132 || frame[62] == 143)
 }
 
-/// The groups of `name` on Linux.
 pub fn linux_groups(name: str) -> Option<Vec<vein.Mac>> needs { std.os.Libc } {
     let text = table_text("/sys/class/net/$name/flags")
     read_dev_mcast(name, text.trim(), table_text("/proc/net/dev_mcast"))

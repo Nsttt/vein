@@ -22,7 +22,6 @@ priv struct SettingsFile {
     networks: Vec<SettingsRow>
 }
 
-/// What one network may do.
 pub struct Permit {
     pub net: vein.NetId
     pub allow: vein.Allow
@@ -34,16 +33,13 @@ pub struct Permit {
     pub off: bool = false
 }
 
-/// What network `id` may do.
 pub fn permit_of(permits: Vec<Permit>, id: vein.NetId) -> vein.Allow {
     for p in permits { if p.net == id { return p.allow } }
     vein.Allow {}
 }
 
-/// Whether network `id` is the one for games.
 pub fn is_for_games(permits: Vec<Permit>, id: vein.NetId) -> bool { permits.any({ p => p.net == id && p.games }) }
 
-/// Whether members of network `id` may have this machine wake others.
 pub fn may_wake(permits: Vec<Permit>, id: vein.NetId) -> bool { permits.any({ p => p.net == id && p.wake }) }
 
 /// Puts `new` in the place of what its network had, and returns the networks whose interface may have to change. Only one
@@ -94,7 +90,6 @@ pub struct LinkSetup {
     pub routes: Vec<vein.IpRoute>
     pub dns: Option<vein.Dns>
     pub outside: Vec<vein.Endpoint>
-    /// See [[Permit]].
     pub games: bool = false
 }
 

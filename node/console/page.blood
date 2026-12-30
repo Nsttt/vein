@@ -11,7 +11,6 @@ pub struct PageFile {
     pub text: str
 }
 
-/// The bytes to send for `f`.
 pub fn PageFile.bytes(f: PageFile) -> Vec<u8> {
     if f.kind != FONT { return std.bytes.of_str(f.text) }
     std.enc.base64_decode_vec(f.text.trim(), .Standard) ?? []
@@ -29,7 +28,6 @@ priv fn is_view(path: str) -> bool {
     true
 }
 
-/// The file at `path`, seen from the place of the page.
 pub fn page_file(path: str) -> Option<PageFile> {
     if is_view(path) { return .Some(PageFile { kind: "text/html; charset=utf-8", text: PAGE_HTML }) }
     match path {
@@ -44,5 +42,4 @@ pub fn page_file(path: str) -> Option<PageFile> {
     }
 }
 
-/// Headers that go with every file of the page: nothing in it may load, run or be framed by anything else.
 priv const PAGE_GUARD: str = "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nCross-Origin-Resource-Policy: same-origin\r\nCross-Origin-Opener-Policy: same-origin\r\nCache-Control: no-store\r\n"

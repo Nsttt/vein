@@ -3,7 +3,6 @@
 /// Nothing here waits for anybody. A change is saved before it is made, and taken back if it cannot be saved.
 namespace veind
 
-/// What a request is answered with.
 pub struct Reply {
     pub status: u16
     pub body: str
@@ -13,7 +12,6 @@ priv fn no_such(what: str) -> Refusal { Refusal { status: 404, message: "no such
 
 priv fn done() -> str { std.json.encode(DoneView { result: true }) }
 
-/// The answer to a request that failed.
 pub fn error_reply(r: Refusal) -> Reply { Reply { status: r.status, body: std.json.encode(ErrorView { error: r.message.clone(), left_behind: if r.left_behind.is_empty() { .None } else { .Some(r.left_behind.clone()) } }) } }
 
 /// Runs one request that [[admit]] let in with `access`.
@@ -121,8 +119,6 @@ priv fn read_host_body(body: [u8]) -> HostBody fails { Refusal, std.json.Bad } {
     b
 }
 
-// ---- This node ----
-
 priv fn serves_as_heart(r: vein.PeerRole) -> bool { r is .Aorta | .Artery | .Heart }
 
 priv fn status_view(n: vein.Node, d: Desk, now: vein.Now) -> StatusView {
@@ -192,7 +188,6 @@ priv const TWICE_TOLD: u64 = 4
 
 priv fn twice_places(t: vein.Twice, d: Desk) -> Vec<str> { [if p is .Some(e) && true_place(d, e) is .Some(x) { endpoint_text(x) } else { "" } for p in t.places] }
 
-/// What is wrong when two machines have one key, and what to do.
 pub fn twice_text(t: vein.Twice, d: Desk, n: vein.Node) -> str {
     let name = ""
     for w in n.network_infos() { if name.is_empty() && n.config_view(w.number) is .Some(c) { for m in c.members { if m.key.addr() == t.who { name = m.name.clone() } } } }
@@ -209,7 +204,6 @@ priv fn too_long_text(id: vein.NetId, mtu: u16, count: u64) -> str {
     "Network $id dropped $count frame${if count == 1 { "" } else { "s" }} longer than ${longest_text(mtu)}. Lower the MTU of the machine that sends them."
 }
 
-/// Whether hosted network `id` still waits for `who`.
 priv fn still_expected(n: vein.Node, id: vein.NetId, who: vein.Addr) -> bool { n.hosted.any({ h => h.id == id && h.expected.any({ e => e.addr == who }) }) }
 
 priv fn unwelcome_text(id: vein.NetId, who: vein.Addr) -> str {
@@ -279,12 +273,9 @@ priv fn name_peers(n: vein.Node, mut rows: Vec<PeerView>) {
     }
 }
 
-// ---- Networks ----
-
 /// Why a network that is up gives this machine no IPv4 address.
 pub const WITHHELD: str = "its IPv4 range is not used: it is public (see allowGlobal), has the name server of this machine in it (see allowDNS), or this machine needs it for a heart, its own network or another one"
 
-/// What the API calls `s`.
 priv fn state_word(s: vein.NetState) -> str {
     match s {
         .Ok => "OK"
@@ -432,8 +423,6 @@ priv fn leave_network(id: vein.NetId, mut d: Desk, mut n: vein.Node, mut out: ve
     out.events.push(vein.Event.NetworkDown(id))
 }
 
-// ---- Arteries ----
-
 priv fn artery_views(n: vein.Node) -> Vec<ArteryView> {
     let rows: Vec<ArteryView> = []
     for w in n.vessel_infos() {
@@ -479,12 +468,9 @@ priv fn leave_artery(id: vein.Addr, mut d: Desk, mut n: vein.Node) needs { std.s
     let _ = n.sever(id)
 }
 
-// ---- Hosted networks ----
-
 priv fn controller_view(n: vein.Node, now: vein.Now) -> ControllerView {
     let arteries: Vec<SeedView> = []
     for w in n.vessel_infos() {
-        // Nobody can use one that has not come yet.
         if !(w.kind is .Artery) || w.waiting { continue }
         let seeds: Vec<str> = []
         for r in w.hearts { for e in r.endpoints { seeds.push("${r.key.text()}@${endpoint_text(e)}") } }
@@ -493,7 +479,6 @@ priv fn controller_view(n: vein.Node, now: vein.Now) -> ControllerView {
     ControllerView { controller: true, api_version: API_VERSION, address: n.address().text(), clock: now.wall / vein.MILLI, arteries, handed_over: handed_views(n) }
 }
 
-/// Whether the gateways of the routes do their job, as far as they have said so.
 priv fn gateway_views(h: vein.Hosted, now: vein.Now) -> Vec<GatewayView> {
     let list: Vec<GatewayView> = []
     for r in h.routes {
@@ -554,7 +539,6 @@ priv fn member_view(h: vein.Hosted, a: vein.Applicant, d: Desk, n: vein.Node, no
     }
 }
 
-/// One who was let in before asking.
 priv fn expected_view(h: vein.Hosted, e: vein.Expected) -> MemberView {
     let id = h.id
     MemberView {
@@ -739,7 +723,6 @@ priv fn create_network(b: HostBody, d: Desk, mut n: vein.Node, now: vein.Now) ->
     last
 }
 
-/// A change to a hosted network.
 priv enum Change {
     Settings { body: HostBody }
     Member { who: vein.Addr, body: MemberBody }

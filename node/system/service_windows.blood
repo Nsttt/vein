@@ -73,7 +73,6 @@ priv fn service_main(_count: u32, _args: u64) needs { WinSys } {
     }
 }
 
-/// Whether the event `stop` is set.
 pub fn windows_stop_asked(stop: u64) -> bool needs { WinSys } {
     if std.os.target() is .Windows { return stop != 0 && WinSys.wait_one(stop, 0) == 0 }
     false

@@ -57,7 +57,6 @@ pub struct WinDevice {
     pub reserved: u64
 }
 
-/// The one byte that rings a bell.
 @derive(Copy)
 @repr(C)
 pub struct WinByte { pub value: u8 }
@@ -122,7 +121,6 @@ pub shareable extern service WinSys {
     @target(os: "windows")
     fn hush(socket: u64, mut byte: WinByte, len: i32, flags: i32) -> i32 = "recv";
 
-    // Devices.
     @target(os: "windows")
     fn new_device_list(class: WinGuid, window: u64) -> u64 = "SetupDiCreateDeviceInfoList";
     @target(os: "windows")
@@ -156,7 +154,6 @@ pub shareable extern service WinSys {
     @target(os: "windows")
     fn node_status(mut status: u32, mut problem: u32, node: u32, flags: u32) -> u32 = "CM_Get_DevNode_Status";
 
-    // Accounts.
     @target(os: "windows")
     fn find_account(system: Option<WinAt>, @ptr name: [u16], @ptr mut sid: [u8], mut sid_room: u32, @ptr mut domain: [u16], mut domain_room: u32, mut kind: u32) -> i32 = "LookupAccountNameW";
     @target(os: "windows")
@@ -164,7 +161,6 @@ pub shareable extern service WinSys {
     @target(os: "windows")
     fn write_sid(@ptr sid: [u8], mut text: u64) -> i32 = "ConvertSidToStringSidW";
 
-    // Registry.
     @target(os: "windows")
     fn open_key(root: u64, @ptr path: [u16], options: u32, access: u32, mut key: u64) -> i32 = "RegOpenKeyExW";
     @target(os: "windows")
@@ -180,7 +176,6 @@ pub shareable extern service WinSys {
     @target(os: "windows")
     fn get_value(key: u64, @ptr name: [u16], reserved: Option<WinAt>, mut kind: u32, @ptr mut data: [u8], mut len: u32) -> i32 = "RegQueryValueExW";
 
-    // Addresses and routes.
     @target(os: "windows")
     fn luid_of_guid(guid: WinGuid, mut luid: u64) -> u32 = "ConvertInterfaceGuidToLuid";
     @target(os: "windows")
@@ -216,7 +211,6 @@ pub shareable extern service WinSys {
     @target(os: "windows")
     fn read_routes(@ptr mut to: [WinRoute], from: Option<WinAt>, len: u64) = "RtlMoveMemory";
 
-    // Who may read what.
     @target(os: "windows")
     fn read_sddl(@ptr text: [u16], revision: u32, mut security: u64, size: Option<WinAt>) -> i32 = "ConvertStringSecurityDescriptorToSecurityDescriptorW";
     @target(os: "windows")
@@ -232,7 +226,6 @@ pub shareable extern service WinSys {
     @target(os: "windows")
     fn make_directory(@ptr path: [u16], security: WinSecurity) -> i32 = "CreateDirectoryW";
 
-    // Services.
     @target(os: "windows")
     fn open_manager(machine: Option<WinAt>, database: Option<WinAt>, access: u32) -> u64 = "OpenSCManagerW";
     @target(os: "windows")
@@ -310,7 +303,6 @@ pub linear struct WindowsTap {
     priv wait: u64
     priv device: u64
     priv memory: u64
-    /// Frames taken from the driver that the node has not used yet.
     priv queue: FairQueue
     /// The read that is filled next, and the write slot to try first.
     priv next_read: u64
@@ -318,7 +310,6 @@ pub linear struct WindowsTap {
     priv events: Vec<u64>
     /// Which slots the driver has now, reads first. After a refusal the slot itself still looks busy.
     priv busy: Vec<bool>
-    /// The driver gave up on us: the adapter is disabled or gone.
     priv dead: bool
 }
 
@@ -328,7 +319,6 @@ priv fn tap_ready(_instance: u64, socket: u64, _wait: u64, _result: u32) needs {
     if std.os.target() is .Windows { let _ = WinSys.ring(socket, WinByte { value: 1 }, 1, 0) }
 }
 
-/// What Windows says about error `code`.
 pub fn windows_message(code: u32) -> str needs { WinSys } {
     if std.os.target() is .Windows {
         let text: [u16; 512] = [0; 512]
@@ -345,7 +335,6 @@ priv fn link_error(what: str, code: u32) -> TapError needs { WinSys } {
     .Link { command: what.clone(), reason: windows_message(code) }
 }
 
-/// Opens the adapter called `name`, which has the GUID `guid` and the address `mac`, and starts reading.
 pub fn WindowsTap.open(name: str, guid: str, mac: vein.Mac) -> WindowsTap needs { std.sys.Net, WinSys } fails { TapError } {
     if !(std.os.target() is .Windows) { fail .Unsupported }
     let bell = try { new_bell()? } catch { e => fail TapError.Link { command: "open a loopback socket", reason: e.kind.message() } }
@@ -383,7 +372,6 @@ priv fn overlap_at(t: WindowsTap, slot: u64) -> u64 { t.memory + slot * OVERLAP_
 
 priv fn buffer_at(t: WindowsTap, slot: u64) -> u64 { t.memory + OVERLAPS + slot * SLOT }
 
-/// Asks the driver to fill read slot `slot`.
 priv fn start_read(mut t: WindowsTap, slot: u64) needs { WinSys } {
     if !(std.os.target() is .Windows) { return }
     t.busy[slot] = WinSys.read_file(win_at(t.device), win_at(buffer_at(t, slot)), SLOT.to_u32(), .None, win_at(overlap_at(t, slot))) != 0
@@ -457,12 +445,10 @@ pub fn WindowsTap.write(mut t: WindowsTap, frame: [u8]) -> bool needs { WinSys }
     false
 }
 
-/// Whether the adapter still works. It does not when somebody disables or removes it.
 pub fn WindowsTap.alive(t: WindowsTap) -> bool { !t.dead }
 
 pub fn WindowsTap.name(t: WindowsTap) -> str { t.name.clone() }
 
-/// Has `poll` report `token` when a frame is ready.
 pub fn WindowsTap.watch(mut t: WindowsTap, mut poll: std.sys.Poller, token: std.sys.Token)
     needs { std.sys.Poll } fails { std.sys.IoError } {
     std.sys.Poll.register(mut poll, std.os.Fd.borrow(t.bell).raw_fd(), token, std.sys.Interest.of(.Readable))?

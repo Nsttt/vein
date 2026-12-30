@@ -1,4 +1,3 @@
-/// Keeps the tunnel out of itself.
 namespace veind
 
 priv fn u16_at(b: [u8], at: u64) -> u16 { b[at].to_u16() << 8 | b[at + 1].to_u16() }

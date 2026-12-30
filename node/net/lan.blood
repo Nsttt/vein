@@ -7,7 +7,6 @@ namespace veind
 
 /// Most gateways we keep. Only a router on the internet has more.
 priv const MAX_GATEWAYS: u64 = 64
-/// The most we read of one of the kernel's text files.
 priv const MAX_TABLE: u64 = 1_048_576
 
 /// Whether a network could be given a range with `ip` in it at all.
@@ -24,7 +23,6 @@ priv fn add_link(mut u: vein.Underlay, own: Vec<[u8; 16]>, c: vein.Cidr) {
     if !u.links.contains(link) && own.any({ ip => is_plain(ip) && link.contains(ip) }) { u.links.push(link) }
 }
 
-/// Notes a gateway, unless it is in a subnet we have.
 priv fn add_gateway(mut u: vein.Underlay, ip: [u8; 16]) {
     if is_plain(ip) && u.hosts.len() < MAX_GATEWAYS && !u.hosts.contains(ip) && !u.links.any({ l => l.contains(ip) }) { u.hosts.push(ip) }
 }
@@ -35,7 +33,6 @@ priv fn add_name_server(mut u: vein.Underlay, text: str) {
     if endpoint_of(text[0..end], 0) is .Some(e) && is_plain(e.ip) && !u.names.contains(e.ip) { u.names.push(e.ip) }
 }
 
-/// What is around this machine now.
 pub fn look_outside() -> vein.Underlay needs { Native } {
     match std.os.target() {
         .Linux => {
@@ -56,7 +53,6 @@ pub fn look_outside() -> vein.Underlay needs { Native } {
     }
 }
 
-/// The start of a text file, or nothing.
 priv fn table_text(path: str) -> str needs { std.os.Libc } {
     let bytes: Vec<u8> = Vec.zeroed_u8(65_536)
     let filled: u64 = 0
@@ -84,7 +80,6 @@ priv fn table_ip(text: str) -> Option<[u8; 16]> {
     .Some(ip)
 }
 
-/// A number in hex, at most 8 digits.
 priv fn table_number(text: str) -> Option<u32> {
     if text.is_empty() || text.len() > 8 { return .None }
     let n: u32 = 0
@@ -92,7 +87,6 @@ priv fn table_number(text: str) -> Option<u32> {
     .Some(n)
 }
 
-/// Reads /proc/net/route, /proc/net/ipv6_route and /proc/net/if_inet6. `own` are the IPv4 addresses of this machine.
 priv fn linux_lan(four: str, six: str, six_own: str, own: Vec<[u8; 16]>) -> vein.Underlay {
     let u = vein.Underlay { hosts: [], links: [] }
     let gateways: Vec<[u8; 16]> = []

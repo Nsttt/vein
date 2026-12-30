@@ -1,4 +1,3 @@
-/// Expiry dates of members at the API and on the disk.
 namespace veind
 
 priv const MS_AT_NOON: u64 = 1_800_000_000_000
@@ -14,7 +13,6 @@ test "a member gets an expiry date, which the log names, and is out when it come
         let (who, later) = (identity(2).public, identity(3).public)
         assert o.n.hosted[0].admit(who, o.n.identity, NOW.wall) == .Pending
         let (path, ahead) = ("/controller/network/$id/member/${who.addr()}", "/controller/network/$id/member/${later.addr()}")
-        // Let in, named and with an end, in one request and one revision.
         let revision = o.n.hosted[0].revision
         let a = act_as(mut o, .User("ann"), "POST $path", "{\"authorized\":true,\"name\":\"guest\",\"until\":${MS_AT_NOON + 604_800_000}}")
         assert a.status == 200 && member_of_reply(a)?.until == MS_AT_NOON + 604_800_000 && o.n.hosted[0].revision > revision
@@ -32,7 +30,6 @@ test "a member gets an expiry date, which the log names, and is out when it come
         let shown = std.json.decode<Vec<MemberView>>(act_as(mut o, .Program, "GET /controller/network/$id/member", "").body)?
         let list = members_text(shown, MS_AT_NOON)
         assert list.contains("yes, 24 hours more") && list.contains("expected, less than an hour more")
-        // The day comes.
         let end = NOW.wall + 86_401 * vein.SECOND
         let gone = o.n.hosted[0].end(o.n.identity, end)
         assert gone == [later.addr(), who.addr()]

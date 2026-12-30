@@ -1,4 +1,3 @@
-/// Commands ask the node over a socket, and vein watch does it again and again.
 namespace veind
 
 /// Answers the next `count` questions at `door` like a node that is on, and hangs up after each. Without a status it is one of a version that does not know what is asked.

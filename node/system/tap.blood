@@ -2,7 +2,6 @@
 /// Each system has its own file. This one picks.
 namespace veind
 
-/// Everything a node needs from the system it runs on.
 pub bundle Native = { std.sys.Host, std.tasks.PoolTasks, std.os.Libc, TapSys, UdpSys, MacSys, WinSys, OwnerSys }
 
 /// What setting up an interface needs: a part of [[Native]] that is safe on a second thread. Reading the environment is
@@ -28,41 +27,32 @@ pub struct LinkConfig {
     pub mark: str = ""
 }
 
-/// What every [[link_mark]] starts with.
 priv const LINK_MARK: str = "vein/"
 
 /// Says whose an interface is, for the next run to know it by: that of node `who`, on the network where it has the address `mac`. It is the
 /// interface's alias on Linux. Everybody on the machine can read that, so it does not name the network: whoever has the ID of an open one gets in.
 pub fn link_mark(mac: vein.Mac, who: vein.Addr) -> str { "$LINK_MARK${mac.text().replace(":", "")}/$who" }
 
-/// An interface that may be there from an earlier run, and that this one will use.
 pub struct KeptLink {
     pub name: str
     pub mark: str
     pub mac: vein.Mac
 }
 
-/// Why a TAP interface could not be opened or configured.
 pub enum TapError {
-    /// This system has no TAP devices we can use.
     Unsupported
-    /// Not a usable interface name.
     BadName { name: str }
     /// IPv6 does not run on links under 1280 bytes, and the kernel takes at most 65521.
     BadMtu { mtu: u16 }
     /// `/dev/net/tun` did not open.
     Device { code: i32 }
-    /// The kernel refused to create or attach the interface.
     Attach { name: str, code: i32 }
-    /// An `ip` command could not run, or refused.
     Link { command: str, reason: str }
     /// The kernel would take router advertisements from other members.
     Routers { name: str }
-    /// The app that we run in did not make the interface.
     App { reason: str }
 }
 
-/// One line for a person: what failed, why, and what to do about the usual causes.
 pub fn TapError.message(e: TapError) -> str {
     match e {
         .Unsupported => "this system has no Ethernet interface we can use",
@@ -108,7 +98,6 @@ pub linear struct Tap {
     priv phone: Vec<vein.l2.IpCard> = []
 }
 
-/// A port of the switch for a system that takes only IP packets.
 pub fn Tap.for_phone(move card: vein.l2.IpCard) -> Tap {
     Tap { linux: Vec.new_linear<LinuxTap>(), mac: Vec.new_linear<MacTap>(), windows: Vec.new_linear<WindowsTap>(), phone: [move card] }
 }
@@ -123,7 +112,6 @@ pub linear struct TapSetup {
     priv windows: Vec<WindowsSetup>
 }
 
-/// Both ends of one interface.
 pub linear struct TapEnds {
     pub tap: Tap
     pub setup: TapSetup
@@ -171,7 +159,6 @@ pub fn Tap.sweep() needs { Fitting } { if std.os.target() is .MacOs { MacTap.swe
 /// others that node `who` has made. Call it once at the start, before anything looks at the addresses of this machine.
 pub fn Tap.tidy(who: vein.Addr, wanted: Vec<KeptLink>) needs { Fitting } { if std.os.target() is .Linux { linux_tidy(who.text(), wanted) } }
 
-/// What the system calls the interface.
 pub fn Tap.name(t: Tap) -> str {
     if t.is_phone() { return PHONE_DEVICE }
     match std.os.target() {
@@ -216,7 +203,6 @@ pub fn Tap.alive(t: Tap) -> bool needs { Fitting } {
     }
 }
 
-/// Has `poll` report `token` when a frame is ready.
 pub fn Tap.watch(mut t: Tap, mut poll: std.sys.Poller, token: std.sys.Token) needs { std.sys.Poll } fails { std.sys.IoError } {
     if t.is_phone() { return }
     match std.os.target() {
@@ -227,7 +213,6 @@ pub fn Tap.watch(mut t: Tap, mut poll: std.sys.Poller, token: std.sys.Token) nee
     }
 }
 
-/// Stops the reports of [[Tap.watch]].
 pub fn Tap.unwatch(mut t: Tap, mut poll: std.sys.Poller) needs { std.sys.Poll } {
     if t.is_phone() { return }
     match std.os.target() {

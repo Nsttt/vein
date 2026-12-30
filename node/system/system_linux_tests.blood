@@ -31,7 +31,6 @@ priv fn linux_test_link(routes: Vec<vein.IpRoute>, underlay: Vec<str>) -> LinkCo
     }
 }
 
-/// The commands that would set the routes of `c` on a machine with the routes above.
 priv fn linux_test_commands(c: LinkConfig) -> Vec<str> {
     let have = linux_listed_routes(LINUX_ROUTES_4, false)
     have.append_move(linux_listed_routes(LINUX_ROUTES_6, true))

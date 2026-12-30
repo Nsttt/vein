@@ -2,7 +2,6 @@
 /// the same shapes back.
 namespace veind
 
-/// See `StatusView.api_version`.
 pub const API_VERSION: u32 = 2
 
 /// GET /status.
@@ -10,7 +9,6 @@ pub const API_VERSION: u32 = 2
 @std.Json(rename_all: "camelCase")
 pub struct StatusView {
     pub address: str
-    /// The key that others name this node by.
     pub public_identity: str
     pub version: str
     /// A heart answers, or this node is one.
@@ -84,7 +82,6 @@ pub struct LeftOutView {
     pub reason: str
 }
 
-/// One way to reach a peer.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 pub struct PathView {
@@ -93,7 +90,6 @@ pub struct PathView {
     pub active: bool
     /// In use. The other one takes over when this one dies.
     pub preferred: bool
-    /// A TCP connection, for want of UDP.
     pub tcp: bool = false
     /// The network card, if it is not the one that the system uses.
     pub card: str = ""
@@ -106,7 +102,6 @@ pub struct PeerView {
     pub address: str
     /// AORTA, ARTERY or HEART for hearts, NODE for everyone else.
     pub role: str
-    /// It shares a network with us.
     pub member: bool
     /// What a network we share calls it, or empty, and its IPv4 address in each of those.
     pub name: str
@@ -114,7 +109,6 @@ pub struct PeerView {
     pub online: bool
     /// The last round trip in milliseconds, or -1.
     pub latency: f64
-    /// Traffic goes through a heart.
     pub relayed: bool
     pub paths: Vec<PathView>
     /// Unix time in milliseconds, or 0.
@@ -141,7 +135,6 @@ pub struct RouteView {
     pub via: Option<str>
 }
 
-/// A route that a network lists and that this machine does not use.
 @derive(std.Json)
 pub struct RefusedRouteView {
     pub target: str
@@ -149,20 +142,15 @@ pub struct RefusedRouteView {
     pub reason: str
 }
 
-/// Frames that the switch dropped, by reason.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 pub struct DropsView {
-    /// Too short for Ethernet.
     pub runt: u64 = 0
-    /// Longer than the MTU of the network allows.
     pub oversize: u64 = 0
     /// From a MAC address, or an IP address, that the sender may not use.
     pub spoofed_source: u64 = 0
     pub spoofed_address: u64 = 0
-    /// A rule of the network said so.
     pub rule: u64 = 0
-    /// Over the limit for broadcast and multicast.
     pub storm: u64 = 0
     /// A bridge handed back what came from this network.
     pub looped: u64 = 0
@@ -240,7 +228,6 @@ pub struct NetworkView {
     /// What came of an invite that lets in by itself: ASKING, GONE, NOT_FOR_THIS_MACHINE, NO_ROOM, or empty without one and once this
     /// machine is in.
     pub invite: str = ""
-    /// False if the user has turned it off here.
     pub on: bool = true
 }
 
@@ -252,7 +239,6 @@ pub struct LookView {
     pub machines: Vec<Machine>
 }
 
-/// One heart of an artery.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 pub struct ArteryHeartView {
@@ -270,7 +256,6 @@ pub struct ArteryView {
     pub timestamp: u64
     /// It has not arrived yet.
     pub waiting: bool
-    /// The node to get it from, if one was named.
     pub seed: Option<str>
     pub hearts: Vec<ArteryHeartView>
 }
@@ -373,7 +358,6 @@ pub struct HostedView {
     pub revoked: Vec<RevokedView> = []
 }
 
-/// One who was revoked, and how many members may still talk to it.
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
 pub struct RevokedView {
@@ -397,7 +381,6 @@ pub struct SightView {
     pub sees: Vec<SeenView>
 }
 
-/// Another member that one sees.
 @derive(std.Json, Eq)
 @std.Json(rename_all: "camelCase")
 pub struct SeenView {
@@ -440,7 +423,6 @@ pub struct PairView {
     pub says: Vec<Option<LinkSideView>>
 }
 
-/// What one of them says.
 @derive(std.Json, Eq)
 pub struct LinkSideView {
     pub path: str
@@ -478,7 +460,6 @@ pub struct MemberView {
     pub stranger: bool = false
     /// When it is revoked by itself, in Unix milliseconds, or 0. It is a member until then.
     pub until: u64 = 0
-    /// Its fixed address in the network.
     pub ipv6: str = ""
     /// What finds it in DNS, such as `nas.home.internal`. Empty if nodes do not answer for names here, if nothing in its name can be in
     /// DNS, or if another member has the same one, which `dnsNameShared` says.
@@ -552,18 +533,15 @@ pub struct MachineBody {
 @std.Json(deny_unknown_fields)
 pub struct WakeBody {
     pub mac: str
-    /// The address of a member.
     pub via: Option<str>
 }
 
-/// How far a request to wake a machine is.
 @derive(std.Json)
 pub struct WakeView {
     pub id: str
     pub ways: Vec<WayView>
 }
 
-/// One member who was asked, or whose bridge the packet goes through.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 pub struct WayView {
@@ -640,7 +618,6 @@ pub struct MemberBody {
     /// All groups that it should be in.
     pub groups: Option<Vec<str>> = .None
     pub until: Option<u64> = .None
-    /// As in [[HostBody]].
     pub leave_behind: Option<bool> = .None
     /// The address of the node that gets the place of this one, which is out from then on. It goes with nothing else.
     pub replaced_by: Option<str> = .None
@@ -648,7 +625,6 @@ pub struct MemberBody {
     pub whole: Option<bool> = .None
 }
 
-/// What a request that failed says.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 pub struct ErrorView {
@@ -658,7 +634,6 @@ pub struct ErrorView {
     pub left_behind: Option<Vec<str>> = .None
 }
 
-/// What a DELETE that worked says.
 @derive(std.Json)
 pub struct DoneView {
     pub result: bool

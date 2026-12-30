@@ -23,7 +23,6 @@
 /// name, flushed to the disk and renamed, so a crash leaves the old file or the new one.
 namespace veind
 
-/// A file that is missing something, or holds something it should not.
 pub struct StateError {
     pub message: str
 }
@@ -37,7 +36,6 @@ priv struct JoinedFile {
     controller: str
     /// The signed config, in hex. `controller` is who signed it.
     signed: str
-    /// Who controls it now.
     reign: ReignFile = ReignFile {}
     /// What it shows to the controller until it is in.
     ticket: str = ""
@@ -61,7 +59,6 @@ priv struct ApplicantFile {
     last_seen: u64 = 0
     /// IP:PORT, or empty.
     seen_at: str = ""
-    /// What it said about itself.
     claimed_name: str = ""
     claimed_system: str = ""
     claimed_version: str = ""
@@ -74,7 +71,6 @@ priv struct ApplicantFile {
     origin: str = ""
     /// On the clock of `awake` too: see rush.blood.
     came: Option<u64> = .None
-    /// The numbers of its groups.
     groups: Vec<u16> = []
     behind: bool = false
     invited: str = ""
@@ -90,7 +86,6 @@ priv struct ApplicantFile {
     part_at: u64 = 0
 }
 
-/// One of the last who were revoked.
 @derive(std.Json)
 priv struct RevokedFile {
     address: str
@@ -177,7 +172,6 @@ priv struct HostedFile {
     gone: Vec<VoidFile> = []
 }
 
-/// A heart to use.
 pub struct HeartLine {
     pub key: vein.Public
     pub host: str
@@ -202,7 +196,6 @@ priv fn flush_dir(path: str) needs { std.sys.Fs } {
     let _ = try std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(if path.is_empty() { "." } else { path }))
 }
 
-/// Where a node keeps its files if nobody says otherwise.
 pub fn default_dir() -> str {
     match std.os.target() {
         .MacOs => "/Library/Application Support/Vein"
@@ -277,10 +270,8 @@ pub fn publish_port(dir: str, port: u16) -> std.os.Fd needs { std.sys.Clock, std
     }
 }
 
-/// Removes what [[publish_port]] wrote.
 pub fn withdraw_port(dir: str) needs { std.sys.Fs } fails { StateError } { remove_file(std.path.join(dir, "port"))? }
 
-/// The port of the node that runs in `dir`, or `.None` when none does.
 pub fn running_port(dir: str) -> Option<u16> needs { std.os.Libc } fails { StateError } {
     let path = std.path.join(dir, "port")
     try {
@@ -361,7 +352,6 @@ priv fn make_secret(dir: str, path: str, count: u64) needs { std.sys.Fs, std.sys
     flush_dir(dir)
 }
 
-/// Loads the identity in `dir`, making one first if there is none.
 pub fn load_identity(dir: str) -> vein.Identity
     needs { std.sys.Fs, std.sys.Random, std.os.Libc } fails { StateError } {
     let path = std.path.join(dir, "identity")
@@ -393,7 +383,6 @@ priv fn read_secret(text: [u8], mut secret: [u8; 96]) -> bool {
     true
 }
 
-/// The names of the two files with a token.
 priv const FULL_TOKEN: str = "authtoken.secret"
 priv const CONTROLLER_TOKEN: str = "controllertoken.secret"
 
@@ -409,7 +398,6 @@ priv fn read_token(path: str) -> str needs { std.sys.Fs } fails { StateError } {
     token
 }
 
-/// Like [[load_token]], making a token first if there is none.
 pub fn make_token(dir: str) -> str needs { std.sys.Fs, std.sys.Random, std.os.Libc } fails { StateError } { ensure_token(dir, FULL_TOKEN)? }
 
 /// Reads DIR/controllertoken.secret, making a token first if there is none. It is good for the networks this node controls and nothing else.
@@ -451,7 +439,6 @@ priv fn write_file(path: str, bytes: [u8]) needs { std.os.Libc } fails { StateEr
     try { std.os.save_atomic(path, bytes)? } catch { std.os.Errno { code } => fail os_message(code, path) }
 }
 
-/// Removes the file at `path`, if it is there.
 priv fn remove_file(path: str) needs { std.sys.Fs } fails { StateError } {
     try {
         if !std.sys.Fs.exists(path)? { return }
@@ -476,7 +463,6 @@ pub fn forget(dir: str, kind: str, id: vein.NetId) needs { std.sys.Fs } fails { 
     remove_file(std.path.join(std.path.join(dir, kind), "${id.text()}.json"))?
 }
 
-/// Saves a joined network and the name of its interface.
 pub fn save_joined(dir: str, n: vein.Node, id: vein.NetId, interface: str) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
     let controller = if n.signer(id) is .Some(k) { k.text() } else { "" }
     let signed = if n.config_blob(id) is .Some(b) { std.enc.hex_str(b) } else { "" }
@@ -499,7 +485,6 @@ priv fn unpack_numbers(list: Vec<VoidFile>) -> Option<Vec<vein.Void>> {
     .Some(out)
 }
 
-/// Saves a network this node controls.
 pub fn save_hosted(dir: str, h: vein.Hosted) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
     let applicants = [ApplicantFile {
         key: a.key.text(), name: a.name.clone(), v4: a.v4, bridge: a.bridge, authorized: a.authorized, asked_at: a.asked_at,

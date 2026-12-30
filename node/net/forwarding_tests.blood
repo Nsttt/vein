@@ -16,7 +16,6 @@ test "only the member that a route names answers for it, and IPv4 and IPv6 each 
         b.n.tick(NOW, mut b.out)
         let .Some(c) = b.n.config(b.n.network_infos()[0].number) else { assert false; return }
         assert c.members.any({ m => m.key == other && m.v4 != 0 })
-        // Whoever came first has the first address.
         let four = parse_ip("10.77.0.2")?
         assert c.members.any({ m => m.key == me && mapped_bits(m.v4) == four })
         let six = id.v6(me.addr())

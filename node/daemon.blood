@@ -7,15 +7,12 @@ pub struct Options {
     pub port: u16
     pub hearts: Vec<HeartLine>
     pub is_heart: bool
-    /// Public addresses the operator says reach this node.
     pub advertise: Vec<vein.Endpoint>
-    /// The rest of vein.conf.
     pub conf: Conf
     /// On Windows, an event that asks the node to stop, or 0. A service gets no signals there.
     pub stop: u64 = 0
     /// Invites to use once: see asked.blood.
     pub asked: str = ""
-    /// In an app: the ways to it. See phone.blood.
     pub phone: Option<PhoneEnds> = .None
 }
 
@@ -44,7 +41,6 @@ priv const FRAME_ROOM: u64 = 9216
 priv const ASK_TIME: u64 = 5 * vein.SECOND
 priv const ANSWER_TIME: u64 = 30 * vein.SECOND
 priv const LEAVE_TIME: u64 = 2 * vein.SECOND
-/// How often to try again to make a missing interface, or to save what could not be saved.
 priv const MEND_EVERY: u64 = 5 * vein.SECOND
 /// How often to save when members were seen, though nothing else has changed.
 priv const FULL_EVERY: u64 = 86_400 * vein.SECOND
@@ -61,7 +57,6 @@ priv linear struct Port {
     tap: Tap
 }
 
-/// The interfaces frames go through, how far each network is, and the way to the fitter.
 priv linear struct Ports {
     open: Vec<Port>
     fits: Vec<Fit>
@@ -80,21 +75,16 @@ priv linear struct Ports {
     names: PhoneNames = PhoneNames {}
 }
 
-/// What the running node keeps beside [[vein.Node]].
 pub struct Desk {
     pub dir: str
     /// Where the local API listens.
     pub port: u16
-    /// Hearts of the aorta are not for this node, as vein.conf says.
     pub own_hearts_only: bool
-    /// What the name of a new interface starts with.
     pub interface_prefix: str = "vein"
     pub links: Vec<Link>
     pub permits: Vec<Permit>
     pub grafts: Vec<Graft>
-    /// Machines to wake, by name.
     pub machines: Vec<Machine>
-    /// Whom this node takes nothing from.
     pub blocked: Vec<vein.Cidr>
     /// Where members were last reached, as it is on the disk, when it may be written again, and whether the log says that it cannot be.
     pub remembered: Vec<vein.Remembered>
@@ -119,7 +109,6 @@ pub struct Desk {
     /// Every way out of this machine if there is more than one, and the name of each lane.
     pub cards: Vec<CardView> = []
     pub lane_names: Vec<(u8, str)> = []
-    /// What is known of newer versions.
     pub newer: Newer = Newer {}
     priv local: Vec<vein.Endpoint>
     /// The machine's lasting IPv6 addresses, when last looked at.
@@ -128,19 +117,15 @@ pub struct Desk {
     priv unsaved: Vec<vein.NetId>
     /// Who was let in before they asked, has come, and could not get in all the same.
     priv unwelcome: Vec<(vein.NetId, vein.Addr)>
-    /// Routes that this machine should pass packets on for, and does not.
     priv unforwarded: Vec<str>
     /// The addresses that our networks gave this machine and that may be on an interface.
     priv held: Vec<vein.Cidr>
     /// Look at the machine's own network again at the next tick.
     priv look: bool
-    /// Who has changed what, and who asks for something now.
     pub log: ChangeLog = ChangeLog {}
     pub backups: Backups = Backups {}
     pub author: Author = .Program
-    /// The line to the app that this node is part of, if it is.
     pub phone: PhoneLine = PhoneLine {}
-    /// What is wrong with the invites that this node was started with.
     pub asked_problems: Vec<str>
     /// When to save all hosted networks again.
     priv next_full: u64 = 0
@@ -156,7 +141,6 @@ pub struct Desk {
     priv lines: u64
 }
 
-/// A desk with nothing on it but the networks the node has joined.
 pub fn Desk.new(dir: str, port: u16, move links: Vec<Link>) -> Desk {
     Desk {
         dir: dir.clone(), port, own_hearts_only: false, links: move links, permits: [], grafts: [], machines: [], blocked: [], remembered: [], next_remember: 0, remember_told: false, hearts_unfound: 0, heart_places: [], needed: vein.Underlay { hosts: [], links: [] }, outside: vein.Underlay { hosts: [], links: [] },
@@ -191,7 +175,6 @@ priv fn local_endpoints(port: u16, four: Vec<[u8; 4]>, held: Vec<vein.Cidr>, kno
     list
 }
 
-/// The IPv6 addresses of this machine that last.
 priv fn own_six(d: Desk, o: Options) -> Vec<NicAddress> needs { Native } { if d.phone.is_on() { d.phone.lasting(true) } else { lasting_six(o.conf.ignored) } }
 
 /// Notes this machine's addresses, for peers and for what networks may take.
@@ -214,7 +197,6 @@ priv fn look_around(mut d: Desk, mut n: vein.Node, mut mapper: Mapper, cards: Ca
     changed
 }
 
-/// Runs until a signal asks it to stop. Returns the exit status.
 pub fn run(o: Options) -> u8 needs { Native } {
     try {
         // Once more each time that a backup was restored, with all that is in it.
@@ -319,7 +301,6 @@ priv fn serve(o: Options) -> bool needs { Native }
         std.os.fcntl_nonblocking(p.line, true)?
         std.sys.Poll.register(mut poll, p.line, std.sys.Token { raw: TOKEN_PHONE }, readable)?
         finder.ask_app(p.line)
-        // What the app said before we were ready.
         let _ = d.phone.hear()
     }
     let cards = Cards.new()
@@ -359,7 +340,6 @@ priv fn serve(o: Options) -> bool needs { Native }
     d.backups.restarts
 }
 
-/// Does everything there is to do, until something asks the node to stop.
 priv fn attend(
     o: Options, tokens: Tokens, done: std.sync.Channel<Done>, signals: std.sys.SignalWatcher, api: std.os.Fd, mut gate: Gate, mut d: Desk, mut n: vein.Node,
     mut udp: Udp, mut cards: Cards, mut streams: Streams, mut mapper: Mapper, mut ports: Ports, mut clients: Vec<Client>, mut finder: Finder, mut poll: std.sys.Poller, mut out: vein.Outbox,
@@ -523,7 +503,6 @@ priv fn attend(
     }
 }
 
-/// Tells the node which multicast groups the system listens to on each interface.
 priv fn look_at_groups(mut ports: Ports, mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) needs { Native } {
     ports.joined = false
     ports.listened = now.mono
@@ -568,7 +547,6 @@ priv fn Ports.deliver(mut p: Ports, i: u64, f: [u8]) needs { Native } {
 /// Gives the system a packet. One that it does not take is lost, as on any card.
 priv fn Ports.into_tunnel(p: Ports, packet: [u8]) needs { std.os.Libc } { if p.tunnel >= 0 { let _ = try std.os.Libc.write(p.tunnel, packet) } }
 
-/// Has the names of the networks answered that are up, and the others by the servers around the phone.
 priv fn Ports.set_names(mut p: Ports, line: PhoneLine) {
     p.names.outside = name_servers(line.around.names)
     p.names.domains = []
@@ -597,7 +575,6 @@ priv fn Ports.take_question(mut p: Ports, at: u64, len: u64, goal: [u8; 16], mut
     true
 }
 
-/// Sends a packet of this phone into the network of port `i`.
 priv fn Ports.send(mut p: Ports, i: u64, packet: [u8], mut n: vein.Node, now: vein.Now, mut out: vein.Outbox) {
     let .Some(head) = p.open[i].tap.header(packet, now.mono) else { return }
     let room = p.room.slice_mut(vein.HEADROOM, vein.HEADROOM + 14 + packet.len)
@@ -607,13 +584,11 @@ priv fn Ports.send(mut p: Ports, i: u64, packet: [u8], mut n: vein.Node, now: ve
     n.on_frame(p.open[i].net, mut whole, packet.len + 14, now, mut out)
 }
 
-/// Whether a packet of this phone waits for the MAC address of its goal.
 priv fn Ports.waits(p: Ports) -> bool {
     for i in 0..p.open.len_linear() { if p.open[i].tap.waits() { return true } }
     false
 }
 
-/// Uses `tunnel` in place of the one before.
 priv fn Ports.change_tunnel(mut p: Ports, tunnel: i32, mut poll: std.sys.Poller) needs { Native } {
     if p.tunnel >= 0 {
         let _ = try std.sys.Poll.deregister(mut poll, p.tunnel)
@@ -623,7 +598,6 @@ priv fn Ports.change_tunnel(mut p: Ports, tunnel: i32, mut poll: std.sys.Poller)
     if tunnel >= 0 { let _ = try std.sys.Poll.register(mut poll, tunnel, std.sys.Token { raw: TOKEN_TUNNEL }, std.sys.Interest.of(.Readable)) }
 }
 
-/// Takes packets of this phone from the tunnel, and gives each to the network that it is for.
 priv fn pump_tunnel(mut ports: Ports, mut n: vein.Node, mut out: vein.Outbox, mut poll: std.sys.Poller) needs { Native } {
     let now = read_clock()
     let at = vein.HEADROOM + 14
@@ -669,7 +643,6 @@ priv fn feed(mut ports: Ports, mut n: vein.Node, mut out: vein.Outbox) -> bool n
     some
 }
 
-/// Does what the node asked for: saves, sends datagrams, writes frames, and follows its events.
 priv fn act(
     mut d: Desk, mut n: vein.Node, mut udp: Udp, mut cards: Cards, mut streams: Streams, mut ports: Ports, mut poll: std.sys.Poller, mut out: vein.Outbox,
 ) needs { Native } {
@@ -888,7 +861,6 @@ priv fn check_tap(net: u32, mut d: Desk, mut ports: Ports, mut poll: std.sys.Pol
     }
 }
 
-/// Remembers what is wrong with the interface of `id`, and logs it when it is news.
 priv fn note_problem(mut d: Desk, id: vein.NetId, problem: str) needs { std.sys.Stdio, std.sys.Clock } {
     let .Some(l) = link_at(d.links, id) else { return }
     if d.links[l].problem == problem { return }
@@ -896,7 +868,6 @@ priv fn note_problem(mut d: Desk, id: vein.NetId, problem: str) needs { std.sys.
     d.links[l].problem = problem.clone()
 }
 
-/// Every address a heart may have.
 priv fn heart_addresses(d: Desk, n: vein.Node) -> Vec<vein.Endpoint> {
     let list = d.heart_places.clone()
     for w in n.vessel_infos() { for r in w.hearts { for e in r.endpoints { list.push(e) } } }
@@ -924,7 +895,6 @@ priv fn raise_all(mut d: Desk, n: vein.Node, mut ports: Ports, again: bool) need
     }
 }
 
-/// Asks the fitter to create or update the interface of network `id`, unless it is as it should be.
 priv fn raise(d: Desk, n: vein.Node, id: vein.NetId, setup: LinkSetup, mut ports: Ports, again: bool) needs { Native } {
     let .Some(l) = link_at(d.links, id) else { return }
     let at = ports.fit_at(id)
@@ -947,13 +917,11 @@ priv fn raise(d: Desk, n: vein.Node, id: vein.NetId, setup: LinkSetup, mut ports
     }
 }
 
-/// The interfaces that the networks in `links` have once the node runs. One that is not up at the start has none.
 priv fn kept_links(links: Vec<Link>, n: vein.Node) -> Vec<KeptLink> {
     let infos = n.network_infos()
     [KeptLink { name: l.name.clone(), mark: link_mark(l.net.mac(n.address()), n.address()), mac: l.net.mac(n.address()) } for l in links if infos.any({ w => w.id == l.net && w.up })]
 }
 
-/// Whether two setups differ at most in the addresses to keep outside.
 priv fn same_link(a: LinkSetup, b: LinkSetup) -> bool { a == LinkSetup { outside: a.outside.clone(), ..b.clone() } }
 
 /// Has the fitter take the interface of network `id` away. No frame goes through it from now on.
@@ -1016,7 +984,6 @@ priv fn hear_fitter(done: std.sync.Channel<Done>, mut d: Desk, n: vein.Node, mut
     }
 }
 
-/// Tells the card of a phone the addresses and routes of the network at `fits[k]`.
 priv fn Ports.set_card(mut p: Ports, k: u64) {
     let v4: Option<vein.Cidr> = if p.fits[k].setup.v4 == 0 { .None } else { .Some(vein.Cidr { ip: mapped_bits(p.fits[k].setup.v4), prefix: 96 + p.fits[k].setup.v4_prefix }) }
     for i in 0..p.open.len_linear() { if p.open[i].id == p.fits[k].id { p.open[i].tap.set_card(v4, p.fits[k].setup.routes) } }
@@ -1046,13 +1013,10 @@ priv fn log_up(d: Desk, n: vein.Node, id: vein.NetId, setup: LinkSetup) needs { 
     }
 }
 
-/// Where the state of network `id` is in the list.
 priv fn Ports.fit_at(p: Ports, id: vein.NetId) -> Option<u64> { p.fits.find_index({ f => f.id == id }) }
 
-/// Whether an interface is on its way out.
 priv fn Ports.leaving(p: Ports) -> bool { p.fits.any({ f => f.stage is .Leaving || f.unwanted }) }
 
-/// What the system calls the interface of network `id`.
 priv fn Ports.device(p: Ports, id: vein.NetId) -> str {
     for i in 0..p.open.len_linear() { if p.open[i].id == id { return p.open[i].tap.name() } }
     ""
@@ -1090,7 +1054,6 @@ priv fn open_doors(port: u16) -> Doors needs { Native } fails { StateError, UdpE
     }
 }
 
-/// Gives every interface back to the fitter, which closes them.
 priv fn close_ports(move p: Ports) needs { Native } {
     p.names.close()
     let Ports { open, jobs, tunnel, .. } = move p
@@ -1108,12 +1071,8 @@ priv fn close_signals(move w: std.sys.SignalWatcher) needs { std.sys.Signals } {
     let _ = try std.sys.Signals.close(move w)
 }
 
-// ---- Clients of the local API ----
-
-/// What a client is doing.
 @derive(Copy, Eq)
 priv enum Stage {
-    /// Its request is not whole.
     Asking
     /// It has an answer to read.
     Answering
@@ -1127,7 +1086,6 @@ priv linear struct Client {
     fd: std.os.Fd
     /// It came in through the [[Gate]] and may be on another machine.
     remote: bool
-    /// The port it connected to.
     port: u16
     stage: Stage
     /// What has arrived, and how much of it was searched for the end of the head.
@@ -1157,7 +1115,6 @@ priv fn drop_client(move c: Client, mut poll: std.sys.Poller) needs { std.sys.Ne
     std.sys.Net.close_quiet(move fd)
 }
 
-/// Drops client `i`.
 priv fn drop_at(i: u64, mut clients: Vec<Client>, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll } {
     let gone = clients.try_remove(i)
     if move gone is .Some(c) { drop_client(move c, mut poll) }
@@ -1181,7 +1138,6 @@ priv fn accept_client(listener: std.os.Fd, mut clients: Vec<Client>, mut poll: s
     !hopeless
 }
 
-/// Keeps a new client, if there is room for it.
 priv fn seat_client(move fd: std.os.Fd, remote: bool, mut clients: Vec<Client>, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.os.Libc, UdpSys } {
     let raw = std.os.Fd.borrow(fd).raw_fd()
     let port = if near_end(fd) is .Some(e) { e.port } else { 0u16 }
@@ -1216,7 +1172,6 @@ priv fn is_whole(mut c: Client, tokens: Tokens) -> bool fails { Refusal } {
     c.inbox.len() >= h.head_len + h.body_len
 }
 
-/// Reads from the client with descriptor `raw`, and runs its request once that is whole.
 priv fn hear_client(raw: i32, tokens: Tokens, mut clients: Vec<Client>, mut d: Desk, mut n: vein.Node, mut out: vein.Outbox)
     needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.os.Libc } {
     for i in 0..clients.len_linear() {
@@ -1224,7 +1179,6 @@ priv fn hear_client(raw: i32, tokens: Tokens, mut clients: Vec<Client>, mut d: D
         let leaving = clients[i].stage is .Leaving
         let inbox = std.mem.take(mut clients[i].inbox)
         let got = try std.sys.Net.recv_upto(clients[i].fd, mut inbox, 65_536)
-        // Hung up, or as good as.
         let over = (got is .Err(e) && !(e.kind is .WouldBlock)) || got == .Ok(0)
         if over { clients[i].until = 0; return }
         if leaving { return }
@@ -1281,7 +1235,6 @@ priv fn hold_client(raw: i32, ports: Ports, busy: bool, mut clients: Vec<Client>
     }
 }
 
-/// Answers everyone who waited for what the fitter has done now.
 priv fn answer_held(ports: Ports, mut clients: Vec<Client>, mut poll: std.sys.Poller) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
     let ready: Vec<i32> = []
     for i in 0..clients.len_linear() {
@@ -1324,7 +1277,6 @@ priv fn answer_client(raw: i32, mut clients: Vec<Client>, mut poll: std.sys.Poll
     }
 }
 
-/// Drops clients whose time is up.
 priv fn drop_stalled(mut clients: Vec<Client>, mut poll: std.sys.Poller, now: u64) needs { std.sys.Net, std.sys.Poll } {
     let i: u64 = 0
     while i < clients.len_linear() { if clients[i].until > now { i += 1 } else { drop_at(i, mut clients, mut poll) } }

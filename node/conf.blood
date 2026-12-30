@@ -34,7 +34,6 @@
 /// `vein status` says what is wrong. Only `ownHeartsOnly` counts all the same: see [[wants_own_hearts]].
 namespace veind
 
-/// Most entries of each list.
 priv const MAX_LISTED: u64 = 8
 /// A terabit. More is a slip.
 priv const MAX_MBIT: u64 = 1_000_000
@@ -65,7 +64,6 @@ priv struct ConfFile {
     allow_management_from: Vec<str> = []
 }
 
-/// The settings of this machine.
 pub struct Conf {
     /// `.None` for the default.
     pub port: Option<u16> = .None
@@ -91,7 +89,6 @@ pub struct Conf {
     pub send_rows: Option<bool> = .None
     /// Where to ask for the list of the newest release, or empty for our own.
     pub newer_from: str = ""
-    /// What the names of our interfaces start with.
     pub interface_prefix: str = "vein"
     pub ignored: Vec<str>
     /// The starts of the names of interfaces to use only when nothing else works.
@@ -103,7 +100,6 @@ pub struct Conf {
     pub problem: str = ""
 }
 
-/// What a node does without the file.
 pub fn default_conf() -> Conf { Conf { advertise: [], tcp_ports: [], ignored: [] } }
 
 /// Reads DIR/vein.conf. Never fails: see the top of this file.
@@ -118,7 +114,6 @@ pub fn load_conf(dir: str) -> Conf needs { std.sys.Fs } {
     }
 }
 
-/// The settings when the file at `path` has the mistake `what`.
 priv fn broken_conf(path: str, what: str) -> Conf needs { std.sys.Fs } {
     // What nobody can read may say anything.
     let own = if (try read_bytes_if_there(path)) is .Ok(.Some(bytes)) { wants_own_hearts(bytes) } else { true }
@@ -156,12 +151,10 @@ pub fn may_report(c: Conf) -> bool { c.reports && c.problem.is_empty() }
 /// nothing told has said no to this too, perhaps before there was such a thing.
 pub fn may_report_links(c: Conf) -> bool { c.report_links && may_report(c) }
 
-/// Whether sockets may send rows of datagrams on this machine.
 pub fn may_send_rows(c: Conf) -> bool needs { std.sys.Fs } {
     std.os.target() is .Linux && wants_rows(c, (try std.sys.Fs.read_text("/proc/sys/kernel/osrelease")).ok() ?? "")
 }
 
-/// The same on a Linux whose `uname -r` is `release`.
 priv fn wants_rows(c: Conf, release: str) -> bool { c.send_rows ?? sends_rows_well(release) }
 
 priv fn read_conf(text: str) -> Conf fails { BadText } {
@@ -222,13 +215,11 @@ priv fn is_web_place(text: str) -> bool {
     true
 }
 
-/// Whether `ip` stands for every address, or for a group.
 priv fn is_no_place(ip: [u8; 16]) -> bool {
     let first = if (vein.Endpoint { ip, port: 0 }).is_v4() { ip[12] } else { ip[0] }
     ip == [0; 16] || ip == vein.Endpoint.v4(0, 0, 0, 0, 0).ip || first == 255 || (first >= 224 && ip[0] == 0)
 }
 
-/// Reads an address, or a range such as 172.17.0.0/16.
 priv fn parse_place(text: str) -> vein.Cidr fails { BadText } {
     if text.contains("/") { parse_cidr(text)? } else { vein.Cidr { ip: parse_ip(text)?, prefix: 128 } }
 }

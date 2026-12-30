@@ -12,7 +12,6 @@
 /// with a certificate would stop both.
 namespace veind
 
-/// Digits of a nonce.
 priv const NONCE_LEN: u64 = 64
 
 @derive(std.Json)
@@ -27,7 +26,6 @@ pub enum Proven {
     No
 }
 
-/// Shows that we know `token`.
 priv fn api_proof(token: str, port: u16, nonce: str) -> str {
     if token.is_empty() { "" } else { std.enc.hex_str(std.crypto.hmac_sha256(token, "vein api v1 $port $nonce")) }
 }
@@ -39,10 +37,8 @@ priv fn is_nonce(text: str) -> bool {
     true
 }
 
-/// Whether a request asks for a proof, which takes no token.
 pub fn asks_proof(h: RequestHead) -> bool { h.method == "GET" && h.path == "/proof" }
 
-/// The answer of a node with `tokens` that was asked at `port`.
 pub fn proof_text(tokens: Tokens, port: u16, nonce: Option<str>) -> str fails { Refusal } {
     let n = nonce ?? ""
     if !is_nonce(n) { fail refusal(400, "send 64 hex digits in the X-Vein-Nonce header, new ones every time") }

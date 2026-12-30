@@ -57,7 +57,6 @@ test "routes and name servers survive the trip through JSON" {
         DnsView { domain: "lab", servers: ["10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4", "10.0.0.5"] }] { assert (try dns_from(id, bad)).is_err() }
 }
 
-/// Text with the character `c` between `before` and `after`.
 priv fn with_char(before: str, c: u32, after: str) -> str {
     let out = before.clone()
     std.text.push_scalar(mut out, c)

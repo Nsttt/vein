@@ -15,7 +15,6 @@ priv const SIGNED_MARK: str = "vein-handover1"
 /// A key and its signature.
 priv const KEY_LEN: u64 = 40
 priv const KEY_CONTEXT: str = "vein handover key v2"
-/// Where `vein handover init` writes the key.
 priv const KEY_FILE: str = "handover.json"
 
 /// handover.json. Keys are in hex. Whoever has the secret can give the network to another controller.
@@ -28,7 +27,6 @@ priv struct KeyFile {
     next_must_be_signed_by: str
 }
 
-/// What a node saves of who runs a network.
 @derive(std.Json)
 pub struct ReignFile {
     /// The key of the controller, if it is not the one that the ID names.
@@ -56,9 +54,6 @@ pub fn unpack_reign(f: ReignFile, id: vein.NetId) -> Option<vein.Reign> {
     if r.is_sound(id) { .Some(move r) } else { .None }
 }
 
-// ---- Lines ----
-
-/// The parts of a line as people paste it, without the mark in front and the slash at the end.
 priv fn parts_of(text: str, mark: str, count: u64, what: str) -> Vec<str> fails { BadText } {
     if text.len() > 16_384 { fail BadText { message: "this is too long for $what" } }
     let line: str = ""
@@ -74,7 +69,6 @@ priv fn parts_of(text: str, mark: str, count: u64, what: str) -> Vec<str> fails 
     [parts[k].clone() for k in 1..count + 1]
 }
 
-/// The line that names the public key of `seed`.
 pub fn key_line(seed: [u8; 32]) -> str {
     let all = std.bytes.Bytes.with_capacity(KEY_LEN)
     let key = vein.hand_public(seed)
@@ -91,7 +85,6 @@ priv fn key_check(key: [u8; 32]) -> [u8; 32] {
     h.finish()
 }
 
-/// Reads the line of `vein handover init`.
 pub fn read_key_line(text: str) -> [u8; 32] fails { BadText } {
     let part = parts_of(text, KEY_MARK, 1, "a handover key")?
     let all: [u8; 40] = [0; 40]
@@ -102,7 +95,6 @@ pub fn read_key_line(text: str) -> [u8; 32] fails { BadText } {
     key
 }
 
-/// What node `me` needs signed to take over network `id` with handover `number`.
 pub fn ask_line(id: vein.NetId, number: u32, me: vein.Public) -> str { "$ASK_MARK/$id/$number/${me.text()}/" }
 
 pub fn signed_line(signed: [u8]) -> str { "$SIGNED_MARK/${vein.base32(signed)}/" }
@@ -114,7 +106,6 @@ pub fn read_signed_line(text: str) -> Vec<u8> fails { BadText } {
     signed
 }
 
-/// Signs what `ask` wants with the key of `f`.
 priv fn sign_ask(f: KeyFile, ask: str) -> vein.Handover fails { BadText } {
     let parts = parts_of(ask, ASK_MARK, 3, "a request of vein net take")?
     let id = parse_network(parts[0])?
@@ -124,7 +115,6 @@ priv fn sign_ask(f: KeyFile, ask: str) -> vein.Handover fails { BadText } {
     vein.Handover { id, number: number.to_u32(), by: read_key(f.handover_key, "handoverKey")?, to, next: read_key(f.next_must_be_signed_by, "nextMustBeSignedBy")? }
 }
 
-/// `vein handover init`: writes handover.json here and answers what to do with it.
 priv fn init_handover() -> str needs { Native } fails { StateError } {
     if read_bytes_if_there(KEY_FILE)? is .Some(_) { fail StateError { message: "$KEY_FILE is here already: it may hold the only key that can hand a network over" } }
     let seed = random_key()?
@@ -137,7 +127,6 @@ priv fn init_handover() -> str needs { Native } fails { StateError } {
     "wrote $KEY_FILE\nKeep it secret, keep it safe, and never put it on the controller: whoever has it can take your networks, and without it nobody can replace a controller.\nOn the controller, name the key in it, as an administrator. It cannot be changed later:\n  vein net handover NETWORK $line\n"
 }
 
-/// `vein handover sign`: answers a request of `vein net take` with the line that it wants.
 priv fn sign_handover(path: str, ask: str) -> str needs { Native } fails { StateError, BadText } {
     let .Some(text) = read_if_there(path)? else { fail StateError { message: "$path: no such file (vein handover init makes one)" } }
     let f = std.json.decode<KeyFile>(text) catch { b => fail StateError { message: "$path: ${b.format()}" } }
@@ -154,9 +143,6 @@ pub fn run_handover(words: Vec<str>) -> str needs { Native } fails { StateError,
     if words[1] == "init" { init_handover()? } else { sign_handover(words[2], words[3])? }
 }
 
-// ---- Files ----
-
-/// A network that this node controlled once.
 @derive(std.Json)
 priv struct HandedFile {
     id: str
@@ -185,8 +171,6 @@ pub fn load_handed(dir: str, mut n: vein.Node) needs { std.sys.Fs } fails { Stat
         n.handed.push(vein.Handed { id, name: f.name.clone(), reign })
     }
 }
-
-// ---- The API ----
 
 /// GET /controller/handover/ID: what it takes for this node to control a network that it is on.
 @derive(std.Json)
@@ -275,14 +259,11 @@ pub fn route_handover(method: str, parts: Vec<str>, body: [u8], mut d: Desk, mut
     std.json.encode(compared(hosted_view(n.hosted[last], invite_way(n, now), now), n.hosted[last], d))
 }
 
-/// What is wrong with who runs network `w`, or nothing.
 pub fn reign_problem(w: vein.NetworkInfo) -> str {
     if w.split { return "Network ${w.id} has two different handovers with the same number, and this machine keeps the first. If you did not sign both, the handover key was stolen." }
     if w.odd_key { return "The controller of network ${w.id} names another handover key than before. This machine keeps the first. If the operator of the network did not change it, the key of the controller may be stolen." }
     ""
 }
-
-// ---- Commands ----
 
 /// Who was on the list of a network that this node has just taken over, and is not in. Empty if that is nobody.
 priv fn not_in_text(v: HostedView) -> str {
@@ -293,7 +274,6 @@ priv fn not_in_text(v: HostedView) -> str {
     "$who This node cannot tell which. To approve one that belongs here: vein net approve ${v.nwid} MEMBER\n"
 }
 
-/// `vein net handover` and `vein net take`.
 pub fn run_take(dir: str, words: Vec<str>) -> str needs { Native } fails { CommandError, BadText } {
     if words[1] == "take" {
         if !words[2].contains("/") {

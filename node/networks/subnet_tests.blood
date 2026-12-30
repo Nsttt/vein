@@ -12,7 +12,6 @@ priv fn furnished(mut b: Bench) -> str needs { std.sys.Fs, std.os.Libc } fails {
     path
 }
 
-/// Asks what moving to `range` would do.
 priv fn look(mut b: Bench, path: str, range: str) -> SubnetView needs { std.sys.Fs, std.os.Libc } fails { std.json.Bad } {
     view<SubnetView>(mut b, "POST $path/subnet", "{\"subnet\":\"$range\"}")?
 }
@@ -63,7 +62,6 @@ test "a plan is good only for the network it was made for" {
         let b = bench(t.path())
         let path = furnished(mut b)?
         let plan = look(mut b, path, "10.9.8.0/24")?.plan
-        // Without one nothing happens, nor with one for another range.
         let r = say(mut b, "POST $path", "{\"subnet\":\"10.9.8.0/24\"}")
         assert r.status == 400 && r.body.contains("look at what this changes first") && r.body.contains("POST $path/subnet")
         assert status(mut b, "POST $path", move_body("10.9.9.0/24", plan)) == 409 && status(mut b, "POST $path", move_body("10.9.8.0/24", "")) == 409

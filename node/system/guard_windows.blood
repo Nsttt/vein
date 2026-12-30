@@ -101,7 +101,6 @@ priv fn sddl_outsider(sddl: str, rights: u32, inside: bool) -> Option<str> {
     if depth != 0 { .Some("somebody") } else { .None }
 }
 
-/// Whether flag `flag` is in `flags`, which is pairs of letters.
 priv fn has_flag(flags: str, flag: str) -> bool {
     let i: u64 = 0
     while i + 2 <= flags.len() { if flags[i..i + 2] == flag { return true }; i += 2 }
@@ -145,7 +144,6 @@ priv fn windows_look(path: str) -> Option<WinGuard> needs { WinSys } {
 /// Makes directory `path`, closed to others from its first moment. False when there is something already.
 priv fn windows_make_private(path: str) -> bool needs { WinSys } { windows_make_dir(path, PRIVATE_SDDL) }
 
-/// The same with the owner and the access list in `sddl`.
 priv fn windows_make_dir(path: str, sddl: str) -> bool needs { WinSys } {
     if !(std.os.target() is .Windows) { return false }
     let security: u64 = 0

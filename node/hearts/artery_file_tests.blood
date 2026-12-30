@@ -45,7 +45,6 @@ test "an aorta is made like an artery, and only the key that it names can follow
         let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
         let file = t.join("aorta")?
-        // Nothing to follow yet.
         check_successor(file, first)?
         std.os.save_atomic(file, first)?
         let next = after(d, [8; 32])?

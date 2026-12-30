@@ -17,7 +17,6 @@ pub struct Chair {
     pub remote: bool
     /// It showed a token, and has an answer to read.
     pub trusted: bool
-    /// What that token is good for.
     pub access: Access
     /// When it has to be done with what it is doing.
     pub until: u64
@@ -26,7 +25,6 @@ pub struct Chair {
 /// Whether it has a token but is not the owner of this machine.
 priv fn is_guest(s: Chair) -> bool { s.trusted && (s.remote || !(s.access is .Full)) }
 
-/// The client that has kept us waiting longest, among the guests or among those without a token.
 priv fn longest(chairs: Vec<Chair>, guests: bool) -> Option<u64> {
     let worst: Option<u64> = .None
     for i in 0..chairs.len() {
@@ -44,7 +42,6 @@ pub fn who_makes_room(chairs: Vec<Chair>, remote: bool) -> Option<u64> {
     if stranger is .Some(_) || remote { stranger } else { longest(chairs, true) }
 }
 
-/// The guest that has to go because there are too many of them.
 pub fn guest_too_many(chairs: Vec<Chair>) -> Option<u64> {
     if chairs.filter({ s => is_guest(s) }).len() > MAX_GUESTS { longest(chairs, true) } else { .None }
 }

@@ -9,7 +9,6 @@ pub const HEAD_MAX: u64 = 8192
 /// Longest body. A full set of rules is far below this.
 pub const BODY_MAX: u64 = 262_144
 
-/// What a request says before its body.
 pub struct RequestHead {
     pub method: str
     pub path: str
@@ -18,7 +17,6 @@ pub struct RequestHead {
     /// X-Vein-Auth.
     pub token: Option<str>
     pub authorization: Option<str> = .None
-    /// What a program asks us to prove that we know its token with.
     pub nonce: Option<str> = .None
     /// X-Vein-By: see changes.blood.
     pub by: Option<str> = .None
@@ -33,7 +31,6 @@ pub struct RequestHead {
     pub body_len: u64
 }
 
-/// Why a request gets no further.
 pub struct Refusal {
     pub status: u16
     pub message: str
@@ -54,7 +51,6 @@ pub fn head_end(bytes: [u8], from: u64) -> Option<u64> {
     .None
 }
 
-/// Whether `c` may be in a header name.
 priv fn is_name_byte(c: u8) -> bool {
     (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_'
 }
@@ -74,7 +70,6 @@ priv fn put_once(mut slot: Option<str>, value: [u8]) fails { Refusal } {
     slot = .Some(std.bytes.to_str(value) catch { _ => fail refusal(400, "a header is not text") })
 }
 
-/// Reads a whole head, as [[head_end]] found it.
 pub fn read_head(head: [u8]) -> RequestHead fails { Refusal } {
     let out = RequestHead { method: "", path: "", host: .None, origin: .None, token: .None, head_len: head.len(), body_len: 0 }
     let length: Option<str> = .None
@@ -170,7 +165,6 @@ pub enum Access {
     Controller
     /// The networks this machine is on, for a person who uses it: see app_users.blood.
     User
-    /// Everything.
     Full
 }
 
@@ -251,7 +245,6 @@ priv fn reason(status: u16) -> str {
     }
 }
 
-/// Appends a whole answer with a JSON body.
 pub fn put_answer(mut out: std.bytes.Bytes, status: u16, body: str) {
     out.push_str("HTTP/1.1 $status ${reason(status)}\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\n")
     out.push_str("Cache-Control: no-store\r\nConnection: close\r\n\r\n")
@@ -263,7 +256,6 @@ pub fn request_text(method: str, path: str, port: u16, token: str, body: str) ->
     "$method $path HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nX-Vein-Auth: $token\r\n${Author.Command.header()}Content-Length: ${body.len()}\r\n\r\n$body"
 }
 
-/// The status and body of a whole answer, or `.None` when some of it is missing.
 pub fn read_answer(bytes: [u8]) -> Option<(u16, str)> {
     let end = head_end(bytes, 0)?
     if end < 16 || !bytes[..9].eq(b"HTTP/1.1 ") { return .None }

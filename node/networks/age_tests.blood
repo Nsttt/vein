@@ -19,7 +19,6 @@ test "our files are byte for byte those of another program, and we read its file
     let hello = std.bytes.of_str("hello, copy")
     assert (age_seal(reader, age_fresh(), hello) ?? []) == unhex_age(VEC_AGE_SHORT) && (age_seal(reader, age_fresh(), []) ?? []) == unhex_age(VEC_AGE_EMPTY)
     assert age_open(secret, unhex_age(VEC_AGE_SHORT))? == hello && age_open(secret, unhex_age(VEC_AGE_EMPTY))?.is_empty()
-    // One that somebody else may read as well.
     assert age_open(secret, unhex_age(VEC_AGE_OTHERS))? == hello
     let long: Vec<u8> = []
     for _ in 0..2049u64 { long.append_cloned(std.crypto.sha256(std.bytes.of_str("long"))[..].to_vec()) }

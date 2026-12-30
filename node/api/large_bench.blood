@@ -1,4 +1,3 @@
-/// What it costs to say who the ten thousand members of a network are, as the page asks it.
 namespace veind
 
 priv const LARGE_NOW: vein.Now = vein.Now { mono: vein.SECOND, wall: 1_790_000_000 * vein.SECOND }
@@ -10,7 +9,6 @@ priv fn large_key(n: u64) -> vein.Public {
     key
 }
 
-/// The controller of that network. One in a hundred members is a server, and laptops may talk to servers only.
 priv fn large_controller() -> vein.Node fails { vein.HostError } {
     let secret: [u8; 96] = [7; 96]
     let seed: [u8; 32] = [9; 32]

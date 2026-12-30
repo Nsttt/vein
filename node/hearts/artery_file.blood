@@ -2,7 +2,6 @@
 /// is made the same way, from `aorta.json` to `aorta`.
 namespace veind
 
-/// One heart in artery.json.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase", deny_unknown_fields)
 priv struct DraftHeart {
@@ -42,10 +41,8 @@ priv fn next_key(mut seed: [u8; 32]) -> NextKey {
     k
 }
 
-/// Where the next key is: beside the other file, or it was put there to sign.
 priv fn next_path(path: str) -> str { "${if path.ends_with(".json") { path[0..path.len() - 5] } else { path }}-next.json" }
 
-/// The text of an artery.json or aorta.json with node `me` as its first heart, reached at `places`, and signing key `seed`. `next` may sign the version after it.
 priv fn draft_vessel(kind: vein.VesselType, me: vein.Public, places: Vec<str>, mut seed: [u8; 32], next: str) -> str fails { BadText } {
     for p in places { if split_host_port(p) is .None { fail BadText { message: "\"${shown(p)}\" is not HOST:PORT" } } }
     let k = next_key(mut seed)
@@ -110,7 +107,6 @@ priv fn read_key(hex: str, name: str) -> [u8; 32] fails { BadText } {
     out
 }
 
-/// `vein artery init`: writes artery.json or aorta.json here and answers what to say.
 pub fn init_vessel(dir: str, kind: vein.VesselType, places: Vec<str>) -> str needs { Native } fails { StateError, BadText } {
     open_dir(dir)?
     let me = load_identity(dir)?
@@ -187,12 +183,10 @@ pub fn sign_vessel(path: str) -> str needs { Native } fails { StateError, BadTex
     "wrote $file\n${spare_text(turned, path, spare)}Copy it to arteries.d in the state directory of each of its hearts, and run there: vein graft ${d.id}\nOther nodes get it from a heart: vein graft ${d.id} $place\n"
 }
 
-/// What became of the key that was beside the draft.
 priv fn spare_text(turned: bool, path: str, spare: str) -> str {
     if turned { "$path has the key that signed this, and $spare a new one for the next version: keep that in another place again\n" } else { "" }
 }
 
-/// The endpoint HOST:PORT means now.
 priv fn find_place(text: str) -> vein.Endpoint needs { std.sys.Dns } fails { BadText } {
     let .Some(place) = split_host_port(text) else { fail BadText { message: "\"${shown(text)}\" is not HOST:PORT" } }
     if endpoint_of(place.0, place.1) is .Some(e) { return e }

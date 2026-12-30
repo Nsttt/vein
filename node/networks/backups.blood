@@ -14,9 +14,7 @@ priv const PACKED: [str; 10] = ["identity", "hearts", "local.json", "machines.js
 priv const PACKED_DIRS: [(str, str); 5] = [("hosted", ".json"), ("handed", ".json"), ("handed", ".was"), ("networks", ".json"), ("arteries.d", ".artery")]
 /// In DIR/restore: the controller had no list of common hearts, so that of the new machine goes too.
 priv const NO_AORTA: str = "no-aorta"
-/// Says when the backup was made, and of whom.
 priv const BACKUP_NOTE: str = "backup.json"
-/// Backups that stay.
 priv const BACKUPS_KEPT: u64 = 7
 /// The longest backup that can be restored. The largest controller that we have seen in a test has 2 MB.
 priv const BACKUP_MOST: u64 = 67_108_864
@@ -41,16 +39,13 @@ priv struct BackupNote {
     version: str = ""
 }
 
-/// What the desk knows of backups.
 pub struct Backups {
     pub key: str = ""
     pub hours: u64 = BACKUP_HOURS
-    /// Where they go.
     pub folder: str = ""
     /// When the last one was made, in Unix milliseconds, or 0, and whether one is wanted now.
     pub last: u64 = 0
     pub wanted: bool = false
-    /// Why the last try failed.
     pub problem: str = ""
     priv next_try: u64 = 0
     /// A backup that somebody is sending to be restored.
@@ -61,13 +56,10 @@ pub struct Backups {
     pub restarts: bool = false
 }
 
-/// One file of a backup.
 pub struct PackedFile {
     pub name: str
     pub bytes: Vec<u8>
 }
-
-// ---- tar ----
 
 priv fn octal(mut out: std.bytes.Bytes, value: u64, digits: u64) {
     for i in 0..digits { out.push_byte('0' + (value >> (3 * (digits - 1 - i)).to_u32() & 7).to_u8()) }
@@ -142,8 +134,6 @@ pub fn untar(b: [u8]) -> Option<Vec<PackedFile>> {
     .None
 }
 
-// ---- Making one ----
-
 /// Whether `name` is one that a backup may have. Whoever wrote the archive must not write anywhere else with it.
 priv fn is_packed(name: str) -> bool {
     if name == BACKUP_NOTE { return true }
@@ -157,7 +147,6 @@ priv fn is_packed(name: str) -> bool {
     PACKED_DIRS.any({ d => parts[0] == d.0 && parts[1].ends_with(d.1) })
 }
 
-/// All that a backup has to have, as it is on the disk.
 priv fn files_to_pack(dir: str) -> Vec<PackedFile> needs { std.sys.Fs } fails { StateError } {
     let files: Vec<PackedFile> = []
     for name in PACKED { if read_bytes_if_there(std.path.join(dir, name))? is .Some(bytes) { files.push(PackedFile { name: name.clone(), bytes }) } }
@@ -253,9 +242,6 @@ pub fn tick_backups(mut d: Desk, n: vein.Node, now: vein.Now) needs { std.sys.Fs
     d.backups.last = ms
 }
 
-// ---- Restoring one ----
-
-/// What a backup is of.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 pub struct RestoredView {
@@ -386,8 +372,6 @@ priv fn may_restore(n: vein.Node, owner: bool) fails { Refusal } {
     if !owner && !n.network_infos().is_empty() { fail Refusal { status: 403, message: "this machine is on a network, and would lose its place there. An administrator of it can restore the backup: vein backup restore FILE backup.key" } }
 }
 
-// ---- The API ----
-
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 pub struct BackupsView {
@@ -398,7 +382,6 @@ pub struct BackupsView {
     /// When the last one was made, in Unix milliseconds, or 0.
     pub last: u64 = 0
     pub problem: str = ""
-    /// A backup may be restored here.
     pub may_restore: bool = false
 }
 
@@ -409,7 +392,6 @@ pub struct BackupsBody {
     pub hours: Option<u64> = .None
 }
 
-/// A piece of the last backup, or of one that is to be restored.
 @derive(std.Json)
 @std.Json(deny_unknown_fields)
 pub struct PieceBody {
@@ -452,7 +434,6 @@ priv fn set_backups(b: BackupsBody, owner: bool, mut d: Desk, wall: u64) needs {
     if !rows.is_empty() { d.log.add(move rows, d.author, wall / vein.MILLI); store_changes(mut d) }
 }
 
-/// The piece of the newest backup that starts at `at`.
 priv fn backup_piece(d: Desk, n: vein.Node, at: u64) -> PieceView needs { std.sys.Fs } fails { Refusal, StateError } {
     let list = by_worth(backups_in(d.backups.folder, n.address())?, d.backups.last)
     if list.is_empty() { fail Refusal { status: 404, message: "there is no backup yet" } }
@@ -509,7 +490,6 @@ pub fn route_backups(method: str, parts: Vec<str>, body: [u8], access: Access, m
     std.json.encode(v)
 }
 
-/// What the operator should know about backups, and about networks that came from one.
 pub fn backup_problems(d: Desk, n: vein.Node) -> Vec<str> {
     let list: Vec<str> = []
     if !d.backups.problem.is_empty() { list.push("Backup failed: ${d.backups.problem}") }
@@ -523,9 +503,6 @@ pub fn backup_problems(d: Desk, n: vein.Node) -> Vec<str> {
     list
 }
 
-// ---- Two controllers with one key ----
-
-/// What another controller with our key has signed.
 @derive(std.Json)
 @std.Json(rename_all: "camelCase")
 pub struct RivalView {
@@ -543,7 +520,6 @@ pub struct RivalView {
 @std.Json(deny_unknown_fields)
 pub struct RivalBody { pub with: str }
 
-/// How `a` differs from `b`, in the words of the log.
 priv fn all_changes(a: vein.Hosted, b: vein.Hosted) -> Vec<ChangeRow> {
     let rows = setting_changes(a, b, true)
     let seen: Vec<vein.Addr> = [x.addr for x in a.applicants]
@@ -579,9 +555,6 @@ pub fn end_rivalry(h: u64, b: RivalBody, mut d: Desk, mut n: vein.Node, now: vei
     log_changes(mut d, n.hosted[h], move rows, now.wall)
 }
 
-// ---- Commands ----
-
-/// Where `vein backup init` writes the key.
 priv const BACKUP_KEY_FILE: str = "backup.key"
 
 priv fn init_backup() -> str needs { Native } fails { StateError } {
@@ -611,7 +584,6 @@ priv fn send_backup(dir: str, sealed: Vec<u8>, key: str) -> RestoredView needs {
     read_view<RestoredView>(fetch(dir, "POST", "/controller/restore", std.json.encode(RestoreBody { key: key.clone() }))?)?
 }
 
-/// `vein backup` and what is below it.
 pub fn run_backup(dir: str, words: Vec<str>, json: bool) -> str needs { Native } fails { CommandError, StateError, BadText } {
     let verb: str = if words.len() > 1 { words[1].clone() } else { "" }
     match verb {
@@ -645,7 +617,6 @@ pub fn run_backup(dir: str, words: Vec<str>, json: bool) -> str needs { Native }
     }
 }
 
-/// `vein net rival NETWORK [theirs|ours]`.
 pub fn run_rival(dir: str, words: Vec<str>) -> str needs { Native } fails { CommandError } {
     let path = "/controller/network/${hosted_id(dir, words[2])?}"
     if words.len() == 4 { let _ = fetch(dir, "POST", "$path/rival", std.json.encode(RivalBody { with: words[3].clone() }))?; return "ok: this controller goes on. Stop the other one\n" }

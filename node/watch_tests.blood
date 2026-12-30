@@ -32,7 +32,6 @@ test "watch names the members that are reached through a heart, and why" {
     let v = watch_view(StatusView { slow: [one.clone(), SlowView { name: "\u{200b}", help: "", ..one }], ..a_status(true, 1) }, [])
     assert v.slow.len() == 2 && v.slow[0].name == "nas" && v.slow[0].help == "Because. Do this." && v.slow[0].line == "nas is reached through a heart"
     assert v.slow[1].name == "0123456789abcdef" && v.slow[1].help == "Because."
-    // A node of an older version says nothing about them.
     assert watch_view(a_status(true, 1), []).slow.is_empty()
 }
 

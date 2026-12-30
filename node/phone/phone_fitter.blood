@@ -23,13 +23,11 @@ pub struct TunnelAnswer {
     pub problem: str = ""
 }
 
-/// One network, and what is to be on the interface for it.
 priv struct PhoneFit {
     id: vein.NetId
     config: LinkConfig
 }
 
-/// The interface for all of `list`.
 priv fn tunnel_wish(list: Vec<PhoneFit>, number: u64) -> TunnelWish {
     let w = TunnelWish { number, mtu: 0, addresses: [], routes: [], names: [], domains: [] }
     let with: Vec<vein.NetId> = []
@@ -57,7 +55,6 @@ priv fn tunnel_wish(list: Vec<PhoneFit>, number: u64) -> TunnelWish {
     w
 }
 
-/// Does jobs until `jobs` is closed and empty. `line` leads to the app.
 pub fn phone_fit_loop(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>, bell: std.sys.Waker, line: i32) needs { Fitting } {
     let all: Vec<PhoneFit> = []
     let last = tunnel_wish([], 0)

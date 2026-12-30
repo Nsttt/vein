@@ -1,4 +1,3 @@
-/// What a node does again and again while nothing changes, on a network of a thousand members, and what it costs at the limit of one that hides them.
 namespace veind
 
 priv const QUIET_NOW: vein.Now = vein.Now { mono: vein.SECOND, wall: 1_790_000_000 * vein.SECOND }

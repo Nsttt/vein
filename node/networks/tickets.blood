@@ -19,11 +19,9 @@ pub struct TicketView {
     /// Unix milliseconds.
     pub until: u64
     pub made: u64
-    /// Who made it, in words.
     pub by: str
     /// What the machine that comes with it will be called, or empty.
     pub name: str
-    /// How many have come with it.
     pub used: u64
 }
 
@@ -50,10 +48,8 @@ pub fn ticket_views(h: vein.Hosted, now: vein.Now) -> Vec<TicketView> {
     [TicketView { id: ticket_id(t), once: t.once, until: t.until * 1000, made: t.made * 1000, by: t.by.clone(), name: t.name.clone(), used: t.used } for t in h.tickets if !t.is_over(now.wall)]
 }
 
-/// Who asks, as it stands beside a ticket and the machines that came with it.
 priv fn maker_of(a: Author) -> str { match a { .User(name) => name.clone(), .Command => "command line", _ => "program" } }
 
-/// What the log says of a ticket.
 priv fn ticket_row(what: str, t: vein.Ticket) -> ChangeRow {
     ChangeRow { what: what.clone(), now: "${if t.once { if t.name.is_empty() { "for one machine" } else { "for ${t.name}" } } else { "for any number of machines" }}, until ${date_text(t.until * 1000)}" }
 }
@@ -101,7 +97,6 @@ priv fn keep_tickets(before: vein.Hosted, h: u64, mut d: Desk, mut n: vein.Node,
     save_hosted(d.dir, n.hosted[h]) catch { e => { n.hosted[h] = before.clone(); fail e } }
 }
 
-/// Puts into the log that `who` came into network `id` with a ticket.
 pub fn log_arrival(mut d: Desk, n: vein.Node, id: vein.NetId, who: vein.Addr, wall: u64) needs { std.sys.Fs, std.os.Libc } {
     let .Some(h) = n.hosted.find_index({ h => h.id == id }) else { return }
     let .Some(a) = n.hosted[h].applicants.find_index({ a => a.addr == who }) else { return }
@@ -109,8 +104,6 @@ pub fn log_arrival(mut d: Desk, n: vein.Node, id: vein.NetId, who: vein.Addr, wa
     log_changes(mut d, n.hosted[h], [ChangeRow { what: "approved", member: who.text(), member_name: n.hosted[h].applicants[a].name.clone(), now: v4_text(n.hosted[h].applicants[a].v4) }], wall)
     d.author = move asks
 }
-
-// ---- The machine that has one ----
 
 /// What the API says of the ticket that this machine shows to network `id`: nothing without one.
 pub fn pass_word(n: vein.Node, id: vein.NetId) -> str {
@@ -122,7 +115,6 @@ pub fn pass_word(n: vein.Node, id: vein.NetId) -> str {
     }
 }
 
-/// Why an invite has not let this machine in, or nothing. `word` is one of [[pass_word]].
 pub fn pass_text(word: str) -> str {
     match word {
         "GONE" => "the invite does not work any more: it was used, has expired or was revoked. This machine waits for approval now, so ask for that, or for another invite"

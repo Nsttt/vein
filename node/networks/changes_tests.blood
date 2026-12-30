@@ -1,4 +1,3 @@
-/// Who changed what: the log of a node and of a console.
 namespace veind
 
 priv fn act_as(mut o: Bench, author: Author, line: str, body: str) -> Reply needs { std.sys.Fs, std.os.Libc } {
@@ -6,7 +5,6 @@ priv fn act_as(mut o: Bench, author: Author, line: str, body: str) -> Reply need
     by(mut o, .Controller, line, body)
 }
 
-/// `WHO: TEXT` for each change that `path` has, the newest first.
 priv fn told_at(mut o: Bench, path: str) -> Vec<str> needs { std.sys.Fs, std.os.Libc } fails { std.json.Bad } {
     let rows = std.json.decode<Vec<ChangeRow>>(act_as(mut o, .Program, "GET $path", "").body)?
     ["${r.from}${if r.by.is_empty() { "" } else { " ${r.by}" }}: ${r.text}" for r in rows]
@@ -41,7 +39,6 @@ test "the log says who changed what, and only what is different" {
             "user ann: Approved nas (10.77.0.1)", "user ann: Created the network (10.77.0.0/24)",
         ]
         assert act_as(mut o, .Program, "POST $net/change", "{}").status == 405 && act_as(mut o, .Program, "DELETE /controller/change", "").status == 405
-        // It is on the disk, and outlives the network.
         assert act_as(mut o, .User("ann"), "DELETE $net", "").status == 200
         let (again, damage) = load_changes(t.path())?
         assert damage.is_empty() && again.rows == o.d.log.rows && again.rows.len() == 16 && again.rows.all({ r => r.at == 1_800_000_000_000 && r.network == made && r.text.is_empty() })
@@ -125,7 +122,6 @@ test "the log is limited, and who changes one network a lot pushes out nothing a
     for n in 0..4u64 { for i in 0..450u64 { l.add([ChangeRow { network: "n$n", what: "name", now: "$i" }], .Command, i) } }
     assert l.rows.len() == CHANGES_ALL && l.views(.Some("b")).len() == 1
     for n in 0..4u64 { assert l.views(.Some("n$n")).len() >= 374 }
-    // A long value is cut, and so are many lines.
     let long = changes_file(ChangeLog { rows: [ChangeRow { was: cut("é".repeat(400)), now: cut_lines(["drop tcp dport $i" for i in 1000..1256]) }] })
     assert long.len() < 1200 && long.contains("...") && long.contains("and 241 more")
 }

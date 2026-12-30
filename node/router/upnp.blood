@@ -11,7 +11,6 @@ pub const WEB_MAX: u64 = 131_072
 
 priv const SSDP_GROUP: str = "239.255.255.250:1900"
 
-/// Where SSDP questions go beside the router.
 pub fn ssdp_group() -> vein.Endpoint { vein.Endpoint.v4(239, 255, 255, 250, 1900) }
 
 /// The services that can map a port, best first. The router's text is only compared with these.
@@ -19,12 +18,10 @@ priv const WAN_SERVICES: [str; 3] = [
     "urn:schemas-upnp-org:service:WANIPConnection:2", "urn:schemas-upnp-org:service:WANIPConnection:1", "urn:schemas-upnp-org:service:WANPPPConnection:1",
 ]
 
-/// The question for routers of version `version`, 1 or 2.
 pub fn ssdp_question(version: u64) -> str {
     "M-SEARCH * HTTP/1.1\r\nHOST: $SSDP_GROUP\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: urn:schemas-upnp-org:device:InternetGatewayDevice:$version\r\n\r\n"
 }
 
-/// An http URL on an IPv4 address.
 @derive(Eq)
 pub struct WebPlace {
     pub at: vein.Endpoint
@@ -59,7 +56,6 @@ pub fn resolve_url(base: WebPlace, text: str) -> Option<WebPlace> {
     read_url("http://$at${base.path[..end]}$text")
 }
 
-/// The LOCATION of an answer to [[ssdp_question]].
 pub fn read_ssdp(bytes: [u8]) -> Option<WebPlace> {
     if bytes.len() > 2048 { return .None }
     let text = (try std.bytes.to_str(bytes)).ok()?
@@ -76,9 +72,7 @@ priv fn same_word(a: str, b: str) -> bool {
     same_name(bytes, b)
 }
 
-/// What has arrived of an answer.
 pub enum WebReply {
-    /// There is more to come.
     More
     Bad
     Done { status: u16, body: str }
@@ -251,7 +245,6 @@ pub fn read_entry(body: str) -> PortEntry {
     }
 }
 
-/// A GET for `p`.
 pub fn web_get(p: WebPlace) -> str {
     "GET ${p.path} HTTP/1.1\r\nHost: ${endpoint_text(p.at)}\r\nConnection: close\r\nUser-Agent: Vein/$VERSION UPnP/1.1\r\n\r\n"
 }

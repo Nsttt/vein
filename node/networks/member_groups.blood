@@ -1,7 +1,5 @@
-/// Groups of members, and trying a rule out, for the API and the command line.
 namespace veind
 
-/// One group of a network.
 @derive(std.Json)
 pub struct GroupView {
     pub name: str
@@ -61,7 +59,6 @@ priv fn group_views(h: vein.Hosted) -> Vec<GroupView> {
 
 priv fn names_of(h: vein.Hosted, groups: Vec<u16>) -> Vec<str> { [vein.group_name(h.groups, g) for g in groups] }
 
-/// The rules in `lines`, for the groups of `h`.
 priv fn read_rules(h: vein.Hosted, lines: Vec<str>) -> Vec<vein.Rule> fails { Refusal } {
     vein.l2.parse_rules(std.text.join(lines, "\n"), h.groups) catch {
         vein.l2.RuleError { line, message } => fail Refusal { status: 400, message: "line $line: $message" }
@@ -113,15 +110,11 @@ priv fn change_groups(mut h: vein.Hosted, b: HostBody, me: vein.Identity, wall: 
     if b.groups is .Some(names) { h.set_groups(names, me, wall) catch { e => fail host_refusal(e) } }
 }
 
-// ---- The command line ----
-
-/// A port that something can listen on.
 priv fn read_port(text: str) -> Option<u64> {
     let port = std.num.parse_u64(text) ?? 0
     if port == 0 || port > 65535 { .None } else { .Some(port) }
 }
 
-/// `vein net groups NETWORK`: the groups and who is in them.
 priv fn groups_text(h: HostedView, members: Vec<MemberView>) -> str {
     table(["GROUP", "MEMBERS"], [[g.name.clone(), or_dash(std.text.join([(if m.name.is_empty() { m.address.clone() } else { m.name.clone() }) for m in members if m.groups.contains(g.name)], ", "))] for g in h.groups])
 }
@@ -135,7 +128,6 @@ priv fn member_named(members: Vec<MemberView>, text: str) -> str fails { Command
     found[0].clone()
 }
 
-/// What `vein net test` prints: a line for each version of IP.
 priv fn test_text(v: TestView) -> str {
     let out: str = ""
     for r in v.results {

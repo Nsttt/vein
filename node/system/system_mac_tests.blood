@@ -85,7 +85,6 @@ test "a route message reads back as the route it adds" {
     // One that counts for its interface alone says so, and is not among those that count for everybody.
     let asks = for_all(v4(255, 255, 255, 255, 32), 14)
     assert read_all_routes(route_message(RTM_ADD, asks), true) == [asks] && read_routes(route_message(RTM_ADD, asks)).is_empty()
-    // Whatever the kernel says, reading it must not stop the node.
     for cut in 0..table.len() { let _ = read_routes(table.view_of()[0..cut]); let _ = read_links(table.view_of()[0..cut]) }
     for i in 0..table.len() {
         for bad in [0u8, 255] {

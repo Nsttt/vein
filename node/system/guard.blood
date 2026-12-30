@@ -22,7 +22,6 @@ pub fn guarded_path(path: str, program: bool) -> str needs { std.sys.Fs, std.os.
     }
 }
 
-/// Whether anybody but root and `me` could change the file or directory `path` with this owner, group and mode.
 priv fn others_may_write(uid: u32, gid: u32, mode: u32, me: u32, path: str) -> bool {
     if uid != 0 && uid != me { return true }
     // In a directory with the sticky bit, such as /tmp, nobody can touch what belongs to somebody else.

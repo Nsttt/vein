@@ -27,7 +27,6 @@ test "a state directory is ours only if nobody else made it or can open it" {
         ("D:P(OA;;CC;;;S-1-5-21-1-2-3-1001)", "S-1-5-21-1-2-3-1001"), ("D:NO_ACCESS_CONTROL", "everybody"), ("", "everybody"),
         ("D:P(A;OICI;FA;;;SY", "somebody"), ("D:P(A;FA;SY)", "somebody"),
     ] { if sddl_outsider("O:BA$list", ANY_ACCESS, true) != .Some(who.clone()) { std.test.fail_msg(list) } }
-    // Nobody is let in by an empty list, or by one that only refuses.
     for list in ["D:", "D:P", "D:P(D;OICI;FA;;;WD)(A;OICI;FA;;;S-1-5-18)", "D:AI(A;;;;;BU)S:(ML;;NW;;;HI)"] {
         assert sddl_outsider("O:BA$list", if list.contains("BU") { 0 } else { ANY_ACCESS }, true) is .None
     }
@@ -63,7 +62,6 @@ test "a program that others could replace is refused, however deep the hole" {
         std.sys.write_text(program, "x")?
         let real = std.path.resolve(program)?
         assert guarded_path(program, true)? == real
-        // A link leads to what it names, and the answer has none.
         std.os.symlink(program, t.join("link")?)?
         assert guarded_path(t.join("link")?, true)? == real
         let above = std.path.parent(std.path.parent(real)?)?

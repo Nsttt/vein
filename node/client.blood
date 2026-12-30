@@ -1,4 +1,3 @@
-/// The command line's side of the local API: finds the node that runs in a directory and asks it.
 namespace veind
 
 /// A question no node answered, for the person at the other end.
@@ -11,12 +10,10 @@ pub struct AskError {
 pub enum AskWhy {
     /// There is no node.
     Off
-    /// Nobody has allowed this user to ask.
     Denied
     Other
 }
 
-/// Where a node is, and the token to show it.
 pub struct NodeDoor {
     pub port: u16
     pub token: str
@@ -51,10 +48,8 @@ priv fn make_sure(door: NodeDoor) needs { std.sys.Net, std.sys.Poll, std.sys.Clo
     fail AskError { message: "what answers on port ${door.port} is not the node, or no longer takes the token that you have. An administrator can give you a new one: ${admin_command("vein app allow USER")}" }
 }
 
-/// A command as somebody without rights has to type it.
 pub fn admin_command(words: str) -> str { if std.os.target() is .Windows { "$words, in a prompt opened with Run as administrator" } else { "sudo $words" } }
 
-/// Where the log of the service is.
 priv fn log_place(dir: str) -> str { if std.os.target() is .Linux { "journalctl -u vein" } else if std.os.target() is .Windows { "$dir\\vein.log" } else { std.path.join(dir, "vein.log") } }
 
 /// Finds the node that runs in `dir`: as an administrator, who can read its directory, or as a user who was given a token.

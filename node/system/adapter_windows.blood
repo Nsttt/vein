@@ -9,7 +9,6 @@ priv const OUR_BRANCH: str = "ROOT\\VEIN\\"
 /// `GUID_DEVCLASS_NET`.
 priv const NET_CLASS: WinGuid = WinGuid { a: 0x4d36_e972, b: 0xe325, c: 0x11ce, d: [0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18] }
 
-/// `HKEY_LOCAL_MACHINE`.
 priv const LOCAL_MACHINE: u64 = 0xffff_ffff_8000_0002
 priv const KEY_READ: u32 = 0x2_0019
 priv const KEY_ALL: u32 = 0xf_003f
@@ -17,10 +16,8 @@ priv const REG_SZ: u32 = 1
 priv const REG_DWORD: u32 = 4
 priv const REG_MULTI_SZ: u32 = 7
 
-/// `s` as Windows takes text: UTF-16 with a zero at the end.
 priv fn wide(s: str) -> Vec<u16> { std.sys.utf8_to_utf16_nul(s) }
 
-/// The bytes of `s` in UTF-16 with a zero at the end, for the registry.
 priv fn wide_bytes(s: str) -> Vec<u8> {
     let out: Vec<u8> = []
     for u in wide(s) { out.push((u & 255).to_u8()); out.push((u >> 8).to_u8()) }
@@ -54,7 +51,6 @@ priv fn get_text(key: u64, name: str) -> str needs { WinSys } {
     std.sys.utf16_to_utf8(units) ?? ""
 }
 
-/// Number `name` of an open key.
 priv fn get_number(key: u64, name: str) -> Option<u32> needs { WinSys } {
     if !(std.os.target() is .Windows) { return .None }
     let data: [u8; 4] = [0; 4]
@@ -73,7 +69,6 @@ priv fn open_machine_key(path: str, make: bool) -> u64 needs { WinSys } {
     if code == 0 { key } else { 0 }
 }
 
-/// The names of the keys right below key `path` of this machine.
 priv fn keys_in(path: str) -> Vec<str> needs { WinSys } {
     if !(std.os.target() is .Windows) { return [] }
     let key = open_machine_key(path, false)
@@ -89,7 +84,6 @@ priv fn keys_in(path: str) -> Vec<str> needs { WinSys } {
     names
 }
 
-/// Text `name` of key `path` of this machine, or empty.
 priv fn text_in(path: str, name: str) -> str needs { WinSys } {
     if !(std.os.target() is .Windows) { return "" }
     let key = open_machine_key(path, false)
@@ -135,7 +129,6 @@ priv fn no_device() -> WinDevice {
     WinDevice { size: 32, class: WinGuid { a: 0, b: 0, c: 0, d: [0; 8] }, node: 0, reserved: 0 }
 }
 
-/// The settings of the adapter with GUID `guid` that TCP/IP keeps.
 priv fn tcpip_key(guid: str) -> str { "SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\$guid" }
 
 /// Makes sure that the adapter called `name` exists, runs, and has the address `mac`. Answers its GUID.
@@ -258,7 +251,6 @@ pub fn remove_adapter(name: str, always: bool) needs { WinSys } {
     let _ = WinSys.free_device_list(list)
 }
 
-/// The names of all adapters we ever made and that are still there.
 pub fn our_adapters() -> Vec<str> needs { WinSys } {
     let names: Vec<str> = []
     if std.os.target() is .Windows {

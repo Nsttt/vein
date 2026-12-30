@@ -50,7 +50,6 @@ priv fn route_blocked(method: str, parts: Vec<str>, mut d: Desk, mut n: vein.Nod
     std.json.encode(place_texts(d.blocked))
 }
 
-/// `vein block`, `vein unblock` and `vein blocked`.
 priv fn run_blocked(dir: str, words: Vec<str>, json: bool) -> str needs { Native } fails { CommandError, BadText } {
     if words[0] == "blocked" {
         let t = fetch(dir, "GET", "/blocked", "")?
@@ -71,7 +70,6 @@ priv fn heart_text(s: StatusView) -> str {
     "$out\n"
 }
 
-/// `bytes` with three digits or so.
 priv fn size_text(bytes: u64) -> str {
     if bytes < 1000 { return "$bytes bytes" }
     let unit: u64 = 1000

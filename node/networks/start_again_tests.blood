@@ -25,7 +25,6 @@ priv fn next_start(dir: str, expected: u64) -> str needs { std.sys.Fs, std.sys.S
 
 priv fn seat_path(b: Bench, k: u8) -> str { "/controller/network/${b.n.hosted[0].id}/member/${identity(k).public.addr()}" }
 
-/// `newer` is what the other controller has by now. This one goes on with that.
 priv fn goes_on_with(mut b: Bench, newer: Bench) -> u16 needs { std.sys.Fs, std.os.Libc } {
     let signed = newer.n.hosted[0].signed.clone()
     let .Some(rival) = vein.Rival.read(signed[..vein.HEAD_LEN + vein.LASTING_LEN], newer.n.hosted[0].id, b.n.identity.public) else { return 1 }
@@ -87,7 +86,6 @@ test "a backup of a controller with one name twice can be restored" {
 priv fn after_rival(here: str, there: str, kind: str) -> str needs { std.sys.Fs, std.os.Libc, std.sys.Stdio } fails { StateError, std.json.Bad } {
     let b = small_lab(here)?
     let c = small_lab(there)?
-    // The same network on both.
     if kind == "name" { let _ = status(mut b, "POST /controller/network/${b.n.hosted[0].id}", "{\"dns\":{\"domain\":\"lab.internal\"}}") }
     if status(mut b, "POST ${seat_path(b, 5)}", "{\"authorized\":true,\"name\":\"nas\",\"ipAssignments\":[\"10.77.0.50\"]}") != 200 { return "nobody is expected" }
     c.n.hosted[0] = b.n.hosted[0].clone()

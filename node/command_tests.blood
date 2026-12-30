@@ -117,7 +117,6 @@ test "a network that has turned on approval by itself says since when, and how t
     let h = HostedView { id: "n", nwid: "n", name: "lab", private: false, subnet: "s", mtu: 1320, revision: 1, rules: [], routes: [], dns: DnsView {}, enable_broadcast: true, authorized_members: 5, waiting_members: 0, total_members: 0 }
     let ms: u64 = 1_800_000_000_000
     assert rush_note(h, ms) == "" && rush_state(h, ms) == "off\n" && hosted_text([h.clone()]).ends_with("  open\n")
-    // Whoever turns it on reads what it means for others.
     let on = HostedView { approval_in_rush: true, ..h.clone() }
     assert rush_note(on, ms) == "" && rush_state(on, ms).starts_with("on: when strangers") && rush_state(on, ms).contains("Honest ones wait too.") && !rush_state(on, ms).contains("private")
     assert rush_state(HostedView { private: true, ..on.clone() }, ms).ends_with("all new machines wait for approval anyway.\n")

@@ -1,7 +1,5 @@
-/// Groups and trying rules out, through the API.
 namespace veind
 
-/// A network with members 2, 3 and 4 that are called laptop, nas and guest.
 priv fn with_three(mut b: Bench) -> str needs { std.sys.Fs, std.os.Libc } fails { std.json.Bad } {
     let net = view<HostedView>(mut b, "POST /controller/network", "{\"name\":\"lab\",\"subnet\":\"10.77.0.0/24\",\"private\":false}")?.id
     for (k, name) in [(2u8, "laptop"), (3, "nas"), (4, "guest")] {
@@ -34,7 +32,6 @@ test "groups are made, given to members, named in rules, renamed and saved" {
         assert r.status == 409 && r.body.contains("a rule uses this group")
         assert view<HostedView>(mut b, "POST $path", "{\"renameGroup\":{\"name\":\"servers\",\"to\":\"machines\"}}")?.rules[0] == "accept tcp from @laptops to @machines dport 22"
         for bad in ["{\"groups\":[\"No\"]}", "{\"groups\":[\"none\"]}", "{\"renameGroup\":{\"name\":\"machines\",\"to\":\"laptops\"}}"] { assert status(mut b, "POST $path", bad) == 400 }
-        // Somebody who has not come yet can have groups too.
         let late = identity(9).public
         assert view<MemberView>(mut b, "POST $path/member/${late.addr()}", "{\"authorized\":true,\"groups\":[\"laptops\"]}")?.groups == ["laptops"]
         let again = node(1)

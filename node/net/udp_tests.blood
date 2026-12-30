@@ -242,7 +242,6 @@ test "Udp.open names the port and the reason when the port is taken" {
     }
 }
 
-/// Another program that listens on every IPv4 address, on a port that the system picks.
 priv fn another_program() -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
     std.sys.bind_udp(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.UNSPECIFIED, 0))?
 }

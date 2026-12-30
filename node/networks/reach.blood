@@ -16,7 +16,6 @@ priv enum Reach {
     Direct
 }
 
-/// What the API calls it.
 priv fn Reach.word(r: Reach) -> str { match r { .Lost => "NONE", .Mixed => "MIXED", .Relayed => "RELAYED", .Direct => "DIRECT" } }
 
 priv fn reach_of(l: vein.Link) -> Reach { if !l.is_up() { .Lost } else if l.why == .Nothing { .Direct } else { .Relayed } }
@@ -24,7 +23,6 @@ priv fn reach_of(l: vein.Link) -> Reach { if !l.is_up() { .Lost } else if l.why 
 /// What `from` says about its way to `to`, in one sentence. Both are names fit for a screen. The same fact has the same words from
 /// either end. Nothing for a direct path.
 priv fn link_reason(why: vein.Obstacle, from: str, to: str) -> str {
-    // Of two, the same comes first whoever speaks.
     let (one, two) = if from < to { (from.clone(), to.clone()) } else { (to.clone(), from.clone()) }
     match why {
         .Nothing => ""
@@ -55,7 +53,6 @@ priv fn link_side(l: vein.Link, from: str, to: str) -> LinkSideView {
     }
 }
 
-/// A member as [[links_view]] needs it: address, what to call it, and whether it is online.
 priv struct Listed { address: str, name: str, online: bool }
 
 /// Where in `list`, which is sorted by address, the one at `a` is.
@@ -64,7 +61,6 @@ priv fn listed_at(list: Vec<Listed>, a: vein.Addr) -> Option<u64> {
     (try list.view_of().binary_search_by({ x => x.address.cmp(text) })).ok()
 }
 
-/// What the members of a network say, for the API. `members` are those that it shows.
 pub fn links_view(all: vein.Links, members: Vec<MemberView>) -> LinksView {
     // A thousand members can name sixty thousand pairs, and this runs on the thread that moves packets. So each is looked up in a sorted list.
     let known: Vec<Listed> = []
@@ -95,8 +91,6 @@ pub fn links_view(all: vein.Links, members: Vec<MemberView>) -> LinksView {
     v
 }
 
-// ---- For a terminal ----
-
 /// What `vein net links` prints: one line for each end of each pair, since the two may differ.
 priv fn links_text(h: HostedView) -> str {
     let .Some(v) = h.links else { return "This network does not ask its members how they reach each other. To have it ask: vein net links ${h.nwid} on\n" }
@@ -119,7 +113,6 @@ priv fn links_text(h: HostedView) -> str {
     list
 }
 
-/// One line for each network of this machine that asks, under the list of networks.
 priv fn asks_text(networks: Vec<NetworkView>) -> str {
     let out: str = ""
     for n in networks {

@@ -1,6 +1,5 @@
 namespace veind
 
-/// A list that starts from `heart` at 192.0.2.1, signed with the key of `by` and naming that of `next`.
 priv fn signed_vessel(kind: vein.VesselType, heart: vein.Public, timestamp: u64, by: u8, next: u8) -> Vec<u8> fails { vein.BadInput } {
     vein.Vessel {
         kind, id: heart.addr(), timestamp, next: vein.hand_public([next; 32]),
@@ -43,7 +42,6 @@ test "a list of hearts is for a node that has never run, and for no other" {
         let (file, dir) = (t.join("common")?, t.join("state")?)
         let (common, own) = (signed_aorta(identity(4).public)?, signed_aorta(identity(5).public)?)
         let kept = std.path.join(dir, "aorta")
-        // What is no list makes nothing, not even the directory.
         for bad in [std.bytes.of_str(""), std.bytes.of_str("x"), signed_artery(identity(4).public, 1)?, common[..common.len() - 1].to_vec()] {
             std.os.save_atomic(file, bad)?
             assert (try give_common(dir, file)) is .Err(e) && e.message.contains("not a signed aorta")
@@ -79,7 +77,6 @@ test "with own hearts only, nobody looks at the aorta" {
         assert load_vessels(t.path(), true, mut n)?.is_empty() && n.vessel_infos().is_empty() && n.peer_infos(NOW).is_empty()
         // What asks the system for the way to a heart, and what keeps its address out of a network, know of none either.
         assert heart_addresses(Desk.new(t.path(), 1, []), n).is_empty()
-        // Arteries still count.
         std.os.save_atomic(t.join("arteries.d/c.artery")?, signed_artery(identity(5).public, 1)?)?
         assert load_vessels(t.path(), true, mut n)?.is_empty() && n.vessel_infos().len() == 1 && n.vessel_infos()[0].kind is .Artery
         // A damaged one is no reason to stop, when nobody wants it.
@@ -94,7 +91,6 @@ test "a damaged artery is skipped, and damaged grafts are not" {
         let t = std.test.TempDir.with_prefix("vein")?
         defer std.test.TempDir.close_quiet(move t)
         let first = node(1)
-        // The first start makes the place for arteries.
         assert load_vessels(t.path(), false, mut first)?.is_empty() && mode_of(t.join("arteries.d")?)? == 448
         std.os.save_atomic(t.join("arteries.d/a.artery")?, "x")?
         std.os.save_atomic(t.join("arteries.d/b.artery")?, signed_aorta(identity(4).public)?)?
@@ -149,7 +145,6 @@ test "versions from before survive a restart, and a new file in the place of the
         let last = node(1)
         let _ = load_vessels(t.path(), false, mut last)?
         assert last.vessel_blob(.Artery, id) == .Some(three.clone()) && last.vessel_older(.Artery, id) == [one.clone(), two.clone()]
-        // A damaged file costs the older versions and nothing else.
         for bad in ["", "x", "\u{0}\u{5}abc"] {
             std.sys.write_text(t.join("arteries.d/$id.older")?, bad)?
             let m = node(1)

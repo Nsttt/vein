@@ -8,7 +8,6 @@ namespace veind
 /// How long a lookup may take, and how soon after its end the next one may start.
 priv const LOOKUP_TIME: u64 = 8 * vein.SECOND
 priv const LOOKUP_EVERY: u64 = vein.SECOND
-/// How long a proof is good.
 priv const PROOF_GOOD: u64 = vein.SECOND
 /// Addresses of one name that are worth a try.
 priv const PLACES_MOST: u64 = 8
@@ -56,7 +55,6 @@ pub fn NodeLink.failed(mut l: NodeLink, at: vein.Endpoint) -> bool {
     true
 }
 
-/// Whether what answers at `at` has shown a moment ago that it knows `token`.
 pub fn NodeLink.is_known(l: NodeLink, at: vein.Endpoint, token: str, now: u64) -> bool {
     l.known is .Some(k) && k.at == at && k.token == token && now < k.since + PROOF_GOOD
 }
@@ -65,7 +63,6 @@ pub fn NodeLink.meet(mut l: NodeLink, at: vein.Endpoint, token: str, since: u64)
 
 pub fn NodeLink.forget(mut l: NodeLink) { l.known = .None }
 
-/// Whether a lookup is running.
 pub fn NodeLink.looking(l: NodeLink) -> bool { l.asking.len_linear() > 0 }
 
 /// Has the name looked up. False when that would be no use now.
@@ -98,7 +95,6 @@ pub fn NodeLink.hear(mut l: NodeLink, now: u64) -> bool needs { std.sys.Process,
     true
 }
 
-/// Uses the answer of a lookup that is over.
 priv fn take_places(mut l: NodeLink, now: u64) needs { std.sys.Stdio, std.sys.Clock } {
     l.next = now + LOOKUP_EVERY
     let found = read_addresses(l.answer, l.node.port)
@@ -116,7 +112,6 @@ pub fn NodeLink.close(move l: NodeLink) needs { std.sys.Process } {
     Vec.drain_with(move asking) { move c => std.sys.IoChild.abort(move c) }
 }
 
-/// What to ask with before anything else.
 pub fn proof_request(port: u16, nonce: str) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
     out.push_str("GET /proof HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nX-Vein-Nonce: $nonce\r\n\r\n")
