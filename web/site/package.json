@@ -9,7 +9,7 @@
     "build": "pnpm sources && astro build",
     "preview": "astro preview",
     "test": "node --test \"test/*.test.mjs\"",
-    "deploy": "pnpm build && cf deploy dist && node scripts/rule.mjs",
+    "deploy": "node scripts/released.mjs && pnpm build && cf deploy dist && node scripts/rule.mjs",
     "drive": "node scripts/drive.mjs"
   },
   "dependencies": {

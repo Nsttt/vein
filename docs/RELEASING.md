@@ -71,8 +71,8 @@ change what is offered, and cannot sign it.
 
 ## Each time
 
-1. Look at the pull request *chore: release VERSION*. It puts the version into `package.blood` of `core` and `node` and into `VERSION` in `node/main.blood`, and it
-   grows with each commit on `main`. The commits say which version is next: with `fix:` or `perf:` the last number goes up, with `feat:` the one in the middle, and
+1. Look at the pull request *chore: release VERSION*. It puts the version into `package.blood` of `core` and `node`, into `VERSION` in `node/main.blood` and into
+   `web/site/src/data/release.json` for the site, and it grows with each commit on `main`. The commits say which version is next: with `fix:` or `perf:` the last number goes up, with `feat:` the one in the middle, and
    `feat!:` is for what old nodes do not understand. Before 1.0.0 that also raises the one in the middle. For another version, push a commit with the line
    `Release-As: 0.3.0` at the end of its message. The tests of this pull request wait until you click *Approve workflows to run*.
 2. Find out whether it is slower than the last release, on a Linux machine or a Mac with Docker that has little else to do:
@@ -118,7 +118,7 @@ change what is offered, and cannot sign it.
    it on GitHub. That starts the workflow *image*. After the first release, make the package `vein` public in its settings on GitHub: a new one is private.
 
 6. Make the [apt repository](#the-apt-repository) again from the release, and put it on its web server.
-7. Put the site online, once anybody can fetch the image: write the version into `web/site/src/data/release.json`, merge that, and run `pnpm run deploy` in `web/site` on that commit of `main`.
+7. Put the site online: `pnpm run deploy` in `web/site`, on the commit of `main` that has the release. It refuses until the release is published and signed, and anybody can fetch the image.
    No merge does this by itself. [What `main` has](../web/site/README.md) is at an address of its own before that.
 
 **At least every two months,** also when there is nothing to release: `tools/release.sh renew v0.1.0 KEY`, with the newest tag. It signs the
@@ -249,7 +249,7 @@ has nothing to do with GitHub, such as your own site, and name that place in the
 `web/site/scripts/sources.mjs` puts the lines of `docs/release-signers` into them when it builds the site.
 
 - **They ask GitHub for the newest release**, so a new one needs no change to them. It has to be signed, less than 90 days ago, and no older than the one in
-  `web/site/src/data/release.json`. So put the site online after the release is published, and not before.
+  `web/site/src/data/release.json`. So the site goes online after the release is published, and `pnpm run deploy` looks at that.
 - **The keys come from the site and the packages from GitHub.** So whoever takes over the repository alone cannot pass off a package as ours. Whoever takes over the site can.
 - **They look at the first signature only,** as `ssh-keygen` does. A system has nothing that could check the quantum-safe one. `vein check` does, on a machine that has Vein.
 - **After a change of the keys** put the site online again, or the scripts refuse what the new key has signed.

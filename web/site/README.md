@@ -10,7 +10,7 @@ pnpm dev                                  # while you work on it. The search nee
 pnpm build && pnpm preview                # what gets deployed, on a port that it prints
 pnpm test                                 # the links between the docs and the repository, the tree, and all links of the last build
 BASE=http://localhost:4321 pnpm drive     # uses the built site as a visitor does. Needs Chrome
-pnpm run deploy                           # builds, and puts it online
+pnpm run deploy                           # builds, and puts it online, if the release is out
 ```
 
 **The docs** are in `src/content/docs/docs/`, a file for each page, and this is the only place where they are written. A folder is a part of the menu and of the address, and
@@ -18,10 +18,10 @@ pnpm run deploy                           # builds, and puts it online
 What is for people who work on it stays in `docs/` of the repository, and the site links there. The packages bring these pages too, so `packaging/linux/docs.sh` has to understand what they use:
 Markdown, notes such as `:::note`, and links such as `/docs/start/install/`.
 
-**A release.** Put its version into `src/data/release.json`. The addresses of the files follow from it. While `out` is `false` there, the pages
+**A release.** The pull request of the release puts its version into `src/data/release.json`. The addresses of the files follow from it. While `out` is `false` there, the pages
 say that the version is on its way. Cloudflare takes files of up to 25 MiB here.
 `compose.yaml` is made by `scripts/sources.mjs` of the one in `packaging/container`, with the image of that version in `ghcr.io/nsttt/vein`. A release pushes it.
-Put the site online only once anybody can fetch that image: `docs/RELEASING.md` says how to make it public.
+`scripts/released.mjs` has `pnpm run deploy` refuse until the release is signed and published and anybody can fetch that image. `docs/RELEASING.md` says how to make it public.
 
 **Pull requests** get a site of their own. Cloudflare is connected to the repository, builds each push to a branch that changes the site, and names the address in a comment. It is on
 `workers.dev`, and search engines leave it out. The settings are at Cloudflare, under *Builds* of the Worker `vein-site`.
