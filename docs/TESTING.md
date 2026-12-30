@@ -6,6 +6,16 @@ thing. GitHub runs nearly all of this for every pull request, and `.github/workf
 A job is left out there when it has passed before with the very files that it reads. `tools/ci/unchanged.py` has a list for each job of what it does not read, and the job
 deletes those files first, so a wrong list fails and hides nothing. After a week everything runs again, and for a release always.
 
+## Before a merge
+
+`main` takes only pull requests with two green checks. The settings of the repository ask for them by name, so whoever renames one changes it there too.
+
+- **all checks** is the last job of `.github/workflows/ci.yml`. It passes when everything that the change needs has passed. `tools/ci/needed.py` says what that is: all
+  that is built and tested, the site, both, or neither. It reads the lists of files in `main.yml` and `site.yml`.
+- **description** looks for the parts that `AGENTS.md` asks for, with `tools/ci/description.py`. It runs again when somebody changes the text, and nothing else does.
+
+A pull request need not have the newest `main` in it. What was merged at the same time is tested together on `main`, by `main.yml`.
+
 ## The protocol
 
 - **Unit tests.** `tools/test.sh` runs them, for the protocol and the program. On your own machine it leaves out those of `core/` when they passed there in the last week

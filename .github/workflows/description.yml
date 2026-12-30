@@ -1,0 +1,22 @@
+# Whether the description of a pull request says what the owner needs to know. AGENTS.md has the parts, under "Pull requests".
+# This is no job of ci.yml, since a better description need not test everything again.
+name: description
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+permissions:
+  contents: read
+jobs:
+  description:
+    name: description
+    # release-please writes its own.
+    if: ${{ github.event.pull_request.user.login != 'github-actions[bot]' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 2 }
+      - env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: tools/ci/description.py
