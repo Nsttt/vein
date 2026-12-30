@@ -25,7 +25,6 @@ in_ns ip link show vein0 | grep -q 'UP.* mtu 1320 ' || { echo "not up with MTU 1
 [ "$(in_ns cat /sys/class/net/vein0/address)" = 02:11:22:33:44:55 ] || { echo "wrong MAC"; exit 1; }
 echo "link: addresses, MTU, MAC and state are right"
 
-# A second process cannot take the interface, and says so.
 if in_ns "$bin" vein0 2>"$log.2"; then echo "opened twice"; exit 1; fi
 cat "$log.2"; grep -q "another process has it open" "$log.2"; rm -f "$log.2"
 

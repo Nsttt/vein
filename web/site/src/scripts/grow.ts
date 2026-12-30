@@ -8,7 +8,6 @@ export interface Tree { pieces: Piece[]; reach: number[]; longest: number }
 interface Node extends Point { up: number; kids: number; d: number; routes: number; main: boolean }
 export interface Plan {
   w: number; h: number; seed: number; root: Point;
-  /** Where the trunk goes, from the root on. */
   trunk: Point[];
   /** Where a vessel has to arrive, one for each machine. */
   ends: Point[];

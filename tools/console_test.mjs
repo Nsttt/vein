@@ -33,7 +33,6 @@ const usersFail = (dir, input, ...args) => {
   return r.stderr;
 };
 
-/** Sends bytes and answers everything that comes back. */
 function raw(port, text, { secure } = {}) {
   return new Promise((good, bad) => {
     const s = secure ? tlsConnect({ port, host: "127.0.0.1", rejectUnauthorized: false, ...secure }) : connect(port, "127.0.0.1");
@@ -58,7 +57,6 @@ function parse(bytes) {
   return { status: Number(first.split(" ")[1]), headers, body, text, get json() { return JSON.parse(text); } };
 }
 
-/** A browser at one console: it keeps the cookie and says where it is. */
 class Browser {
   constructor(port, { host = `127.0.0.1:${port}`, origin = `http://${host}`, secure } = {}) { Object.assign(this, { port, host, origin, secure, cookie: "" }); }
   async ask(method, path, body, more = {}) {
@@ -351,7 +349,6 @@ async function main() {
     const r = await admin.get("/api/status");
     assert(r.status === 503 && r.json.error === `the node at 127.0.0.1:${nodePort} is not responding`);
     assert.equal((await admin.get("/console/session")).json.node, false);
-    // Whoever takes the place of the node and never answers costs a moment.
     const held = [];
     const thief = createServer(s => held.push(s)).listen(nodePort, "127.0.0.1");
     await until("the thief listens", () => thief.listening);
@@ -428,7 +425,6 @@ async function main() {
     node = await startNode();
     for (const who of [admin, ann]) assert.equal((await who.get("/api/status")).status, 200);
     await stop(other);
-    // The log says it once for each change, and not at every try.
     assert.equal(other.log.split("older than this console").length - 1, 2, other.log);
     assert(other.log.includes("does not know the token of the console") && other.log.split("\n").length < 20, other.log);
   });
@@ -450,7 +446,6 @@ async function main() {
     const nonces = fake.text().match(/^x-vein-nonce: .*$/gim);
     assert.equal(new Set(nonces).size, nonces.length);
     assert(fake.text().includes(`Host: 127.0.0.1:${fakePort}\r\n`) && fake.heard.filter(h => h.startsWith("GET /proof ")).every(h => !h.includes(token)));
-    // From now on it is somebody else.
     honest = false;
     await sleep(1100);
     fake.heard.length = 0;
@@ -485,7 +480,6 @@ async function main() {
       await until("the node is found again", async () => (await ann.get("/api/status")).status === 200);
       await stop(c);
     }
-    // One that nobody knows costs no other guest anything.
     const d = consoleDir("console-nowhere", { listen: [`127.0.0.1:${myPort}`], node: "no-such-node.invalid:9797" });
     users(d, "ann password\n", "add", "ann");
     const c = await startConsole(d), ann = new Browser(myPort);
@@ -588,7 +582,6 @@ async function main() {
     }
     assert.match(parse(await raw(securePort, `GET / HTTP/1.1\r\nHost: localhost\r\n\r\n`)).text, /https:/);
     for (let i = 0; i < 100; i++) await raw(securePort, Buffer.from([22, 3, i % 5, 0, 60, ...Array.from({ length: 60 }, () => Math.floor(Math.random() * 256))])).catch(() => {});
-    // Connections that never finish the handshake keep nobody out.
     const idle = Array.from({ length: 100 }, (_, i) => { const s = connect(securePort, "127.0.0.1", () => { if (i % 2) s.write(Buffer.from([22, 3, 1])); }); return s.on("error", () => {}); });
     await sleep(100);
     const b = new Browser(securePort, { secure: {}, origin: `https://127.0.0.1:${securePort}` });
@@ -599,7 +592,6 @@ async function main() {
     assert.equal(readFileSync(join(own, "self-signed.pem"), "utf8"), pem, "the certificate stays the same after a restart");
     await stop(c);
 
-    // The same files, as if somebody had brought them.
     const given = consoleDir("console-files", { listen: [`127.0.0.1:${securePort}`], https: { certificate: join(own, "self-signed.pem"), key: join(own, "self-signed-key.pem") } });
     c = await startConsole(given);
     assert.equal((await new Browser(securePort, { secure: { ca: pem, servername: "localhost", rejectUnauthorized: true } }).get("/console/")).status, 200);
@@ -651,7 +643,6 @@ async function main() {
       assert.equal((await stranger.login(name, "viewer password")).status, 429);
     }
     assert.equal((await admin.get("/api/status")).status, 200);
-    // The page says how long, and then it works.
     const until429 = Number((await stranger.login("vic", "viewer password")).headers["retry-after"] ?? 0);
     await sleep(until429 * 1000 + 50);
     assert.equal((await stranger.login("vic", "viewer password")).status, 200);

@@ -66,7 +66,6 @@ public final class Vpn extends VpnService {
         c.startForegroundService(new Intent(c, Vpn.class));
     }
 
-    /** Starts it, and says from now on that it is there. */
     static void begin(Context c) {
         on = true;
         trouble = "";
@@ -78,7 +77,6 @@ public final class Vpn extends VpnService {
         if (on) c.startService(new Intent(c, Vpn.class).setAction(STOP));
     }
 
-    /** Whether the user wants it on, also after a restart. */
     static boolean wanted(Context c) { return c.getSharedPreferences("vein", MODE_PRIVATE).getBoolean("on", false); }
 
     private static void keep(Context c, boolean yes) { c.getSharedPreferences("vein", MODE_PRIVATE).edit().putBoolean("on", yes).apply(); }
@@ -113,8 +111,6 @@ public final class Vpn extends VpnService {
         end();
         super.onDestroy();
     }
-
-    // ---- The node ----
 
     private void begin() {
         try {
@@ -196,8 +192,6 @@ public final class Vpn extends VpnService {
         } catch (ErrnoException e) { throw new IOException(e); }
     }
 
-    // ---- What the node asks for ----
-
     private interface Wish { JSONObject answer(JSONObject wish) throws JSONException; }
 
     private void listen(ParcelFileDescriptor from, Wish wish) {
@@ -243,8 +237,6 @@ public final class Vpn extends VpnService {
         return new JSONObject().put("found", new JSONObject().put("host", host).put("addresses", found));
     }
 
-    // ---- What is around the phone ----
-
     private final ConnectivityManager.NetworkCallback nets = new ConnectivityManager.NetworkCallback() {
         private Network last;
 
@@ -285,8 +277,6 @@ public final class Vpn extends VpnService {
             synchronized (to) { Node.write(to, news); }
         } catch (IOException | JSONException e) { /* It is on its way out. */ }
     }
-
-    // ---- What the user sees while it runs ----
 
     static PendingIntent open(Context c) { return PendingIntent.getActivity(c, 0, new Intent(c, Main.class), PendingIntent.FLAG_IMMUTABLE); }
 

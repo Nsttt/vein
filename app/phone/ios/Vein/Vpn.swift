@@ -1,4 +1,3 @@
-// Turns the VPN on and off. iOS runs it as a program of its own, which is in ../Tunnel.
 import NetworkExtension
 import UIKit
 
@@ -58,7 +57,6 @@ final class Vpn {
 
     private func say(_ e: Error?) { lock.withLock { why = e.map { "iOS could not turn on the VPN: \($0.localizedDescription)" } ?? "" } }
 
-    /// The setting for our VPN, if the user has allowed one already.
     private func load(_ then: @escaping (NETunnelProviderManager?) -> Void) {
         NETunnelProviderManager.loadAllFromPreferences { [self] all, _ in
             lock.withLock { manager = all?.first }

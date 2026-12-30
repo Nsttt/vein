@@ -8,7 +8,6 @@ permissions:
   actions: read
   contents: read
 concurrency:
-  # Only the last commit counts.
   group: ci-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 # With this name it stops when the first program of a pipe fails.

@@ -18,7 +18,6 @@ priv fn peer(me: u8, psk: u8, loaded: bool, ignore: bool) -> Peer {
     Peer.new(keypair(me), move s, vein.Drbg.new(mut seed), .Some(at(3 - me)), 0)
 }
 
-/// A minimal IPv4 packet with `mark` in it, padded to 32 bytes.
 priv fn ip_packet(mark: u8) -> [u8; 32] {
     let p: [u8; 32] = [0; 32]
     p[0] = 0x45
@@ -27,7 +26,6 @@ priv fn ip_packet(mark: u8) -> [u8; 32] {
     p
 }
 
-/// Everything that happened on a perfect link: events as text, and the packets each side got.
 priv struct Trace {
     now: u64 = 0
     a: str = ""
@@ -41,7 +39,6 @@ priv fn note(mut s: str, now: u64, e: Option<Event>) {
     if e is .Some(what) && !(what is .Data) { s.push("${now / vein.SECOND}:$what;") }
 }
 
-/// Carries `packet` back and forth until nobody answers.
 priv fn carry(mut a: Peer, mut b: Peer, mut t: Trace, move packet: std.bytes.Bytes, to_b: bool) {
     let towards_b = to_b
     while !packet.is_empty() {

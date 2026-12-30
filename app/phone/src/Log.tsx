@@ -1,4 +1,3 @@
-// The end of the log of the node, to read or to copy.
 import { useEffect, useState } from 'react';
 import { Button, Head, Page, Words } from './parts';
 import { useCopy, Vein } from './vein';

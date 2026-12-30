@@ -32,12 +32,10 @@ async function reach(path: string, options: RequestInit) {
 }
 
 type Method = "GET" | "POST" | "DELETE";
-/** Asks the console itself. */
 export const askConsole = async <T = unknown,>(method: Method, path: string, body?: object) => answerOf<T>(await reach(`/console/${path}`, { method, body: body && JSON.stringify(body) }));
 
 /** The one change that somebody wants although some members are too old for it, just as it was refused. */
 let agreed = "";
-/** Asks the node, through the console. */
 export async function ask<T = unknown>(method: Method, path: string, body?: object): Promise<T> {
   const change = method === "POST" ? `${path} ${JSON.stringify(body)}` : "", sent = change && change === agreed ? { ...body, leaveBehind: true } : body;
   try { return await answerOf<T>(await reach(`/api${path}`, { method, body: sent && JSON.stringify(sent) })); } catch (e) { if (e instanceof Refused && e.leftBehind) e.change = change; throw e; }
@@ -60,8 +58,6 @@ function fail(e: unknown) {
   else if (e instanceof Lost) state.problem = e.message !== "node" ? "gone" : "lost";
   else say(sentence((e as Error).message));
 }
-
-// ---- What is new ----
 
 /** When each answer came, by the clock of `performance`. */
 const at = { session: -Infinity, users: -Infinity, peers: -Infinity, handed: -Infinity, backups: -Infinity };
@@ -183,11 +179,8 @@ export async function poll() {
   clearTimeout(timer);
   if (!document.hidden) await refresh();
   clearTimeout(timer);
-  // Nothing is new until somebody signs in.
   if (state.problem !== "login") timer = setTimeout(poll, EVERY);
 }
-
-// ---- Doing something ----
 
 /** Carries out what a button or form asks for: once at a time, with its error beside it. `focus` says where to go on, and null that it
  * stays where it is, also after an error. */
@@ -294,8 +287,6 @@ export async function adopt(id: string) {
     await new Promise(r => setTimeout(r, 250));
   }
 }
-
-// ---- Who is signed in ----
 
 /** Takes in who is signed in, at the start and after a login. */
 function enter(now: Session) {

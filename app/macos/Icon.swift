@@ -46,7 +46,6 @@ struct VeinShape {
                 NSColor.black.setFill()
                 NSBezierPath(ovalIn: NSRect(x: 21, y: 21, width: 9.2, height: 9.2)).fill()
             case .away:
-                // Hollow: only the wall of the vein is there.
                 clear { draw(.black, thinner: 3.4) }
             }
             return true

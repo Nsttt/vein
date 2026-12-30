@@ -22,13 +22,9 @@ const NAMES = ["nas", "laptop of Ada", "print server", "camera hall", "camera ya
 
 const GROUP = /^(?!none$)[a-z0-9][a-z0-9_-]{0,31}$/;
 
-/** What a request that failed says. */
 class Refusal extends Error { constructor(status, message, headers = {}) { super(message); this.status = status; this.headers = headers; } }
 const refuse = (status, message, headers) => { throw new Refusal(status, message, headers); };
-/** The same for a change that some members are too old for. */
 const refuseBehind = (message, leftBehind) => { throw Object.assign(new Refusal(409, message), { leftBehind }); };
-
-// ---- Made-up data ----
 
 /** The same numbers in every run. */
 function dice(seed) { return () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; }; }
@@ -104,7 +100,6 @@ function addMember(state, n, more = {}) {
 
 /** The first revision that a member may not know, or 0. One that is there says at once that it knows all, unless a test has it say nothing. */
 const mayMiss = (n, m) => !m.authorized || m.expected || (m.on && !m.mute) || m.has >= n.revision ? 0 : m.has + 1;
-/** Whoever was on the network until this revision is written down as revoked. */
 const noteRevoked = (n, m) => n.revoked.push({ address: m.address, name: m.name, revision: n.revision, time: Date.now(), ...n.hides && { knew: seenBy(n, m).map(x => x.address) } });
 
 /** Whom a member sees where members are hidden, and by which rule. It knows groups and no ranges, and any `accept` lets something pass. */
@@ -120,9 +115,6 @@ function seenBy(n, m) {
   });
 }
 
-// ---- What the node says ----
-
-/** Each address that routes lead through, and what the member there says. */
 const gateways = n => [...new Set(n.routes.map(r => r.via).filter(Boolean))].map(via => ({ via, forwards: n.members.find(m => m.authorized && m.ip && ipText(m.ip) === via)?.forwards ?? null }));
 
 /** What members say of each other. Every fifth pair needs a heart, and some machines say nothing. */
@@ -199,8 +191,6 @@ function peerViews(state) {
   }
   return list;
 }
-
-// ---- What the node takes ----
 
 const TYPES = { text: v => typeof v === "string", flag: v => typeof v === "boolean", number: v => Number.isInteger(v) && v >= 0 && v < 65536, count: v => Number.isInteger(v) && v >= 0, list: Array.isArray, object: v => v && typeof v === "object" && !Array.isArray(v) };
 
@@ -392,7 +382,6 @@ function changeMember(state, n, address, body) {
   return m;
 }
 
-/** Answers one request of the API, as the node does. */
 function node(state, method, path, body) {
   const parts = path.split("/").slice(1), get = method === "GET", post = method === "POST" || method === "PUT", done = { result: true };
   const only = ok => { if (!ok) refuse(405, `${method} does not go with this path`); };
@@ -502,9 +491,6 @@ function noteChange(state, me, method, at, body, before) {
   state.changes.unshift({ at: Date.now(), from: "user", by: me.name, network: n.id, networkName: n.name, member: member || "", memberName: m?.name || "", user: "", what: "", was: "", now: "", text });
 }
 
-// ---- The console around it ----
-
-/** What a user has beside the role, if there is anything. */
 const limits = u => ({ ...u.role === "networks" && { networks: u.networks || [] }, ...u.until && { until: u.until } });
 
 /** What a network admin may ask, and what is left of the answer. */

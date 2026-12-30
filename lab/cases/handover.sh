@@ -53,7 +53,6 @@ echo "      $(since "$START") s after her start"
 check "she reaches bob at the old address" wait_for 15 in_ns carol ping -c1 -W1 10.77.0.2
 check "nobody is missing any more" wait_for 10 eval '! vein_in alice net members "$NET" | grep "has not followed"'
 
-# The thief has the state of the old controller from before, and its place.
 crash ctl; rm -rf "$STATE/ctl"; mv "$STATE/loot" "$STATE/ctl"
 node ctl --heart "$HEART"
 wait_for 5 vein_in ctl status

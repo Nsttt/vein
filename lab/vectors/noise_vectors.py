@@ -35,7 +35,6 @@ put("DRBG_HASH", hashlib.sha256(drbg(bytes(range(32)), 1500)).digest())
 put("DRBG_HEAD", drbg(bytes(range(32)), 32))
 put("DRBG_ACROSS", drbg(bytes(range(32)), 496)[464:])
 
-# HMAC-BLAKE2s and the KDF.
 key = bytes(range(32))
 put("HMAC_EMPTY", wg.hmac2s(key, b""))
 put("HMAC_SHORT", wg.hmac2s(key, b"abc"))
@@ -43,7 +42,6 @@ put("HMAC_LONG", wg.hmac2s(key, bytes(range(200))))
 for i, k in enumerate(wg.kdf(3, key, b"vein"), 1):
     put(f"KDF_{i}", k)
 
-# A whole handshake with fixed keys, with a preshared key and without one.
 s_i, s_r = bytes(range(1, 33)), bytes(range(65, 97))
 e_i, e_r = bytes(range(129, 161)), bytes(range(193, 225))
 stamp = (0x400000000000000A + 1700000000).to_bytes(8, "big") + (123456789).to_bytes(4, "big")

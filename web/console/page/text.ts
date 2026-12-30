@@ -24,8 +24,6 @@ export const whoIs = (m: Member) => seen(m.name) ? clean(m.name) : m.address;
 
 export const NETWORK_ID = /^[0-9a-hjkmnp-tv-z]{20}$/, ADDRESS = /^[0-9a-hjkmnp-tv-z]{16}$/;
 
-// ---- Time ----
-
 /** How long it has been since then, such as "9 min". */
 export function lapse(ms: number) {
   const s = Math.max(0, Math.round(((state.status ? state.status.clock : Date.now()) - ms) / 1000));
@@ -47,8 +45,6 @@ export const inWords = (ms: number) => new Date(ms - 1).toLocaleDateString(undef
 /** An expiry date in words, with the time if it is not the end of a day. */
 export const untilWords = (ms: number) => endOf(dayOf(ms)) === ms ? inWords(ms) : new Date(ms).toLocaleString(undefined, { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
-// ---- Amounts ----
-
 export function amount(bytes: number) {
   const units = ["B", "kB", "MB", "GB", "TB"];
   let i = 0;
@@ -58,9 +54,6 @@ export function amount(bytes: number) {
 
 export const delay = (p: Pick<Peer, "latency">) => p.latency < 0 ? "–" : `${p.latency < 10 ? p.latency.toFixed(1) : Math.round(p.latency)} ms`;
 
-// ---- Ranges ----
-
-/** The addresses that `10.1.2.0/24` stands for, or null. */
 export function cidr(text: string) {
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/.exec(String(text).trim());
   if (!m) return null;

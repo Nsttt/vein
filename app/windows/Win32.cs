@@ -41,7 +41,6 @@ static class Win32 {
         try { int dpi = GetDpiForWindow(window); return dpi > 0 ? dpi : 96; } catch (EntryPointNotFoundException) { return 96; }
     }
 
-    /// <summary>How large the taskbar shows icons now.</summary>
     public static int TraySize() {
         const int SM_CXSMICON = 49;
         try { int size = GetSystemMetricsForDpi(SM_CXSMICON, DpiOf(FindWindowW("Shell_TrayWnd", null))); if (size > 0) return size; } catch (EntryPointNotFoundException) { }

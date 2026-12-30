@@ -125,7 +125,6 @@ class Administrator:
         os.rename(f"{WORK}/{of}.artery", f"{WORK}/ctl/arteries.d/{of}.artery")
 
 
-# What a screen reader can say of something that is on the screen.
 Thing = namedtuple("Thing", "role name text checked focused")
 
 
@@ -413,7 +412,6 @@ def put_clipboard(text):
 
 
 def app(*words, program=VEIN):
-    # Its log is only of interest when something fails.
     log = open("/tmp/app.log", "a")
     child = subprocess.Popen([APP, *words], env={**os.environ, "VEIN": program, "VEIN_DIR": f"{WORK}/node", "GTK_A11Y": "atspi"}, stdout=log, stderr=log)
     children.append(child)
@@ -532,7 +530,6 @@ def main():
         assert " ".join(e.split(" / ")[1] for e in desk.menu if e.startswith("nas? is reached through a heart / ")) == why, list(desk.menu)
         says("nas? is reached through a heart")
         says(why)
-        # Slower is not broken.
         icon("vein.App", "Vein: Connected")
         shot("slow")
         stop(child)
@@ -735,7 +732,6 @@ exit 1
         lines = inside("home: Off / ")
         assert lines[0] == "Off" and " ".join(lines[1:-6]) == off and lines[-6:] == ["On", *labels, "Leave…"], lines
         assert desk.menu["home: Off / On"][1]["toggle-state"] == 0 and desk.menu["home: Off / " + labels[0]][1]["toggle-state"] == 1
-        # Whoever turned it off knows, so the icon asks for nothing.
         icon("vein.App", "Vein: Connected")
         assert desk.item["ToolTip"][3] == ""
         says(off)
@@ -776,7 +772,6 @@ exit 1
             else:
                 until(f"{label} is on", lambda: desk.menu[before + label][1]["toggle-state"] == 1)
         assert "ItemsPropertiesUpdated" in desk.signals
-        # Turning them off asks nothing.
         desk.click(before + "Send all internet traffic through the network")
         until("it is off", lambda: desk.menu[before + "Send all internet traffic through the network"][1]["toggle-state"] == 0)
 

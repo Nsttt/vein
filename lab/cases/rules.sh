@@ -54,7 +54,6 @@ tr -d '[]' <"$STATE/ping" | awk -v start="$START" -v end="$END" '/ time=/ { if (
 check "each change took effect in under a second" [ $? = 0 ]
 cat "$STATE/timing"
 
-# A network that closes: only what somebody may open passes, and what belongs to it.
 for m in alice bob; do
   background "$m-tcp443" $m socat TCP6-LISTEN:443,ipv6only=0,fork,reuseaddr SYSTEM:'echo hello'
   wait_for 3 listening $m 443
@@ -143,7 +142,6 @@ refute "no other port" says_hello alice 10.77.0.2:80
 refute "bob does not reach alice" says_hello bob 10.77.0.1:443
 refute "nor does carol reach bob, who is in no group" says_hello carol 10.77.0.2:443
 check "the controller says the same of each" eval 'may alice bob 443 && ! may alice bob 80 && ! may bob alice 443 && ! may carol bob 443'
-# With alice's address on her interface, carol sends what alice would.
 in_ns carol ip addr add 10.77.0.1/32 dev vein0
 stolen() { [ "$(in_ns carol timeout 3 socat -u TCP:10.77.0.2:443,bind=10.77.0.1,connect-timeout=1.2 - 2>/dev/null)" = hello ]; }
 refute "carol gets no rights with the address of alice" stolen

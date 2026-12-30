@@ -26,7 +26,6 @@ ok "the app has no Dock icon, and the version of the node" '[ "$(plutil -extract
 ok "the app runs on macOS 15 and Apple silicon" 'vtool -show-build "$work/Vein.app/Contents/MacOS/Vein" | grep -q "minos 15.0" && [ "$(lipo -archs "$work/Vein.app/Contents/MacOS/Vein")" = arm64 ]'
 ok "nothing of the tests is in it" '! strings "$work/Vein.app/Contents/MacOS/Vein" | grep -qE "VEIN_PATIENCE|vein.app.test|open submenu"'
 
-# ---- The scripts ----
 disk=$work/disk tools=$work/tools said=$work/said
 mkdir "$tools"
 for t in launchctl sudo open pkill pkgutil ps stat id; do

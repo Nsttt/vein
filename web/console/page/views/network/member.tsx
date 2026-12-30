@@ -23,7 +23,6 @@ function claims(m: Member) {
 /** Marks what a machine says about itself. Anybody can say anything, so this never stands where the name does. */
 const Claim = ({ children }: { children: ReactNode }) => <>{children} <span className="claim">(self-reported)</span></>;
 
-/** The same, marked. */
 export function says(m: Member) {
   const all = claims(m);
   return all && <Claim>{all}</Claim>;
@@ -55,7 +54,6 @@ interface How { kind: Kind; word: string; /** Its latency, or for how long it ha
 /** The latency in whole milliseconds, so that a list need not be drawn again for every little change. */
 const latencyOf = (p: Peer) => (p.latency < 0 ? "" : p.latency < 1 ? "<1 ms" : `${Math.round(p.latency)} ms`);
 
-/** How a member is doing: a word for it, where it is, and when it was last heard from. */
 export function howIs(m: Member): How {
   const p = state.peerAt.get(m.address),
     up = p && p.online,
@@ -224,7 +222,6 @@ function SeesPart({ n, m }: { n: Network; m: Member }) {
   );
 }
 
-/** What is known of a member and what can be done with it, in a row of its own below it. */
 function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
   const id = `more-${n.id}-${m.address}`,
     note = `note-${n.id}-${m.address}`,
@@ -487,7 +484,6 @@ function MoreRow({ n, m, how }: { n: Network; m: Member; how: How }) {
   );
 }
 
-/** The groups of one member, each a box. */
 function GroupTicks({ n, m }: { n: Network; m: Member }) {
   const { groups } = m;
   if (!n.groups.length) return null;
@@ -604,7 +600,6 @@ const MemberRow = memo(function MemberRow({ m, net, subnet, edits, shown, kind, 
 });
 
 let rounds = 0;
-/** A member in the list, and what is known of it below that when somebody has opened it. */
 export function MemberRows({ n, m }: { n: Network; m: Member }) {
   const how = howIs(m), shown = open.has(`more-${n.id}-${m.address}`), calm = !cells.has(`name-${n.id}-${m.address}`) && !cells.has(`ip-${n.id}-${m.address}`);
   return (

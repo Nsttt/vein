@@ -3,7 +3,6 @@
 LAB=${LAB:-names}; . "$(dirname "$0")/../lib.sh"; trap finish EXIT
 backbone
 public alice 3; public bob 4; public carol 5; public dns 53
-# The usual name server of these machines, which knows one name.
 background usual dns dnsmasq -k --no-resolv --no-hosts --address=/www.example/198.51.100.80 --log-queries --log-facility="$STATE/usual.log"
 member alice 1; member bob 2; member carol 3
 SERVER=$(vein_in ctl net list --json | jq -r '.[0].dns.servers[0]')

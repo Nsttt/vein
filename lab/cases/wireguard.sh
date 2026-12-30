@@ -66,7 +66,6 @@ rate() { stream "$@" >"$STATE/last" 2>&1 && awk '/receiver/ {print $7, $8}' "$ST
 
 speed() {
   pair u; kernel_end u "${OURS_AT[@]}"; our_end u "${KERNEL_AT[@]}"
-  # The same two machines with the kernel's WireGuard at both ends.
   pair c; kernel_end c "${OURS_AT[@]}"
   in_ns uc ip link add wg0 type wireguard
   in_ns uc wg set wg0 listen-port 51820 private-key "$STATE/uc.key" peer "$(cat "$STATE/kc.pub")" \
@@ -157,7 +156,6 @@ check "  we did try" said w2 "sent an initiation"
 refute "  the kernel said nothing" grep -qE "refused|session up|cookie" "$STATE/uw2.log"
 check "  no handshake on the kernel's side" no_handshake w2
 
-# The kernel holds the wrong key for us.
 pair w3; wg genkey | wg pubkey >"$STATE/uw3.pub"; kernel_end w3 "${OURS_AT[@]}"; our_end w3 "${KERNEL_AT[@]}"
 check "wrong public key for us: no ping from our side" fails_to_ping uw3 10.9.0.1
 check "  no ping from the kernel's side" fails_to_ping kw3 10.9.0.2

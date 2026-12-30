@@ -105,7 +105,6 @@ section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.875rem; }
   .rail > :first-child { grid-column: 1; grid-row: 1 / span 9; }
   .rail > * + * + * { margin-top: 1.5rem; }
 }
-/* The two pages of a network, and its settings: one row for each, with the form below what is so now. */
 .pages { display: flex; gap: 1.75rem; border-bottom: 1px solid var(--edge); }
 .pages a { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; text-decoration: none; }
 .pages a:hover { box-shadow: inset 0 -3px var(--line); }
@@ -152,7 +151,6 @@ p.notice { display: block; }
 .notice li + li { margin-top: 0.375rem; }
 .blank { border-top: 2px solid var(--ink); border-bottom: 1px solid var(--line); padding: 1.25rem 0 1.5rem; display: grid; gap: 0.5rem; justify-items: start; }
 
-/* The head of a report: what there is to know at a glance */
 .glance { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), auto)); gap: 0.875rem 1.5rem; margin: 0; border-top: 2px solid var(--ink); border-bottom: 1px solid var(--line); padding: 0.75rem 0 0.875rem; }
 .glance dt { color: var(--soft); font-size: 1rem; }
 .glance dd { min-height: 1.75rem; display: flex; align-items: center; font-weight: 600; }
@@ -172,7 +170,6 @@ main > .facts dt { padding-right: 2.5rem; }
 .glance .small, .facts .small { margin-block: -0.375rem; }
 .glance .small, .facts .small, .nets .small, .command .small { margin-left: -0.375rem; }
 
-/* Things to press and to fill in */
 button {
   font: 600 1rem/1.4 var(--text); min-height: 2.5rem; padding: 0.375rem 1rem; border-radius: var(--round); border: 1px solid var(--edge);
   background: var(--sheet); color: var(--ink); cursor: pointer; transition: background-color 0.15s, border-color 0.15s, color 0.15s;
@@ -220,7 +217,6 @@ summary::marker { color: var(--soft); }
 summary:hover { text-decoration: underline; text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
 details[open] > summary { margin-bottom: 0.875rem; }
 
-/* What to type on a new machine */
 .systems { gap: 0.5rem 1.5rem; }
 .pick { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2rem; }
 .pick input { width: 1.25rem; height: 1.25rem; margin: 0; }
@@ -275,7 +271,6 @@ tr.edit td > * + * { margin-top: 1.25rem; }
 .ticket-invites { gap: 1rem; }
 .ticket-invites .command code { word-break: break-all; }
 
-/* The log of changes */
 .log { table-layout: fixed; }
 .log th:nth-child(1) { width: 7.5rem; }
 .log th:nth-child(2), .log th:nth-child(3):not(:last-child) { width: 8.5rem; }

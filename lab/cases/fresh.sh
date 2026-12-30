@@ -31,7 +31,6 @@ check "she reaches the one who made it" wait_for 10 in_ns alice ping -c1 -W1 "$H
 check "directly after a moment" wait_for 15 eval 'in_ns alice ping -c1 -W1 "$HOME6" && path_is alice home direct'
 check "with that, all are well" vein_in alice health
 
-# What `vein join` says, and that it has not joined.
 refuses() { ! vein_in "$1" join "$INVITE" 2>"$STATE/said" && cat "$STATE/said" && grep -q "$2" "$STATE/said" && ! vein_in "$1" networks | grep -q "$NET"; } # NAME WORDS
 check "a machine without an aorta says so" refuses none "this machine has none"
 check "one with another aorta says so" refuses far "this machine uses another one, $(address_of other),"

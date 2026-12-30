@@ -79,8 +79,6 @@ sealed class Tray : Form, IDeeds {
         if (n != null) { joined = null; Announce(Words.Title(n) + ": " + n.Line, n.Help.Length > 0 ? n.Help : "This machine is now on the network."); }
     }
 
-    // ---- The icon ----
-
     Win32.NotifyIcon Notify(int flags) {
         return new Win32.NotifyIcon { Size = Marshal.SizeOf(typeof(Win32.NotifyIcon)), Window = Handle, Id = 1, Flags = flags, Message = Called, Icon = shown == null ? IntPtr.Zero : shown.Handle, Tip = view == null ? "Vein" : Words.Tip(view), Info = "", InfoTitle = "" };
     }
@@ -141,8 +139,6 @@ sealed class Tray : Form, IDeeds {
         var n = Notify(0);
         Win32.Shell_NotifyIconW(Win32.NIM_SETFOCUS, ref n);
     }
-
-    // ---- What the menu does ----
 
     public void Join() {
         if (join == null) {

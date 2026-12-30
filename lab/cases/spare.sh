@@ -22,7 +22,6 @@ check "a program that is not ours opens it with the secret key, and has the netw
 # Words that are long enough not to turn up in random bytes: three letters did, once in some hundred runs.
 refute "nobody reads it without that" grep -qaE "\"name\"|$NET|hosted|identity" "$BACKUP"
 
-# Something changes after the backup.
 member carol 3
 background talk bob ping -D -i0.1 $CAROL_IP
 TALK=$LAST_PID
@@ -52,7 +51,6 @@ kill -INT "$TALK"; wait "$TALK"
 check "bob and carol noticed nothing" unbroken "$STATE/talk"
 sed 's/^/      /' "$STATE/last"
 
-# The old one was only without power.
 LAST=$(newest)
 node ctl --heart "$HEART"
 wait_for 5 vein_in ctl status

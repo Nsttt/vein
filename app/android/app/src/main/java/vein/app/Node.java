@@ -27,7 +27,6 @@ final class Node {
     /** Where the node keeps its keys and networks. Android never copies this directory to another phone or into a backup. */
     static File folder(Context c) { return new File(c.getNoBackupFilesDir(), "node"); }
 
-    /** How a call ended: what it said, or what is wrong. */
     static final class Answer {
         final boolean good;
         final String text;

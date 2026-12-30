@@ -1,4 +1,3 @@
-// Uses the app as a person does, in the simulator: test.sh starts it, with a heart and an invite.
 import XCTest
 
 final class JoinTest: XCTestCase {

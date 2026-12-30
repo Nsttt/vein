@@ -41,7 +41,6 @@ priv struct Ping {
     stage: Stage
 }
 
-/// How a ping ended.
 @derive(Copy, Eq, Show)
 pub enum Verdict {
     Answered
@@ -76,7 +75,6 @@ pub struct Demo {
     priv extra: u64
 }
 
-/// A heart, a controller with one network, and nobody else yet.
 pub fn Demo.new(seed: u64) -> Demo {
     let w = vein.sim.World.new(seed)
     w.log_hops = true
@@ -95,12 +93,10 @@ pub fn Demo.new(seed: u64) -> Demo {
     }
 }
 
-/// Whether `h` is a machine that was added and not removed.
 priv fn is_machine(d: Demo, h: u32) -> bool {
     h > CONTROLLER && h.to_u64() < d.machines.len() && !d.machines[h.to_u64()].gone
 }
 
-/// Adds a machine behind its own gateway of kind `nat`. It knows the heart and is on no network.
 pub fn Demo.add(mut d: Demo, nat: vein.sim.Nat, delay: u64, name: str) -> Option<u32> {
     if d.machines.len() >= MAX_HOSTS { return .None }
     let gateway: Option<u32> = if nat is .Open { .None } else { .Some(d.w.add_gateway(nat)) }
@@ -110,7 +106,6 @@ pub fn Demo.add(mut d: Demo, nat: vein.sim.Nat, delay: u64, name: str) -> Option
     .Some(h)
 }
 
-/// The machine asks to join the network.
 pub fn Demo.join(mut d: Demo, h: u32) -> bool {
     if !is_machine(d, h) { return false }
     let _ = d.w.hosts[h.to_u64()].node.join(d.net)
@@ -121,10 +116,8 @@ pub fn Demo.join(mut d: Demo, h: u32) -> bool {
 /// The controller approves `h`. Fails when it never asked.
 pub fn Demo.approve(mut d: Demo, h: u32) -> bool { seat(mut d, h, true) }
 
-/// The controller revokes the access of `h` and tells everyone.
 pub fn Demo.revoke(mut d: Demo, h: u32) -> bool { seat(mut d, h, false) }
 
-/// Puts `h` on the member list or takes it off, and tells everyone if that worked.
 priv fn seat(mut d: Demo, h: u32, approved: bool) -> bool {
     if !is_machine(d, h) { return false }
     let who = d.w.hosts[h.to_u64()].node.address()
@@ -139,7 +132,6 @@ priv fn set_seat(mut n: vein.Node, who: vein.Addr, approved: bool, wall: u64) ->
     (try n.hosted[0].deauthorize(who, n.identity, wall)) is .Ok
 }
 
-/// Takes the machine away for good: off the list, then unplugged.
 pub fn Demo.remove(mut d: Demo, h: u32) -> bool {
     if !is_machine(d, h) { return false }
     let _ = d.revoke(h)
@@ -155,7 +147,6 @@ pub fn Demo.power(mut d: Demo, h: u32, on: bool) -> bool {
     true
 }
 
-/// Whether the controller admits anyone who asks.
 pub fn Demo.admit_all(mut d: Demo, on: bool) { d.w.hosts[CONTROLLER.to_u64()].node.hosted[0].open = on }
 
 /// Loss out of a thousand, and delay added to every packet on the internet.
@@ -239,7 +230,6 @@ priv fn settle(mut d: Demo, at: u64, verdict: Verdict) {
     }
 }
 
-/// Handles the frames that came out of the switches.
 priv fn serve(mut d: Demo) {
     while !d.w.arrivals.is_empty() {
         let batch = std.mem.take(mut d.w.arrivals)

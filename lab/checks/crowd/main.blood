@@ -12,7 +12,6 @@
 namespace crowd_check
 
 priv const TICK: u64 = 100 * vein.MILLI
-/// How long one of them stays for an answer.
 priv const PATIENCE: u64 = 8 * vein.SECOND
 
 priv struct Failure {
@@ -37,7 +36,6 @@ priv fn read_place(text: str) -> vein.Endpoint fails { Failure } {
 
 priv fn read_number(text: str) -> u64 fails { Failure } { std.num.parse_u64(text) catch { _ => fail Failure { message: "\"$text\" is not a number" } } }
 
-/// The next one, with keys that nobody has seen.
 priv fn guest(heart: vein.Public, at: vein.Endpoint, net: vein.NetId, now: vein.Now) -> Guest needs { std.sys.Random } fails { std.os.Errno } {
     let draw = std.sys.Random.bytes(96)?
     let secret: [u8; 96] = [0; 96]
@@ -80,7 +78,6 @@ priv fn run(args: Vec<str>) needs { std.sys.Host, std.os.Libc, veind.UdpSys } fa
             came += 1
         }
         for i in 0..udp.receive() {
-            // Each knows its own packets, and drops the others.
             for g in 0..here.len() { here[g].node.on_datagram(udp.source(i), udp.datagram(i), now, mut out) }
             send(mut udp, mut out)
         }

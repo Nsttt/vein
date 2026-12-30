@@ -1,4 +1,3 @@
-// What the head of each page of the docs says beyond what Starlight puts there: where its Markdown is, and the list of all pages.
 import { defineRouteMiddleware } from "@astrojs/starlight/route-data";
 import { asMarkdown } from "./data/agents.mjs";
 export const onRequest = defineRouteMiddleware(({ url, site, locals }) => {

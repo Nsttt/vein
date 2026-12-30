@@ -3,7 +3,6 @@
 LAB=${LAB:-both}; . "$(dirname "$0")/../lib.sh"; trap finish EXIT
 
 six() { local n=$1 a=$2; shift 2; in_ns "$n" ip -6 addr add "$a" dev eth0 "$@"; } # NAME ADDRESS [more for ip]
-# Delays what a machine sends over IPv4 (ip) or IPv6 (ipv6).
 slow() { # NAME ip|ipv6
   in_ns "$1" tc qdisc add dev eth0 root handle 1: prio
   in_ns "$1" tc qdisc add dev eth0 parent 1:3 netem delay 20ms

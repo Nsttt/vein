@@ -31,7 +31,6 @@ chmod 755 "$place" "$place/"*
 mkdir "$place/doc"
 install -m 644 "$repo/LICENSE" "$place/doc/"
 "$repo/packaging/linux/docs.sh" "$place/doc"
-# The common hearts, for a machine that has never run Vein.
 if [ -e "$repo/packaging/aorta" ]; then install -m 644 "$repo/packaging/aorta" "$place/"; fi
 mkdir "$work/root/Library/LaunchAgents"
 install -m 644 "$here/vein.app.plist" "$work/root/Library/LaunchAgents/"

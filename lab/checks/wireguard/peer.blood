@@ -4,16 +4,13 @@ namespace wireguard_check
 
 /// The least time between two of our initiations, before jitter.
 priv const REKEY_TIMEOUT: u64 = 5 * vein.SECOND
-/// How long to keep trying before giving up.
 priv const REKEY_ATTEMPT_TIME: u64 = 90 * vein.SECOND
 /// Received data must be answered with something within this time.
 priv const KEEPALIVE_TIMEOUT: u64 = 10 * vein.SECOND
 /// An initiator that only receives renews the session at this age, before it dies at 180 s.
 priv const REKEY_ON_RECEIVE: u64 = 165 * vein.SECOND
-/// Packets kept while there is no session.
 priv const STAGED_MAX: u64 = 64
 
-/// Who the peer is, and how this side behaves.
 pub struct Settings {
     pub peer: [u8; 32]
     /// All zero for none.
@@ -26,10 +23,8 @@ pub struct Settings {
     pub ignore_cookies: bool = false
 }
 
-/// What a call did, for the log.
 @derive(Copy, Eq)
 pub enum Event {
-    /// An IP packet for the interface.
     Data
     Initiated { mac2: bool }
     Responded
@@ -43,9 +38,7 @@ pub enum Event {
     PacketRefused { why: vein.session.Error }
     /// A valid initiation from a key we do not know.
     Stranger
-    /// An initiation no newer than the last one.
     OldTimestamp
-    /// Authentic plaintext that is not an IP packet.
     NotIp
     GaveUp
 }
@@ -80,7 +73,6 @@ pub struct Peer {
     priv drbg: vein.Drbg
     priv gate: vein.noise.CookieGate
     priv jar: vein.noise.CookieJar
-    /// Where the peer was last heard from, or was configured to be.
     pub at: Option<vein.Endpoint>
     priv pending: Vec<vein.noise.Handshake> = []
     priv next: Vec<vein.session.Session> = []
@@ -97,7 +89,6 @@ pub struct Peer {
     priv staged: Vec<Vec<u8>> = []
 }
 
-/// A peer that has said nothing yet.
 pub fn Peer.new(
     move me: vein.noise.Keypair, move settings: Settings, move drbg: vein.Drbg, at: Option<vein.Endpoint>, now: u64,
 ) -> Peer {
@@ -106,7 +97,6 @@ pub fn Peer.new(
     Peer { me: move me, settings: move settings, drbg: move drbg, gate: move gate, jar: move jar, at, sent_at: now }
 }
 
-/// The plaintext length for an IP packet of `len` bytes: the next multiple of 16.
 pub fn padded(len: u64) -> u64 { (len + 15) / 16 * 16 }
 
 /// The length an IP packet claims, without the padding after it.

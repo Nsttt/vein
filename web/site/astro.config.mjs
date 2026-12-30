@@ -6,7 +6,6 @@ import { MOVED } from "./src/data/moved.mjs";
 import { SIDEBAR } from "./src/data/sidebar.mjs";
 
 const own = name => `./src/components/docs/${name}.astro`;
-/** Code in the colours of the site. */
 const code = {
   name: "vein", type: "dark", colors: { "editor.background": "#181415", "editor.foreground": "#f4f0f0" },
   tokenColors: [

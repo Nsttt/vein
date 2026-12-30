@@ -77,9 +77,6 @@ public final class VeinModule extends NativeVeinSpec {
         });
     }
 
-    // ---- The VPN ----
-
-    /** Android asks only the first time. */
     @Override public void allow(Promise then) {
         app.getMainExecutor().execute(() -> {
             Activity a = getReactApplicationContext().getCurrentActivity();
@@ -107,8 +104,6 @@ public final class VeinModule extends NativeVeinSpec {
         app.getMainExecutor().execute(() -> { Vpn.stop(app); then.resolve(null); });
     }
 
-    // ---- Screens ----
-
     @Override public void open(String screen, String id) {
         app.getMainExecutor().execute(() -> {
             Activity a = getReactApplicationContext().getCurrentActivity();
@@ -130,8 +125,6 @@ public final class VeinModule extends NativeVeinSpec {
 
     @Override public void takeInvite(Promise then) { then.resolve(Join.takeText()); }
 
-    // ---- The rest ----
-
     @Override public void copy(String text) {
         app.getMainExecutor().execute(() -> {
             app.getSystemService(ClipboardManager.class).setPrimaryClip(new ClipData("Vein", new String[] {ClipDescription.MIMETYPE_TEXT_PLAIN}, new ClipData.Item(text)));
@@ -149,7 +142,6 @@ public final class VeinModule extends NativeVeinSpec {
             f.seek(from);
             f.readFully(part);
             String text = new String(part, StandardCharsets.UTF_8);
-            // Not from the middle of a line.
             return from == 0 ? text : text.substring(text.indexOf('\n') + 1);
         } catch (IOException e) { return ""; }
     }

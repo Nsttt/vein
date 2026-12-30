@@ -37,7 +37,6 @@ class Description(unittest.TestCase):
             self.assertEqual(self.lacks(GOOD.replace("The test", "Nothing to see: only the order of two calls\nThe test"), [f]), 0, f)
         for f in ("web/site/src/content/docs/docs/start/index.md", "app/macos/test/run.swift", "app/phone/test/a.tsx", "web/console/test/page_test.mjs", "node/main.blood"):
             self.assertEqual(self.lacks(GOOD, [f]), 0, f)
-        # Words without a reason, and a picture in another part.
         self.assertEqual(self.lacks(GOOD.replace("The test", "Nothing to see:\nThe test"), ["web/console/page/a.tsx"]), 1)
         self.assertEqual(self.lacks(GOOD.replace("It broke", "![a](b)"), ["web/console/page/a.tsx"]), 1)
 

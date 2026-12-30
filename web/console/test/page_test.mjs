@@ -42,8 +42,6 @@ function browserPath() {
   throw new Error("no browser: set CHROME");
 }
 
-// ---- The DevTools protocol, as far as this needs it ----
-
 async function browser() {
   const child = spawn(browserPath(), ["--headless", "--remote-debugging-port=0", `--user-data-dir=${join(work, "chrome")}`, "--no-first-run", "--hide-scrollbars", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
   children.push(child);
@@ -152,7 +150,6 @@ async function tab(b, url) {
     })()`));
     await send("Input.insertText", { text });
   };
-  /** To the settings of the network on the screen, with these rows open. */
   t.settings = async (...rows) => {
     if (!(await t.path()).endsWith("/settings")) await t.click("Settings");
     await until("the settings are there", () => t.eval("location.pathname.endsWith('/settings') && document.querySelector('.settings') !== null"));
@@ -164,7 +161,6 @@ async function tab(b, url) {
       if (!at.open) await t.click(at.name);
     }
   };
-  /** And to its members. */
   t.people = async () => {
     if ((await t.path()).endsWith("/settings")) await t.click("Members");
     await until("the members are there", () => t.eval("!location.pathname.endsWith('/settings') && document.querySelector('.glance') !== null"));
@@ -173,7 +169,6 @@ async function tab(b, url) {
   return t;
 }
 
-/** What a person who cannot see or cannot use a mouse would trip over. */
 const AUDIT = `(() => {
   const bad = [], ids = new Set();
   for (const e of document.querySelectorAll("[id]")) { if (ids.has(e.id)) bad.push("two elements are called " + e.id); ids.add(e.id); }
@@ -229,7 +224,6 @@ async function main() {
 
 const PASSWORD = "a password of admin";
 
-/** The page as people use it: a console with a login, the node it controls, and another machine that joins. */
 async function realTests(b) {
   let heart = start("ctl", "--port", "0", "--serve-heart");
   await running("ctl");
@@ -410,7 +404,6 @@ async function realTests(b) {
     assert.equal(alice(), before);
     await c.click("Change range");
     await until("alice has the new address", () => alice() === `10.78.0.${last}/16`);
-    // Back again, with the command.
     const plan = vein("ctl", "net", "subnet", net.id, "10.77.0.0/24").trim().split(/\s+/).pop();
     vein("ctl", "net", "subnet", net.id, "10.77.0.0/24", plan);
     await until("alice has the old one", () => alice() === before);
@@ -501,7 +494,6 @@ async function realTests(b) {
     assert(heard.length > 0 && heard.every(x => secrets.every(s => !x.includes(s))));
     thief.closeAllConnections();
     await new Promise(r => thief.close(r));
-    // It comes back by itself, on the page where it was.
     await again();
     await c.sees("Members");
     await c.lacks("so it did not get");

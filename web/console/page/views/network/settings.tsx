@@ -54,7 +54,6 @@ const RushTick = ({ n, path }: { n: Network; path: string }) =>
     />
   );
 
-/** The name of a network, and what it is for. */
 export function NameRow({ n }: { n: Network }) {
   const path = `/controller/network/${n.id}`,
     id = `rename-${n.id}`,
@@ -210,7 +209,6 @@ export function AccessRow({ n }: { n: Network }) {
   );
 }
 
-/** What goes to all members, and how long a packet can be. */
 export function BroadcastRow({ n }: { n: Network }) {
   const path = `/controller/network/${n.id}`,
     id = `size-${n.id}`,
@@ -262,7 +260,6 @@ export function BroadcastRow({ n }: { n: Network }) {
   );
 }
 
-/** Whether members report how they reach each other. */
 export function ReportsRow({ n }: { n: Network }) {
   const id = `ask-links-${n.id}`;
   return (
@@ -286,7 +283,6 @@ export function ReportsRow({ n }: { n: Network }) {
   );
 }
 
-/** Whether two machines see each other that may not reach each other. */
 export function VisibilityRow({ n, list }: { n: Network; list: Member[] }) {
   const id = `hide-${n.id}`,
     counts = list.map(m => m.sees).filter(x => x !== undefined);
@@ -510,7 +506,6 @@ export function RoutesRow({ n, list }: { n: Network; list: Member[] }) {
     via = `via-${n.id}`;
   // The list as it is at this moment, because somebody else may have added a route too.
   const change = (f: (now: Route[]) => Route[]) => ask<Network>("GET", path).then(now => ask("POST", path, { routes: f(now.routes) }));
-  // What the gateways say of themselves.
   const forwards = new Map(n.gateways.map(g => [g.via, g.forwards])),
     all = state.problem ? [] : [...forwards.values()];
   const does = (via: string) => {

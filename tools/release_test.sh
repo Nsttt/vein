@@ -23,7 +23,6 @@ sed -i.x '2i\
 printf '#!/bin/bash\n[ "${SIGN_APK_KEY:-}" = secret ] && [ -z "${BREAK:-}" ] || exit 7\nmkdir -p "$(dirname "$1")"; echo app >"$1"\n' >app/android/build.sh; chmod 755 app/android/build.sh; git add -A; git -c user.name=x -c user.email=x@x -c commit.gpgsign=false commit -qm x; git tag v0.0.9; git tag v0.1.0
 echo ci >$D/draft/vein-0.1.0.pkg; echo deb >$D/draft/vein_0.1.0_amd64.deb; (cd $D/draft; shasum -a 256 * | sed 's/^/build \/ Linux packages\tstep\t2026Z built /') >$D/log
 printf 'build / %s\n' "Linux packages" "Windows package" macOS "Windows install" "macOS tests 1/2" >$D/jobs
-# GitHub, as far as release.sh asks it.
 cat >$D/bin/gh <<E2
 #!/bin/bash
 case "\$1 \$2" in
@@ -38,7 +37,6 @@ case "\$1 \$2" in
 esac
 E2
 printf '#!/bin/bash\nexit 0\n' >$D/bin/blood
-# A clock that a test can set.
 printf '#!/bin/bash\n[ -n "${AT:-}" ] && echo "$AT" || exec /bin/date "$@"\n' >$D/bin/date
 chmod 755 $D/bin/*; export PATH=$D/bin:$PATH
 fail() { echo "FAIL  $*"; bad=1; }
@@ -83,7 +81,6 @@ people no vein_0.0.9_amd64.deb "not one that is not in the list"
 cp -r $D/draft $D/good; echo evil >$D/draft/vein-0.1.0.pkg; people no vein-0.1.0.pkg "nor a changed one"
 sed -i.x 's/^version .*/version 0.3.0/' $D/draft/$L; people no vein_0.1.0_amd64.deb "nor a changed list"; rm -rf $D/draft; cp -r $D/good $D/draft
 
-# The date of the list alone.
 export DRAFT=false; WORDS="renew v0.1.0"
 AT=2026-05-03T04:05:06Z r 0 renewed; diff <(grep -v ^signed $D/good/$L) <(grep -v ^signed $D/draft/$L) >$D/out && grep -qx "signed 2026-05-03T04:05:06Z" $D/draft/$L || { fail "more than the date is new"; cat $D/out; }
 people yes vein-0.1.0.pkg "a renewed list is as good"

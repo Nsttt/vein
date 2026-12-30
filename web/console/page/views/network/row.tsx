@@ -1,4 +1,3 @@
-/** One setting of a network: its name, how it is now, and a button that opens its form below that. */
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useLayoutEffect } from "react";
 import type { Network } from "../../api";
@@ -7,7 +6,6 @@ import { drafts, draw, errors, labels, open, say, state } from "../../state";
 
 export type Setting = "name" | "access" | "rules" | "groups" | "visibility" | "routes" | "dns" | "range" | "broadcast" | "reports" | "limit" | "handover" | "log";
 
-/** What stands in `open` for a row whose form is open. */
 export const rowOf = (what: Setting, n: Network) => (what === "log" ? `log-${n.id}` : `set-${what}-${n.id}`);
 
 interface RowOptions {
@@ -73,7 +71,6 @@ export const Line = ({ id, name, now, press, children }: { id: string; name: str
   </li>
 );
 
-/** Leads from the page of the members to a setting, and opens it. */
 export const ToSetting = ({ n, what, children }: { n: Network; what: Setting; children: string }) => (
   <Link to="/hosted/$id/settings" params={{ id: n.id }} onClick={() => open.add(rowOf(what, n))}>
     {children}

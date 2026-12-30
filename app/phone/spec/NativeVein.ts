@@ -9,13 +9,11 @@ export type Answer = { good: boolean; text: string };
 export type Look = { on: boolean; trouble: string; view: string };
 
 export interface Spec extends TurboModule {
-  /** How the node is. */
   look(): Promise<Look>;
   /** Runs words as `vein` would, one after the other: what it says, or what is wrong. */
   run(words: string[]): Promise<Answer>;
   /** Asks the user whether Vein may be the VPN of this phone, if they have not agreed yet. */
   allow(): Promise<boolean>;
-  /** Starts the node and its VPN, and stops them. */
   begin(): Promise<void>;
   end(): Promise<void>;
   /** Opens a screen: Network, with the ID of one, Join or Log. Main goes back to the first, also if there is nothing behind this one. */

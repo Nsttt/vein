@@ -105,7 +105,6 @@ struct Range {
     }
 }
 
-/// Carries packets between iOS and the socket of the node.
 final class Packets {
     private let lock = NSLock()
     private var ours: Int32 = -1
@@ -138,7 +137,6 @@ final class Packets {
         return theirs
     }
 
-    /// Reads all that iOS has for us, for as long as the tunnel lives.
     func read(from flow: NEPacketTunnelFlow) {
         flow.readPackets { [weak self] packets, _ in
             guard let self else { return }

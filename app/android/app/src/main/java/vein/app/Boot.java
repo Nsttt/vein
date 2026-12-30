@@ -1,4 +1,3 @@
-// Turns Vein on again after the phone or the app was started anew, if it was on before.
 package vein.app;
 
 import android.content.BroadcastReceiver;

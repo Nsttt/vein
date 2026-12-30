@@ -23,7 +23,6 @@ says_idle() { vein_in "$1" status | grep "^problem: .* does not forward $2\." | 
 quiet() { local said; said=$(vein_in "$1" status) && ! grep "does not forward ${2:-}" <<<"$said"; } # NAME [IPv4|IPv6]
 quiet_for() { sleep "$1"; quiet alice && quiet bob; } # Longer than the node takes to look again.
 B6=$(v6_of bob)
-# What the controller knows of it.
 gateway() { vein_in ctl net list --json | jq -e ".[] | select(.id == \"$NET\") | .gateways[] | select(.via == \"$1\") | .forwards == $2"; } # ADDRESS true|false|null
 vein_in ctl net route lab add 192.168.88.0/24 via 10.77.0.9 >/dev/null
 check "a route through a machine behind a bridge is there" wait_for 5 has_route "192.168.88.0/24 via 10.77.0.9 dev vein0"

@@ -12,7 +12,6 @@ tree_of() { gh api "repos/$repo/git/commits/$1" --jq .tree.sha; }
 built() { [ "$(gh api "repos/$repo/actions/runs/${1##*/}/jobs?per_page=100" --jq 'any(.jobs[]; (.name | startswith("build / ")) and .conclusion == "success")')" = true ]; }
 tree=$(tree_of "$1")
 [[ $tree =~ ^[0-9a-f]{40}$ ]]
-# The pull requests that brought the commit, and their runs.
 heads=$(gh api "repos/$repo/commits/$1/pulls" --jq '.[].head.sha')
 while :; do
   going=
@@ -25,7 +24,6 @@ while :; do
       if [ "$word" = going ]; then going=$url; elif built "$url"; then echo "$url"; exit 0; fi
     done <<<"$runs"
   done
-  # None is left that could still pass, or it takes too long.
   [ -n "$going" ] && [ $SECONDS -lt "${WAIT:-2700}" ] || exit 1
   echo "waiting for $going" >&2
   sleep 30

@@ -1,4 +1,3 @@
-// Each page of the docs as Markdown, at its address with index.md behind it.
 import type { APIRoute } from "astro";
 import { answer } from "../../data/agents.mjs";
 import { pages } from "../../data/llms";

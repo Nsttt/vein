@@ -1,4 +1,3 @@
-// The downloads as Markdown.
 import type { APIRoute } from "astro";
 import { answer } from "../../data/agents.mjs";
 import { RELEASE, SYSTEMS } from "../../data/packages";

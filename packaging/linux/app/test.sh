@@ -28,7 +28,6 @@ for ((i = 0; i < 100; i++)); do docker exec $box systemctl is-system-running 2>/
 docker cp -q "$here/out/linux/." $box:/root/pkg || exit 1
 arch=$(docker exec $box dpkg --print-architecture)
 debs="/root/pkg/vein_*_$arch.deb /root/pkg/vein-app_*_all.deb"
-# The person at the desk has no rights, and may ask how the machine is.
 asks() { echo "setpriv --reuid=$1 --regid=$1 --clear-groups"; }
 # The app itself, without a display: it gets as far as saying so, which takes Python and GTK.
 starts='! vein-app 2>/root/said && grep -q "no desktop here" /root/said'

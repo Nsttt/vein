@@ -141,7 +141,6 @@ awk '/^```yaml$/ { on = 1; next } /^```$/ { on = 0 } on' "$here/../../web/site/s
   sed -e "s|ghcr.io/nsttt/vein|$name|" -e "s|/mnt/tank/vein|$name-nas|" -e "s|vein1-secret/\.\.\.|$nas_invite|" -e "s|\"interfacePrefix\":|\"port\": $(free_port), &|" \
     -e 's|, "br-"||' -e "s|network_mode: host|&\n    extra_hosts: [\"node:$heart_at\"]|" >"$work/nas.yaml"
 printf 'volumes: { %s-nas: { external: true } }\n' $name >>"$work/nas.yaml"; docker volume create $name-nas >/dev/null
-# What the host itself has.
 on_host() { docker run --rm --network host --entrypoint sh $name -c "$1"; }
 in_nas() { nas exec -T vein "$@"; }
 nas_up() { nas up -d "$@" && wait_for 25 "in_nas vein health" || { nas logs --no-color; in_nas vein health; return 1; }; }

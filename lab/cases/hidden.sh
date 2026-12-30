@@ -70,7 +70,6 @@ refute "and not to her" pings anna 10.77.0.3
 unstrand gw3
 check "once it reaches the controller it has a part of its own again, without her" wait_for 75 eval 'has_certificate nas signed "$BEN" && [ -z "$(field_of nas part)" ] && ! has_file nas "$ANNA"'
 
-# The controller is lost. The backup is to take the network over.
 owner handover init >"$STATE/key"
 vein_in ctl net handover lab "$(sed -n 's/.*net handover NETWORK //p' "$STATE/key")" >/dev/null
 check "the controller says that nobody could take over" eval 'says ctl net hide lab | grep "none could take over from this controller"'

@@ -12,7 +12,6 @@ function Veins() {
 
 export function LoginView() {
   const left = Math.ceil((state.waitUntil - performance.now()) / 1000);
-  // Counts down.
   useEffect(() => {
     if (left <= 0) return;
     const timer = setTimeout(draw, 1000);

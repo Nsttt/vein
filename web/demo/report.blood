@@ -26,7 +26,6 @@ priv fn put_flag(mut o: std.bytes.Bytes, name: str, value: bool) {
     o.push_str(if value { "\":true" } else { "\":false" })
 }
 
-/// Separates items of a list.
 priv fn put_comma(mut o: std.bytes.Bytes, first: bool) { if !first { o.push_byte(',') } }
 
 pub fn v4_text(ip: u32) -> str { "${ip >> 24}.${(ip >> 16) & 255}.${(ip >> 8) & 255}.${ip & 255}" }
@@ -51,7 +50,6 @@ priv fn host_of(d: Demo, a: vein.Addr) -> Option<u32> {
     .None
 }
 
-/// Everything there is to know right now.
 pub fn Demo.state(d: Demo, mut o: std.bytes.Bytes) {
     let c = CONTROLLER.to_u64()
     o.push_str("{\"t\":")

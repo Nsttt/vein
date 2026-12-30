@@ -1,4 +1,3 @@
-// Tells React Native that there is a VeinModule.
 package vein.app;
 
 import com.facebook.react.BaseReactPackage;

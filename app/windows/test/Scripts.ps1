@@ -16,8 +16,6 @@ foreach ($f in 'install.ps1', 'uninstall.ps1') {
 $global:log = [Collections.Generic.List[string]]::new()
 function global:Note($what) { $global:log.Add($what) }
 
-# ---- Stand-ins ----
-
 function global:Get-Process($Name, $Id, $ErrorAction) {
     if ($Id) { return [pscustomobject]@{ SessionId = 3 } }
     if ($Name -eq 'vein-app' -and $global:started) { return [pscustomobject]@{ Id = 77; Path = "$env:ProgramFiles\Vein\vein-app.exe" } }
@@ -51,15 +49,12 @@ function global:Get-FakeRegistry { [pscustomobject]@{} | Add-Member -PassThru Sc
     $o | Add-Member ScriptMethod GetValue { $global:path }; $o | Add-Member ScriptMethod GetValueKind { 'ExpandString' }; $o | Add-Member ScriptMethod SetValue { param($n, $v, $kind) $global:path = $v }
     $o | Add-Member -PassThru ScriptMethod Close { } } }
 
-# ---- A machine for each run ----
-
 function New-Machine {
     $global:root = "/tmp/m$([guid]::NewGuid())"
     $env:ProgramFiles = "$root/pf"; $env:ProgramData = "$root/pd"; $env:SystemRoot = "$root/win"; $env:PROCESSOR_ARCHITECTURE = 'AMD64'
     foreach ($d in 'pf', 'pd', 'win/System32', 'win/INF', 'programs', 'pack/driver', 'pack/doc') { New-Item -ItemType Directory "$root/$d" | Out-Null }
     'inf' | Set-Content "$root/pack/driver/OemVista.inf"; 'inf' | Set-Content "$root/win/INF/oem7.inf"
     'readme' | Set-Content "$root/pack/README.txt"; 'app' | Set-Content "$root/pack/vein-app.exe"
-    # vein.exe writes down its arguments, and fails when there is a file "fail-app".
     "#!/bin/sh`nprintf '%s\n' `"vein `$*`" >>$root/native`ncase `$1 in app) [ ! -e $root/fail-app ];; --dir) [ ! -e $root/fail-list ];; esac" | Set-Content "$root/pack/vein.exe"
     # cmd.exe removes directories as rd does: a link, and not what it leads to.
     "#!/bin/sh`nprintf '%s\n' `"cmd `$*`" >>$root/native`ncase `"`$*`" in *' rd /s /q '*) for d; do :; done; d=`$(printf %s `"`$d`" | tr '\\\\' /); if [ -L `"`$d`" ]; then rm `"`$d`"; else rm -rf `"`$d`"; fi;; esac" | Set-Content "$root/win/System32/cmd.exe"
@@ -126,7 +121,6 @@ Check 'a directory that another user put in our way goes before the service sees
     Invoke-It "$root/pack/install.ps1"
     Has "rd /s /q pd/Vein App`nvein service install" $native
     if (-not (Test-Path "$root/precious/file")) { throw 'it removed what the link led to' }
-    # And ours stays.
     New-Item -ItemType Directory "$root/pd/Vein App" | Out-Null
     Invoke-It "$root/pack/install.ps1"
     Hasnt 'rd /s' $native

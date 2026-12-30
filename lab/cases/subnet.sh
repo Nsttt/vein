@@ -26,7 +26,6 @@ check "alice has the route through bob" wait_for 5 eval 'routes_of alice | grep 
 check "alice reaches bob on the LAN" wait_for 20 pings_to alice "$(v6_of bob)" "direct 192.168.11.3:" bob
 check "and carol through her router" wait_for 20 pings_to alice "$(v6_of carol)" "direct 198.51.100.12:" carol
 
-# What is refused changes nothing.
 before=$(network_says alice netconfRevision)
 check "a range that is too small is refused with the reason" says "10.9.8.0/30 is too small: it has room for 2 machines, and 3 have an address" ctl subnet lab 10.9.8.0/30
 check "also when somebody sends it without a look" says "too small" ctl subnet lab 10.9.8.0/30 x
@@ -40,7 +39,6 @@ check "a plan from before another change is refused" says "has changed since" ct
 sleep 1
 check "nobody has moved" eval 'only_has alice 10.77.0.2/24 && only_has bob 10.77.0.9/24 && only_has carol 10.77.0.5/24'
 
-# The move. Pings go over IPv6 all the time, on the LAN and through two routers.
 start_ping alice bob; start_ping carol alice
 sleep 1
 before=$(network_says alice netconfRevision); at=$(network_says bob netconfRevision)
@@ -77,7 +75,6 @@ check "alice is still direct on the LAN" pings_to alice "$(v6_of bob)" "direct 1
 check "and so is bob" pings_to bob "$(v6_of alice)" "direct 192.168.11.2:" alice
 check "neither was relayed for a moment" eval '[ "$(relays alice bob)" = "$aliced" ] && [ "$(relays bob alice)" = "$bobbed" ]'
 
-# And away from it, to a wider range.
 start_ping alice bob
 sleep 1
 check "the network moves away again" move_to 10.40.0.0/16
@@ -91,7 +88,6 @@ check "they are still direct on the LAN" pings_to alice "$(v6_of bob)" "direct 1
 check "and never were relayed" eval '[ "$(relays alice bob)" = "$aliced" ] && [ "$(relays bob alice)" = "$bobbed" ]'
 check "alice reaches bob's new address" in_ns alice ping -c3 -i0.2 -W1 10.40.0.9
 
-# A member that was off hears of it when it comes back, and the controller remembers.
 crash bob; crash ctl
 node ctl --heart "$HEART"; wait_for 5 vein_in ctl status
 check "the controller has the range after a crash" says 10.40.0.0/16 ctl list

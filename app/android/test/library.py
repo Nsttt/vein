@@ -365,7 +365,6 @@ def serve(top, vein, host, port):
                 a.packets.send(answer)
                 print("ping", len(packet), "to", ipaddress.ip_address(packet[16:20] if packet[0] >> 4 == 4 else packet[24:40]), flush=True)
                 if packet[0] >> 4 == 4:
-                    # And the other way round.
                     a.packets.send(ping("10.77.0.1", str(ipaddress.ip_address(packet[12:16]))))
             elif packet[0] >> 4 == 4 and packet[9] == 1 and packet[20:22] == b"\0\0":
                 print("answer of the phone at", ipaddress.ip_address(packet[12:16]), flush=True)

@@ -27,7 +27,6 @@ async function start(dir, ...args) {
 }
 const portOf = dir => Number(readFileSync(`${at(dir)}-app/port`, "utf8"));
 
-/** Follows `vein watch` as an app does. */
 function watch(dir) {
   const child = spawn(VEIN, ["--dir", at(dir), "watch"], { stdio: ["ignore", "pipe", "inherit"] });
   children.push(child);
@@ -139,7 +138,6 @@ async function main() {
     fails("guest", "join", invite());
     assert(heard.length > 0 && heard.every(x => x.startsWith("GET /proof ") && !x.includes(token)), heard.join());
     await new Promise(r => thief.close(r));
-    // One that sends without end costs a moment and no memory.
     let sent = 0;
     const flood = createServer(s => { const more = () => { while (s.writable && s.write("x".repeat(65536))) sent += 65536; }; s.on("error", () => {}).on("drain", more); s.write("HTTP/1.1 200 OK\r\n"); more(); });
     await new Promise(r => flood.listen(was, "127.0.0.1", r));

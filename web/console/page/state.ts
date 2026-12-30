@@ -69,9 +69,6 @@ export const unsettled = new Set<string>();
 /** The same for boxes in `turned`, with what was saved. */
 export const accepted = new Map<string, unknown>();
 
-// ---- Drawing ----
-
-/** A number that goes up with each change, and those who want to hear of it. */
 function signal() {
   const watchers = new Set<() => void>();
   let count = 0;
@@ -94,7 +91,6 @@ export function draw() {
 
 let note = "", noteTimer: ReturnType<typeof setTimeout> | undefined;
 const noted = signal();
-/** The short message at the bottom. */
 export const useNote = () => { noted.use(); return note; };
 /** Shows a short message, or takes it away. It draws nothing else, since the page may not know yet what a save has changed. */
 export function say(text: string) {
@@ -113,8 +109,6 @@ export const liking = {
 const system = liking.get("system");
 if (system === "mac" || system === "windows") state.system = system;
 
-// ---- Who may do what ----
-
 /** The status, in the views that are only there once it is known. */
 export const status = () => state.status!;
 /** The token may do everything, and not only what the controller does. */
@@ -124,11 +118,8 @@ export const isAdmin = () => state.session?.role === "admin";
 export const ofSome = () => state.session?.role === "networks";
 export const mayChange = () => isAdmin() || ofSome();
 
-// ---- What somebody is typing ----
-
 export const typed = (id: string, saved = "") => drafts.has(id) ? drafts.get(id) as string : saved;
 export const unsure = (form: string, id: string) => busy.has(form) || unsettled.has(id);
-/** Takes in what is typed into a field. */
 export function keep(id: string, saved: string, text: string, form = "") {
   if (!drafts.has(id) || !began.has(id)) began.set(id, saved);
   // `saved` may still be what was there before, and then this is news. `Field` sorts that out as soon as it is known.

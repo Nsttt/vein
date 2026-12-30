@@ -74,7 +74,6 @@ function Page() {
 
 const Note = () => <p id="note" role="status">{useNote()}</p>;
 
-/** Until the console has said who is there. */
 const Door = () => (
   <div className="door">
     <Brand />

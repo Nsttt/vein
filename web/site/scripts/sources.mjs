@@ -28,5 +28,4 @@ for (const name of ["install.sh", "install.ps1"]) {
   writeFileSync(new URL(`../public/${name}`, import.meta.url), script.replace(place, () => signers).replace("RELEASE_VERSION", version));
 }
 
-// Where the pages of the first site are now.
 writeFileSync(new URL("../public/_redirects", import.meta.url), redirects());
