@@ -5,7 +5,8 @@ name: main
 on:
   push:
     branches: [main]
-    # The same list as in ci.yml, which says why.
+    # Nothing that is built or tested here reads those with a !, but for one page of the site: a test of the console copies its example. The packages bring the pages
+    # of the site too, and site.yml looks at those. tools/ci/needed.py reads this list for pull requests.
     paths:
       - '**'
       - '!.impeccable/**'
@@ -20,6 +21,7 @@ on:
       - '!docs/MUTATIONS.md'
       - '!docs/NETMAKER.md'
       - '!docs/RELEASING.md'
+      - '!docs/STRANGERS.md'
       - '!docs/TESTING.md'
       - '!docs/THREATS.md'
       - web/site/src/content/docs/docs/network/own-page.md
