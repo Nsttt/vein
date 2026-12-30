@@ -13,6 +13,7 @@ deletes those files first, so a wrong list fails and hides nothing. After a week
 - **all checks** is the last job of `.github/workflows/ci.yml`. It passes when everything that the change needs has passed. `tools/ci/needed.py` says what that is: all
   that is built and tested, the site, both, or neither. It reads the lists of files in `main.yml` and `site.yml`. Whoever changes a workflow or
   something in `tools/ci/` needs everything. But the checks come with the pull request, so one that changes them can also weaken them: read those.
+  A pull request for another branch does not get this check. Once it is moved to `main`, close and reopen it, or push, and it runs.
 - **description** looks for the parts that `AGENTS.md` asks for, with `tools/ci/description.py`. It runs again when somebody changes the text, and nothing else does.
 
 A pull request need not have the newest `main` in it. What was merged at the same time is tested together on `main`, by `main.yml`.

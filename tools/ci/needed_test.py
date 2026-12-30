@@ -49,6 +49,8 @@ class Needed(unittest.TestCase):
             self.assertIn(f"if: ${{{{ needs.look.outputs.{part} == 'yes' }}}}", ci)
         self.assertIn(f"needs: [look, {', '.join(n.PARTS)}]", ci)
         self.assertNotIn("paths:", ci)
+        # The name that main asks for is not given to a pull request for another branch.
+        self.assertIn("name: ${{ github.base_ref == 'main' && 'all checks' || 'all checks, but not for main' }}", ci)
 
 
 unittest.main()

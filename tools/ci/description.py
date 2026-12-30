@@ -9,6 +9,7 @@ import sys
 from needed import changed
 
 PARTS = ["Why", "Proof", "For you to decide", "Not tried"]
+TYPED = re.compile(r"(feat|fix|refactor|build|ci|chore|docs|style|perf|test)(\([^)]+\))?!?: \S")
 # What somebody can see: the console, the site and the apps. The text of a page of the docs is no picture.
 SEEN = re.compile(r"web/console/page/|web/site/(src|public)/|app/(linux|macos|windows|phone)/.*\.(py|swift|cs|tsx)$|app/android/app/src/main/res/")
 UNSEEN = re.compile(r"\.md$|(^|/)[Tt]ests?/|web/site/src/(data|pages/\.well-known)/")
@@ -37,9 +38,11 @@ def missing(title, body, files):
     """What the description lacks, a sentence for each."""
     parts = parts_of(body)
     out = [f'"## {p}" is missing, or has nothing below it' for p in PARTS if not re.search(r"\w", parts.get(p.lower(), ""))]
+    if not TYPED.match(title):
+        out.append("the title has no type, such as fix: or feat:")
     proof = parts.get("proof", "")
     if any(SEEN.match(f) and not UNSEEN.search(f) for f in files) and not PICTURE.search(proof) and not says(proof, "Nothing to see"):
-        out.append('this changes files of the console, the site or an app: "## Proof" needs a picture before and after, or a line "Nothing to see: " with the reason')
+        out.append('this changes files of the console, the site or an app: "## Proof" needs a picture before and after, or one of what is new, or a line "Nothing to see: " with the reason')
     engine = any(f.startswith("core/") and f.endswith(".blood") and not f.endswith(("_tests.blood", "_bench.blood", "/package.blood")) for f in files)
     if re.match(r"fix\b", title) and engine and "tools/mutants.py" not in files and not says(proof, "No mutant"):
         out.append('this mends core/: it needs a mutant in tools/mutants.py that the new test catches, or a line "No mutant: " in "## Proof" with the reason')

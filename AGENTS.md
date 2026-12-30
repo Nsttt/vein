@@ -103,11 +103,11 @@ When the owner has said yes to a pull request, run `gh pr merge NUMBER --auto --
 
 ## Pull requests
 
-The owner decides by the description, often without reading the code. So it says at the top in one or two sentences what changes for whom, and has these four headings, which CI looks for.
+The title has a type, as a commit does. The owner decides by the description, often without reading the code. So it says at the top in one or two sentences what changes for whom, and has these four headings, which CI looks for.
 Whatever else helps goes between them.
 
 - `## Why`: what was wrong or missing, and where it showed on `main`: a test, a run, a lab, or what somebody saw.
-- `## Proof`: what fails without the change and passes with it. If somebody can see the change, a picture before and after, or the line `Nothing to see: ` with the reason. For a fix in `core/`
+- `## Proof`: what fails without the change and passes with it. If somebody can see the change, a picture before and after, or one of what is new, or the line `Nothing to see: ` with the reason. For a fix in `core/`
   the mutant, or `No mutant: ` with the reason. That CI is green need not be said.
 - `## For you to decide`: what only the owner can, each with a recommendation, and what is hard to undo. Otherwise "Nothing".
 - `## Not tried`: what nobody has seen work.
