@@ -17,19 +17,19 @@ anywhere, and nothing else there needs Vein. It stays installed when UniFi updat
 
 ## 1. Install it
 
-Load `vein-VERSION-linux-arm64.tar.gz` from [Get Vein](/get/). With `192.168.1.1` as the address of the gateway:
+With `192.168.1.1` as the address of the gateway:
 
 ```sh
-scp vein-VERSION-linux-arm64.tar.gz root@192.168.1.1:/tmp/
 ssh root@192.168.1.1
 ```
 
 Then on the gateway:
 
 ```sh
-cd /tmp && tar -xzf vein-VERSION-linux-arm64.tar.gz
-vein-VERSION-linux-arm64/install.sh
+curl -fsSL https://vein.nstlopez.com/install.sh | sh
 ```
+
+It loads the package, [checks our signature](/docs/start/install/#what-the-command-does), and installs it into `/data/vein`.
 
 ## 2. Join your network
 
@@ -91,7 +91,7 @@ takes the gateway off all networks of Vein until its next restart.
 
 ## Update and remove
 
-To update, do step 1 again with the new version. To remove it:
+To update, do step 1 again. To remove it:
 
 | keep the identity | remove everything |
 |---|---|

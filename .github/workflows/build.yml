@@ -163,6 +163,7 @@ jobs:
         include:
           - { name: Linux install, run: packaging/linux/test.sh && packaging/linux/app/test.sh }
           - { name: apt repository, run: packaging/linux/apt_test.sh }
+          - { name: install.sh, run: packaging/get/test.sh }
           - { name: container, run: packaging/container/test.sh }
           - { name: Linux app, run: app/linux/test.sh }
     steps:
@@ -210,6 +211,7 @@ jobs:
       - run: VEIN=$PWD/out/vein app/macos/test.sh
       - run: mkdir out/macos && mv out/vein-*.pkg out/macos/ && tools/ci/built.sh out/macos/*
       - run: tools/ci/update-mac.sh out/macos/vein-*.pkg
+      - run: packaging/get/test-mac.sh out/macos/vein-*.pkg
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { key: "macos-${{ github.run_id }}-${{ github.run_attempt }}", path: out/macos, enableCrossOsArchive: true }
 
@@ -256,6 +258,10 @@ jobs:
         run: |
           Expand-Archive (Get-Item out\windows\vein-*.zip).FullName w
           & .\packaging\windows\test.ps1 (Resolve-Path w\vein).Path
+          exit $LASTEXITCODE
+      - shell: powershell
+        run: |
+          & .\packaging\get\test.ps1 (Get-Item out\windows\vein-*.zip).FullName
           exit $LASTEXITCODE
 
   windows-app:

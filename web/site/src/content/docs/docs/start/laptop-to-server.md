@@ -42,10 +42,10 @@ Give it the name `work`, and click *Create network*. The range of addresses can 
 
 ## 3. Add the server
 
-Install Vein on the server. [Install Vein](/docs/start/install/) has all systems, and on Debian and Ubuntu it is this:
+Install Vein on the server. [Install Vein](/docs/start/install/) has all systems, and on Linux it is this:
 
 ```sh
-sudo apt install ./vein_VERSION_amd64.deb
+curl -fsSL https://vein.nstlopez.com/install.sh | sudo sh
 ```
 
 Nobody sits at a server, so it gets an invite that needs no approval. On the page, under *Pre-approved invite*, type `web` as the machine name, and click *Create invite*:

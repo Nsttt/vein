@@ -36,8 +36,19 @@ docker compose logs console      # the password of admin
 
 **2. Create a network.** Open `http://localhost:9798`, sign in, and give it a name. *Add machine* then shows the invite.
 
-**3. Install Vein on each machine.** The packages for Linux, macOS and Windows are in the [releases](https://github.com/Nsttt/vein/releases), and
-[Install Vein](https://vein.nstlopez.com/docs/start/install/) has the command for each system.
+**3. Install Vein on each machine.** On Linux and macOS:
+
+```sh
+curl -fsSL https://vein.nstlopez.com/install.sh | sudo sh
+```
+
+On Windows, in a PowerShell that you opened as administrator:
+
+```powershell
+irm https://vein.nstlopez.com/install.ps1 | iex
+```
+
+[Install Vein](https://vein.nstlopez.com/docs/start/install/) says what that does, how to add the app on a Linux desktop, and how to install the packages by hand.
 
 **4. Join.** Click the icon in the menu bar or the tray, then *Join a network…*, and paste the invite. On a server:
 

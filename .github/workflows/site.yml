@@ -11,6 +11,9 @@ on:
       - web/demo/index.html
       - web/console/page/icon.svg
       - packaging/container/compose.yaml
+      - packaging/get/install.sh
+      - packaging/get/install.ps1
+      - docs/release-signers
       - '**/*.md'
       - packaging/linux/docs.sh
       - .github/workflows/site.yml
