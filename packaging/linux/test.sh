@@ -152,7 +152,7 @@ unchanged "nothing is left behind"
 
 echo "== a UniFi gateway"
 # What install.sh knows one by, and /data on a disk of its own, as the larger ones have it. A firmware update makes the system anew but for /etc and
-# /data. This is what we know of it from others, so a real one may do more.
+# /data. A real one keeps /etc on a layer of its own, but nobody has seen a real update yet.
 in_box "printf '#!/bin/sh\\necho UniFi\\n' >/usr/bin/ubnt-device-info && chmod 755 /usr/bin/ubnt-device-info && mkdir -p /ssd1/.data && ln -s /ssd1/.data /data"
 snapshot "$before"
 check "installs" "$sh_in"

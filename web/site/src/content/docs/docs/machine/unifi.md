@@ -6,8 +6,8 @@ description: Put Vein on a UniFi gateway, so that one machine leads to all LANs 
 A UniFi gateway, such as a Dream Machine, is where all LANs of a home or an office meet. With Vein on it, your laptop reaches each of them from
 anywhere, and nothing else there needs Vein. It stays installed when UniFi updates its firmware.
 
-:::caution[Not tried on a real one yet]
-This is tested on a system that imitates a gateway, with a made-up firmware update. If you run it on yours, please
+:::note
+This is tried on a Dream Machine Pro Max with UniFi OS 6.0, but not yet through a real firmware update. If you run it on yours, please
 [say how it went](https://github.com/Nsttt/vein/issues/171).
 :::
 
@@ -17,7 +17,7 @@ This is tested on a system that imitates a gateway, with a made-up firmware upda
   UniFi's video recorders and storage.
 - **SSH to the gateway,** which you turn on in the settings of its console. Try it from the LAN first: that is your way back in if something goes wrong.
 - **A network,** and the right to approve machines on it. [Your first network](/docs/start/first-network/) makes one.
-- **Rules, if you have closed your LANs from each other.** The firewall zones of UniFi may not see what comes in through Vein. Then every member reaches every
+- **Rules, if you have closed your LANs from each other.** The firewall zones of UniFi do not see what comes in through Vein. So every member reaches every
   LAN that you add a route to, and the page of UniFi does not show it. [Rules](/docs/network/rules/) of the network decide who may reach what.
 
 ## 1. Install it
@@ -63,6 +63,20 @@ From another member, somewhere else:
 ```sh
 ping 192.168.1.1
 ```
+
+Then open something on a machine behind it, such as the page of a printer. A ping to that machine can fail although all is well:
+
+### If UniFi blocks what comes through Vein
+
+UniFi's intrusion prevention knows only its own LANs, and takes your network for strangers. If it is on, it may block the ping of a Linux machine to a LAN after the first
+answer, and SSH after five new connections within two minutes. Both last for five minutes, for these two machines and nobody else.
+
+The settings of UniFi have a list of what intrusion prevention leaves out. Your network's range there, such as `10.77.0.0/24`, should end that, which nobody has tried yet.
+It then no longer looks at what your members send.
+
+## How fast it is
+
+A Dream Machine Pro Max carried about 230 Mbit/s through Vein, and one of its four processor cores was busy with that. The other three were left for UniFi.
 
 ## After a firmware update
 
