@@ -115,8 +115,7 @@ async function tab(b, url) {
   t.close = () => b.send("Target.disposeBrowserContext", { browserContextId });
   t.path = () => t.eval("location.pathname + location.search + location.hash");
   t.text = () => t.eval("document.getElementById('app').innerText");
-  // The style writes some words in capitals, and innerText with them.
-  const has = async what => (await t.text()).toLowerCase().includes(what.toLowerCase());
+  const has = async what => (await t.text()).includes(what);
   t.sees = (what, ms) => until(`the page shows "${what}". It shows:\n`, () => has(what), ms).catch(async e => { throw new Error(`${e.message}${await t.text()}`); });
   t.lacks = what => until(`the page no longer shows "${what}"`, async () => !(await has(what)));
   /** Where a finger would press the button, link or label with this name. A question has a button of the same name as the one that asks it, so `within` says where to look. */
