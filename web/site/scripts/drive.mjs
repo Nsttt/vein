@@ -8,6 +8,13 @@ const base = process.env.BASE ?? "http://localhost:4321", browser = await chromi
 // by itself: one that stands still draws no frame, and what waits for a frame would wait forever.
 const demo = async p => { await p.clock.install(); await p.goto(base); await p.waitForSelector("[data-seat]:not([disabled])", { state: "attached" }); };
 const until = async (p, f, arg) => { for (let i = 0; !await p.evaluate(f, arg); i++) { assert.ok(i < 240, `a minute went by without ${JSON.stringify(arg) ?? f}`); await p.clock.runFor(250); } };
+// Measure the link without a click or focus that could scroll it into view for us.
+const visibleLink = (p, selector) => p.waitForFunction(selector => {
+  const link = document.querySelector(selector);
+  if (!link || link.closest("details:not([open])")) return false;
+  const { top, bottom, height } = link.getBoundingClientRect();
+  return height > 0 && top >= document.querySelector("header.header").getBoundingClientRect().bottom && bottom <= innerHeight;
+}, selector);
 const checks = {
   "a screen reader hears what was asked, and not each packet": async p => {
     await demo(p); await p.clock.runFor(15000); assert.equal(await p.textContent("[data-heard]"), "");
@@ -52,6 +59,37 @@ const checks = {
   "the menu stays where it is, whatever page is open": async p => {
     const at = async id => { await p.goto(`${base}/docs/${id}/`); await p.evaluate(() => document.fonts.ready); return p.evaluate(() => { const top = document.querySelector(".sidebar-pane").scrollTop; return [...document.querySelectorAll(".sidebar-content .top-level a")].map(a => Math.round(a.getBoundingClientRect().top + top)); }); };
     const first = await at("start/install"); for (const id of ["machine/permissions", "network/console", "reach/exit"]) assert.deepEqual(await at(id), first, id);
+  },
+  "How it works reveals the first page even after scrolling and closing its group": async p => {
+    const how = "/docs/inside/how-it-works/";
+    await p.goto(base + "/docs/");
+    const group = p.locator(".sidebar-content details").filter({ has: p.locator(`a[href="${how}"]`) });
+    await group.locator("summary").click();
+    await p.locator(".sidebar-pane").evaluate(el => el.scrollTop = el.scrollHeight);
+    await p.click(`header a[href="${how}"]`);
+    await p.waitForURL(base + how);
+    await visibleLink(p, `.sidebar-content a[aria-current="page"][href="${how}"]`);
+    assert.equal(await p.locator(".sidebar-content .top-level a").first().getAttribute("href"), how);
+    assert.equal(await p.evaluate(() => scrollY), 0);
+  },
+  "the section list follows a long article in both directions": async p => {
+    await p.setViewportSize({ width: 1280, height: 420 });
+    await p.goto(base + "/docs/reference/api/");
+    await p.evaluate(() => document.fonts.ready);
+    await p.locator("#testing-rules").evaluate(el => el.scrollIntoView());
+    await visibleLink(p, 'starlight-toc a[aria-current="true"][href="#testing-rules"]');
+    await p.evaluate(() => scrollTo(0, 0));
+    await visibleLink(p, 'starlight-toc a[aria-current="true"][href="#_top"]');
+  },
+  "opening the mobile menu reveals the current page without moving the article": async p => {
+    await p.setViewportSize({ width: 390, height: 640 });
+    await p.goto(base + "/docs/reference/api/#testing-rules");
+    await p.evaluate(() => document.fonts.ready);
+    await p.waitForFunction(() => scrollY > 0);
+    const top = await p.evaluate(() => scrollY);
+    await p.click("button.sl-menu-button");
+    await visibleLink(p, '.sidebar-content a[aria-current="page"]');
+    assert.equal(await p.evaluate(() => scrollY), top);
   },
   "on a phone the menu of the docs opens": async p => {
     await p.setViewportSize({ width: 390, height: 844 }); await p.goto(base + "/docs/start/install/"); await p.click("button.sl-menu-button"); assert.ok(await p.isVisible('.sidebar-content a[href="/docs/reference/api/"]')); assert.ok(await p.isVisible('.sidebar-pane a[href="/get/"]'));
