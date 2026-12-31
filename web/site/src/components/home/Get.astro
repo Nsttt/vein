@@ -13,7 +13,7 @@ const all = ["mac", "windows", "linux", "other", "container"].map(id => SYSTEMS.
   {all.map(s => { const [file, w, h, alt] = pictures[s.id]; return (
     <div class="system" role="tabpanel" id={`get-${s.id}`} aria-labelledby={`tab-${s.id}`} data-system={s.id}>
       <div><h3>{s.name}</h3><p class="needs">{s.needs}</p><div class="command"><pre tabindex="0">{s.command}</pre></div><p>{s.note}</p>
-        <ul>{s.files.map(f => <li>{f.url ? <a class="pill quiet" href={f.url} download>{f.name}</a> : <span><b>{f.name}</b> coming soon</span>}</li>)}</ul></div>
+        <ul>{s.files.map(f => <li>{f.url ? <a class="pill quiet" href={f.page ?? f.url} download={!f.page}>{f.name}</a> : <span><b>{f.name}</b> coming soon</span>}</li>)}</ul></div>
       <img src={`/screenshots/${file}.webp`} width={w} height={h} loading="lazy" alt={alt} />
     </div>); })}
   <p class="more">Also for <a href="/docs/machine/android/">Android</a>, <a href="/docs/machine/unifi/">UniFi gateways</a> and <a href="/docs/machine/truenas/">TrueNAS</a>. Do you use another private network today? <a href="/docs/reference/from-tailscale/">See what changes</a>.</p>
