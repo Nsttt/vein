@@ -1,6 +1,9 @@
 ---
 title: Vein documentation
 description: Connect machines on different networks, manage access and troubleshoot encrypted connections.
+next:
+  label: Getting Started - Install Vein
+  link: /docs/start/install/
 ---
 
 **Have an invite?** [Install Vein](/docs/start/install/) and [join the network](/docs/machine/app/#join-a-network).

@@ -1,0 +1,16 @@
+---
+import SidebarSublist from "@astrojs/starlight/components/SidebarSublist.astro";
+import MobileMenuFooter from "./MobileMenuFooter.astro";
+
+// Render the tree without Starlight's session restore. Each page opens its own group.
+// The index has no sidebar entry, so show the group containing its Next link.
+const { sidebar, pagination } = Astro.locals.starlightRoute;
+const first = Astro.url.pathname === "/docs/" ? pagination.next?.href : undefined;
+const groups = sidebar.map(group => {
+  if (group.type !== "group") return group;
+  const open = group.entries.some(item => item.type === "link" && (item.isCurrent || item.href === first));
+  return { ...group, collapsed: !open };
+});
+---
+<SidebarSublist sublist={groups} />
+<div class="md:sl-hidden"><MobileMenuFooter /></div>

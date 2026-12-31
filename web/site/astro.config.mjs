@@ -31,7 +31,7 @@ export default defineConfig({
     editLink: { baseUrl: "https://github.com/Nsttt/vein/edit/main/web/site/" },
     customCss: ["./src/styles/docs.css"],
     routeMiddleware: "./src/head.ts",
-    components: { Header: own("Header"), PageTitle: own("PageTitle"), ThemeProvider: own("ThemeProvider"), ThemeSelect: own("Nothing"), EditLink: own("EditLink"), MobileMenuFooter: own("MobileMenuFooter") },
+    components: { Header: own("Header"), PageTitle: own("PageTitle"), ThemeProvider: own("ThemeProvider"), ThemeSelect: own("Nothing"), EditLink: own("EditLink"), Sidebar: own("Sidebar") },
     head: [
       { tag: "meta", attrs: { property: "og:image", content: "https://vein.nstlopez.com/og.png" } },
       { tag: "meta", attrs: { name: "theme-color", content: "#0b0a0a" } },
