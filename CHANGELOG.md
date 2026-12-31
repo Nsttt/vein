@@ -1,5 +1,96 @@
 # Changelog
 
+## [0.2.0](https://github.com/Nsttt/vein/compare/v0.1.0...v0.2.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* Commands and the local API have new names, and the old ones are gone. In scripts, `vein net allow` is now `vein net approve`, `vein net deny` is `vein net revoke`, `vein net ignore` is `vein net deny`, `vein net invite NETWORK take-back ID` is `vein net invite NETWORK revoke ID`, and `vein copy` is `vein backup`. `apiVersion` is 2: `ignored` is `denied`, `putOut` is `revoked`, `copiedAt` is `backedUpAt`, and `/controller/copy` is `/controller/backup`. A controller that made copies makes no backups until you run `vein backup key KEY` on it again, and it cannot restore the files from before, so make a new backup after the update. `copyDirectory` in `vein.conf` is `backupDirectory`: with the old name the node ignores the whole file. Machines that you ignored are pending again.
+* identities, controllers, hearts and handovers have keys that a quantum computer is not known to break
+
+### Features
+
+* a container can use the network of its host, also on a TrueNAS ([b22e4b0](https://github.com/Nsttt/vein/commit/b22e4b0aca0ad35ea4ff56fabfda84d28d58cb77)), refs [#170](https://github.com/Nsttt/vein/issues/170)
+* a heart keeps places for the members of the networks that it controls or is on, beside those that strangers can fill ([55a33d0](https://github.com/Nsttt/vein/commit/55a33d0a42efea0cf15a20a97302c6a6a5472987))
+* a network can be turned off and on in the app on macOS, Windows and Linux ([35cc7dc](https://github.com/Nsttt/vein/commit/35cc7dc2f2afdd74c5d31cfb50584610d3d3482e))
+* a network can be turned off on a machine without leaving it ([c855aa9](https://github.com/Nsttt/vein/commit/c855aa997565f73725ca18a30c3dcb83bc9c8af3))
+* a network can hide its members from each other, so each machine gets only the part of the list that it needs ([2694c6a](https://github.com/Nsttt/vein/commit/2694c6afc0a8f682710c5984ce9863ae90681378))
+* a network that hides its members can have 16,384 of them, and a change goes only to those whom it concerns ([9365352](https://github.com/Nsttt/vein/commit/9365352487bbf0d8d6263e57c03fa9fb57b11554))
+* a page with prompts for AI agents, and security is a page of the docs ([3990a76](https://github.com/Nsttt/vein/commit/3990a760ecba13f70df4a3ba86ddf5d5721f8f36))
+* a release can have a quantum-safe signature beside the other one, and a Vein that knows such a key wants both ([4b2a494](https://github.com/Nsttt/vein/commit/4b2a494318041cdb40f3f42f4229f9174775e8c1))
+* a release can have the app for Android, signed with a key of its own that stays ([ad27fbc](https://github.com/Nsttt/vein/commit/ad27fbc8769dfca643cb286514aa721f156d8095))
+* an app for Android ([8cac633](https://github.com/Nsttt/vein/commit/8cac6334338d03cef8481d1aa405be0d2d797f3c))
+* identities, controllers, hearts and handovers have keys that a quantum computer is not known to break ([2587900](https://github.com/Nsttt/vein/commit/2587900dc65fd745477348baa30044a000c242e9))
+* in the console, a network can hide its members from each other, and the page of a machine says whom it sees and by which rule ([032d087](https://github.com/Nsttt/vein/commit/032d0876ba1834c88c1014f94a862c09014b1bbb))
+* install.sh installs Vein on UniFi gateways, where it outlasts a firmware update ([9231c4c](https://github.com/Nsttt/vein/commit/9231c4cd7f15eb0d3471bb953cc824a26d8aed84)), refs [#171](https://github.com/Nsttt/vein/issues/171)
+* make Vein documentation installable for offline reading ([3268099](https://github.com/Nsttt/vein/commit/32680995fbafd3e042e09ffbac1b97346013e59a))
+* one command installs Vein on Linux, macOS and Windows, and checks its signature first ([9208230](https://github.com/Nsttt/vein/commit/9208230f71d07d40672a3cdeddb7bc6ca8e616ba))
+* SLH-DSA by FIPS 205, for signatures that a quantum computer cannot forge. Nothing uses it yet ([07c9e05](https://github.com/Nsttt/vein/commit/07c9e0501fdc2c63feb3357ad11838888e6f3d34))
+* the console says things in few words, and the commands, the API and the docs use the same ones ([6386690](https://github.com/Nsttt/vein/commit/6386690be25ba415461c666236dc94ea6d4c37ff))
+* the console stays quick with ten thousand members ([363f187](https://github.com/Nsttt/vein/commit/363f187d622dea5280cc7adcb0667dd33f9184ea))
+* the settings of a network have a page of their own in the console ([77f84d2](https://github.com/Nsttt/vein/commit/77f84d20d811f3d03cf1c1e68dc007b1c9a7544e))
+* Vein comes with a common heart, so machines find each other without one of your own ([afe5346](https://github.com/Nsttt/vein/commit/afe5346dcd426dfc593a8eb084046daf2f758efa))
+* vein net new can make a network that is closed from the start ([e336c71](https://github.com/Nsttt/vein/commit/e336c71d30c724f63a720fb54fdaf4c3f912ef8d))
+* whoever puts a machine out sees which other machines may still talk to it ([1c6d90e](https://github.com/Nsttt/vein/commit/1c6d90eb11d5deb20b49db62a166a0f6c082a58c))
+* Windows gets an .msi to double-click, which is among the installed apps afterwards ([3a6074b](https://github.com/Nsttt/vein/commit/3a6074b7bcb435b01f5a8b950b9e9f9599156374))
+
+
+### Bug Fixes
+
+* a controller does not stop for another one with its key that it has overtaken, and never goes back to an older revision ([f084828](https://github.com/Nsttt/vein/commit/f084828ba7454d6341196b67af74ad0e3c8ff222))
+* a controller starts again with whatever it has saved, also when somebody expected has the name of a member or an address that does not fit any more ([6245f99](https://github.com/Nsttt/vein/commit/6245f99f1c1a527893a53756e055c089bdf65a77))
+* a controller stops for another one only when the lasting signature shows it, and members and seeds count by all of their keys ([409c861](https://github.com/Nsttt/vein/commit/409c861611724caed511ac8c2d39cd0b21bc164b))
+* a controller that cannot save how it goes on after another one with its key changes nothing, and no member hears of it ([1d76e8e](https://github.com/Nsttt/vein/commit/1d76e8e68885b49fb2ab0bf278e692b0ec7bbe0d))
+* a controller that has stopped for another one with its key leaves invites to that one ([477f173](https://github.com/Nsttt/vein/commit/477f1739a384308f56005e8154d39f8c5302841e))
+* a controller whose disk is full writes down later that its network was handed over, and says so until then ([08f632f](https://github.com/Nsttt/vein/commit/08f632f5fe3d42d75f6b6294e7668e2f7c0d6e30))
+* a lasting key that overtakes its card is kept, and every session without a key of both starts with it ([8329bd6](https://github.com/Nsttt/vein/commit/8329bd644e3be8c94ca0b1599be94abe38eba33b))
+* a member that is let in again long after a handover is called by the new controller ([778504e](https://github.com/Nsttt/vein/commit/778504ef24ff8487b45b4f4b34262fcd6b3f4b52))
+* a network of a kind that only a newer Vein knows is turned off, and does not go on with its old members ([b5c68dc](https://github.com/Nsttt/vein/commit/b5c68dc0dfee74ff1e0bf7b8dc856f5e29c1071f))
+* a node goes on after a second copy was put back, and stops when it is told to right after one ([bc4c2cf](https://github.com/Nsttt/vein/commit/bc4c2cffd9bab542f7f99bdc0ed98d251a282579))
+* a renewal of the list of a release that breaks off can be finished ([987b575](https://github.com/Nsttt/vein/commit/987b575cbaa2f028aa8760c4a3b3680cc1f4e963))
+* after a clock that was ahead, new copies of a controller stay ([3cde577](https://github.com/Nsttt/vein/commit/3cde57732c20a83e4a54d2260a3000f245a27454))
+* after a handover, members tell the new controller how they reach each other, and not the old one ([f54a19a](https://github.com/Nsttt/vein/commit/f54a19a2129488ba244d16e115fec2f5599dfdd1))
+* an admin of single networks sees whom a member of theirs sees ([1e11408](https://github.com/Nsttt/vein/commit/1e114083487b40b645a7743a9a8adc79cea85f4b))
+* containers and bridges on Linux keep their network card when Vein restarts ([9cd681b](https://github.com/Nsttt/vein/commit/9cd681ba56c1348bb791ccbe212ce374d858dbe7)), refs [#173](https://github.com/Nsttt/vein/issues/173)
+* guessing passwords at the console stays slow when two of its counters share a place ([ae4dd02](https://github.com/Nsttt/vein/commit/ae4dd027169f39af0198e0269a3e3b862c0631d3))
+* in the console, a box that is clicked again while it is saved ends up as it was clicked last ([2786161](https://github.com/Nsttt/vein/commit/27861617e20e9bac58019784824d1749f0d91193))
+* in the console, groups of a member that are ticked one right after the other are all saved, and a box no longer shows what was ticked for the same machine on another network ([b8f7c9b](https://github.com/Nsttt/vein/commit/b8f7c9b093ce552596db7759ade120da95c721e4))
+* in the console, what somebody types about a machine no longer shows up for the same machine on another network ([eb36949](https://github.com/Nsttt/vein/commit/eb36949b31beb9b85d2049066e86c2385cf6edd4))
+* keep expanded docs groups open when following sidebar links ([e9f1290](https://github.com/Nsttt/vein/commit/e9f1290e7af3c3aaac15dd96f3e81cc275002975))
+* keep the current docs page and section visible in the sidebars ([e3accb8](https://github.com/Nsttt/vein/commit/e3accb82fb26a11c2a57b5285f04818966d7f776))
+* names that are slow to fail do not keep other hearts from being found, and an artery can be severed while its seed is looked up ([a8b0a06](https://github.com/Nsttt/vein/commit/a8b0a0605c7f9ce18432697a762a15019d38f902))
+* on a Mac, a node no longer gets a port on which another program receives what comes over IPv4 ([e1082da](https://github.com/Nsttt/vein/commit/e1082da6232f6e5d7c86524cb0f380860e643ffa))
+* on a Mac, Join can be clicked at once when the app has taken the invite from the clipboard ([30d26cd](https://github.com/Nsttt/vein/commit/30d26cd0132d6f2c5ae3df80750069b3318e8b54))
+* on a network that is closed, a cut packet no longer opens a connection that the rules stop ([fb68510](https://github.com/Nsttt/vein/commit/fb68510fd84731a402baa2f43335b76b6baa5563))
+* on Linux in the dark scheme, what went wrong is a light red that can be read ([381f045](https://github.com/Nsttt/vein/commit/381f04529fed5fb7b27d1b4766db3bf4edb370ae))
+* on Linux, the grey texts that explain something are less pale and can be read ([b63ca04](https://github.com/Nsttt/vein/commit/b63ca04295387742cb86b85dee57355143b8d26f))
+* open the current docs group and link the index to installation ([d0ebbcb](https://github.com/Nsttt/vein/commit/d0ebbcb1b05f9ffbcf70c816ebd307e46479c8db))
+* replacedBy together with other changes is refused, and each answer about a network says who has an older Vein ([f25bf9d](https://github.com/Nsttt/vein/commit/f25bf9d041db3067cf8b7cef669f0a69354137f3))
+* signing with SLH-DSA wipes every secret that it works out, as its description says ([a368f2d](https://github.com/Nsttt/vein/commit/a368f2d471412d96c9d5ce7f2bb2957f8e1eb13b))
+* the apps for the tray and for Android say things in plainer words, and call the console by its name ([0d00975](https://github.com/Nsttt/vein/commit/0d009750dfbc2f9815e1455dab9986a446de71a4))
+* the apps in the tray no longer lose sight of a node that runs after a few minutes ([5d348a0](https://github.com/Nsttt/vein/commit/5d348a0e1adde5201b20e87365693bde3147c3ce))
+* the apps say what to do when a network needs a newer Vein or is out of touch, and not VEIN_TOO_OLD or OUT_OF_TOUCH ([dc77ee6](https://github.com/Nsttt/vein/commit/dc77ee61b406ca47abb03192e5849cc34ae14da3))
+* the apps take every kind of invite, also from a mail that broke it into lines ([3b85106](https://github.com/Nsttt/vein/commit/3b8510678477e4d1ef7b39e68171b48ce9f839b7))
+* the console says things in plainer words, without mistakes in its English ([6376f89](https://github.com/Nsttt/vein/commit/6376f89de58a8286ab315f2fb04b3f43724f2eb0))
+* the console takes the token for everything only if its owner names that file ([90f43e1](https://github.com/Nsttt/vein/commit/90f43e1a47eebf04602bf6a9c01aa091b9235b18))
+* the container starts the node also when it gets no command ([731fe5c](https://github.com/Nsttt/vein/commit/731fe5c49182d18d520c065171f0ffc7cb08fa79))
+* the example of rules in the console lets pings by name through, which need one for IPv6 too ([92c01fe](https://github.com/Nsttt/vein/commit/92c01feebb2cd6b4e317dfa48107519103cc6810))
+* the menu of the console also counts machines that wait on an open network that asks for approval by itself ([5e7163a](https://github.com/Nsttt/vein/commit/5e7163ae46aa64b380f15b106e2affa38bd8ba34))
+* the page knows how long a key is now ([5c14287](https://github.com/Nsttt/vein/commit/5c142872a89983da98b41fefee1961f118920a6d))
+* the page names everybody who may still talk to a machine that was put out, where members are hidden ([9131bb0](https://github.com/Nsttt/vein/commit/9131bb0999f3bda68c4617a1d1b18d237d1fd009))
+* uninstall.ps1 -Purge removes the keys also when the program is gone, and installing again lets nobody back in ([22c3084](https://github.com/Nsttt/vein/commit/22c30841324586128cca7714154e6cef5e9110ac))
+* vein join says when somebody still has to let the machine in, and when its controller has not answered yet ([7f85518](https://github.com/Nsttt/vein/commit/7f85518c06d165122ced2291c4856702db92845c))
+* whoever goes on with another controller hears of everything that differs, also when the range does ([c20d126](https://github.com/Nsttt/vein/commit/c20d126323e6a6feba42f6c612bf2423c17833aa))
+
+
+### Performance Improvements
+
+* a change to a network with thousands of members is signed with a fifth less work ([e8d81e2](https://github.com/Nsttt/vein/commit/e8d81e2ed7613e8ebe9d3812c63f5d2ed898bb58))
+* a controller with thousands of members works half as much when all of them get something new ([76ccf8d](https://github.com/Nsttt/vein/commit/76ccf8db8fa5f109b5b1f6519235be0bca5db396))
+* a machine on a large network does less while nothing changes ([8729e94](https://github.com/Nsttt/vein/commit/8729e945f1f847e98e613d0ab400788e01aad0eb))
+* the app in the tray needs a third of the processor time while it is open ([d4bfd55](https://github.com/Nsttt/vein/commit/d4bfd556c0500e215843638f4006368520a29528))
+* the list of members takes a controller less time ([4ed6ec2](https://github.com/Nsttt/vein/commit/4ed6ec2880b4ba44da84b37615db1b197ddfd3d9))
+
 ## 0.1.0 (2026-12-26)
 
 
