@@ -85,7 +85,7 @@ const checks = {
     await p.goto(base + "/docs/network/console/"); assert.equal(await p.locator(".sidebar-content .top-level a").count(), PAGES.length); assert.equal((await p.textContent('.sidebar-content a[aria-current="page"]')).trim(), (await p.textContent("h1")).trim());
     assert.ok(await p.locator("starlight-toc a").count() > 5); assert.equal(await p.locator(".pagination-links a").count(), 2);
   },
-  "the docs index leads to installation and extra groups stay open only on this page": async p => {
+  "the docs index leads to installation with Getting started open": async p => {
     await p.goto(base + "/docs/");
     assert.deepEqual(await openGroups(p), ["Getting started"]);
     await p.locator(".sidebar-content summary", { hasText: "Reference" }).click();
@@ -93,12 +93,40 @@ const checks = {
     await p.locator('.pagination-links a[rel="next"]').click();
     await p.waitForURL(base + "/docs/start/install/");
     assert.deepEqual(await openGroups(p), ["Getting started"]);
-    await p.locator(".sidebar-content summary", { hasText: "Reference" }).click();
-    await p.click('.sidebar-content a[href="/docs/reference/api/"]');
-    await p.waitForURL(base + "/docs/reference/api/");
-    assert.deepEqual(await openGroups(p), ["Reference"]);
     await p.goBack();
     assert.deepEqual(await openGroups(p), ["Getting started"]);
+  },
+  "sidebar links preserve open groups until the reader closes them": async p => {
+    await p.setViewportSize({ width: 1280, height: 480 });
+    await p.goto(base + "/docs/start/install/");
+    const toggle = label => p.locator(".sidebar-content summary", { hasText: label }).click();
+    const link = path => p.locator(`.sidebar-content a[href="${path}"]`);
+    await toggle("Apps and permissions");
+    await toggle("Reference");
+    const expanded = ["Getting started", "Apps and permissions", "Reference"];
+    assert.deepEqual(await openGroups(p), expanded);
+    await link("/docs/reference/api/").click();
+    await p.waitForURL(base + "/docs/reference/api/");
+    assert.deepEqual(await openGroups(p), expanded);
+    await visibleLink(p, '.sidebar-content a[aria-current="page"]');
+    await link("/docs/reference/settings/").press("Enter");
+    await p.waitForURL(base + "/docs/reference/settings/");
+    assert.deepEqual(await openGroups(p), expanded);
+    await toggle("Getting started");
+    await link("/docs/machine/app/").click();
+    await p.waitForURL(base + "/docs/machine/app/");
+    assert.deepEqual(await openGroups(p), ["Apps and permissions", "Reference"]);
+    await p.click('header a[href="/docs/inside/how-it-works/"]');
+    await p.waitForURL(base + "/docs/inside/how-it-works/");
+    assert.deepEqual(await openGroups(p), ["Concepts and labs"]);
+    await toggle("Reference");
+    await link("/docs/reference/api/").click();
+    await p.waitForURL(base + "/docs/reference/api/");
+    assert.deepEqual(await openGroups(p), ["Concepts and labs", "Reference"]);
+    await p.goto(base + "/docs/start/install/");
+    assert.deepEqual(await openGroups(p), ["Getting started"]);
+    await p.goBack();
+    assert.deepEqual(await openGroups(p), ["Reference"]);
   },
   "How it works reveals the first page even after scrolling and closing its group": async p => {
     const how = "/docs/inside/how-it-works/";
@@ -159,8 +187,11 @@ const checks = {
     await p.click('.sidebar-content a[href="/docs/reference/api/"]');
     await p.waitForURL(base + "/docs/reference/api/");
     await p.click("button.sl-menu-button");
-    assert.deepEqual(await openGroups(p), ["Reference"]);
+    assert.deepEqual(await openGroups(p), ["Getting started", "Reference"]);
     await visibleLink(p, '.sidebar-content a[aria-current="page"]');
+    await p.reload();
+    await p.click("button.sl-menu-button");
+    assert.deepEqual(await openGroups(p), ["Reference"]);
   },
   // One check for both, since all of them share one clipboard.
   "a command is copied, and a prompt whole and as plain text": async p => {
