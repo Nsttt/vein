@@ -1,8 +1,14 @@
 # Vein
 
-Vein connects machines on different networks to one virtual Ethernet switch. A laptop at home and a server in a data center
-can exchange traffic over an encrypted connection, even behind routers and firewalls. You run the network and decide which machines
-can join.
+Vein connects machines on different networks to one virtual Ethernet switch. They exchange traffic over encrypted connections, even
+behind routers and firewalls. You run the network and decide which machines can join.
+
+With Vein you can:
+
+- run coding agents on several servers, and work with all of them from your laptop
+- connect T3 Code, Orca or another agent development environment (ADE) to your machines
+- [connect your homelab](web/site/src/content/docs/docs/reach/routes.md), with the devices in it that cannot run Vein
+- [share a service](web/site/src/content/docs/docs/network/service.md) with the network that you control, and nobody else
 
 **Coming from Tailscale?** [Compare Tailscale and Vein](web/site/src/content/docs/docs/reference/from-tailscale.md) to see how
 tailnets, MagicDNS, access policies and SSH map to a network you control. Vein grants access to machines. Your SSH server
