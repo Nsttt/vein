@@ -2,7 +2,7 @@
 # Installs the newest Vein, or updates the one that is here, on Linux, UniFi gateways and macOS:
 #   curl -fsSL https://vein.nstlopez.com/install.sh | sudo sh
 #   curl -fsSL https://vein.nstlopez.com/install.sh | sudo sh -s -- app      on a Linux desktop, with the app in the tray
-# It takes the package from the releases on GitHub, and installs only what one of the keys below has signed.
+# It takes the package from the releases on GitHub, and installs only what has the sum that the release says.
 # https://vein.nstlopez.com/docs/start/install/ says how to do the same by hand.
 set -eu
 releases=https://github.com/Nsttt/vein/releases
@@ -11,14 +11,8 @@ list=vein-release.txt
 least=RELEASE_VERSION
 say() { echo "vein: $*"; }
 die() { echo "vein: $*" >&2; exit 1; }
-# web/site/scripts/sources.mjs puts the lines of docs/release-signers in here.
-signers() {
-  cat <<'END'
-RELEASE_SIGNERS
-END
-}
 
-# The name of this system in the signed list.
+# The name of this system in the list.
 find_system() {
   case $(uname -s) in
   Linux)
@@ -58,21 +52,12 @@ load() {
   [ ! -e "$work/failed" ]
 }
 
-# Loads the list of the newest release, and believes it only with our signature and a date that is not too old.
+# Loads the list of the newest release: its version, and the sum of each package.
 load_list() {
-  { load latest/download $list 100000 && load latest/download $list.sig 100000; } ||
-    die "the signed list of the newest release was not loaded. Is there a way to github.com from here?"
-  signers >"$work/signers"
-  said=$(ssh-keygen -Y verify -f "$work/signers" -I releases@vein -n vein-release -s "$work/$list.sig" <"$work/$list" 2>&1) ||
-    die "nobody we know has signed the list of the newest release, so nothing was installed: $said"
-  [ "$(sed -n 1p "$work/$list")" = "vein-release 1" ] || die "the list of the newest release has another format: load this script again"
+  load latest/download $list 100000 || die "the list of the newest release was not loaded. Is there a way to github.com from here?"
+  [ "$(sed -n 1p "$work/$list")" = "vein-release 2" ] || die "the list of the newest release has another format: load this script again"
   version=$(sed -n 's/^version //p' "$work/$list")
   [ "$(printf '%s\n' "$least" "$version" | sort -V | head -n 1)" = "$least" ] || die "the list names Vein $version as the newest, and $least is out already, so nothing was installed. Look at $releases"
-  signed=$(sed -n 's/^signed //p' "$work/$list" | tr -dc 0-9)
-  # The list is signed anew at least every two months. An older one may hide a newer release. macOS wants -r, all others -d.
-  then=$(($(date +%s) - 90 * 86400))
-  oldest=$(date -u -d "@$then" +%Y%m%d%H%M%S 2>/dev/null || date -u -r "$then" +%Y%m%d%H%M%S)
-  [ "${signed:-0}" -ge "$oldest" ] || die "the list of the newest release was signed more than 90 days ago, so nothing was installed. Look at $releases"
 }
 
 # Loads the package for the system $1, and puts its name into $file.
@@ -83,7 +68,7 @@ load_package() {
   say "loading $file"
   load "download/v$version" "$file" 100000000 || die "$file was not loaded"
   have=$(if command -v sha256sum >/dev/null; then sha256sum "$work/$file"; else shasum -a 256 "$work/$file"; fi)
-  [ "${have%% *}" = "$sum" ] || die "$file is not the file that was signed, so nothing was installed"
+  [ "${have%% *}" = "$sum" ] || die "$file is not the file of the release, so nothing was installed"
 }
 
 main() {
@@ -92,7 +77,6 @@ main() {
   [ "$(id -u)" = 0 ] || die "run this as root: curl -fsSL https://vein.nstlopez.com/install.sh | sudo sh"
   find_system
   command -v curl >/dev/null || die "curl is missing"
-  command -v ssh-keygen >/dev/null || die "ssh-keygen is missing, which checks the signature. It comes with OpenSSH: install openssh-client, or openssh-clients"
   umask 022
   # Nobody else may change what is in there. On Linux not in /tmp, where some machines let no program run.
   if [ -d /var/lib ]; then work=$(mktemp -d /var/lib/vein-install.XXXXXX); else work=$(mktemp -d /tmp/vein-install.XXXXXX); fi

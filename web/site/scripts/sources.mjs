@@ -33,12 +33,11 @@ const about = /^#   VEIN_IMAGE .*$/m;
 if (compose.split(built).length !== 4 || !about.test(compose)) throw new Error("packaging/container/compose.yaml names its image in another way now");
 writeFileSync(new URL("../public/compose.yaml", import.meta.url), compose.replaceAll(built, `\${VEIN_IMAGE:-ghcr.io/nsttt/vein:${version}}`).replace(about, "#   VEIN_IMAGE                         another image than the one of this release"));
 
-// The scripts that install Vein, with the version that the site offers and the keys that sign releases. ssh-keygen does not know the quantum-safe ones, which are comments in that file.
-const signers = readFileSync(new URL("../../../docs/release-signers", import.meta.url), "utf8").split("\n").filter(l => l.startsWith("releases@vein ")).join("\n");
+// The scripts that install Vein, with the version that the site offers.
 for (const name of ["install.sh", "install.ps1"]) {
-  const script = readFileSync(new URL(`../../../packaging/get/${name}`, import.meta.url), "utf8"), place = /^RELEASE_SIGNERS$/m;
-  if (!signers || !place.test(script) || script.split("RELEASE_VERSION").length !== 2) throw new Error(`packaging/get/${name} has no place for the keys or the version, or docs/release-signers has no keys`);
-  writeFileSync(new URL(`../public/${name}`, import.meta.url), script.replace(place, () => signers).replace("RELEASE_VERSION", version));
+  const script = readFileSync(new URL(`../../../packaging/get/${name}`, import.meta.url), "utf8");
+  if (script.split("RELEASE_VERSION").length !== 2) throw new Error(`packaging/get/${name} has no place for the version`);
+  writeFileSync(new URL(`../public/${name}`, import.meta.url), script.replace("RELEASE_VERSION", version));
 }
 
 writeFileSync(new URL("../public/_redirects", import.meta.url), redirects());

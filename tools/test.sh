@@ -17,7 +17,6 @@ inputs() {
   { echo "$files"; echo "$sums"; echo "$version"; uname -srm; env | grep -E '^(BLOOD|VEIN)_' | grep -v '^BLOOD_DB=' | sort; } | git hash-object --stdin
 }
 tools/page.sh --check || exit 1
-tools/release_keys.sh --check || exit 1
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
 # `blood test` keeps others off its store until it is done. So each group gets a copy of this one, and all are gone afterwards. On a Mac they share their blocks on disk.
 export BLOOD_DB=$out/store

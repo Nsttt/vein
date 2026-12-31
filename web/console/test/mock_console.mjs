@@ -174,7 +174,7 @@ function memberView(state, n, m, labels = labelsOf(n)) {
 
 function statusView(state) {
   return {
-    address: state.address, publicIdentity: state.key, version: "0.1.0", apiVersion: 2, access: state.access, online: true, isHeart: false, hearts: 1, heartsOnline: 1, direct: 7, relayed: 2, networks: state.joined.length, refused: 0, port: 9797, clock: Date.now(),
+    address: state.address, publicIdentity: state.key, version: "0.1.0", apiVersion: 3, access: state.access, online: true, isHeart: false, hearts: 1, heartsOnline: 1, direct: 7, relayed: 2, networks: state.joined.length, refused: 0, port: 9797, clock: Date.now(),
     tcpFallbackActive: false, portMapping: "off", mappedEndpoint: "", problems: state.problems || [], newer: state.newer || { on: false, state: "unknown", line: "Not checked for a newer Vein yet", newest: "", released: "", signed: 0, asked: 0, from: "" },
   };
 }
@@ -406,7 +406,7 @@ function node(state, method, path, body) {
     return { id: parts[1], timestamp: 0, waiting: true, seed, hearts: [] };
   }
   if (path === "/artery") { only(get); return state.arteries.map(a => ({ id: a.id, timestamp: 1, waiting: false, seed: null, hearts: a.seeds.map(s => ({ address: a.id, identity: s.split("@")[0], stableEndpoints: [s.split("@")[1]] })) })); }
-  if (path === "/controller") { only(get); return { controller: true, apiVersion: 2, address: state.address, clock: Date.now(), arteries: state.arteries, handedOver: state.handed || [] }; }
+  if (path === "/controller") { only(get); return { controller: true, apiVersion: 3, address: state.address, clock: Date.now(), arteries: state.arteries, handedOver: state.handed || [] }; }
   if (path === "/controller/change") { only(get); return state.changes; }
   if (parts[0] === "controller" && parts[3] === "change" && parts.length === 4) { only(get); return state.changes.filter(c => c.network === parts[2]); }
   if (parts[0] === "controller" && parts[1] === "network" && parts[3] === "handover" && parts.length === 4) {

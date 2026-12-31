@@ -55,7 +55,6 @@ priv fn form_of(name: str) -> Option<Form> {
         "set" => (3, 3, false, "set NETWORK on|allowManaged|allowGlobal|allowDefault|allowDNS|allowWake|preferForGames=1|0")
         "get" => (3, 3, false, "get NETWORK on|allowManaged|allowGlobal|allowDefault|allowDNS|allowWake|preferForGames")
         "newer" => (1, 3, true, "newer [on|off|read FILE]")
-        "check" => (2, 2, false, "check FILE")
         "wake" => (2, 4, false, "wake MAC|NAME [via MEMBER]")
         "wake save" => (4, 6, false, "wake save NAME MAC [via MEMBER]")
         "wake list" => (2, 2, true, "wake list")
@@ -411,7 +410,6 @@ pub fn run_command(dir: str, words: Vec<str>, json: bool, leaves: bool = false) 
             "health" => run_health(dir)?
             "block" | "unblock" | "blocked" => run_blocked(dir, words, json)?
             "newer" => run_newer(dir, words, json)?
-            "check" => run_check(dir, words[1], std.sys.Clock.wall().ns.to_u64() / vein.SECOND)?
             "leave" => {
                 let id = parse_network(words[1])?
                 let _ = fetch(dir, "DELETE", "/network/$id", "")?

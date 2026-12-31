@@ -96,8 +96,8 @@ checkouts take turns, since their labs would slow each other down until some of 
   gateway, and has it refuse releases that somebody changed. `test-mac.sh` and `test.ps1` beside it do the same in CI, on a Mac and on Windows.
 - **The apt repository.** `packaging/linux/apt_test.sh` makes one, installs Vein from it, updates it, and has apt refuse repositories and packages that
   somebody changed.
-- **Releases.** `tools/release_test.sh` signs one that is made up and tries to have it sign what it should not. `tools/newer_test.mjs` has a node hear of a
-  newer version from a server of its own, which looks at every byte of the question and gives old, false and endless answers. `tools/repeat.sh` builds
+- **Releases.** `tools/release_list_test.sh` makes the list of one that is made up, and has it refuse one with a package too few or too many. `tools/newer_test.mjs` has a node hear of a
+  newer version from a server of its own, which looks at every byte of the question and gives false and endless answers. `tools/repeat.sh` builds
   the packages twice, in two places and at two times, and says whether they are the same.
 - **Updates.** `tools/mixed.sh` runs the last release and the new version on one network, and updates one machine after the other. Until there is a
   release it needs two commits: `tools/mixed.sh OLD NEW`. Before 1.0.0 a version may leave the last release behind on purpose, and then it says that it has tested nothing.

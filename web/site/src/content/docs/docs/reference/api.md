@@ -17,7 +17,7 @@ Choose the endpoint that matches the node's role.
 
 ## API versioning
 
-`GET /status` and `GET /controller` report `apiVersion` 2. Within a version, the API can add fields and paths.
+`GET /status` and `GET /controller` report `apiVersion` 3. Within a version, the API can add fields and paths.
 Documented fields and paths keep their types and meanings. Ignore unknown response fields.
 
 <a id="reaching-it"></a>
@@ -325,7 +325,7 @@ Use a controller or full token. `ID` identifies a network, `ADDRESS` a node. Suc
 
 | Field | Meaning |
 |---|---|
-| `controller`, `apiVersion` | `true` and `2`. |
+| `controller`, `apiVersion` | `true` and `3`. |
 | `address`, `clock` | Local node address and current time. |
 | `arteries` | Array of arteries this node uses. Each contains `id` and `seeds`, a list of `KEY@HOST:PORT` strings for `vein graft ID SEED`. |
 | `handedOver` | Networks transferred to a different controller. Each record contains `id`, `name` and the new `controller` address. |
@@ -391,7 +391,7 @@ with names in `error` and addresses in `leftBehind`. The controller applies no c
 | `gateways` | array | One object per distinct `via` in `routes`. Each includes `via` and `forwards`. |
 | `turnedAway`, `lastTurnedAway` | number, time | Strangers turned away because their source reached its limit since startup, and the most recent occurrence. |
 | `fullShares` | number | Sources at their limit, grouped by IPv4 address, IPv6 /56 or /64, or a heart withholding client locations. Zero on a private network. |
-| `newestVersion` | string | Most recent version known from this node, its signed release list or reports from at least two members. Strangers do not count. |
+| `newestVersion` | string | Most recent version known from this node, the list of the newest release or reports from at least two members. Strangers do not count. |
 | `behindMembers` | number | Members reporting a version older than `newestVersion`. Excludes members that reported no version. |
 | `revoked` | array | Up to 64 recent revocations awaiting acknowledgement. See below. |
 | `invite` | string | Regular invite. Empty if the node has neither an artery nor an aorta. |
@@ -711,16 +711,15 @@ Returns `status`, `networks` and `machines` from `/status`, `/network` and `/mac
 
 | Field | Meaning |
 |---|---|
-| `state` | `newer`, `current`, `old` (release list expired) or `unknown`. |
+| `state` | `newer`, `current` or `unknown`. |
 | `line` | Human-readable status. |
 | `newest`, `released` | Latest known version and release date. |
-| `signed`, `asked` | Last signature time and last successful check, in Unix milliseconds or 0. |
+| `asked` | Last successful check, in Unix milliseconds or 0. |
 | `from`, `on` | Update source and whether the app checks daily. |
 
 ### POST /newer
 
-Submit `{"list": "...", "signature": "..."}` with the contents of `vein-release.txt` and `vein-release.txt.sig`.
-An untrusted signature returns 400. An older list returns 409. Setting `{"on": true}` requires the full token.
+Submit `{"list": "..."}` with the contents of `vein-release.txt`. Anything else returns 400. Setting `{"on": true}` requires the full token.
 
 <a id="with-the-full-token-waking-machines"></a>
 

@@ -1,7 +1,7 @@
 #!/bin/bash
 # An apt repository from beginning to end: tools/apt.sh makes one out of a release, a machine takes Vein from it over HTTP, and gets the next
 # version with `apt upgrade`. Identity, networks and settings stay. Then repositories that apt has to refuse.
-#   packaging/linux/apt_test.sh        needs docker, gpg, ssh-keygen and out/linux. BASE is as for test.sh
+#   packaging/linux/apt_test.sh        needs docker, gpg and out/linux. BASE is as for test.sh
 # All keys are made for it and thrown away. The next version is the same program in a package with a higher number.
 set -u
 here=$(cd "$(dirname "$0")/../.." && pwd)
@@ -31,20 +31,18 @@ refuses() { local what=$1 why=$2 said; shift 2; said=$("$@" 2>&1); [ $? != 0 ] &
 
 mkdir -m 700 "$GNUPGHOME"
 for k in one two other; do
-  ssh-keygen -q -t ed25519 -N '' -C x -f "$work/$k"
   gpg --batch --quiet --passphrase '' --quick-generate-key "$k@vein.invalid" ed25519 sign never 2>/dev/null || exit 1
 done
-for k in one two; do echo "releases@vein namespaces=\"vein-release\" $(cut -d' ' -f1,2 "$work/$k.pub")"; done >"$work/signers"
 gpg --armor --export one@vein.invalid two@vein.invalid >"$work/keys.asc"
-export SIGNERS=$work/signers APT_KEYS=$work/keys.asc
+export APT_KEYS=$work/keys.asc
 version=$(ls "$here"/out/linux/vein-app_*_all.deb | sed 's/.*_\(.*\)_all.deb/\1/'); next=$version.1
 mkdir "$work/old" "$work/new" "$work/web"
 cp "$here"/out/linux/*.deb "$work/old/" || exit 1
 docker run --rm -i -v "$work:/w" $image bash -c '
   set -e; for f in /w/old/*.deb; do n=$(basename $f); dpkg-deb -R $f /tmp/x; sed -i "s/^Version: .*/Version: '"$next"'/; s/vein (= .*), python3 (/vein (= '"$next"'), python3 (/" /tmp/x/DEBIAN/control
     dpkg-deb --root-owner-group -Zxz -b /tmp/x /w/new/${n/_'"$version"'_/_'"$next"'_}; rm -r /tmp/x; done' >/dev/null || exit 1
-release() { DIR=$work/$1 "$here/tools/release.sh" "v$2" "$work/one"; }
-here_check "a release is signed" release old "$version"
+release() { "$here/tools/release_list.sh" "$2" "$work/$1"; }
+here_check "a release gets its list" release old "$version"
 release new "$next" >/dev/null 2>&1 || exit 1
 now=$(date +%s)
 apt_repo() { SOURCE_DATE_EPOCH=${AT:-$now} "$here/tools/apt.sh" "$work/$1" "$work/web/$2" "$3@vein.invalid"; } # RELEASE NAME KEY
@@ -54,8 +52,8 @@ refuses "what is there already stays" "is there already" apt_repo new b two
 refuses "a key that people do not have" "is none of the keys" apt_repo new x other
 [ ! -e "$work/web/x" ]; report $? "leaves nothing behind" "$(ls "$work/web")"
 cp -R "$work/new" "$work/bent"; echo x >>"$(ls "$work"/bent/vein_*_arm64.deb "$work"/bent/vein_*_amd64.deb 2>/dev/null | head -1)"
-refuses "a package that is not the one on the list" "is not the file that was signed" apt_repo bent x one
-sed -i.x 's/^signed .*/signed 2020-01-01T00:00:00Z/' "$work/bent/vein-release.txt"; refuses "a list that somebody changed" "nobody we know" apt_repo bent x one
+refuses "a package that is not the one on the list" "is not the file of the release" apt_repo bent x one
+sed -i.x 1d "$work/bent/vein-release.txt"; refuses "a list in another format" "is no list" apt_repo bent x one
 gpg --armor --export one@vein.invalid >"$work/single.asc"; APT_KEYS=$work/single.asc refuses "one key alone" "needs two keys" apt_repo new x one
 # Those that apt has to refuse: signed by somebody else, with another package, and one that has run out.
 APT_KEYS=$work/other.asc; gpg --armor --export other@vein.invalid one@vein.invalid >"$APT_KEYS"; apt_repo new stranger other >/dev/null 2>&1; export APT_KEYS=$work/keys.asc

@@ -92,7 +92,7 @@ A stranger here is a machine that is on none of the heart's networks. A heart on
 | Key | Default | Effect |
 |---|---|---|
 | `backupDirectory` | `backups/` in the state directory | the whole path of a directory for the [backups of a controller](/docs/network/lost-controller/#turn-on-backups), in place of `backups` in the state directory |
-| `newerFrom` | Vein release list | `"https://..."`: where to ask for the newest release, for whoever makes packages of their own. The keys for it go into the file `release-signers`, in the form of `docs/release-signers`, and count in place of ours |
+| `newerFrom` | Vein release list | `"https://..."`: where to ask for the newest release, for whoever makes packages of their own |
 
 ### The local API
 
@@ -130,4 +130,4 @@ These are in the state directory. You write only `vein.conf`, and leave the rest
 | `invites.json` | invites that were used. Of a pre-approved one only a hash |
 | `blocked.json` | addresses that a heart takes nothing from |
 | `places.json` | where members were last reached |
-| `newer.json`, `release-signers` | what it heard of the newest release, and the keys to trust for that in place of ours |
+| `newer.json` | what it heard of the newest release |

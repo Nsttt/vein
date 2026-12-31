@@ -56,9 +56,6 @@ The app in the tray comes with it. Windows hides new icons: click the arrow in t
 irm https://vein.nstlopez.com/install.ps1 | iex
 ```
 
-The command checks our signature with the OpenSSH client of Windows, version 8.1 or later. The first releases of Windows 10 have an older one, or none.
-Take the `.msi` there.
-
 <a id="see-whether-it-runs"></a>
 
 ## Check the service status
@@ -89,7 +86,7 @@ If you run a network, its page and `vein net members NETWORK` also show which me
 
 ## Package verification
 
-It loads the list of the newest release from GitHub and checks our signature on it. Then it loads the package for your system, compares it with that
+The command loads the list of the newest release from GitHub. Then it loads the package for your system, compares it with that
 list, and installs it. If something does not fit, it says so and installs nothing.
 
 To read the script first, open [install.sh](https://vein.nstlopez.com/install.sh) or [install.ps1](https://vein.nstlopez.com/install.ps1) in the browser.
@@ -106,8 +103,8 @@ same way.
 | macOS | `sudo installer -pkg vein-VERSION.pkg -target /` |
 | Windows | `msiexec /i vein-VERSION.msi`, as administrator. Or unpack the `.zip`, then `powershell -ExecutionPolicy Bypass -File install.ps1` in its directory, as administrator |
 
-**Check it first.** Download `vein-release.txt` and `vein-release.txt.sig` of the same release into the same directory. On a machine that has Vein
-already, `vein check FILE` says whether the package is ours.
+**See where a package comes from.** GitHub keeps a proof of what built each file. With the [GitHub CLI](https://cli.github.com),
+`gh attestation verify FILE --repo Nsttt/vein` says whether it is from our repository.
 
 ## Remove
 

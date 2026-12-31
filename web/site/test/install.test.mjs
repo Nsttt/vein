@@ -5,15 +5,12 @@ import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 const at = name => new URL(`../public/${name}`, import.meta.url), skip = !existsSync(at("install.sh")) && "they are not made yet";
-const keys = readFileSync(new URL("../../../docs/release-signers", import.meta.url), "utf8").split("\n").filter(l => l.startsWith("releases@vein "));
 const { version } = JSON.parse(readFileSync(new URL("../src/data/release.json", import.meta.url), "utf8"));
 
-test("they know the keys that sign releases, and no others", { skip }, () => {
-  assert.ok(keys.length >= 2);
+test("they know the version that the site offers, and where the releases are", { skip }, () => {
   for (const name of ["install.sh", "install.ps1"]) {
     const text = readFileSync(at(name), "utf8");
-    assert.deepEqual(text.split("\n").filter(l => l.startsWith("releases@vein ")), keys, name);
-    assert.ok(!/^RELEASE_SIGNERS$/m.test(text) && text.includes("https://github.com/Nsttt/vein/releases"), name);
+    assert.ok(!text.includes("RELEASE_VERSION") && text.includes("https://github.com/Nsttt/vein/releases"), name);
     assert.match(text, new RegExp(`least = ?'?${version.replaceAll(".", "\\.")}'?$|^least=${version.replaceAll(".", "\\.")}$`, "m"), name);
     // Windows PowerShell 5 may take other letters for something else.
     assert.ok(/^[\n -~]*$/.test(text), `${name} has more than ASCII in it`);

@@ -5,7 +5,7 @@
 /// changes the code.
 namespace veind
 
-pub const API_VERSION: u32 = 2
+pub const API_VERSION: u32 = 3
 
 /// GET /status.
 @derive(std.Json)

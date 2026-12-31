@@ -1,71 +1,43 @@
 # Making a release
 
-GitHub builds and tests the packages. A person signs them, with a key that GitHub never has. So whoever breaks into the repository can
-change what is offered, and cannot sign it.
-
-**A release can also go out without a signature,** as 0.1.0 did. Its packages and its image work like any other. But `vein check` and `vein newer` have nothing to go by,
-`tools/apt.sh` takes no such release, [the scripts that install Vein](#the-scripts-that-install-vein) refuse it, and nobody can tell its files from others that somebody put there who broke into the repository. Then leave out step 4 below.
+Merge the pull request *chore: release VERSION*. GitHub does all the rest.
 
 | | who | what |
 |---|---|---|
 | 1 | `release-please.yml` | keeps a pull request open with the next version and `CHANGELOG.md`, by the commits on `main` |
 | 2 | a person | merges it |
-| 3 | `release-please.yml`, `release.yml` | make the tag and a draft, build and test everything, and put the packages into the draft |
-| 4 | a person | signs the draft, tries it and publishes it |
+| 3 | `release-please.yml` | makes the tag and a draft of the release |
+| 4 | `release.yml` | builds and tests everything, signs the app for Android, makes [the list](#the-list) and [the proof of where each file comes from](#how-people-check-it), and publishes the release |
 | 5 | `image.yml` | puts [the image of the container](#the-image-of-the-container) into the registry of GitHub, and then has Cloudflare put [the site](#the-site) online |
+
+Nobody signs a release with a key of ours. [Why](adr/0009-github-vouches-for-releases.md).
 
 ## Before the first one
 
 - `LICENSE` has to be there. Without it nobody may use the program, and the workflow refuses to go on.
-- **Make two keys,** on a machine of your own, each with a good passphrase:
-
-  ```sh
-  for k in vein-release vein-release-next; do ssh-keygen -t ed25519 -C releases@vein -f $k; done
-  for k in vein-release vein-release-next; do
-    echo "releases@vein namespaces=\"vein-release\" $(cut -d' ' -f1,2 $k.pub)"
-  done >docs/release-signers
-  ```
-
-  Commit `docs/release-signers`. Whoever releases holds `vein-release`, off every server. The other one is for the day when the first is
-  lost or stolen: lock it away in another place, and sign nothing with it before that. A copy of the first belongs there, too. With fewer
-  than two keys the workflow and `tools/release.sh` refuse to go on, since a key that nobody has heard of before helps nobody.
-
-  Then run `tools/release_keys.sh` and commit what it writes. It builds the public keys into the program, which `vein newer` and `vein check` need.
-  Until both keys are there, `release-please.yml` proposes no release, and says so in its run.
-- **Make two quantum-safe keys** beside them, with OpenSSL 3.5 or later. The SSH keys could be forged with a large quantum computer, and these could not:
-
-  ```sh
-  for k in vein-release vein-release-next; do
-    openssl genpkey -algorithm SLH-DSA-SHA2-128s -aes-256-cbc -out $k.slh
-    echo "# vein-release slh-dsa-sha2-128s $(openssl pkey -in $k.slh -pubout -outform DER | tail -c 32 | openssl base64)"
-  done >>docs/release-signers
-  ```
-
-  Commit the file, run `tools/release_keys.sh` and commit what that writes. Keep `vein-release.slh` beside `vein-release`, since `tools/release.sh` looks for it there, and
-  each `next` with the other one. **From then on a list needs a signature of each kind,** and a Vein that was built with these keys takes no other. Do it early: a key only
-  helps the machines that had it before somebody could forge the other one. The lines are comments to `ssh-keygen`, which does not know such keys.
+- **Protect the account at GitHub,** with a passkey. Whoever has it can publish a release, and change the site.
 - **Let the workflows open pull requests:** in the settings of the repository, under *Actions* and *General*, turn on *Allow GitHub Actions to create
   and approve pull requests*.
-- **Publish both fingerprints** in a second place: [what a signature is worth](#what-a-signature-is-worth) says why.
-- **For the apt repository, make two keys more.** apt knows OpenPGP and not the signatures of `ssh-keygen`. The same holds for them: one in use, one locked
-  away, off every server.
+- **For the apt repository, make two keys,** if there is to be one. apt takes nothing without a signature of OpenPGP. One is in use. The other one is for the day when the first is lost or stolen:
+  lock it away in another place, off every server.
 
   ```sh
   for k in vein-apt vein-apt-next; do gpg --quick-generate-key "$k <releases@vein>" ed25519 sign never; done
   gpg --armor --export "=vein-apt <releases@vein>" "=vein-apt-next <releases@vein>" >docs/apt-keys.asc
   ```
 
-  Commit `docs/apt-keys.asc`, and publish the fingerprints beside the others.
+  Commit `docs/apt-keys.asc`, and publish the fingerprints in a second place that has nothing to do with GitHub.
 - **The common hearts:** the signed file `aorta` is `packaging/aorta`. After a change to the list, commit the new one there. Every package and the apps for phones then bring it, and a machine that has never run
   Vein starts with those hearts. The file is public. `aorta.json` and `aorta-next.json`, which can change it, never go into the repository.
   **Look at the common hearts when a release raises a version in `core/types.blood`.** Two nodes talk only if the `PROTOCOL_VERSION` of each is at least the `OLDEST_VERSION` of the
   other. If the hearts would no longer reach the new release, update them together with it. Those who stay on a version that the hearts no longer take are cut off then.
 - **For the app for Android** there is one key, and there can never be another: a phone takes an update only from the key that it knows. It was made with
-  `app/android/new_key.sh app/android/signer.pem | PROGRAM`, where PROGRAM puts what it reads into a password manager. So the private key was never on a disk. `app/android/signer.pem`
-  is its certificate, which is public. Keep a second copy of the key somewhere else: without it nobody can update the app on any phone again. It is RSA, because no Android can
-  check a signature that would last against a quantum computer. [The list](#the-list) has the sum of the file, and a signature of each kind.
-- **For the Mac** you need two certificates of Apple's developer program: *Developer ID Application* and *Developer ID Installer*. Without
-  them the package works only from a terminal. They show your name to everybody who installs it.
+  `app/android/new_key.sh app/android/signer.pem | PROGRAM`, where PROGRAM puts what it reads into a password manager. `app/android/signer.pem` is its certificate, which is public.
+  `release.yml` signs with it, so it is also in the secret `SIGN_APK_KEY` of the repository: `gh secret set SIGN_APK_KEY` asks for it. Without the secret `release-please.yml` proposes no release.
+  Keep the one in the password manager, and a second copy somewhere else: GitHub shows a secret to nobody, and without the key nobody can update the app on any phone again.
+  It is RSA, because no Android can check a signature that would last against a quantum computer.
+- **For the Mac** the package works only from a terminal, since Apple does not know who made it. Two certificates of Apple's developer program would change that, *Developer ID Application* and
+  *Developer ID Installer*, which show your name to everybody who installs it. `packaging/macos/build.sh` can sign with them, and `release.yml` does not do so yet.
 - **On Windows** neither the `.msi` nor `install.ps1` is signed. So Windows warns before it opens the `.msi`, and names no publisher when it asks for the rights of an
   administrator. A certificate for that costs money each year, and nothing here signs with one yet.
 
@@ -92,43 +64,17 @@ change what is offered, and cannot sign it.
    ```
 
    It takes the last release and what is checked out. Without a release before, it says NOT TESTED and ends with 3: then name two commits.
-3. Merge it. That makes the tag, such as `v0.1.0`, and a **draft** of the release, which nobody else sees. The workflow *release* then builds everything, runs all
-   tests, tries random input on six machines, as much as one would in an hour, and puts the packages into the draft. If it breaks off for a reason that has nothing to do with the code, run its
-   failed jobs again. If the code is at fault, delete the draft, leave the tag, and mend it on `main`: the next pull request has the next version.
-4. On your Mac, in a copy of the repository that you trust: `git pull --tags`, and then `tools/release.sh v0.1.0 KEY`. It loads the draft and makes sure that it is
-   what the workflow built from the commit that has the tag *in your copy*. Then it writes [the list](#the-list), signs it, checks the signature
-   against `docs/release-signers`, and puts both into the draft. With certificates of Apple, it also makes the package for the Mac again,
-   from that commit, and signs it:
-
-   ```sh
-   SIGN_APP="Developer ID Application: ..." SIGN_PKG="Developer ID Installer: ..." NOTARY=vein tools/release.sh v0.1.0 KEY
-   ```
-
-   The app for Android is made in the same way, with its key in `SIGN_APK_KEY`. Without that the release has no app. Let the password manager put the key into the environment of this one
-   command, so that it is in no file and in no history. This takes the tools of Android, as [ANDROID.md](ANDROID.md#build-it) lists them. With
-   [botwarden](https://github.com/Nsttt/botwarden), where ITEM is what `botwarden find` prints for the key:
-
-   ```sh
-   botwarden run --env "SIGN_APK_KEY=ITEM" -- tools/release.sh v0.1.0 KEY
-   ```
-
-   All in one: what is made here has to be made in the same call, since each call signs the list anew.
-
-5. Install it on a machine of each kind, over the release before. Write into the notes of the draft whether old and new nodes understand each other. Then publish
-   it on GitHub. That starts the workflow *image*. After the first release, make the package `vein` public in its settings on GitHub: a new one is private.
-
-6. Make the [apt repository](#the-apt-repository) again from the release, and put it on its web server.
-7. See that the workflow *image* is green. Its last job waits until [the site](#the-site) offers the new version.
-
-**At least every two months,** also when there is nothing to release: `tools/release.sh renew v0.1.0 KEY`, with the newest tag. It signs the
-list again with the date of today, and changes nothing else. Then load the release and make the apt repository again. Without that nobody can tell a quiet time from somebody who keeps the news
-from them. After 90 days the scripts that install Vein refuse the list too, so nobody could install it with one command then.
+3. Merge it. The workflow *release* builds everything, runs all tests, tries random input on six machines, as much as one would in an hour, and publishes the release with its packages.
+   If it breaks off for a reason that has nothing to do with the code, run its failed jobs again. If the code is at fault, delete the draft, leave the tag, and mend it on `main`: the next pull request has the next version.
+4. See that the workflow *image* is green. Its last job waits until [the site](#the-site) offers the new version. After the first release, make the package `vein` public in its settings on GitHub: a new one is private.
+5. Install it on a machine of each kind, over the release before. If something is wrong, mend it on `main` and make the next release: what people have loaded does not change any more.
+6. If there is an [apt repository](#the-apt-repository), make it again from the release, and put it on its web server.
 
 ## The image of the container
 
 `ghcr.io/nsttt/vein` has an image for each release, under its version and, for the newest, as `latest`. Both are for amd64 and arm64. `image.yml` makes them once the
-release is published. It takes the program from the `.tar.gz` of the release. If the release is signed, that has to be on the signed list. To make the image again with the
-newest packages of Debian: `gh workflow run image.yml -f tag=v0.1.0`.
+release is published. It takes the program from the `.tar.gz` of the release, if GitHub [has the proof](#how-people-check-it) that `release.yml` has built it from that tag. To make the image again with the
+newest packages of Debian: `gh workflow run image.yml -f tag=v0.3.0`.
 
 **Nobody signs the image itself.** GitHub makes it, so whoever breaks into the repository could put another one there. Whoever wants to rule that out loads the `.tar.gz` for
 the own processor, checks it as [below](#how-people-check-it), puts it into `out/linux`, and runs `packaging/container/build.sh`.
@@ -140,13 +86,13 @@ is at an address of its own before that.
 
 ```mermaid
 sequenceDiagram
-  participant P as A person
+  participant R as release.yml at GitHub
   participant G as image.yml at GitHub
   participant C as Cloudflare
-  P->>G: publishes the signed release
+  R->>G: has published the release
   G->>G: pushes the image
   G->>C: asks for a build of main (SITE_HOOK)
-  C->>C: is the newest release newer than the site, signed, and can people load it?
+  C->>C: is the newest release newer than the site, and can people load it?
   C->>C: is its tag on main?
   C->>C: builds what has the tag, and puts it online
   G->>C: waits until install.sh names the version
@@ -157,40 +103,32 @@ sequenceDiagram
 **To set it up,** at Cloudflare, under *Settings* and *Builds* of the Worker `vein-site`: the deploy command is `pnpm run online`, and a deploy hook for the branch `main` gives the address. Put that into
 the secrets of the repository as `SITE_HOOK`, with `gh secret set SITE_HOOK`, which asks for it. Without the secret, the workflow says that the site is still to be put online.
 
-**By hand:** `pnpm run deploy` in `web/site`, on the commit that has the tag. It refuses until the release is published and signed, and anybody can fetch the image. For a mistake on the site that cannot wait for the
+**By hand:** `pnpm run deploy` in `web/site`, on the commit that has the tag. It refuses until the release is published, and anybody can fetch the image. For a mistake on the site that cannot wait for the
 next release, this puts what is checked out online.
 
 ## The list
 
-A release has one signed file, `vein-release.txt`, with the signature in `vein-release.txt.sig`:
+A release has a file that says what is in it, `vein-release.txt`. `tools/release_list.sh` makes it:
 
 ```
-vein-release 1
+vein-release 2
 version 0.1.0
 released 2026-02-03
-signed 2026-04-01T09:30:00Z
 debian-amd64 0123...  vein_0.1.0_amd64.deb
 macos-arm64 4567...  vein-0.1.0.pkg
 ```
 
 | line | what it is |
 |---|---|
-| 1 | the format. A program that knows only 1 takes no other |
-| 2 | the version of the newest release |
-| 3 | the day when its files were signed first |
-| 4 | when this list was signed, in UTC |
+| 1 | the format. A program that knows only 2 takes no other |
+| 2 | the version |
+| 3 | the day when it came out, in UTC |
 | all others | the system, the SHA-256 of the file, two spaces, and its name |
 
-- **Why not only the files, or their sums?** Those say that a file is ours, and not that it is the newest. Somebody could offer an old
-  release with a hole in it, with every signature in order. The list with the later `signed` counts, so an old one is noticed by whoever has
-  seen a newer one. By whoever has not, too, if they look at the date: a list that is older than **three months** says that somebody forgot to
-  renew it, or that somebody keeps the newer ones back.
-- **It is the only list.** There is no `SHA256SUMS` beside it: the sums are in it, and two lists could say different things.
+- **What it is for.** The scripts that install Vein read which file they want and notice one that broke on the way. `vein newer` reads the version.
+- **What it is not.** It proves nothing: whoever can change a package of the release can change the list too.
 - **The systems** are `debian-amd64`, `debian-arm64`, `debian-app` (the app in the tray), `linux-amd64`, `linux-arm64`, `macos-arm64`,
-  `windows-amd64` (the `.zip`), `windows-msi` and `android-arm64`. `tools/release.sh` refuses a file that belongs to none, or that has another version in its name.
-- **The signature** is Ed25519, as `ssh-keygen -Y sign` makes it (`SSHSIG`, with the name space `vein-release`). Behind it, in the same file, is one of SLH-DSA-SHA2-128s
-  (FIPS 205) with the context `vein-release`, once `docs/release-signers` has a key for that. It rests on SHA-256 alone, so a quantum computer is not known to forge it.
-  `vein check`, `vein newer` and `tools/release.sh` want both. The command with `ssh-keygen` below looks at the first one only, and so do `tools/apt.sh` and the workflow for the image.
+  `windows-amd64` (the `.zip`), `windows-msi` and `android-arm64`. A release has to have all of them, or `release.yml` does not publish it.
 
 ## How a node hears of it
 
@@ -202,8 +140,7 @@ tray do that once a day. Until somebody turns it on, nothing asks.
   system, and as `nobody` when an administrator types it. Windows has no such user, so there use an ordinary prompt.
 - **What it tells.** The request has no version, no address of the node, no name, and not even the version of `curl`. Whoever is asked sees that
   a machine asked, and its IP address. `tools/newer_test.mjs` looks at every header.
-- **What counts.** The signature by one of the two keys that the program was built with. Then the date: a list that was signed before the one that the node has seen
-  is refused, also after a restart, and so is one from the future. One that is older than 90 days says nothing about today, and the node says that.
+- **What counts.** What the list says, as it comes over HTTPS from GitHub. Whoever may use the app on a machine can hand the node a list too, and so have it name a version that does not exist.
 - **What the node does.** It says so in `vein status`, on the page and in the app. It loads and installs nothing.
 
 A server has no tray. There a timer does it, such as `/etc/cron.daily/vein-newer` with these two lines, and `chmod 755`:
@@ -213,73 +150,36 @@ A server has no tray. There a timer does it, such as `/etc/cron.daily/vein-newer
 vein newer >/dev/null 2>&1
 ```
 
-The container has no `curl`. Load the two files on its host, and hand them over:
+The container has no `curl`. Load the list on its host, and hand it over:
 
 ```sh
-curl -sSfLO https://github.com/Nsttt/vein/releases/latest/download/vein-release.txt -O https://github.com/Nsttt/vein/releases/latest/download/vein-release.txt.sig
-docker compose cp vein-release.txt node:/tmp/ && docker compose cp vein-release.txt.sig node:/tmp/ && docker compose exec node vein newer read /tmp/vein-release.txt
+curl -sSfLO https://github.com/Nsttt/vein/releases/latest/download/vein-release.txt
+docker compose cp vein-release.txt node:/tmp/ && docker compose exec node vein newer read /tmp/vein-release.txt
 ```
 
-The same works for a machine without internet: `vein newer read FILE`, with `FILE.sig` beside it.
+The same works for a machine without internet: `vein newer read FILE`.
 
 ## How people check it
 
-**Whoever has Vein already** needs no more than that. With `vein-release.txt` and `vein-release.txt.sig` beside the package, on every system:
+GitHub keeps a proof for each file of a release: which workflow of which repository has built it, from which commit. With the [program of GitHub](https://cli.github.com):
 
 ```sh
-vein check FILE
+gh attestation verify FILE --repo Nsttt/vein
 ```
 
-It has to say `FILE is good`. The keys come from the Vein that is there, so nobody can give you false ones with the new package.
+It says `Verification succeeded!`, or that there is no such proof. Then do not install the file, and tell us as [SECURITY.md](../SECURITY.md) says. `--signer-workflow Nsttt/vein/.github/workflows/release.yml` asks for that
+workflow too, and `--source-ref refs/tags/v0.1.0` for the tag. `image.yml` does both before it makes the image. Releases before 0.3.0 have no such proof.
 
-**For the first time** it takes a few more words.
-
-
-They need three files beside the one that they want: `vein-release.txt` and `vein-release.txt.sig` from the release, and `release-signers`, which is
-in `docs/`. And `ssh-keygen`, which macOS, Linux and Windows have. On macOS and Linux, with the name of the file in place of `FILE`:
-
-```sh
-ssh-keygen -Y verify -f release-signers -I releases@vein -n vein-release -s vein-release.txt.sig <vein-release.txt && grep "  FILE$" vein-release.txt | cut -d' ' -f2- | shasum -a 256 -c - && head -4 vein-release.txt
-```
-
-It has to say `Good "vein-release" signature` **and** `FILE: OK`. Then look at the last two lines: `signed` has to be less than three months ago.
-
-On Windows, in PowerShell:
-
-```powershell
-cmd /c "ssh-keygen -Y verify -f release-signers -I releases@vein -n vein-release -s vein-release.txt.sig < vein-release.txt"
-(Select-String -Path vein-release.txt -Pattern "  FILE$").Line.Split(' ')[1] -eq (Get-FileHash FILE).Hash
-Get-Content vein-release.txt -TotalCount 4
-```
-
-This has to say `Good "vein-release" signature` and `True`, and the same holds for the date.
-
-### When it fails
-
-Do not install the file.
-
-- **Another signature, or `FILE: FAILED`:** load all of them again. If it fails once more, tell us as [SECURITY.md](../SECURITY.md) says.
-- **The date is older than three months:** look at the releases of the repository from another network. If there is a newer one, somebody keeps
-  it from you. If not, we forgot to renew the list: tell us, in an issue.
-
-### What a signature is worth
-
-Whoever has `release-signers` from an earlier time, or from somewhere else, notices a release that does not
-come from us. Whoever gets it for the first time from the same repository as the release does not, since somebody who took over
-the repository would change both. So publish the fingerprints of both keys, which `ssh-keygen -lf vein-release.pub` prints, in a second place that
-has nothing to do with GitHub, such as your own site, and name that place in the README.
+**What it is worth.** Somebody who changes a file of a release cannot make a proof for it. Somebody who can push to the repository can, since then our own workflow builds what they want. Then the proof names
+the commit, and everybody can read that. Whoever wants to rely on nobody [builds the release again](#building-a-release-again).
 
 ## The scripts that install Vein
 
 `curl -fsSL https://vein.nstlopez.com/install.sh | sudo sh`, and `irm https://vein.nstlopez.com/install.ps1 | iex` on Windows. They are in `packaging/get/`, and
-`web/site/scripts/sources.mjs` puts the lines of `docs/release-signers` into them when it builds the site.
+`web/site/scripts/sources.mjs` puts the version of the site into them when it builds that.
 
-- **They ask GitHub for the newest release**, so a new one needs no change to them. It has to be signed, less than 90 days ago, and no older than the one in
-  `web/site/src/data/release.json`. So [the site](#the-site) goes online after the release is published.
-- **The keys come from the site and the packages from GitHub.** So whoever can only change a release cannot pass off a package as ours. Whoever can push to the repository can: Cloudflare builds the site from it, with
-  a login that may change the site. Machines that have Vein already are safe from that, since `vein check` and `vein newer` go by the keys in the program.
-- **They look at the first signature only,** as `ssh-keygen` does. A system has nothing that could check the quantum-safe one. `vein check` does, on a machine that has Vein.
-- **After a change of the keys** put the site online again, or the scripts refuse what the new key has signed.
+- **They ask GitHub for the newest release**, so a new one needs no change to them. It must be no older than the one in `web/site/src/data/release.json`. So [the site](#the-site) goes online after the release is published.
+- **They compare the package with [the list](#the-list).** That notices a file that broke on the way, and nobody who can change the release.
 
 `packaging/get/test.sh` installs with it on Linux and has it refuse releases that somebody changed. `packaging/get/test-mac.sh` and `packaging/get/test.ps1` do so in CI, on machines that
 can be thrown away.
@@ -294,7 +194,7 @@ gh release download v0.1.0 -D release
 tools/apt.sh release repository "=vein-apt <releases@vein>"
 ```
 
-It checks the signed list of the release first, and takes only what is on it. Then it signs the repository and reads it as apt will. Put all of `repository` at
+It takes only what is on the list of the release, with the right sum. Then it signs the repository and reads it as apt will. Put all of `repository` at
 its address, and `dists` last. What is there of the version before may stay for a day, for machines that are just loading it.
 
 People add it once, with the address in place of `ADDRESS`:
@@ -327,7 +227,7 @@ and has apt refuse one that a stranger signed, one that has run out, and one wit
 
 ## Updating on the other systems
 
-There is nothing that updates by itself. [The scripts](#the-scripts-that-install-vein) update, too. By hand, load the new package, `vein check FILE`, and install it over the old one. The service starts again with
+There is nothing that updates by itself. [The scripts](#the-scripts-that-install-vein) update, too. By hand, load the new package and install it over the old one. The service starts again with
 the new program, so the network is away for a second or two. Identity, networks and settings are in the state directory, which no package touches.
 
 | | update | tested by |
@@ -367,7 +267,7 @@ it says:
 | `.zip` for Windows | the same, byte for byte |
 | `.msi` for Windows | every file in it is the one of the `.zip`, and `msi.ps1`. The file around them is not the same: `wixl` writes the time and an ID that it draws into it |
 | `.pkg` for the Mac | every file in it is the same, with its rights. The file around them is not: `pkgbuild` and `productbuild` write the time of the build into it, and nothing tells them another one. With certificates of Apple there are also signatures with a time that Apple gives |
-| the image of the container | not the same, and not on the signed list. It takes the newest packages of Debian on the day when it is built. The program in it is the one of the `.tar.gz` |
+| the image of the container | not the same. It takes the newest packages of Debian on the day when it is built. The program in it is the one of the `.tar.gz` |
 
 It does not matter whether your machine has an arm64 or an x86-64 processor. By itself Blood makes a program for its own processor in another way than
 one for another, so `packaging/linux/build.sh` has it make both as if for another one. The container of the labs links them, and the program for Windows
@@ -385,15 +285,3 @@ It takes the same tools, too:
 - **On a Mac** the version of Xcode counts, for the app and for `vein`. The log of the workflow names its runner.
 
 All files in a package have the time of the commit (`packaging/when.sh`). `SOURCE_DATE_EPOCH` sets another one.
-
-## When the key is lost or stolen
-
-Go on with the second key, which people know already, and make a new second one. If the first is only lost, its line can stay, and
-`renew` works with the other key. If it is stolen, take its line out of `docs/release-signers` and make a new release: `renew` then no longer
-trusts what the first key has signed.
-
-**Everybody who kept the old file still believes the stolen key.** Nothing tells them by itself. So say it in every place where
-people look: at the second place with the fingerprint, which is the one that counts, in the notes of the next release, in the README, and
-as a security advisory on GitHub. Say which key is out, since when, which releases it signed that are good, and the fingerprint of the
-new one. People then load `release-signers` again and compare it with that. Whoever installs seldom should look at the second place each
-time.

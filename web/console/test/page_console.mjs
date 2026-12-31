@@ -809,14 +809,14 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await signIn(v, "admin");
     await v.sees("Version");
     await v.lacks("newer Vein");
-    m.state.newer = { on: false, state: "newer", line: said, newest: "0.2.0", released: "2027-01-02", signed: 1, asked: 1, from: "" };
+    m.state.newer = { on: false, state: "newer", line: said, newest: "0.2.0", released: "2027-01-02", asked: 1, from: "" };
     m.state.problems = [`${said}.`];
     // Once at the top of each page, and once at the version.
     await until("both lines", async () => (await v.text()).split("Vein 0.2.0 is available (2027-01-02)").length === 3);
     await look(v, "console-newer");
     m.state.problems = [];
-    m.state.newer = { ...m.state.newer, state: "current", line: "Vein 0.1.0 is up to date (checked against the list from 2027-01-02)", newest: "0.1.0" };
-    await v.sees("is up to date (checked against the list from 2027-01-02).");
+    m.state.newer = { ...m.state.newer, state: "current", line: "Vein 0.1.0 is up to date (checked 2027-01-02)", newest: "0.1.0" };
+    await v.sees("is up to date (checked 2027-01-02).");
     await v.lacks("is available");
     await m.close();
   });

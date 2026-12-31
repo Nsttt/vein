@@ -20,7 +20,7 @@
 ///       "sendRows": false,                    whether Linux gets several datagrams as one message, which saves processor time. Without
 ///                                             this key only a Linux does that is not known to damage them: see [[sends_rows_well]]
 ///       "newerFrom": "https://example.com/vein-release.txt",    where to ask for the list of the newest release, for whoever makes packages
-///                                             of their own. The keys for that go into the file release-signers beside this one
+///                                             of their own
 ///       "interfacePrefix": "tapvein",         what the names of our interfaces start with: vein, or tapvein for a system that takes the
 ///                                             addresses from interfaces that it does not know, as TrueNAS does
 ///       "interfacePrefixBlacklist": ["docker"],   never reach peers through interfaces with these names

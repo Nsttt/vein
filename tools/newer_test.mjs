@@ -1,9 +1,9 @@
 // Whether a machine learns of a newer Vein, and says nothing about itself while it asks, with a real node, the real curl and lists that
-// tools/release.sh signs:
+// tools/release_list.sh makes:
 //   node tools/newer_test.mjs [VEIN]      VEIN is the program, by default out/vein
-// It needs ssh-keygen, git, openssl and curl, and no rights. The keys, the certificate and the server are made for it. It takes a few seconds.
+// It needs openssl and curl, and no rights. The certificate and the server are made for it. It takes a few seconds.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -35,25 +35,20 @@ async function start(dir, extra = {}) {
   return child;
 }
 
-/** Signs a list for VERSION at a time, with one of the two keys, as tools/release.sh does it. */
-function release(version, signed, key = "k1") {
-  const dir = at(`release-${version}-${signed}`.replaceAll(":", ""));
+/** A release of VERSION with one package. */
+function release(version) {
+  const dir = at(`release-${version}`);
   mkdirSync(dir);
   writeFileSync(join(dir, `vein-${version}.pkg`), `package ${version}`);
-  execFileSync("bash", [at("repo/tools/release.sh"), `v${version}`, at(key)], { env: { ...process.env, DIR: dir, AT: signed, PATH: `${at("bin")}:${process.env.PATH}` }, stdio: "pipe" });
+  execFileSync("bash", [join(import.meta.dirname, "release_list.sh"), version, dir], { stdio: "pipe" });
   return dir;
 }
-const stamp = (days = 0) => new Date(Date.now() + days * 86400000).toISOString().replace(/\.\d+Z$/, "Z");
 
 let count = 0;
 async function check(name, f) { await f(); count++; console.log(`ok  ${name}`); }
 
 async function main() {
-  for (const d of ["bin", "home", "repo/tools", "repo/docs"]) mkdirSync(at(d), { recursive: true });
-  copyFileSync(join(import.meta.dirname, "release.sh"), at("repo/tools/release.sh"));
-  for (const k of ["k1", "k2"]) execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "x", "-f", at(k)]);
-  writeFileSync(at("repo/docs/release-signers"), ["k1", "k2"].map(k => `releases@vein namespaces="vein-release" ${readFileSync(at(`${k}.pub`), "utf8").split(" ").slice(0, 2).join(" ")}\n`).join(""));
-  writeFileSync(at("bin/date"), "#!/bin/sh\necho \"$AT\"\n"); chmodSync(at("bin/date"), 0o755);
+  for (const d of ["home"]) mkdirSync(at(d), { recursive: true });
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", at("key.pem"), "-out", at("cert.pem"), "-days", "2", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"], { stdio: "ignore" });
   // Settings that would say who asks, if curl read them.
   writeFileSync(at("home/.curlrc"), 'user-agent = "somebody"\nheader = "X-Who: me"\n');
@@ -74,7 +69,6 @@ async function main() {
 
   mkdirSync(at("m"), { mode: 0o700 });
   writeFileSync(at("m/vein.conf"), JSON.stringify({ newerFrom: from }));
-  copyFileSync(at("repo/docs/release-signers"), at("m/release-signers"));
   let node = await start("m");
   const mine = JSON.parse(await vein("m", "status", "--json")).version, next = mine.replace(/\d+$/, n => Number(n) + 1);
 
@@ -88,38 +82,34 @@ async function main() {
     assert.equal(asked.length, 0);
   });
 
-  const now = release(mine, stamp(-3));
+  const now = release(mine);
   await check("vein newer says that this is the newest, and tells nobody who asked", async () => {
     served = now;
     assert.match(await vein("m", "newer"), new RegExp(`^Vein ${mine.replaceAll(".", "\\.")} is up to date`));
-    assert.deepEqual(asked.map(q => q.url), ["/latest/vein-release.txt", "/files/vein-release.txt", "/latest/vein-release.txt.sig", "/files/vein-release.txt.sig"]);
+    assert.deepEqual(asked.map(q => q.url), ["/latest/vein-release.txt", "/files/vein-release.txt"]);
     // All of it. A new header here has to be thought about.
     for (const q of asked) assert.deepEqual([q.method, ...q.headers], ["GET", "Host", `localhost:${server.address().port}`, "Accept", "*/*"]);
   });
 
-  const later = release(next, stamp(-1), "k2");
-  await check("and of a newer one, signed with the second key, also in the status", async () => {
+  const later = release(next);
+  await check("and of a newer one, also in the status", async () => {
     served = later;
     assert.match(await vein("m", "newer"), new RegExp(`^Vein ${next} is available \\(.*\\)\\. This machine runs ${mine}\\.`));
     assert.match(await vein("m", "status"), new RegExp(`\nproblem: Vein ${next} is available`));
     assert.equal(JSON.parse(await vein("m", "newer", "--json")).newest, next);
   });
 
-  await check("an older list is refused, also after a restart", async () => {
-    served = now;
-    assert.match(await fails("m", "newer"), /older than one that this machine already has/);
+  await check("it remembers that after a restart", async () => {
     node.kill(); await new Promise(r => node.once("exit", r));
     node = await start("m");
-    assert.match(await fails("m", "newer"), /older than one that this machine already has/);
     assert.equal(JSON.parse(await vein("m", "status", "--json")).newer.newest, next);
   });
 
-  await check("a changed list, no list, one without end and one without HTTPS change nothing", async () => {
-    const bent = at("bent");
-    cpSync(later, bent, { recursive: true });
-    writeFileSync(join(bent, "vein-release.txt"), readFileSync(join(later, "vein-release.txt"), "utf8").replace(`version ${next}`, "version 9.9.9"));
-    served = bent;
-    assert.match(await fails("m", "newer"), /nobody whom this Vein knows has signed this list/);
+  await check("a page that is no list, no list, one without end and one without HTTPS change nothing", async () => {
+    mkdirSync(at("page"));
+    writeFileSync(at("page/vein-release.txt"), "<html>Sign in to this Wi-Fi</html>\n");
+    served = at("page");
+    assert.match(await fails("m", "newer"), /not a list of a release/);
     served = at("nothing");
     assert.match(await fails("m", "newer"), /cannot load .*404/);
     how = "endless"; const from = Date.now();
@@ -132,13 +122,9 @@ async function main() {
   });
 
   await check("a machine without internet takes a list from a file", async () => {
-    const last = release(next, stamp());
-    assert.match(await vein("m", "newer", "read", join(last, "vein-release.txt")), new RegExp(`^Vein ${next} is available`));
-    assert.match(await vein("m", "check", join(last, `vein-${next}.pkg`)), new RegExp(`^vein-${next}\\.pkg is good: Vein ${next} for macos-arm64`));
-    writeFileSync(join(last, `vein-${next}.pkg`), "evil");
-    assert.match(await fails("m", "check", join(last, `vein-${next}.pkg`)), /not the file that was signed/);
-    rmSync(join(last, `vein-${next}.pkg`));
-    served = last;
+    assert.match(await vein("m", "newer", "read", join(now, "vein-release.txt")), /is up to date \(checked /);
+    assert.match(await vein("m", "newer", "read", join(later, "vein-release.txt")), new RegExp(`^Vein ${next} is available`));
+    served = later;
   });
 
   await check("turned on, the app of a user asks at once, and then not again", async () => {
@@ -158,11 +144,11 @@ async function main() {
     children.push(w);
     let said = "";
     w.stdout.on("data", d => { said += d; });
-    await until("it asks", () => asked.length === 4);
+    await until("it asks", () => asked.length === 2);
     await until("the node has it", async () => JSON.parse(await vein("m", "status", "--json")).newer.asked > Date.now() - 60000);
     await until("the app shows it", () => said.trim().split("\n").some(l => JSON.parse(l).problems.some(p => p.startsWith(`Vein ${next} is available`))));
     await sleep(5000);
-    assert.equal(asked.length, 4);
+    assert.equal(asked.length, 2);
     assert.match(await vein("m", "newer", "off"), /^off: /);
   });
   server.close(); server.closeAllConnections();

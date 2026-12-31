@@ -70,8 +70,7 @@ See [Wake-on-LAN](/docs/reach/wake/) for setup and verification.
 |---|---|
 | `vein newer` | asks once whether there is a newer version |
 | `vein newer on` | has the app in the tray ask once a day. `off` stops it |
-| `vein newer read FILE` | reads the signed list from a file, for a machine without internet. `FILE.sig` has to be beside it |
-| `vein check FILE` | whether a package is ours. `vein-release.txt` and `vein-release.txt.sig` have to be beside it |
+| `vein newer read FILE` | reads `vein-release.txt` of a release from a file, for a machine without internet |
 
 ## Run the node
 

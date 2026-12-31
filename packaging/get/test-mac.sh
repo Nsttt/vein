@@ -14,10 +14,9 @@ for ((i = 0; i < 50; i++)); do curl -fsS -o /dev/null http://127.0.0.1:18080/ 2>
 get() { curl -fsSL "http://127.0.0.1:18080/$1/install.sh" | sudo sh; }
 need() { local what=$1 said; shift; if said=$("$@" 2>&1); then echo "ok    $what"; else echo "FAIL  $what"; echo "$said"; exit 1; fi; }
 refuses() { local said; ! said=$(get "$1" 2>&1) && echo "$said" && grep -q "$2" <<<"$said" && [ ! -e /Library/Vein ]; }
-need "refuses a list that a stranger signed" refuses stranger "nobody we know has signed"
-need "refuses an old list" refuses old "more than 90 days ago"
+need "refuses a list in another format" refuses other "has another format"
 need "refuses a release that is older than the one of the site" refuses before "99.0.0 is out already"
-need "refuses a changed package" refuses bent "is not the file that was signed"
+need "refuses a changed package" refuses bent "is not the file of the release"
 runs() { get good && for ((i = 0; i < 100; i++)); do sudo /usr/local/bin/vein status && return; sleep 0.2; done; return 1; }
 need "refuses one that would fill the disk" refuses large "was not loaded"
 need "installs, and runs" runs

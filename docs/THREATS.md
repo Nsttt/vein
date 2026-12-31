@@ -77,7 +77,6 @@ SLH-DSA, which such a computer is not known to break.
 | Pose as a member, a controller or a heart, to get a frame or to give one | `core/session/exchange_tests.blood`: "somebody with the X25519 and Ed25519 keys of a member gets no frame and gives none, and the real one is not kept out later", the same for a heart and for a thief with a card of their own, `lab/cases/quantum.sh` |
 | Change a network: its settings, its members, or how long it holds | `core/network/netconf_tests.blood`: "a config needs both signatures of the head, each by the keys of the controller", `core/network/limit_tests.blood` |
 | Take a network over, or change a list of hearts | `core/network/handover_tests.blood`, `core/hearts/vessel_tests.blood`: no changed byte of either signature counts |
-| Pass off another release as ours, once `docs/release-signers` has a [quantum-safe key](RELEASING.md#before-the-first-one) | `node/system/newer_tests.blood`, `tools/release_test.sh` |
 
 They **can** keep a machine from talking, for as long as they do it: with its X25519 key they open sessions that lead nowhere, and those end the ones that are there. They **can** forge a head that makes
 members fetch, or a controller look whether somebody else has its key, and both then find that the other signature is false (`core/network/spare_tests.blood`).
@@ -330,24 +329,23 @@ the router lets nobody remove them, only you can, in the settings of the router.
 
 ## Somebody who changes what you download
 
-They may sit between you and the release, or have taken over the repository. They have none of the two keys that sign releases.
+They may sit between you and the release, or have changed a file of it. They cannot push to the repository.
 
 | cannot | shown by |
 |---|---|
-| Give you another file, if you [check it](RELEASING.md#how-people-check-it) with a `release-signers` that you did not get from them | `tools/release_test.sh` |
-| Give you another file through `install.sh` or `install.ps1` of our site, a list that is older than 90 days, or a release before the one that the site offers. Those know the keys, so this holds unless they have the site too. Whoever can push to the repository can get that, since [Cloudflare builds the site from it](RELEASING.md#the-site) | `packaging/get/test.sh`, `packaging/get/test.ps1` |
-| Pass off an old release as a new one: the list of files has the version, and is signed as one piece | `tools/release_test.sh` |
-| Have us sign a file that our own builds did not make | `tools/release_test.sh` |
-| Make a node call an old version the newest, once it has seen a newer list, or take a list that we have not signed | `node/system/newer_tests.blood`, `tools/newer_test.mjs` |
-| Get another package, or an older one after a newer one, onto a machine that uses the apt repository. An old repository is refused after 90 days | `packaging/linux/apt_test.sh` |
+| Give you another file unnoticed, if you [ask GitHub for its proof](RELEASING.md#how-people-check-it) | GitHub, and not a test of ours |
+| Give you another package through `install.sh` or `install.ps1`, or a release before the one that the site offers, by sitting between you and GitHub. That holds as long as HTTPS does | `packaging/get/test.sh`, `packaging/get/test.ps1` |
+| Get their own program into the image of the container by changing a file of the release | `tools/ci/released-linux.sh` |
+| Get another package, or an older one after a newer one, onto a machine that uses an apt repository. An old repository is refused after 90 days | `packaging/linux/apt_test.sh` |
 | Learn more from `vein newer` than that a machine asked, and its IP address | `tools/newer_test.mjs`: every header of the request |
-| Get into the node through that question: the node asks nobody, and reads only a list of at most 16 KiB with a good signature | `node/system/newer_tests.blood` |
+| Get into the node through that question: the node asks nobody, and reads a version and a day from a list of at most 16 KiB | `node/system/newer_tests.blood` |
 
-They **can** keep a new release from you, and show you the last one before it. The list says when it was signed, and we sign it again at least
-every two months. So one that is older than three months means that something is wrong.
+Whoever **can change the files of a release** gets their own package onto each machine that installs with our scripts, since the list with the sums is there too. Only the proof of GitHub shows it.
 
-Whoever **steals a key** can sign anything, and everybody who has not heard of it believes them: [RELEASING.md](RELEASING.md#when-the-key-is-lost-or-stolen)
-says what happens then.
+Whoever **can push to the repository, or has the account at GitHub,** can publish a release with whatever they want in it, change the site with the scripts, and sign the app for Android. Nothing here stops that, and machines that
+have Vein cannot tell. Nothing installs itself, so somebody still has to do that. [Why we live with it](adr/0009-github-vouches-for-releases.md).
+
+Whoever may use the app on a machine **can** have its node say that there is a newer version. Nobody gets more than that sentence from it.
 
 ## What nothing here protects against
 
@@ -356,8 +354,8 @@ says what happens then.
   directory and restart it. Then *Replace the key* on the page, or `vein net replace`, puts the old key out and gives the new one its place, in one step
   (`core/network/replace_tests.blood`, `lab/cases/revoke.sh`). Do it on the controller of each network that it is on. If it is a heart, sign a new list without the old key.
 - An image of the container from the registry that somebody tampered with: [nobody signs it](RELEASING.md#the-image-of-the-container).
-- A build that somebody tampered with, unless you check the signature of the release, with a key that you did not get from the same place, or
-  build it yourself. For Linux and Windows your build has the same bytes as ours if ours was honest: [RELEASING.md](RELEASING.md#building-a-release-again).
+- A build that somebody at GitHub, or with our account there, tampered with, unless you build it yourself. For Linux and Windows your build has the same bytes as ours if ours was honest:
+  [RELEASING.md](RELEASING.md#building-a-release-again).
 - Programs on a member that trust everybody who reaches them.
 
 ## Everything that reads bytes from others
@@ -398,7 +396,7 @@ how much got past the first check, and fail when it is too little.
 | answers of a node, to the console and to `vein` | whatever has the port of a node that is off. It has to prove that it knows the token before it gets that | `node/random_tests.blood`: "no answer in the place of a node makes a program trap, and none proves what it does not know" |
 | the file with the token of a user | that user, who can write anything into it | `node/random_tests.blood`: "no file makes a program trap that reads it, whoever wrote it" |
 | all other files of a node and of a console | administrators only. They are here because people edit them, and disks fail | the same, "a saved network that is damaged is refused or read, and never traps", "a damaged artery.json is signed or refused, and never traps", "whatever stands in the file of older versions, a node keeps only true ones" |
-| the list of the newest release and its signature | whoever is on the way to it. `vein newer` gets it without rights, and the node reads it only when a key that it knows has signed it. The test signs what it damaged | `node/system/newer_tests.blood`: "random bytes are no list, no signature and no key, and trap nothing" |
+| the list of the newest release | whoever is on the way to it, or may use the app. `vein newer` gets it without rights, and the node takes only a version and a day from it | `node/system/newer_tests.blood`: "random bytes are no list, and trap nothing" |
 | invites, with a ticket or a controller in them, seeds, the lines with which a network is handed over, and addresses that people type or paste | whoever sent them | `node/random_tests.blood`: "no text that people pass on makes its reader trap, and an invite means the same when it is written again" |
 | routes, addresses, name servers and groups | the system. Some of it comes from the LAN, by DHCP | `node/random_tests.blood`: "no table of the system makes its reader trap" |
 

@@ -1776,20 +1776,6 @@ mutant('HO46', 'node/artery_file', 'sign with the key that is spent',
 mutant('HO47', 'node/vessels', 'forget older versions when somebody puts a new file there',
        '    all.push(move signed)\n', '    let _ = signed.len()\n')
 
-mutant('RL01', 'node/newer', 'take a list that nobody has signed',
-       'if list.len() > LIST_MOST || !is_signed(list, signature, keys)', 'if list.len() > LIST_MOST')
-mutant('RL02', 'node/newer', 'take a signature that was made for something else',
-       '    if blob.len() != start.len() + 64 || !blob.view_of()[..start.len()].eq(start.view_of()) { return false }\n', '    if blob.len() != start.len() + 64 { return false }\n')
-mutant('RL03', 'node/newer', 'do without the quantum-safe signature although there is a key for one',
-       'if !by_ssh || !keys.any({ k => k.lasting }) { return by_ssh }', 'return by_ssh')
-mutant('RL04', 'node/newer', 'go back to an older list',
-       'if d.newer.held is .Some(h) && (new.signed < h.signed || ', 'if d.newer.held is .Some(h) && (')
-mutant('RL05', 'node/newer', 'take another list with the same date',
-       ' || (new.signed == h.signed && list != d.newer.file.list)', '')
-mutant('RL06', 'node/newer', 'take a list from the future',
-       'if new.signed > now + CLOCKS_DIFFER {', 'if false {')
-mutant('RL07', 'node/newer', 'call an old list the newest',
-       'h.signed + LIST_LASTS < now', 'false && h.signed < now')
 mutant('RL08', 'node/newer', 'let a user turn it on',
        'if access is .User { fail Refusal { status: 403, message: "an administrator', 'if false { fail Refusal { status: 403, message: "an administrator')
 mutant('RL09', 'node/newer', 'ask without being told to',
@@ -1797,14 +1783,12 @@ mutant('RL09', 'node/newer', 'ask without being told to',
 mutant('RL10', 'node/newer', 'compare versions as text',
        'if m != n { return m > n }', 'if m != n { return "$m" > "$n" }')
 mutant('RL11', 'node/newer', 'let a list through that is written another way',
-       'lines[0] != "vein-release 1"', 'false')
+       'lines[0] != "vein-release 2"', 'false')
 mutant('RL12', 'node/newer', 'remember a list before it is saved',
-       '    write_file(newer_path(d.dir), std.json.encode(next))?\n    d.newer.file = move next\n    d.newer.held = .Some(move new)',
-       '    d.newer.held = .Some(move new)\n    write_file(newer_path(d.dir), std.json.encode(next))?\n    d.newer.file = move next')
-mutant('RL13', 'node/newer', 'call any file good that has a name from the list',
-       'if hash_of(path)? != list.files[i].hash', 'if hash_of(path)?.is_empty()')
-mutant('RL14', 'node/newer', 'go on with a list that a key signed which is out',
-       'n.held = (try open_release_list(n.file.list, n.file.signature, n.keys)).ok()', 'n.held = (try read_release_list(n.file.list)).ok()')
+       '    write_file(newer_path(d.dir), std.json.encode(next))?\n    d.newer.file = move next\n}',
+       '    d.newer.file = next.clone()\n    write_file(newer_path(d.dir), std.json.encode(next))?\n}')
+mutant('RL20', 'node/newer', 'show people whatever a saved file says',
+       'if version_numbers(n.file.version) is .None || !is_day(n.file.released) {', 'if false {')
 mutant('RL15', 'node/behind', 'let one member make all others look old',
        '    second\n}', '    first\n}')
 mutant('RL16', 'node/behind', 'let strangers say what is new',
