@@ -3,7 +3,6 @@ import Base from "../layouts/Base.astro";
 import Agents from "../components/home/Agents.astro";
 import Fails from "../components/home/Fails.astro";
 import Get from "../components/home/Get.astro";
-import Lens from "../components/home/Lens.astro";
 import Steps from "../components/home/Steps.astro";
 import Uses from "../components/home/Uses.astro";
 const seats = [
@@ -37,7 +36,6 @@ const seats = [
     </section>
 
     <Uses />
-    <Lens />
     <Fails />
     <Steps />
     <Agents />
@@ -47,9 +45,9 @@ const seats = [
 <script>
   import { startHero } from "../scripts/hero";
   startHero(document.getElementById("hero")!).catch(console.error);
-  import { mySystem, startAgents, startApprove, startLens, startTabs } from "../scripts/home";
+  import { mySystem, startAgents, startApprove, startTabs } from "../scripts/home";
   const agents = document.querySelector<HTMLElement>("[data-agents]")!, get = document.querySelector<HTMLElement>("[data-get]")!;
-  startLens(document.querySelector("[data-lens]")!); startTabs(agents); startAgents(agents); startApprove(document.querySelector("[data-approve]")!);
+  startTabs(agents); startAgents(agents); startApprove(document.querySelector("[data-approve]")!);
   startTabs(get, mySystem([...get.querySelectorAll<HTMLElement>("[data-system]")].map(s => s.dataset.system!)));
 </script>
 <style>
