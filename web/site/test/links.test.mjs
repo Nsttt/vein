@@ -4,6 +4,17 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 const dist = new URL("../dist/", import.meta.url);
+test("every column in a reference table has a heading", { skip: !existsSync(dist) && "there is no dist yet" }, () => {
+  const ref = new URL("docs/reference/", dist), empty = [];
+  for (const file of readdirSync(ref, { recursive: true }).filter(f => f.endsWith(".html"))) {
+    const html = readFileSync(new URL(file, ref), "utf8");
+    for (const [, head] of html.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/g)) {
+      if (!head.replace(/<[^>]*>/g, "").trim()) empty.push(file);
+    }
+  }
+  assert.deepEqual(empty, []);
+});
+
 test("links, files and headings", { skip: !existsSync(dist) && "there is no dist yet" }, () => {
   const pages = readdirSync(dist, { recursive: true }).filter(f => f.endsWith(".html")), bad = [];
   const html = new Map(pages.map(f => ["/" + f.replace(/index\.html$/, ""), readFileSync(new URL(f, dist), "utf8")]));
