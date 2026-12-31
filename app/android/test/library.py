@@ -258,7 +258,7 @@ def common_heart(top):
     for folder in (one, two, old):
         os.makedirs(folder, 0o700)
     # Its list names a place where nobody is, 203.0.113.5, and nobody has its keys. The file "hearts" leads the phones to the heart.
-    signed = read(os.path.join(os.path.dirname(os.path.abspath(__file__)), "made-up-aorta"))
+    signed = base64.b64decode(read(os.path.join(os.path.dirname(os.path.abspath(__file__)), "made-up-aorta.txt")))
     a = Phone(one, "Heart", around, heart=True, common=signed)
     port, key = until(lambda: open(os.path.join(one, "port")).read()), next(w for w in ask(one, "id").split() if len(w) > 40)
     for folder in (two, old):
