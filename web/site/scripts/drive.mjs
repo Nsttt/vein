@@ -91,6 +91,18 @@ const checks = {
     await visibleLink(p, '.sidebar-content a[aria-current="page"]');
     assert.equal(await p.evaluate(() => scrollY), top);
   },
+  "console and desktop screenshots open at full size and fit a phone": async p => {
+    await p.setViewportSize({ width: 320, height: 640 });
+    for (const [page, count] of [["network/controller-screenshots", 7], ["machine/app", 5]]) {
+      await p.goto(`${base}/docs/${page}/`);
+      const images = p.locator(".sl-markdown-content .screenshot img");
+      assert.equal(await images.count(), count);
+      assert.ok(await images.evaluateAll(async all => {
+        await Promise.all(all.map(img => { img.loading = "eager"; return img.decode(); }));
+        return all.every(img => img.alt.trim() && img.closest("a").href === img.src && img.getBoundingClientRect().right <= innerWidth);
+      }));
+    }
+  },
   "on a phone the menu of the docs opens": async p => {
     await p.setViewportSize({ width: 390, height: 844 }); await p.goto(base + "/docs/start/install/"); await p.click("button.sl-menu-button"); assert.ok(await p.isVisible('.sidebar-content a[href="/docs/reference/api/"]')); assert.ok(await p.isVisible('.sidebar-pane a[href="/get/"]'));
   },
@@ -105,10 +117,11 @@ const checks = {
   },
   "a wrong address says so": async p => { const r = await p.goto(base + "/nowhere/"); assert.equal(r.status(), 404); assert.match(await p.textContent("h1"), /leads nowhere/); },
 };
-for (const path of ["/", "/get/", "/agents/", "/docs/", "/docs/inside/security/", "/docs/reference/api/", "/docs/reference/commands/", "/docs/reference/settings/", "/docs/start/troubleshooting/", "/docs/reference/from-tailscale/"]) checks[`${path} fits 320 pixels, and nobody has to guess a name`] = async p => {
+for (const path of ["/", "/get/", "/agents/", "/docs/", "/docs/inside/security/", "/docs/reference/api/", "/docs/reference/commands/", "/docs/reference/settings/", "/docs/start/troubleshooting/", "/docs/reference/from-tailscale/", "/docs/network/controller-screenshots/", "/docs/machine/app/"]) checks[`${path} fits 320 pixels, and nobody has to guess a name`] = async p => {
   await p.setViewportSize({ width: 320, height: 640 }); await p.goto(base + path); await p.waitForTimeout(300);
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
-  assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll("a, button, input")].filter(e => !(e.textContent.trim() || e.getAttribute("aria-label") || e.querySelector("svg[aria-label], [aria-label]") || e.title || e.labels?.length)).map(e => e.outerHTML)), []);
+  // An old heading ID is a destination. A linked screenshot gets its name from the image.
+  assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll("a[href], button, input")].filter(e => !(e.textContent.trim() || e.getAttribute("aria-label") || e.querySelector("[aria-label]") || e.querySelector("img")?.alt.trim() || e.title || e.labels?.length)).map(e => e.outerHTML)), []);
 };
 let bad = 0;
 await Promise.all(Object.entries(checks).map(async ([name, run]) => {

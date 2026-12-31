@@ -7,7 +7,7 @@ export const SIDEBAR = [
   ["Getting started", "start", ["install", "first-network", "laptop-to-server", "troubleshooting"]],
   ["Apps and permissions", "machine", ["app", "android", "unifi", "truenas", "permissions"]],
   ["Routing and discovery", "reach", ["routes", "exit", "bridge", "names", "games", "wake"]],
-  ["Network administration", "network", ["console", "members", "rules", "lost-controller", "service", "own-page"]],
+  ["Network administration", "network", ["console", "controller-screenshots", "members", "rules", "lost-controller", "service", "own-page"]],
   ["Peer connectivity", "hearts", ["", "run-a-heart", "what-a-heart-learns"]],
   ["Reference", "reference", ["commands", "settings", "api", "limits", "from-tailscale", "ai-assistants"]],
 ];

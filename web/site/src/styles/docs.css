@@ -37,6 +37,14 @@ header.header { border-bottom: 0; }
 @container (32rem <= width < 41.5rem) { .drawing figure { display: grid; grid-template-columns: 21rem 1fr; gap: 1.5rem; align-items: center; max-width: none; } .drawing figcaption { margin: 0; } }
 .sl-markdown-content table { font-size: 1rem; line-height: 1.5; } .sl-markdown-content :is(th, td) { min-width: 8rem; } .sl-markdown-content thead:not(:has(th:not(:empty))) { display: none; } .sl-markdown-content td code { overflow-wrap: break-word; }
 
+.sl-markdown-content .screenshot { display: block; width: fit-content; max-width: 100%; cursor: zoom-in; }
+/* Paired tray menus stay at desktop scale and stack when the article is narrow. */
+.sl-markdown-content p:has(> .screenshot + .screenshot) {
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem;
+  & > * { max-width: min(100%, 21rem); margin: 0; }
+  & > :first-child { max-width: min(100%, 15.5rem); }
+}
+
 /* The list of pages is a vessel, with a branch to each page. Blood runs to the one that is open. */
 .sidebar-content .top-level > li > details > summary { padding: .375rem 0; } .sidebar-content .group-label > span { font-size: 1.0625rem; font-weight: 800; letter-spacing: -.01em; color: var(--ink); }
 .sidebar-content .top-level > li + li { margin-top: 1rem; }

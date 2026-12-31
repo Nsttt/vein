@@ -3,7 +3,9 @@ title: Controller and console
 description: Run the controller and web console with Docker Compose, configure remote access and manage console users.
 ---
 
-The [first network tutorial](/docs/start/first-network/) connects two machines. This guide covers administration after setup.
+The [first network tutorial](/docs/start/first-network/) connects two machines. See [Controller screenshots](/docs/network/controller-screenshots/)
+for a tour of the web console.
+
 A single Docker image provides three Compose services.
 
 | Service | Role |

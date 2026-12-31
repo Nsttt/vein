@@ -55,7 +55,7 @@ For implementation details, see the [protocol specification](https://github.com/
 
 | Guide | Outcome |
 |---|---|
-| [Desktop app](/docs/machine/app/) | Join, disable or leave a network from the menu bar or tray. |
+| [Desktop app](/docs/machine/app/) | Join, disable or leave a network. See [desktop screenshots](/docs/machine/app/#desktop-screenshots) for macOS, Windows and Linux. |
 | [Android app](/docs/machine/android/) | Join networks on a phone or tablet. |
 | [UniFi gateways](/docs/machine/unifi/) | Route traffic to LANs behind a UniFi gateway. |
 | [TrueNAS](/docs/machine/truenas/) | Connect a NAS using the TrueNAS app interface. |
@@ -83,6 +83,7 @@ For implementation details, see the [protocol specification](https://github.com/
 | Guide | Outcome |
 |---|---|
 | [Controller and console](/docs/network/console/) | Run the Docker services, configure remote access and manage console users. |
+| [Controller screenshots](/docs/network/controller-screenshots/) | Find pending machines, inspect network settings and test a traffic rule in the console. |
 | [Members and invites](/docs/network/members/) | Issue invites, approve machines, set expiry dates and revoke access. |
 | [Rules and groups](/docs/network/rules/) | Test SSH access in both directions and control member visibility. |
 | [Controller recovery](/docs/network/lost-controller/) | Prepare a backup and handover key, then choose the right recovery method. |
