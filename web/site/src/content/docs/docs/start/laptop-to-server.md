@@ -1,135 +1,151 @@
 ---
-title: From your laptop to your server
-description: Reach a server by its name with SSH, and close its port 22 to the internet.
+title: Connect to a server over SSH
+description: Sign in to a Linux server by its Vein DNS name and verify private access before closing its public SSH port.
 ---
 
-At the end of this page, `ssh web.work.internal` on your laptop leads to your server, wherever the two are. Port 22 no longer has to be open to the
-internet for that.
+This guide uses `work` for the network and `web` for the server. Replace `you` with your SSH username and `SERVER`
+with the server's current hostname or IP address. If both machines already belong to `work`, check the server's **DNS name**
+under **Members** and [enable DNS on the laptop](/docs/start/laptop-to-server/#enable-dns).
 
 ## Before you start
 
-- A server with Linux, SSH and Docker.
-- A laptop with macOS, Windows or Linux.
+- A Linux server with SSH, Docker Compose and administrator access.
+- A laptop with an SSH client and [Vein installed](/docs/start/install/). On Windows, use an administrator PowerShell and omit `sudo` from local Vein commands.
+- A working SSH session to the server. Keep it open until you verify the new connection.
 
-Here the server is called `web`, and the network `work`. Take other names if you like.
+The server will run both the controller and a separate Vein node for SSH. Anyone with administrator access to this server can
+also change network membership and rules. For a shared network, consider a [dedicated controller](/docs/network/console/).
 
-## 1. Start the page on the server
+<a id="1-start-the-page-on-the-server"></a>
 
-A container has the page on which you create networks and approve machines. On the server:
+## 1. Start the controller on the server
+
+In the server's SSH session, open a new, empty directory. Reserve port 9797 for the server's own Vein node.
+Configure the Docker services to use port 9799 before starting them.
 
 ```sh
-mkdir vein && cd vein
-curl -O https://vein.nstlopez.com/compose.yaml
+curl -fsSLO https://vein.nstlopez.com/compose.yaml
 echo VEIN_PORT=9799 > .env
 docker compose up -d
 docker compose logs console
 ```
 
-The last command shows the password of `admin`. The `.env` is there because the server itself gets Vein too, in step 3, and the two cannot share a port. If your user may not use Docker, put `sudo` before the
-commands that start with `docker`.
-
-Nobody reaches the page from outside. Bring it to your laptop through SSH, and leave this open:
+The console listens on the server's loopback address. The log shows the initial password for `admin`.
+In a **second terminal on the laptop**, forward the console port over SSH. Leave this command running.
 
 ```sh
-ssh -L 9798:localhost:9798 you@SERVER
+ssh -N -L 9798:localhost:9798 you@SERVER
 ```
 
-Then open `http://localhost:9798` on the laptop, and sign in as `admin`.
+Open `http://localhost:9798` on the laptop. Sign in as `admin` and change the password under **Account**.
 
 ## 2. Create the network
 
-Give it the name `work`, and click *Create network*. The range of addresses can stay as it is. You are on the page of the network now, with *Add machine* open.
+Under **Networks**, enter `work`. Choose a private IPv4 range that does not overlap either LAN.
+Keep **Traffic between members** set to **Allow**. Select **Create network**. The console opens **Add machine**.
 
 ## 3. Add the server
 
-Install Vein on the server. [Install Vein](/docs/start/install/) has all systems, and on Linux it is this:
+In your original SSH session, install Vein on the server.
 
 ```sh
 curl -fsSL https://vein.nstlopez.com/install.sh | sudo sh
 ```
 
-Nobody sits at a server, so it gets an invite that needs no approval. On the page, under *Pre-approved invite*, type `web` as the machine name, and click *Create invite*:
+:::caution[Warning]
+A pre-approved invite grants access without a separate approval. Keep it secret. This single-use invite expires in seven days.
+The console displays it only once.
+:::
 
-![The page shows the pre-approved invite once, and below it the command for a server.](../../../../assets/docs/pre-approved-invite.png)
+Under **Pre-approved invite**, select **Single use**, enter `web` as the machine name and select **Create invite**.
 
-Copy the command and run it on the server. It answers with the address that the server has on the network:
+![The console displays the single-use invite and a server command.](../../../../assets/docs/pre-approved-invite.png)
 
+On the server, run the command below. Paste only the invite when the command reads standard input, then press Enter.
+This keeps the secret out of your shell history.
+
+```sh
+sudo vein join -
 ```
+
+Check the interface name and assigned IP address in the output. Your network ID and addresses will differ from this example.
+
+```text
 joined wjktp59mv0nxsywn5r3g on vein0 as 10.62.221.1/24
 ```
 
-Whoever has such an invite gets in, so treat it like a password. This one works once.
-
 ## 4. Add your laptop
 
-[Install Vein](/docs/start/install/) on the laptop, too. Copy the invite from the page, the one that begins with `vein1/`. Click the icon of Vein in the menu bar or the tray, then *Join a network…*, and paste it.
-
-This invite is no secret. It only lets a machine ask, and you decide on the page. Compare the address with the one that the app shows, and click *Approve*:
-
-![The page says that one machine is pending, with its address and the button Approve.](../../../../assets/docs/laptop-pending.png)
-
-A network may not change how your laptop looks up names until you allow it. In the menu of Vein, open `work` and turn on *Use the network's DNS names*. Without the app, two commands do the same:
+Copy the **regular** invite starting with `vein1/` from **Add machine**. In the laptop's Vein menu select **Join a network…**
+and paste the invite. If you use the CLI, run these commands on the laptop instead.
 
 ```sh
 sudo vein join INVITE
-sudo vein set NETWORK allowDNS=1
+sudo vein id
 ```
 
-NETWORK is the ID of the network, which the page shows at its top.
+In the console, open **work → Members**. Compare the pending 16-character address with the address shown by the app or `vein id`.
+Machines supply their own names. Select **Approve** only if the addresses match.
+
+![A pending request shows the laptop address beside Approve.](../../../../assets/docs/laptop-pending.png)
+
+### Enable DNS
+
+On the laptop, open **work** in the Vein menu and turn on **Use the network's DNS names**.
+For the CLI, run `sudo vein networks` and replace `NETWORK` with the 20-character ID in the **NETWORK** column.
+
+```sh
+sudo vein set NETWORK allowDNS=1
+sudo vein get NETWORK allowDNS
+```
+
+The last command should print `1`. This permission applies only to the laptop.
 
 ## 5. Log in by name
+
+On the laptop, open a new terminal. Substitute your SSH username for `you` and the server's **DNS name** from **Members** for
+`web.work.internal`. Verify the SSH host key against the server you already trust.
 
 ```sh
 ssh you@web.work.internal
 ```
 
-`sudo vein path web` says which way your packets take.
-
-If the name is not found, try the IPv4 address from the page. When that works, only the names are missing, and [A name is not found](/docs/start/troubleshooting/#a-name-is-not-found) says what
-to look at.
-
-Other programs on the server work in the same way, such as a database or a page that you are working on. Let them listen on the address that the server has on the network, which `vein join` printed, and not on all
-addresses. Otherwise the whole internet can reach them too, unless a firewall stops it.
+A shell on `web` confirms that DNS and SSH work over Vein. If the name fails, try the server's Vein IP address from **Members**.
+If that succeeds, [check DNS](/docs/start/troubleshooting/#a-name-is-not-found). Otherwise
+[check the path, rules and firewall](/docs/start/troubleshooting/#a-member-is-not-reached).
 
 ## Close port 22 to the internet
 
-If the server has a firewall, SSH has to be allowed on the interface of Vein. With `ufw`:
+This step is optional. Before changing the firewall, confirm you can open the server's console through your provider.
+Keep your original SSH session open to restore access if necessary.
 
-```sh
-sudo ufw allow in on vein0 to any port 22 proto tcp
-```
+1. On the server, run `sudo vein networks`. Find the **INTERFACE** for `work`. For UFW, replace `vein0` below with that interface.
 
-Vein itself needs no open port here. If the server is on several networks, `sudo vein networks` says which interface belongs to which.
+   ```sh
+   sudo ufw allow in on vein0 to any port 22 proto tcp
+   sudo ufw status numbered
+   ```
 
-Now take the old rule away that opens port 22 to everybody, but do not lock yourself out:
+2. Record the current public SSH rules and how to restore them. Remove public access to TCP port 22 for both IPv4 and IPv6
+   in your active firewall and any provider firewall. Keep the Vein interface rule.
+3. From a new laptop terminal, open a fresh SSH connection. Disable connection sharing for this test.
 
-1. Know how to get to the console of the server at your provider. That is your way in if all else fails.
-2. Stay logged in, and take the old rule away in that terminal.
-3. Open a second terminal, and see that `ssh you@web.work.internal` still works. Before step 2 this says nothing, since the old rule let you in as well.
-4. If it does not work, put the old rule back in the first terminal.
+   ```sh
+   ssh -o ControlPath=none you@web.work.internal
+   ```
 
-## Let laptops reach servers, and nothing else
+4. If the new connection fails, restore the previous firewall rules in your original session. Keep that session open until a fresh
+   connection succeeds. Verify separately that new connections to the public address on port 22 fail.
 
-On a new network everybody reaches everybody. To change that, open *Settings* of the network:
+Vein does not require public inbound SSH access. To manage the console after closing the public port, forward it again
+using `you@web.work.internal` in place of `you@SERVER`.
 
-1. Under *Groups*, add `laptops` and `servers`.
-2. On the page *Members*, open each machine with *Edit*, and tick its group.
-3. Under *Rules*, save this:
+<a id="let-laptops-reach-servers-and-nothing-else"></a>
+<a id="what-you-can-replace"></a>
 
-```
-accept tcp from @laptops to @servers
-accept icmp from @laptops
-accept icmp6 from @laptops
-drop
-```
+## Next steps
 
-The first rule that fits decides, and the last one stops the rest. [Rules and groups](/docs/network/rules/) has more. Now no server can open anything to your laptop, and the next one only needs its group and no new rule. *Test* below the rules says what may pass
-before you save them. The page itself decides about the rules, so it should not stay on a server that they are meant to hold back: see below.
-
-## What you can replace
-
-- **The page.** While its container is off, your machines go on reaching each other. Only changes wait. Whoever breaks into the server where it runs can change the network, so for more than a try
-  give it a machine that does nothing else. [The container](/docs/network/console/) has the rest about it, and it is optional: there are [commands for all of it](/docs/start/first-network/#without-the-container).
-- **The heart.** Your machines found each other through the common heart, a server that cannot read what they send. It sees their addresses, and which of them talk to each other. [What a heart learns](/docs/hearts/what-a-heart-learns/) has all of that, and with
-  [a heart of your own](/docs/hearts/run-a-heart/) you keep it to yourself.
-- **The machine.** A single service can be on the network instead of a whole server: [a container with one setting](/docs/network/service/).
+- [Restrict SSH to the laptop group](/docs/network/rules/). A new network allows all traffic between members by default.
+- [Join a single Docker service](/docs/network/service/) to limit which services are reachable. On a server, bind private services
+  to the assigned Vein IP and review firewall rules for the other interfaces.
+- [Review the metadata a heart sees](/docs/hearts/what-a-heart-learns/) or [run your own heart](/docs/hearts/run-a-heart/).

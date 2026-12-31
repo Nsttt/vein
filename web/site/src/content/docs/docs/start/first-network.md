@@ -1,102 +1,131 @@
 ---
-title: Your first network
-description: "From nothing to the first ping: start the container, create a network, and approve your machines."
+title: Create your first network
+description: Connect a laptop and a server on a private Vein network, then verify the connection with ping.
 ---
 
-At the end of this page, two of your machines are on one private network and can ping each other, wherever they are.
-
-There are two parts. A **container** gives you a page in the browser, where you create networks and approve machines. **Vein on each machine**
-joins them, with the app in the tray or with a command.
+Already have an invite? [Join the existing network](/docs/machine/app/#join-a-network) instead.
+To run the controller on a remote server and connect over SSH, use [Connect to a server over SSH](/docs/start/laptop-to-server/).
 
 ## Before you start
 
-- A machine that is always on and has Docker, for the container. If you have none, use [commands instead](/docs/start/first-network/#without-the-container).
-- Two machines to connect, with [Vein installed](/docs/start/install/).
+- [Install Vein](/docs/start/install/) on both machines. This example uses a Linux or macOS laptop with the desktop app and a Linux server.
+- Install Docker with Compose on the laptop, or [use the CLI without Docker](/docs/start/first-network/#without-the-container).
+- Keep a terminal open on the server. You need administrator rights to run Vein commands there.
 
-## 1. Start the container
+The **controller** manages network membership. The **console** is the web interface you use to configure it.
+This tutorial runs both on the laptop. For a shared network, use a machine that stays online so you can approve or revoke access at any time.
+
+<a id="1-start-the-container"></a>
+
+## 1. Start the controller and console
+
+On the **laptop**, open a terminal in a new, empty directory. The laptop already runs Vein on port 9797.
+Set the Compose port to 9799 before starting the services to avoid a conflict.
 
 ```sh
-mkdir vein && cd vein
-curl -O https://vein.nstlopez.com/compose.yaml
+curl -fsSLO https://vein.nstlopez.com/compose.yaml
+echo VEIN_PORT=9799 > .env
 docker compose up -d
 docker compose logs console
 ```
 
-The last command shows the password of the user `admin`.
-
-:::note
-If Vein is installed on this machine too, both want port 9797. Give the container another one before you start it:
-`echo VEIN_PORT=9799 > .env`
-:::
+The console log contains the initial password for `admin`. Open `http://localhost:9798` on the laptop, sign in and change the
+password under **Account**.
 
 ## 2. Create a network
 
-Open `http://localhost:9798` on that machine and sign in as `admin`. Give the network a name, and click *Create network*.
+In **Networks**, enter `work` as the name. Keep the suggested IPv4 range if it does not overlap either machine's LAN.
+Leave **Traffic between members** set to **Allow** so the machines can ping each other. Select **Create network**.
 
-*Add machine* now shows the **invite**: one line that starts with `vein1/`.
+The console opens **Add machine**. Copy the regular invite beginning with `vein1/`. The same invite works on both machines.
+On this private network, each machine needs approval.
 
-If the container runs on a server, bring its page to your computer first. [From your laptop to your server](/docs/start/laptop-to-server/) shows how.
+<a id="3-join-from-each-machine"></a>
 
-## 3. Join from each machine
+## 3. Join from both machines
 
-**With the app:** click its icon in the menu bar or the tray, then *Join a network…*, and paste the invite.
+**On the laptop**, open the Vein menu, select **Join a network…** and paste the invite.
+The app shows **Waiting for approval** and the laptop's address. Running the controller in Docker does not join the laptop automatically.
 
-**With a command:**
+**On the server**, replace `INVITE` with the regular invite you copied.
 
 ```sh
 sudo vein join INVITE
+sudo vein id
 ```
 
-The invite is no secret. It only lets a machine ask.
+The join command can print `joined` while approval is still pending. Find the server's 16-character address in the output of `vein id`.
 
-## 4. Approve them
+<a id="4-approve-them"></a>
 
-Each machine that asks appears on the page as pending. Compare the address there with the one that the machine shows, and click *Approve*.
+## 4. Approve both machines
 
-:::note[Important]
-Compare the address, not the name. A machine can say any name, but nobody can make up the address of another one.
+In the console, open **work → Members**. Each pending request shows a node address.
+Compare it with the address in the laptop app or the output of `vein id` on the server.
+
+:::caution[Warning]
+Approve a request only if the addresses match. A machine supplies its own name, so a familiar name alone cannot identify it.
 :::
 
-## 5. Try it
+Select **Approve** for each matching request. Both machines should now appear under **Members** with an assigned IPv4 address.
 
-The page shows the IP address of each member. From one machine, ping the other:
+<a id="5-try-it"></a>
+
+## 5. Verify the connection
+
+On the laptop, replace `SERVER_IP` with the server's **IPv4 address** from **Members**.
+Use the IP address alone, without a prefix length such as `/24`.
 
 ```sh
-ping 10.77.0.2
+ping -c 3 SERVER_IP
 ```
 
-If nothing answers, `sudo vein path NAME` says why in one sentence. [When something does not work](/docs/start/troubleshooting/) has the rest.
+A reply from that address confirms the laptop can reach the server through Vein.
+If the ping times out, run `sudo vein networks` on each machine.
+
+| Status | Next step |
+|---|---|
+| `waiting for approval` | Return to step 4 and compare the pending addresses. |
+| `looking for the controller` | [Check the controller and heart](/docs/start/troubleshooting/#a-machine-cannot-join). |
+| `ok` on both machines | Check the assigned addresses, [traffic rules and server firewall](/docs/start/troubleshooting/#a-member-is-not-reached). |
 
 ## What you have now
 
-- **The machines talk to each other, not to the container.** You can turn it off, and they go on, also after a restart. Only changes wait
-  until it is back, such as approving a machine.
-- **They found each other through a heart.** That is a server that introduces machines, and passes on what it cannot read when they find no
-  direct path. Vein comes with a common one. Whoever runs it sees the addresses of your machines and which of them talk to each other:
-  [What a heart learns](/docs/hearts/what-a-heart-learns/) has all of it. You can also [run your own](/docs/hearts/run-a-heart/).
+The controller signs membership and rules. Members can keep communicating while the controller is offline, unless an
+[offline limit](/docs/network/lost-controller/#have-a-network-stop-without-its-controller) expires. Membership changes require the controller.
+
+A **heart** introduces the two nodes and relays encrypted traffic when they cannot connect directly.
+The common heart can see connection metadata, including addresses and timing.
+See [what a heart learns](/docs/hearts/what-a-heart-learns/) or [run your own heart](/docs/hearts/run-a-heart/).
 
 ## Without the container
 
-Any machine with Vein can manage networks. Take one that is always on. This creates a network called `home`, and prints its invite:
+Choose one machine as the controller. On that machine, create `work` and print a regular invite.
+Replace the example subnet if either LAN already uses that range.
 
 ```sh
-sudo vein net new home 10.77.0.0/24
-sudo vein net invite home
+sudo vein net new work 10.77.0.0/24
+sudo vein net invite work
 ```
 
-Join from each machine, as in step 3. The machine that manages the network is not on it by itself, so join from there too if you want that.
-
-Then see who asks, and approve them by their address:
+Join both machines as in step 3, including the controller if it is one of the two.
+On the controller, list the pending requests.
 
 ```sh
-sudo vein net members home
-sudo vein net approve home ADDRESS
+sudo vein net members work
 ```
+
+Compare each request with `vein id` on the joining machine. Run the following command once per verified address.
+
+```sh
+sudo vein net approve work ADDRESS
+```
+
+Run `sudo vein networks` on the server. Copy its IPv4 address from **ADDRESSES** and repeat step 5 on the laptop.
 
 ## Next steps
 
-- [Use names](/docs/reach/names/) such as `nas.home.internal` and not IP addresses.
-- [Decide who may reach what](/docs/network/rules/). At first, everybody on a network reaches everybody.
-- [Reach a whole LAN](/docs/reach/routes/) through one machine.
-- [Prepare for the loss of the controller](/docs/network/lost-controller/). Do this before you depend on the network.
-- [Manage members](/docs/network/members/): pre-approved invites, guests, and new keys.
+- [Connect to a server over SSH](/docs/start/laptop-to-server/) with DNS enabled on the laptop.
+- [Manage members](/docs/network/members/) and [restrict traffic with rules](/docs/network/rules/).
+- [Route traffic to a LAN](/docs/reach/routes/) through one member.
+- [Prepare for controller recovery](/docs/network/lost-controller/) before relying on the network.

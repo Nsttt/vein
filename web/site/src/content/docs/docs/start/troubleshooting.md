@@ -1,132 +1,156 @@
 ---
-title: When something does not work
-description: From what you see to what helps.
+title: Troubleshoot connections
+description: Use the CLI to diagnose a failed join, an unreachable member, slow connections, DNS or routing problems.
 ---
 
-Start with these three, on the machine that has the problem:
+On the affected machine, run these checks. On Windows, omit `sudo` and use PowerShell as administrator.
 
 ```sh
-sudo vein status       # is this machine connected
-sudo vein networks     # is each network up, and are its routes used
-sudo vein path NAME    # why one member is slow or missing
+sudo vein status
+sudo vein networks
 ```
 
-Each says what is wrong, as far as Vein knows. Then find what you see:
+`vein status` checks the node and its connections to hearts. `vein networks` shows the status, assigned IP addresses and interface
+for each joined network. Find the row for the affected network.
 
-| what you see | where to look |
+| Symptom | Check |
 |---|---|
-| The machine does not get onto the network | [A machine cannot join](/docs/start/troubleshooting/#a-machine-cannot-join) |
-| A member does not answer | [A member is not reached](/docs/start/troubleshooting/#a-member-is-not-reached) |
-| A member answers, but it is slow | [A connection is slow](/docs/start/troubleshooting/#a-connection-is-slow) |
-| The IP address works, and the name does not | [A name is not found](/docs/start/troubleshooting/#a-name-is-not-found) |
-| Members work, and the LAN behind one of them does not | [A route does not work](/docs/start/troubleshooting/#a-route-does-not-work) |
-| The page does not open, or the container does not start | [The container](/docs/start/troubleshooting/#the-container) |
+| The join is pending, denied or has no IPv4 address | [Membership and addresses](/docs/start/troubleshooting/#a-machine-cannot-join) |
+| The network is up but SSH or another service fails | [Path, rules and firewall](/docs/start/troubleshooting/#a-member-is-not-reached) |
+| A member responds slowly | [Direct and relayed paths](/docs/start/troubleshooting/#a-connection-is-slow) |
+| The IP address works but the name fails | [DNS](/docs/start/troubleshooting/#a-name-is-not-found) |
+| A member responds but its LAN does not | [Routes and bridges](/docs/start/troubleshooting/#a-route-does-not-work) |
+| The console is unavailable or a container fails to start | [Docker Compose](/docs/start/troubleshooting/#the-container) |
+| Two machines repeatedly disconnect each other | [Duplicate identity](/docs/start/troubleshooting/#two-machines-have-one-key) |
+| A network requires a newer version | [Update the node](/docs/start/troubleshooting/#a-network-says-that-vein-is-too-old) |
 
 ## A machine cannot join
 
-**It says that it waits for approval.** Whoever runs the network has to approve it: [Approve a machine](/docs/network/members/#approve-a-machine).
+The join command can print `joined` before the controller approves the machine. Check the **STATUS** column in `vein networks`
+and the messages in `vein status`.
 
-**It looks for the controller.** The controller has not answered. See whether that machine is on, and what `vein status` says there.
+| Message | What to do |
+|---|---|
+| `waiting for approval` | Run `sudo vein id`. Ask the operator to compare the 16-character address with the pending request and [approve the machine](/docs/network/members/#approve-a-machine). |
+| `looking for the controller` | Check that the controller is running. On the Docker host run `docker compose exec node vein status`. |
+| `denied` | Ask the operator to review the request or revoked membership. A new invite cannot override denial or revocation. |
+| `no heart answers` | Verify internet access and outbound UDP on port 9797. The common heart also supports TCP on ports 9797 and 443. |
+| `turned off here` | Enable the network in the app, or run `sudo vein set NETWORK on=1` using the ID from `vein networks`. |
+| `no interface` | Read the rest of the message for the system error. Check that the Vein service has permission to create the interface. |
 
-**No heart answers.** The machine cannot find anybody. Check that it is on the internet, and that a firewall lets out UDP on port 9797, or TCP on
-port 443.
+**Invalid invite.** A pre-approved invite can expire, be revoked or have already been used. Ask the operator to approve the pending
+request or issue a new invite. If the invite specifies a different aorta, check [which hearts the invite requires](/docs/hearts/#invites-name-a-heart).
 
-**The invite does not work any more.** A pre-approved invite works once, or for an hour. Ask for a new one.
+**Missing IPv4 address.** Read the reason after `ok`. Check [local permissions](/docs/machine/permissions/) and whether the subnet
+overlaps a LAN or another network, or includes a required name server or heart. Use the assigned IPv6 address if available.
+For overlapping ranges, have the operator [preview a subnet change](/docs/reach/names/#move-a-network-to-another-range).
 
-**The invite names another aorta.** The two machines know different hearts. [Invites name a heart](/docs/hearts/#invites-name-a-heart) says what is wrong then.
-
-**It joined and has no IPv4 address.** Its LAN has the same range as the network, so it could not tell the two apart. It still has its IPv6 address there. Move
-the [network to another range](/docs/reach/names/#move-a-network-to-another-range).
+Repeat `sudo vein networks`. Confirm the network shows `ok` and has the address you need.
 
 ## A member is not reached
 
-Ask why. NAME is the name of the member, its address, or its IP address:
+On the connecting machine, try the service again, then inspect the path. Replace `web` with the peer's name,
+16-character address or assigned IPv4 address.
 
 ```sh
-sudo vein path NAME
+sudo vein path web
 ```
 
-If `vein path` says that the member **is reached**, Vein works, and something else stops your program:
+If the result includes `is not connected`, run `sudo vein status` and `sudo vein networks` on the destination too.
+Check that both machines have the network enabled, share a reachable heart and can see each other under the [visibility rules](/docs/network/rules/#hide-machines-from-each-other).
 
-1. The rules of the network. On the controller, `vein net test NETWORK FROM TO tcp 22` says which one decides.
-2. A firewall on the other machine. It has to allow the port on the interface of Vein, such as `vein0`.
-3. The program there. It has to listen on the address of the machine on the network, and not only on `127.0.0.1`.
+If the result includes `is reached directly` or `is reached through a heart`, the node can reach the peer.
+Check the failing service separately. For SSH, use the following checks.
 
-If it is **not connected**, the member is off, offline, or uses other hearts. See what `vein status` says there.
+1. **On the controller**, run `sudo vein net test work laptop web tcp 22` with the network and member names from your console.
+   For Compose, run `docker compose exec node vein net test work laptop web tcp 22` from the Compose directory.
+   Check the verdict for the address family you use, including whether the reply can return.
+2. **On the server**, check that its firewall allows TCP port 22 on the Vein interface shown by `sudo vein networks`.
+3. Check that SSH listens on the server's Vein address. A service bound only to `127.0.0.1` cannot accept remote connections.
+
+Retry SSH from the laptop. A ping can fail even when SSH works if the rules block ICMP.
 
 ## A connection is slow
 
-`sudo vein path NAME` says whether the member *is reached directly* or *through a heart*. The way through a heart is slower. The next two lines say why, and what
-would help:
+Run `sudo vein path web` after sending traffic to `web`. A relayed path goes through a heart and can add latency.
+Read the `why` and `help` lines before changing router settings.
 
-| why | what helps |
+| Observation | Action |
 |---|---|
-| One or both routers change ports | turn on port mapping (UPnP, NAT-PMP or PCP) in one of the two routers. Or [forward a port](/docs/start/troubleshooting/#forward-a-port-by-hand). One side is enough |
-| UDP is blocked at one side | the firewall there has to let UDP out, and the answers in |
-| Packets come from there, and no answer gets back | a firewall between the two has to let UDP pass in both directions |
-| One has only IPv4 outside, and the other only IPv6 | one of the two needs what the other has |
-| One of the two is a heart | nothing. The others come to a heart, so it looks for no direct path |
-| Nothing was sent in the last minute | ping the member, and ask again |
+| One or both routers change source ports | Enable port mapping (UPnP, NAT-PMP or PCP) on one router or [forward a port manually](/docs/start/troubleshooting/#forward-a-port-by-hand). |
+| UDP is blocked | Allow outbound UDP and return packets on the affected network. |
+| Packets arrive but replies fail | Check the UDP firewall rules in both directions. |
+| One end has only IPv4 and the other only IPv6 | Provide a common IP version for a direct path. |
+| One endpoint is a heart | No action needed. Other nodes initiate connections to the heart. |
+| No traffic in the last minute | Connect to the member again, then repeat the path check. |
 
-Vein says so when it does not know the reason. Whether a router changes ports, for one, shows only with two hearts at different places.
+Some diagnoses require two hearts at different locations. If Vein cannot determine the cause, it reports that uncertainty.
 
 ### Forward a port by hand
 
-In the router, send UDP port 9797 to the machine. Then tell Vein how it looks from outside, in [`vein.conf`](/docs/reference/settings/#veinconf):
+Forward UDP port 9797 to the node. In [vein.conf](/docs/reference/settings/#veinconf), set `advertise` to the router's
+public IP address and external port. Replace the example address with yours.
 
 ```json
 { "advertise": ["203.0.113.7:9797"] }
 ```
 
-A heart behind a port forward needs this too. So does a machine that shares a router with its heart, since the heart cannot tell how that machine looks from
-outside.
+Restart the node and repeat the path check. Set `advertise` on a heart behind a port forward too.
+A node sharing the heart's router may also need it because the heart cannot observe the node's external address.
 
 ## A name is not found
 
-1. Try the IP address from the page. If that does not answer either, the name is not the problem: see [above](/docs/start/troubleshooting/#a-member-is-not-reached).
-2. `sudo vein get NETWORK allowDNS` has to say that names are allowed on this machine. [Turn names on](/docs/reach/names/#turn-names-on) if not.
-3. Look at the name itself. `Ana's Büro PC` is `anas-buro-pc`, and the name of the network comes after it: `anas-buro-pc.home.internal`.
-4. On Android, a fixed provider under *Private DNS* gets every question. Set it to *Automatic*.
+Try the same service using its Vein IP address first. If that fails, [check connectivity](/docs/start/troubleshooting/#a-member-is-not-reached).
+If the IP address works, check DNS on the client. Replace `NETWORK` with the 20-character ID from `sudo vein networks`.
+
+```sh
+sudo vein get NETWORK allowDNS
+```
+
+| Output | Next step |
+|---|---|
+| `0` | DNS is disabled on this machine. If you trust the network, run `sudo vein set NETWORK allowDNS=1`. Repeat the check and confirm it returns `1`. |
+| `1` | Check **DNS name** in the member details and the domain under **Settings → DNS**. With the built-in resolver, `web` on `work` defaults to `web.work.internal`. |
+
+Vein [normalizes machine names](/docs/reach/names/#name-a-machine) for DNS. For example, `Ana's Büro PC` becomes `anas-buro-pc`.
+On Android, a fixed **Private DNS** provider receives every lookup. Set **Private DNS** to **Automatic**.
+Retry the service by name. To withdraw local DNS permission, set `allowDNS=0`.
 
 ## A route does not work
 
-[Reach a whole LAN](/docs/reach/routes/#see-whether-it-works) has a list to go through. Nearly always it is one of these at the gateway: its system does not forward, the
-answers have no way back, or its firewall stops the packets.
-
-For a bridge, see [the list there](/docs/reach/bridge/#if-nothing-at-home-answers).
+Check `sudo vein networks` on the client for refused routes. Then verify IP forwarding on the gateway, the return route or
+source NAT, and the gateway firewall. See [route checks](/docs/reach/routes/#see-whether-it-works) or
+[bridge checks](/docs/reach/bridge/#if-nothing-at-home-answers).
 
 ## The container
 
-**Port 9797 is taken.** Vein is installed on the same machine. Give the container another port, and start it again:
+Run Compose commands from the directory containing `compose.yaml` on the Docker host.
 
-```sh
-echo VEIN_PORT=9799 >> .env
-docker compose up -d
-```
-
-**The page does not open from another machine.** At first only the machine with the container reaches it:
-[Reach the page from another machine](/docs/network/console/#reach-the-page-from-another-machine).
-
-**The page is gone after a change in `console.conf`.** There is a mistake in the file. `docker compose logs console` names it.
-
-**Nobody knows the password.** [Set a new one](/docs/network/console/#if-nobody-can-sign-in-any-more) from the machine that runs the container.
-
-**A service in a container does not join.** Its log says why: [What the log says](/docs/network/service/#what-the-log-says).
+| Symptom | Action |
+|---|---|
+| Port 9797 is in use | If Vein already runs on the host, set `VEIN_PORT=9799` in `.env` and run `docker compose up -d`. |
+| The console opens only on the Docker host | The default binding is local. Use [SSH port forwarding or HTTPS](/docs/network/console/#reach-the-page-from-another-machine). |
+| The console stopped after editing `console.conf` | Run `docker compose logs console`, correct the reported setting and restart the console. |
+| No admin can sign in | [Reset the password](/docs/network/console/#if-nobody-can-sign-in-any-more) on the Docker host. |
+| A service container cannot join | [Match its log message to the cause](/docs/network/service/#what-the-log-says). |
 
 ## Two machines have one key
 
-The page says so, and where the two are. Somebody copied a disk image, a virtual machine or a volume with the file `identity` in it. The two push each other off
-the network, again and again. Stop Vein on one of them, remove the file `identity` from its [state directory](/docs/reference/settings/#the-state-directory), and start it
-again. It makes a key of its own and asks to join.
+Cloning a disk or volume that contains `identity` can cause two machines to use the same key.
+Keep the original machine's identity. Stop Vein on the **clone**. If the clone controls networks, review
+[controller recovery](/docs/network/lost-controller/) before changing anything.
+
+For a cloned member, move the `identity` file out of its [state directory](/docs/reference/settings/#the-state-directory)
+and protect that file as a secret. Restart Vein on the clone. Verify its new address with `vein id` and approve the new request.
+Exclude `identity` from future images.
 
 ## A network says that Vein is too old
 
-The network uses something that the Vein on this machine does not know. The machine turns the network off, and does not go on with half of the rules.
-[Update Vein](/docs/start/install/#update) there.
+The network requires a setting this node cannot enforce. Vein disables that network until the node can enforce the configuration.
+[Update Vein](/docs/start/install/#update) on that machine and check `sudo vein networks` again.
 
 ## Report a problem
 
-If none of this helps, [open an issue](https://github.com/Nsttt/vein/issues). Say which system and which version of Vein you have, and what `vein status` and
-`vein path` print. Issues are public, and both have addresses of your machines, so take those out first.
-
-For a hole in the security, do not open an issue. [Report it in private](https://github.com/Nsttt/vein/blob/main/SECURITY.md#report-a-hole).
+For a security vulnerability, [report it privately](https://github.com/Nsttt/vein/blob/main/SECURITY.md#report-a-hole).
+For other problems, [open an issue](https://github.com/Nsttt/vein/issues) with your operating system, Vein version and the
+relevant output from `vein status` and `vein path`. Remove addresses, names and other identifying details before posting.
