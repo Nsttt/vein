@@ -34,6 +34,7 @@ for f in said.get("findings", [said]):
 # A mutant that has lost its place keeps all others from running. The parts of CI on a Mac do not have them.
 [ "$part" != 1/1 ] || python3 tools/mutate.py --check || exit 1
 # Neither do they have the docs.
+[ "$part" != 1/1 ] || python3 tools/api_names_test.py || exit 1
 [ "$part" != 1/1 ] || python3 tools/api_names.py || exit 1
 # This makes what the copies have in common.
 blood test core/types_tests.blood --release >/dev/null 2>&1
