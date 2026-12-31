@@ -1,91 +1,108 @@
 ---
-title: Docs
-description: Install Vein, make a network, and look up what a command or a setting does.
+title: Vein documentation
+description: Connect machines on different networks, manage access and troubleshoot encrypted connections.
 ---
 
-**New here?** [Install Vein](/docs/start/install/), and then make [your first network](/docs/start/first-network/). To get to one server with SSH, follow [From your laptop to your server](/docs/start/laptop-to-server/) and nothing else.
+**Have an invite?** [Install Vein](/docs/start/install/) and [join the network](/docs/machine/app/#join-a-network).
 
-**Something is wrong?** [When something does not work](/docs/start/troubleshooting/) goes from what you see to what helps.
+**Setting up a network?** [Connect two machines](/docs/start/first-network/) or [set up SSH to a server](/docs/start/laptop-to-server/).
 
-**Working with an AI agent?** [For Agents](/agents/) has prompts to copy.
+**Coming from Tailscale?** [Compare Tailscale and Vein](/docs/reference/from-tailscale/) to map a tailnet, access policy, MagicDNS and SSH to Vein.
 
-**From ZeroTier?** [Moving from ZeroTier](/docs/reference/from-zerotier/) has the words and commands side by side.
+**Can't connect?** [Troubleshoot connections](/docs/start/troubleshooting/) by matching the CLI output to a symptom.
 
-## Three words
+<a id="three-words"></a>
 
-| | |
+## Key concepts
+
+| Term | Role |
 |---|---|
-| **Heart** | a server that introduces your machines to each other, and cannot read what they send |
-| **Controller** | the one machine that decides who is in a network |
-| **Artery** | the signed list of your own hearts, if you run some |
+| Node | A machine running Vein. A node that belongs to a network is a member. |
+| Controller | The node that signs membership and traffic rules for a network. You manage it through the console or the CLI. |
+| Heart | A node that introduces peers and relays encrypted traffic if a direct path is unavailable. Vein includes a common heart. |
 
-## Start
+<a id="start"></a>
 
-| | |
+## Get started
+
+| Guide | Outcome |
 |---|---|
-| [Install](/docs/start/install/) | Put Vein on Linux, macOS or Windows, update it, and take it off again. |
-| [Your first network](/docs/start/first-network/) | From nothing to the first ping: start the container, create a network, and approve your machines. |
-| [From your laptop to your server](/docs/start/laptop-to-server/) | Reach a server by its name with SSH, and close its port 22 to the internet. |
-| [When something does not work](/docs/start/troubleshooting/) | From what you see to what helps. |
+| [Install Vein](/docs/start/install/) | Install, verify, update or remove Vein on Linux, macOS or Windows. |
+| [Create your first network](/docs/start/first-network/) | Approve a laptop and server and ping the assigned IP address. |
+| [Connect to a server over SSH](/docs/start/laptop-to-server/) | Use `web.work.internal` and verify private access before closing the public SSH port. |
+| [Troubleshoot connections](/docs/start/troubleshooting/) | Check membership, paths, DNS, routes and the console. |
 
-## On your machine
+<a id="on-your-machine"></a>
 
-| | |
+## Apps and permissions
+
+| Guide | Outcome |
 |---|---|
-| [The app in the tray](/docs/machine/app/) | Join and leave networks from the menu bar or the tray. |
-| [The app for Android](/docs/machine/android/) | Take a phone or a tablet onto your networks. |
-| [UniFi gateways](/docs/machine/unifi/) | Put Vein on a UniFi gateway, so that one machine leads to all LANs at home. |
-| [Put a TrueNAS on a network](/docs/machine/truenas/) | Your NAS joins from its page for apps, without a shell. |
-| [What a network may do](/docs/machine/permissions/) | What you can allow a network on your machine, and what your machine tells others. |
+| [Desktop app](/docs/machine/app/) | Join, disable or leave a network from the menu bar or tray. |
+| [Android](/docs/machine/android/) | Join networks on a phone or tablet. |
+| [UniFi gateways](/docs/machine/unifi/) | Route traffic to LANs behind a UniFi gateway. |
+| [TrueNAS](/docs/machine/truenas/) | Connect a NAS using the TrueNAS app interface. |
+| [Network permissions](/docs/machine/permissions/) | Check what a network can configure and which details the node reports. |
 
-## Reach more
+<a id="reach-more"></a>
 
-| | |
+## Routing, DNS and discovery
+
+| Guide | Outcome |
 |---|---|
-| [Reach a whole LAN](/docs/reach/routes/) | Get to machines without Vein, through one member in their LAN. |
-| [Send all traffic through a member](/docs/reach/exit/) | Use the internet as if you were somewhere else. |
-| [Bring a home LAN in](/docs/reach/bridge/) | Let printers, media servers and games at home find your machines, and be found. |
-| [Names and addresses](/docs/reach/names/) | Type nas.home.internal and not an IP address, and move a network to another range. |
-| [Games on a network](/docs/reach/games/) | For games that look for others in the LAN. |
-| [Wake a machine that sleeps](/docs/reach/wake/) | Turn on the desktop at home from anywhere. |
+| [Route traffic to a LAN](/docs/reach/routes/) | Reach machines without Vein by IP through a gateway. |
+| [Default gateway](/docs/reach/exit/) | Route public IPv4 and IPv6 traffic through a member. |
+| [Bridge a LAN](/docs/reach/bridge/) | Extend Ethernet discovery to a wired LAN. |
+| [DNS and IP addresses](/docs/reach/names/) | Resolve member names, assign fixed addresses or change the subnet. |
+| [LAN games](/docs/reach/games/) | Troubleshoot games that rely on broadcast discovery. |
+| [Wake-on-LAN](/docs/reach/wake/) | Wake a sleeping machine through a member on its LAN. |
 
-## Run a network
+<a id="run-a-network"></a>
 
-| | |
+## Network administration
+
+| Guide | Outcome |
 |---|---|
-| [The container and its page](/docs/network/console/) | Set it up, reach it from other machines, and give others a login. |
-| [Manage members](/docs/network/members/) | Invites, approval, expiry dates, and machines with a new key. |
-| [Rules and groups](/docs/network/rules/) | Decide who may reach what, and who sees whom. |
-| [If the controller is lost](/docs/network/lost-controller/) | Backups and handover keys: what to prepare, and what to do when it happens. |
-| [Put a service on a network](/docs/network/service/) | A container that joins with one setting. |
-| [A page of your own](/docs/network/own-page/) | Serve a page that you made, behind the login of the container. |
+| [Controller and console](/docs/network/console/) | Run the Docker services, configure remote access and manage console users. |
+| [Manage members](/docs/network/members/) | Issue invites, approve machines, set expiry dates and revoke access. |
+| [Rules and groups](/docs/network/rules/) | Test SSH access in both directions and control member visibility. |
+| [Controller recovery](/docs/network/lost-controller/) | Prepare a backup and handover key, then choose the right recovery method. |
+| [Docker services](/docs/network/service/) | Join one service to a network. |
+| [Custom console page](/docs/network/own-page/) | Serve your own UI with console authentication. |
 
-## Hearts
+<a id="hearts"></a>
 
-| | |
+## Hearts and connectivity
+
+| Guide | Topic |
 |---|---|
-| [Hearts and arteries](/docs/hearts/) | How your machines find each other, and which servers they use for that. |
-| [Run your own heart](/docs/hearts/run-a-heart/) | Set one up, change it, and see how full it is. |
-| [What a heart learns](/docs/hearts/what-a-heart-learns/) | What whoever runs a heart can know about your machines, what is kept, and what it never sees. |
+| [Hearts and arteries](/docs/hearts/) | How nodes choose a heart and when they use an artery, a signed list of hearts. |
+| [Run a heart](/docs/hearts/run-a-heart/) | Set up a server and monitor its capacity. |
+| [What a heart learns](/docs/hearts/what-a-heart-learns/) | Metadata exposure and retention. |
 
-## Look it up
+<a id="look-it-up"></a>
 
-| | |
+## Reference
+
+| Page | Contents |
 |---|---|
-| [Commands](/docs/reference/commands/) | Every command of vein, by what it is for. |
-| [Settings and files](/docs/reference/settings/) | Every key of vein.conf, and what is in the state directory. |
-| [The local API](/docs/reference/api/) | Write a program or a page of your own. |
-| [Limits](/docs/reference/limits/) | How large a network can be, and what Vein cannot do. |
-| [Moving from ZeroTier](/docs/reference/from-zerotier/) | The words, commands, files and settings side by side. |
-| [Docs for AI assistants](/docs/reference/ai-assistants/) | Have an assistant read these pages, as Markdown and without the menu around them. |
+| [CLI commands](/docs/reference/commands/) | Arguments, privileges and output formats. |
+| [Node configuration and state files](/docs/reference/settings/) | `vein.conf` defaults and state directories. |
+| [Local HTTP API](/docs/reference/api/) | Token scopes, endpoints, response fields and errors. |
+| [Limits](/docs/reference/limits/) | Network capacity and platform restrictions. |
+| [Vein for Tailscale users](/docs/reference/from-tailscale/) | Compare administration, policies, SSH, routing and CLI operations. |
+| [ZeroTier migration](/docs/reference/from-zerotier/) | Translate existing commands, paths and network settings. |
+| [AI assistants](/docs/reference/ai-assistants/) | Markdown exports, the Vein skill and [setup prompts](/agents/). |
 
-## Inside
+<a id="inside"></a>
 
-| | |
+## How Vein works
+
+| Page | Topic |
 |---|---|
-| [How it works](/docs/inside/how-it-works/) | How two machines meet, what is encrypted, and who decides. |
-| [Security](/docs/inside/security/) | How your traffic stays between your own machines, and what is up to you. |
-| [Three machines in one](/docs/inside/try/) | Run a heart and two machines inside one Linux machine. |
+| [Connections and membership](/docs/inside/how-it-works/) | How nodes find each other, exchange traffic and verify membership. |
+| [Security](/docs/inside/security/) | Trust boundaries and local controls. |
+| [Linux namespace tutorial](/docs/inside/try/) | Run a heart and two nodes on one Linux machine. |
 
-How Vein is built is written down in [the repository](https://github.com/Nsttt/vein): [the protocol](https://github.com/Nsttt/vein/blob/main/docs/SPEC.md), byte by byte, [what Vein protects against](https://github.com/Nsttt/vein/blob/main/docs/THREATS.md), and
-[how it is tested](https://github.com/Nsttt/vein/blob/main/docs/TESTING.md).
+For implementation details, see the [protocol specification](https://github.com/Nsttt/vein/blob/main/docs/SPEC.md),
+[threat model](https://github.com/Nsttt/vein/blob/main/docs/THREATS.md) and [test guide](https://github.com/Nsttt/vein/blob/main/docs/TESTING.md).

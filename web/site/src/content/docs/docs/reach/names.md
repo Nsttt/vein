@@ -44,10 +44,10 @@ vein net dns home off                        # no names
 
 ## Give a member a fixed address
 
-A member keeps the address that it got when you approved it. To choose one, name it:
+A member keeps its assigned IPv4 address. To change it, substitute the member's 16-character node address for `ADDRESS` on the controller.
 
 ```sh
-vein net approve home MEMBER 10.77.0.50
+vein net approve home ADDRESS 10.77.0.50
 ```
 
 Each member also has an IPv6 address that follows from its key. Nobody can change it.

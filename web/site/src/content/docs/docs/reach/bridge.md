@@ -35,6 +35,8 @@ home LAN**, and each member an address from it that the router does not give out
    does not know who is at home. That would be 192.168.77.1, the address of the router. Then the laptop does not reach the router, and
    devices at home may take the laptop for it and lose the internet.
 
+   Replace `LAPTOP` and `BRIDGE` with the 16-character node addresses from `vein id` on those machines.
+
    ```sh
    vein net approve home LAPTOP 192.168.77.201
    vein net approve home BRIDGE 192.168.77.2    # the address that this machine has at home

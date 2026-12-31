@@ -1,102 +1,84 @@
 ---
-title: Moving from ZeroTier
-description: The words, commands, files and settings side by side.
+title: ZeroTier migration reference
+description: Translate ZeroTier CLI commands, file paths and network settings when recreating a network in Vein.
 ---
 
-Vein cannot talk to ZeroTier nodes, so a network has to be made anew. Both can run on one machine meanwhile: they use
-different ports (9797 and 9993) and different interfaces.
+Create a separate Vein network and join each machine to it. Vein and ZeroTier use different network protocols.
+Keep your existing connection available until you verify the replacement.
 
 ## The words
 
 | ZeroTier | Vein |
 |---|---|
-| root server | heart |
-| moon | artery |
-| planet | aorta |
-| orbit, deorbit | graft, sever |
-
-Node, network, member, peer and controller mean the same in both.
+| Root server | Heart |
+| Moon | Artery |
+| Planet | Aorta |
+| Orbit, deorbit | Graft, sever |
 
 ## Before you start
 
-- **You need no heart of your own,** as you need no moon. Vein comes with [a common one](/docs/hearts/#the-common-heart), in place of the planet. For now that is one server, where
-  ZeroTier has several. A server with a public address can be [your own](/docs/hearts/run-a-heart/), and your machines then use that first.
-- **You need a controller of your own.** ZeroTier Central has no counterpart here. [One container](/docs/network/console/) is a controller
-  with a page in the browser, and any node can be one with `vein net`. If you run your own ZeroTier controller already, this is the same idea.
-- **Take another address range while both run.** Vein sees ZeroTier's subnet as a network of this machine and does not take
-  it over. `vein networks` then says that the interface got no IPv4 address. Once ZeroTier is gone you can use the old range,
-  and `vein net approve NETWORK MEMBER IP` gives each machine its old address. `vein net subnet NETWORK SUBNET` moves a network to it.
-- **Look at what is [not there yet](/docs/reference/limits/#not-there-yet),** such as iPhones and Intel Macs. ZeroTier also has years of use by many people
-  behind it.
+- Check [platform support](/docs/reference/limits/#not-there-yet) for every member.
+- Choose a separate address range during the transition. Vein can withhold an IPv4 address if the subnet overlaps an existing network.
+- [Create a network](/docs/start/first-network/) on your controller. Vein includes a common heart. You can also [run your own](/docs/hearts/run-a-heart/).
 
 ## What is different
 
-| Feature | ZeroTier | Vein |
-|---|---|---|
-| Who runs the common servers | its company | you, or someone you trust |
-| The page to manage networks | a website of the company, or a program from others | your own, in a container |
-| Sessions | its own. In 1.x a key that leaks later can open old traffic | WireGuard's handshake: old keys are wiped, so it does not |
-| Address of a node | 40 bits | 80 bits |
-| Membership | each member has a certificate of its own | every member has [the certificates of all others](https://github.com/Nsttt/vein/blob/main/docs/CERTIFICATES.md), so whoever is revoked is out as soon as they hear of it. A network can also [hide its members](/docs/network/rules/#hide-machines-from-each-other), and then each has only those of the members that it may talk to |
-| First contact with a moon, or artery | through the planet, or with a file that you copy | directly: `vein graft ID KEY@HOST:PORT` |
-| Which server relays | the best by its measure, whoever runs it | your own before the common ones, also when they are farther away |
-| Fixed addresses for each root, or heart | 32 | 8 |
+Vein uses port 9797 by default and creates separate interfaces. A node address has 16 characters, a network ID has 20.
+Recreate membership and rules on the new controller. Keep the original credentials and state files separate.
 
 ## Commands
 
-| ZeroTier | Vein |
+| Current operation | Vein command |
 |---|---|
-| `zerotier-cli info` | `vein status`, or `vein info` |
-| `zerotier-cli listpeers` | `vein peers`, or `vein listpeers` |
-| `zerotier-cli listnetworks` | `vein networks`, or `vein listnetworks` |
-| `zerotier-cli join ID` | `vein join INVITE`, or `vein join ID` once a heart is known |
+| `zerotier-cli info` | `vein status` or `vein info` |
+| `zerotier-cli listpeers` | `vein peers` or `vein listpeers` |
+| `zerotier-cli listnetworks` | `vein networks` or `vein listnetworks` |
+| `zerotier-cli join ID` | `vein join INVITE`, or `vein join ID` if the node already knows how to reach the controller |
 | `zerotier-cli leave ID` | `vein leave ID` |
-| `zerotier-cli set ID allowDefault=1` | `vein set ID allowDefault=1`. The four settings have the same names. `preferForGames` and `allowWake` are Vein's own. |
+| `zerotier-cli set ID allowDefault=1` | `vein set ID allowDefault=1` |
 | `zerotier-cli get ID allowDNS` | `vein get ID allowDNS` |
-| `zerotier-cli listmoons` | `vein arteries`, or `vein listmoons` |
-| `zerotier-cli orbit MOON SEED` | `vein graft ID KEY@HOST:PORT`, or `vein graft ID SEED` once a heart is known. `vein orbit` works too. |
-| `zerotier-cli deorbit MOON` | `vein sever ID`, or `vein deorbit ID` |
+| `zerotier-cli listmoons` | `vein arteries` or `vein listmoons` |
+| `zerotier-cli orbit MOON SEED` | `vein graft ID KEY@HOST:PORT`, or `vein graft ID SEED` once a heart is known. Alias `vein orbit`. |
+| `zerotier-cli deorbit MOON` | `vein sever ID` or `vein deorbit ID` |
 | `zerotier-idtool initmoon identity.public` | `vein artery init HOST:PORT` |
 | `zerotier-idtool genmoon moon.json` | `vein artery sign artery.json` |
-| `-j` | `--json` |
-| my.zerotier.com, ztncui | [the container](/docs/network/console/), or `vein net ...` on the controller |
-| ZeroTier in the menu bar or the tray | [the app](/docs/machine/app/) |
+| `-j` | `--json` on [supported commands](/docs/reference/commands/#options) |
 
 ## Files
 
-| ZeroTier | Vein |
+These paths serve similar purposes. Copying an old identity or a controller directory does not migrate membership.
+
+| Existing path | Vein path |
 |---|---|
 | `/var/lib/zerotier-one` | `/var/lib/vein` |
 | `/Library/Application Support/ZeroTier/One` | `/Library/Application Support/Vein` |
 | `C:\ProgramData\ZeroTier\One` | `C:\ProgramData\Vein` |
 | `identity.secret`, `identity.public` | `identity` |
-| `local.conf` | `vein.conf`, with fewer settings |
+| `local.conf` | `vein.conf` |
 | `moons.d/`, `planet` | `arteries.d/`, `aorta` |
-| `authtoken.secret` | the same name. For people who are no administrators there is `vein app allow USER` |
+| `authtoken.secret` | `authtoken.secret` for full access. See [token scopes](/docs/reference/api/#reaching-it). |
 | `controller.d/` | `hosted/` |
 
 ## Settings of a network
 
-| ZeroTier | Vein |
+| Setting | Vein equivalent |
 |---|---|
-| Private or public | private, or `vein net new NAME SUBNET open`. In an open one, machines that joined without approval are removed after 30 silent days: `vein net strangers` |
-| Managed routes | `vein net route NETWORK add TARGET [via IP]`. The subnet is always there: do not add it |
-| IPv4 pool | always the whole subnet, which `vein net subnet` changes. An address can be set for each member. |
-| RFC 4193 and 6PLANE addresses | each member has one fixed IPv6 address from its key |
-| DNS | `vein net dns NETWORK DOMAIN IP...`, or without an IP: then each node answers for the names of members itself |
-| Active bridge | `vein net bridge NETWORK MEMBER on` |
-| Broadcast | `vein net broadcast NETWORK on` or `off`. The multicast limit has no counterpart. |
-| Flow rules | `vein net rules NETWORK FILE`. The language is smaller: no capabilities, no `tee`, `redirect` or `watch`. In place of tags there are groups: `vein net groups`. A list that ends with `drop` lets answers back by itself. |
+| Private or public | New networks require approval. Add `open` to `vein net new NAME SUBNET` to allow automatic admission. Inactive strangers expire after 30 days by default. |
+| Managed routes | `vein net route NETWORK add TARGET via IP`. The network's own subnet is implicit. |
+| IPv4 pool | The subnet defines the pool. Assign an individual address with `vein net approve NETWORK ADDRESS IP`. |
+| RFC 4193 and 6PLANE addresses | Each member has a fixed IPv6 address derived from its key. |
+| DNS | `vein net dns NETWORK DOMAIN [IP...]`. Omit server IPs to use the built-in resolver. |
+| Active bridge | `vein net bridge NETWORK ADDRESS on` |
+| Broadcast | `vein net broadcast NETWORK on` or `off`. There is no multicast limit setting. |
+| Flow rules | Recreate rules using [Vein groups and selectors](/docs/network/rules/). Capabilities, `tee`, `redirect` and `watch` do not translate directly. |
 
 ## The local API
 
-It is at `http://127.0.0.1:9797` with the token in `X-Vein-Auth`, where ZeroTier has port 9993 and `X-ZT1-Auth`. Most paths
-and field names are ZeroTier's where the meaning is the same. `/moon` is `/artery`, and the roles of a peer are `AORTA`,
-`ARTERY`, `HEART` and `NODE`. [The local API](/docs/reference/api/) has all of them.
-
-A UI made for ZeroTier does not work unchanged: IDs are longer, a network has one subnet, a member has one IPv4 address, and rules are lines of
-text.
+The [local API](/docs/reference/api/) uses `http://127.0.0.1:9797` and `X-Vein-Auth` in place of port 9993 and `X-ZT1-Auth`.
+Update clients for the longer IDs, one IPv4 subnet per network, one IPv4 address per member and text rules.
+Use `/artery` instead of `/moon`. Peer roles are `AORTA`, `ARTERY`, `HEART` and `NODE`.
 
 ## When everything works
 
-Remove ZeroTier the way you installed it. Vein does not touch it or its files.
+Test the application using its Vein IP address and DNS name. Verify permitted and blocked traffic before removing the old client.
+To reuse the previous range after removing it, [preview the subnet change](/docs/reach/names/#move-a-network-to-another-range).

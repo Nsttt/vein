@@ -56,5 +56,5 @@ careful who you share it with.
 
 ## A phone that is lost
 
-Whoever can unlock it is on your networks. Revoke its access on the page of the network, or with `vein net revoke NETWORK MEMBER`. Members stop talking to it within
+Whoever can unlock it is on your networks. Revoke its access on the page of the network, or with `vein net revoke NETWORK ADDRESS` using the phone's 16-character address. Members stop talking to it within
 seconds. For a new phone, `vein net replace` gives it the place of the old one.

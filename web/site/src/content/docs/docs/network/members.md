@@ -1,46 +1,53 @@
 ---
 title: Manage members
-description: Invites, approval, expiry dates, and machines with a new key.
+description: Invite machines, verify pending requests, revoke access and replace member keys.
 ---
 
-A **member** is a machine that is on a network because its controller says so. You manage members on the page of the network, or with `vein net` on
-the controller. In the container, put `docker compose exec node` before the commands.
+Manage the network in **Members** in the console, or use `vein net` on the controller.
+On a Docker host, prefix each command with `docker compose exec node`. On a standalone controller, use administrator privileges.
+Replace `home` with the network name and `ADDRESS` with the member's 16-character node address.
 
 ## Add a machine
 
-| the invite | who gets in | use it for |
+In **Members → Add machine**, select the type of invite. These examples assume a private network.
+On an [open network](/docs/network/members/#open-networks), machines can join without approval.
+
+| Invite | Who can join | Default validity |
 |---|---|---|
-| **invite** | nobody by itself: you approve each machine | people, since you can compare the address with them |
-| **pre-approved invite, single use** | the first machine that uses it, within 7 days | a server, or anything that nobody sits at |
-| **pre-approved invite, unlimited uses** | every machine that uses it within an hour | many machines at once |
-
-The page has both kinds under *Add machine*. The commands are:
-
-```sh
-vein net invite home               # the invite. It starts with vein1/
-vein net invite home once nas      # a pre-approved one, for a machine that will be called nas
-vein net invite home hour          # a pre-approved one, for an hour
-```
+| Regular | Each machine requests approval. Verify each address. | Reusable |
+| Pre-approved, single use | The first machine to use it | 7 days |
+| Pre-approved, unlimited uses | Every machine that uses it during the validity period | 1 hour |
 
 :::caution[Warning]
-Share a pre-approved invite like a password. Whoever has it gets in. It starts with `vein1-secret/`, and nobody can see it again after you created it.
+A pre-approved invite grants access. Treat it like a password. The controller displays it only once.
+On the joining machine, use `sudo vein join -` and paste the secret into standard input to keep it out of shell history.
 :::
 
-If the network [got another controller](/docs/network/lost-controller/#let-another-member-take-over), its invites start with `vein2/` and `vein2-secret/`.
+Run only the command for the type of invite you need.
 
-`vein net invite home list` shows the pre-approved invites that still work, and `vein net invite home revoke ID` revokes one.
+```sh
+vein net invite home               # Regular invite
+vein net invite home once nas      # Single use, with the member name nas
+vein net invite home hour          # Multiple uses within an hour
+```
+
+Regular invites start with `vein1/` and pre-approved invites with `vein1-secret/`.
+After a [controller handover](/docs/network/lost-controller/#let-another-member-take-over), these prefixes change to `vein2/` and `vein2-secret/`.
+
+`vein net invite home list` lists active tickets. `vein net invite home revoke ID` revokes a ticket.
+Members that already used the invite keep their access.
 
 ### Approve a machine
 
-With the plain invite, a machine is pending until you approve it. On the page click *Approve*, or:
+List pending requests with `vein net members home`. Compare the node address with the address shown by the app or `vein id`
+on the joining machine. Approve only a match. The name is self-reported.
+
+Select **Approve** in the console, or run one of these commands. The second form specifies an IPv4 address in the network's subnet.
 
 ```sh
-vein net members home                   # who is on it, and who is pending
-vein net approve home ADDRESS           # approve it
-vein net approve home ADDRESS 10.77.0.9 # approve it with this IP address
+vein net approve home ADDRESS
+vein net approve home ADDRESS 10.77.0.9
 ```
-
-Compare the address with the one that the machine shows. The app shows it while it waits, and `vein id` prints it.
 
 ### Approve it before it asks
 
@@ -52,14 +59,14 @@ vein net expect home ADDRESS nas
 
 ### Deny a machine
 
-`vein net deny home ADDRESS` turns down a machine that you do not want to hear of. `approve` takes that back.
+Use `vein net deny home ADDRESS` for a pending request. Use `vein net revoke` for a current member. `vein net approve` restores access.
 
 ## Revoke access
 
 On the page, open the member with *Edit* and choose *Revoke access*. Or:
 
 ```sh
-vein net revoke home MEMBER
+vein net revoke home ADDRESS
 ```
 
 The others stop talking to it within seconds, as soon as they hear of it. It keeps its name and address, and you find it under *Revoked* on the page. *Restore access* there, or `vein net approve`, lets it back in.
@@ -69,7 +76,7 @@ The others stop talking to it within seconds, as soon as they hear of it. It kee
 A member with an expiry date is a **guest**. After that it loses access by itself, also when nobody looks:
 
 ```sh
-vein net until home MEMBER 7d          # or 12h, or forever
+vein net until home ADDRESS 7d          # or 12h, or forever
 ```
 
 On the page this is *Expires*, under *Edit* of the member. It keeps its name and address, and *Restore access* lets it in again without an expiry date.
@@ -88,7 +95,7 @@ Do this for a new computer, or when a key was stolen or lost.
 **3.** On the page, open the old member with *Edit* and choose *Replace key*. Or:
 
 ```sh
-vein net replace home MEMBER NEW_ADDRESS
+vein net replace home ADDRESS NEW_ADDRESS
 ```
 
 The new machine gets the name, IPv4 address, permissions, groups, owner, expiry date and note of the old one, and the old key has no access any more. Its IPv6 address is a
@@ -103,7 +110,7 @@ disk image or a copy of a virtual machine before its first start.
 
 Under *Edit*, each member has these two for you. Members do not see them:
 
-- **Owner:** the person who answers for the machine. `vein net owner home MEMBER NAME` sets it too.
+- **Owner:** the person who answers for the machine. `vein net owner home ADDRESS NAME` sets it too.
 - **Note:** anything you want to remember.
 
 Below the members, the page lists those that have been offline for 90 days or more, with their owners. They keep their access until you revoke it.
