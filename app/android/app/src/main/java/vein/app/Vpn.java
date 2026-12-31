@@ -121,8 +121,8 @@ public final class Vpn extends VpnService {
             line = a[0];
             tunnel = b[0];
             String name = Settings.Global.getString(getContentResolver(), Settings.Global.DEVICE_NAME);
-            Node.write(line, new JSONObject().put("dir", folder.getPath()).put("words", new JSONArray().put("up")).put("tunnel", b[1].getFd())
-                .put("name", name == null || name.isEmpty() ? Build.MODEL : name).put("system", "Android").put("common", Node.commonHearts(this)));
+            JSONObject up = new JSONObject().put("dir", folder.getPath()).put("words", new JSONArray().put("up")).put("tunnel", b[1].getFd())
+                .put("name", name == null || name.isEmpty() ? Build.MODEL : name).put("system", "Android").put("common", Node.commonHearts(this));
             on = true;
             trouble = "";
             stopping = false;
@@ -132,6 +132,8 @@ public final class Vpn extends VpnService {
                 Node.close(b[1]);
                 ended(code);
             }, "node").start();
+            // Only now that somebody reads: with the common hearts it could be more than fits into the socket.
+            Node.write(line, up);
             ParcelFileDescriptor forTunnels = tunnel, forNames = line;
             new Thread(() -> listen(forTunnels, this::make), "tunnel").start();
             new Thread(() -> listen(forNames, this::find), "names").start();
