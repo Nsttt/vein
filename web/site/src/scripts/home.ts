@@ -31,10 +31,11 @@ export function startAgents(part: HTMLElement) {
     talk.querySelectorAll<HTMLButtonElement>("[data-again]").forEach(b => { b.onclick = again; });
   }
   part.querySelectorAll<HTMLButtonElement>("[data-prompt]").forEach(b => {
-    const words = b.textContent!;
+    // Beside the words, the button has the marks of the agents that it is for.
+    const says = b.querySelector("span")!, words = says.textContent!;
     b.onclick = async () => {
-      try { await navigator.clipboard.writeText(b.dataset.prompt!); b.textContent = "Copied"; } catch { location.href = "/agents/"; return; }
-      setTimeout(() => { b.textContent = words; }, 1800);
+      try { await navigator.clipboard.writeText(b.dataset.prompt!); says.textContent = "Copied"; } catch { location.href = "/agents/"; return; }
+      setTimeout(() => { says.textContent = words; }, 1800);
     };
   });
 }

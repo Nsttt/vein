@@ -245,6 +245,7 @@ const checks = {
     assert.equal(await copied("/get/", '[data-system="windows"]'), "irm https://vein.nstlopez.com/install.ps1 | iex");
     // This one is closed, and copies all the same.
     await p.goto(base); await p.click("#example-set-up [data-prompt]"); await p.waitForFunction(() => document.querySelector("#example-set-up [data-prompt]").textContent === "Copied"); assert.match(await p.evaluate(() => navigator.clipboard.readText()), /^Read these first[^]*wait for my yes/);
+    assert.deepEqual(await p.locator("#example-set-up [data-prompt] img").evaluateAll(all => all.map(i => i.naturalWidth > 0)), Array(5).fill(true), "the marks stay in the button");
     const text = await copied("/agents/", '[data-copy="ssh"]');
     assert.match(text, /^Read these first/); assert.match(text, /`ssh USER@SERVER`/); assert.match(text, /let me run it\.$/); assert.ok(!/[{}<>]/.test(text));
   },
