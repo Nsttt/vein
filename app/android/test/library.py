@@ -6,7 +6,7 @@ With `serve` it runs a heart with a network at HOST:PORT, prints an invite, and 
 LIBRARY is the node as a shared library for this machine, which app/android/test/library.sh builds. Each node runs in a process of its own, and this
 script is the app: it makes the interfaces, which are pairs of sockets here, puts packets in and looks where they come out. It needs no root.
 """
-import ctypes, ipaddress, json, os, select, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time
+import base64, ctypes, ipaddress, json, os, select, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time
 
 LIBRARY = os.path.abspath(sys.argv[1])
 
@@ -42,7 +42,7 @@ def ask(folder, *words):
 class Phone:
     """A node with an app. The descriptor of an interface cannot go to another process as a number, so a few pairs are there from the start."""
 
-    def __init__(self, folder, name, around, heart=False):
+    def __init__(self, folder, name, around, heart=False, common=b""):
         self.folder, self.wishes, self.changed = folder, [], threading.Condition()
         os.makedirs(folder, 0o700, exist_ok=True)
         self.tunnel, theirs = socket.socketpair()
@@ -52,7 +52,7 @@ class Phone:
         self.child = subprocess.Popen([sys.executable, __file__, LIBRARY, str(line.fileno())], pass_fds=fds, stderr=subprocess.PIPE, text=True)
         threading.Thread(target=lambda: [print(f"{name}: {x}", end="", flush=True) for x in self.child.stderr], daemon=True).start()
         self.line = ours
-        ours.sendall((json.dumps({"dir": folder, "words": ["up"], "tunnel": theirs.fileno(), "name": name, "system": "Test", "heart": heart}) + "\n").encode())
+        ours.sendall((json.dumps({"dir": folder, "words": ["up"], "tunnel": theirs.fileno(), "name": name, "system": "Test", "heart": heart, "common": base64.b64encode(common).decode()}) + "\n").encode())
         self.tell(around)
         line.close(), theirs.close()
         self.packets = None
@@ -251,6 +251,47 @@ def asleep(folder, nets):
     return b
 
 
+def common_heart(top):
+    """An app brings the common hearts, so a new phone joins with an invite that names no heart."""
+    around = {"addresses": ["127.0.0.1/8"], "gateways": [], "names": []}
+    one, two, old = (os.path.join(top, x) for x in ("common", "new", "older"))
+    for folder in (one, two, old):
+        os.makedirs(folder, 0o700)
+    # Its list names a place where nobody is, 203.0.113.5, and nobody has its keys. The file "hearts" leads the phones to the heart.
+    signed = read(os.path.join(os.path.dirname(os.path.abspath(__file__)), "made-up-aorta"))
+    a = Phone(one, "Heart", around, heart=True, common=signed)
+    port, key = until(lambda: open(os.path.join(one, "port")).read()), next(w for w in ask(one, "id").split() if len(w) > 40)
+    for folder in (two, old):
+        with open(os.path.join(folder, "hearts"), "w") as f:
+            f.write(f"{key}@127.0.0.1:{port}\n")
+    net = next(w for w in ask(one, "net", "new", "home", "10.77.0.0/24", "open").split() if len(w) == 20)
+    ask(one, "join", net)
+    invite = next(w for w in ask(one, "net", "invite", net).split() if w.startswith("vein"))
+    check("an invite names the common hearts", "/aorta/" in invite, invite)
+    b = Phone(two, "New", around, common=signed)
+    until(lambda: b.look()["state"] in ("new", "on"))
+    ask(two, "join", invite)
+    b.wish(lambda w: len(w["addresses"]) == 2)
+    check("a new phone joins with it", read(os.path.join(two, "aorta")) == signed)
+    c = Phone(old, "Older", around)
+    until(lambda: c.look()["state"] in ("new", "on"))
+    c.stop()
+    c = Phone(old, "Older", around, common=signed)
+    until(lambda: c.look()["state"] in ("new", "on"))
+    ask(old, "join", invite)
+    check("  and so does one whose app did not bring them before", read(os.path.join(old, "aorta")) == signed)
+    c.stop()
+    c = Phone(old, "Older", around, common=b"no list")
+    until(lambda: c.look()["state"] in ("new", "on"))
+    check("a list that is there stays", read(os.path.join(old, "aorta")) == signed)
+    check("they end", all(p.stop() == 1 for p in (a, b, c)))
+
+
+def read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
 def main(top):
     around = {"addresses": ["127.0.0.1/8"], "gateways": [], "names": []}
     one, two = os.path.join(top, "one"), os.path.join(top, "two")
@@ -377,6 +418,7 @@ try:
     if len(sys.argv) == 6:
         serve(folder, *sys.argv[3:])
     else:
+        common_heart(folder)
         main(folder)
 finally:
     shutil.rmtree(folder, ignore_errors=True)
