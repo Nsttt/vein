@@ -117,5 +117,8 @@ multicasts and names worked there as well.
 These have been tested with software in their place, and not yet by hand: the app in the tray on a Windows desktop, a printer behind a bridge, a game
 between two homes, and waking a machine that sleeps.
 
+Nobody has seen these work: Vein on a real TrueNAS ([#170](https://github.com/Nsttt/vein/issues/170)), where only its settings were tried on other Linux systems, a bridge
+on Windows or macOS, and the icon in the tray of Cinnamon, Budgie and COSMIC. The public docs leave out what is not tested, so when one of these works, say it there.
+
 All of these tests are by the authors of Vein, and none of them is an audit. [THREATS.md](THREATS.md) says what Vein is meant to withstand, and
 [SECURITY.md](../SECURITY.md) where to report a hole.

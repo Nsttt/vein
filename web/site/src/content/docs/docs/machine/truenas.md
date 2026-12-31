@@ -11,11 +11,6 @@ All of it happens on the page of TrueNAS.
 - TrueNAS 25.04 or later, with a pool chosen for apps.
 - A [network](/docs/start/first-network/) that you control.
 
-:::note
-This was tested on other Linux systems, with the settings that TrueNAS has, and not yet on a TrueNAS itself.
-[Tell us](https://github.com/Nsttt/vein/issues/170) how it went on yours.
-:::
-
 ## 1. Create a dataset
 
 Under *Datasets*, add one with the name `vein` and the preset *Generic*, and leave its permissions as they are. It keeps the key of the NAS, so do not
