@@ -114,3 +114,8 @@ test("the prompts lead to pages and commands that are there, and are the same on
   }
   assert.deepEqual(bad, []);
 });
+test("the examples of an agent on the home page use commands that are there", { skip }, () => {
+  const commands = read("/docs/reference/commands/index.md"), said = [...read("/index.html").matchAll(/<li[^>]*>(vein [^<]+)<\/li>/g)].map(m => m[1]);
+  // A command of a network has its name in the third place, and the start of it is in the docs.
+  assert.ok(said.length > 10); assert.deepEqual(said.filter(c => !commands.includes(`\`${c.split(" ").slice(0, c.startsWith("vein net ") ? 3 : 2).join(" ")}`)), []);
+});

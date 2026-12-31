@@ -22,9 +22,9 @@ colors:
 typography:
   display:
     fontFamily: "Schibsted Grotesk Variable, system-ui, sans-serif"
-    fontSize: "min(clamp(3.25rem, 8.05vw, 7.25rem), 15.5svh)"
+    fontSize: "min(clamp(2.75rem, 5.95vw, 5.5rem), 11svh)"
     fontWeight: 800
-    lineHeight: 0.92
+    lineHeight: 1.04
     letterSpacing: "-0.04em"
   headline:
     fontFamily: "Schibsted Grotesk Variable, system-ui, sans-serif"
@@ -168,7 +168,8 @@ This file covers `web/site/` only: the home page, `/get/`, `/agents/`, the docs 
 
 - Near-black and blood red. A region is black, or it is drenched in red from edge to edge.
 - One look, and it is dark. There is no light scheme.
-- Very large, heavy headlines in sentence case, and plain text that is easy to read.
+- Large, heavy headlines in sentence case that say what a part is about, and plain text that explains it.
+- Something to press or a picture in each part of the home page, and no two parts in a row with the same layout.
 - Key words in red stamps with uneven edges and dark letters.
 - A tree of vessels that shows what really happens.
 - Pill buttons, and hairlines instead of cards.
@@ -224,10 +225,11 @@ Atkinson Hyperlegible Mono keeps letters and digits apart that look alike. Both 
 
 ### Hierarchy
 
-- **Display** (800, up to 7.25rem, 0.92): the first line of the home page. It also gives way to the height of the window. The
+- **Display** (800, up to 5.5rem, 1.04): the first line of the home page. It also gives way to the height of the window. The
   other pages have their own sizes in the same voice. "Get Vein" goes up to 9.5rem. A headline with a stamp in it has more
   room between its lines (1.08 to 1.16), so that the stamp does not cover the next line.
 - **Headline** (800, up to 4.75rem, 0.98): the title of a part that stands free.
+- **Headline of a part of the home page** (800, up to 3.25rem, 1.02): with one or two sentences below it, at 1.1875rem.
 - **Headline in a rail** (800, up to 3rem, 1): the title of a part that has something beside it.
 - **Headline in the docs** (800, up to 4.25rem, 1): the title of a page. Below it are 2rem, 1.5rem and 1.1875rem.
 - **Title** (800, 1.5rem, 1.2): a step, a system, or a part of an exhibit.
@@ -251,11 +253,11 @@ The page has no frame around its middle. Text and exhibits go from gutter to gut
 width of the window. Parts have 4.5rem to 8rem of room above and below.
 
 **A part** is a rail and an exhibit. The rail is at most 20rem wide. It has the headline and a short text, and it stays in place
-while the exhibit scrolls. Beside it stand the gains, the steps or the packages. At 62rem and
+while the exhibit scrolls. Beside it stand the packages of `/get/` or the prompts of `/agents/`. At 62rem and
 below, the rail goes above the exhibit and no longer stays in place.
 
-Some parts break this on purpose. The
-screenshot of the console runs off the right edge of the window. On a phone it gets its margin back.
+**The home page** changes its layout from part to part: half black and half red, with the red below the root of the tree, a band from edge to edge, a drawing in the middle, steps beside a large picture, two columns on red.
+The screenshot of the console runs off the right edge of the window. On a phone its right side is what one sees, since there is something to press.
 
 **The first view** is as high as the window, between 46rem and 64rem. Words are at the top left, the tree grows from the bottom
 right of the middle, and the machines stand at the edges. Below 62rem the words come first and the tree has 40rem below them.
@@ -317,7 +319,7 @@ The mark of the system. It is drawn with WebGL, in `web/site/src/scripts/grow.ts
 ### Stamps
 
 - **Style:** dark letters at 800 on Stamp Red, with uneven edges, on one line.
-- **Use:** what matters most in a headline or a lead, one on a page. On the home page it is "private network" in the lead.
+- **Use:** what matters most in a headline or a lead, one on a page. On the home page it is "encrypted" in the lead.
 
 ### Buttons
 
@@ -378,10 +380,20 @@ For a warning the lines are Stamp Red and the title Lit Red. A page has few of t
 Rows have a hairline above them, and no stripes or frame. Column heads are Soft Ink at 600. In a comparison the Vein side is Lit
 Red and 700. Steps have large numbers in Lit Red, because their order matters.
 
-### Gains on red
+### Drawings on the home page
 
-What Vein does for people stands in the red region below the tree: a few words at 800, up to 3rem, and one or two sentences below.
-Thin white lines keep them apart.
+They have the machines and vessels of the docs, but larger, and the vessels look like those of the tree: halftone, a line of gloss, and capillaries. `src/data/drawings.ts` makes
+them while the site is built, so they are there without scripts. Letters are never below 15 pixels, so they grow on a phone. A vessel is bone when nothing goes through it.
+
+### Things to press on the home page
+
+- **Uses:** rows between thin white lines on red. One is open at a time, and its drawing is beside it. README.md and the index of the docs have the same uses.
+- **The handle:** what your machines see is on Sheet, and what everybody else sees on Blood. The noise there stands for encrypted data.
+- **What fails:** the real engine runs it, in `src/scripts/fails.ts`. The times and the way that a message takes are what it says, and no script of ours makes them up.
+- **An agent at work:** its commands on Sheet, then its question. It goes on when somebody has answered. It is an example, and nothing is run.
+- **Tabs:** quiet pills. The chosen one is turned round. Without scripts there are none, and all that belongs to them is shown.
+
+A picture that can be pressed has a ring of Ink around the place.
 
 ## Do's and Don'ts
 
@@ -389,6 +401,7 @@ Thin white lines keep them apart.
 
 - **Do** keep the look of blood and veins. It is a sibling of blood-lang.org, with text that is easier to read.
 - **Do** present a product. Say what it does, how it works and how to get it.
+- **Do** write headlines that somebody who has never heard of Vein understands, and explain each in a sentence or two.
 - **Do** say only what is true. Mark made-up machines and a simulated internet as such, and show a package as coming soon until its
   file is there.
 - **Do** use everyday words on the home page. Hearts, arteries, controllers and protocols belong to the docs.
@@ -401,6 +414,8 @@ Thin white lines keep them apart.
 
 - **Don't** write about experiments, audits or trust in public copy. Don't claim the opposite either.
 - **Don't** make up customers, quotes or benchmarks.
+- **Don't** use slogans as headlines. "What happens when something fails" says more than "Go on, break it".
+- **Don't** fill the home page with text alone, or with one layout from top to bottom.
 - **Don't** take over the monospace prose, the capitals or the small grey text of blood-lang.org.
 - **Don't** draw networks as dots and lines, or commands as a terminal window.
 - **Don't** set text in `blood` on black. It is too dark to read there.

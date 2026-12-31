@@ -1,0 +1,35 @@
+---
+import { SCENES } from "../../data/drawings";
+/** What people use Vein for. README.md and the index of the docs name the same four, so change them there too. */
+const uses = [
+  ["agents", "Run coding agents on several servers", "Give each agent a server of its own, and work with all of them from your laptop. They can reach each other too, and no server needs a port that is open to the internet.", "/docs/start/laptop-to-server/", "Connect a server"],
+  ["ade", "Connect T3 Code, Orca or another ADE", "An ADE, an agent development environment, runs your agents on one machine and shows them on another. On your network the two find each other at a private address, so you do not have to put them on the internet.", "/docs/start/first-network/", "Set up a network"],
+  ["homelab", "Connect your homelab", "Reach your NAS, your virtual machines and your dashboards from anywhere, as if you were at home. One machine there can open the way to everything beside it that cannot run Vein.", "/docs/reach/routes/", "Reach a whole LAN"],
+  ["share", "Share a service with the network that you control", "Put a dashboard, a database or a test version of your site on your network, and nowhere else. You approve who gets in, and your rules say who may open what.", "/docs/network/service/", "Put a service on your network"],
+] as const;
+---
+<section class="uses">
+  <div class="drenched words">
+    <h2>What you can do with it</h2>
+    <p>Each machine gets an address on your network. Your programs use it as if there were a cable between them, so you do not have to change them.</p>
+    {uses.map(([, name, about, to, link], i) => (
+      <details name="uses" open={i === 0}><summary><h3>{name}</h3></summary><p>{about}</p><p><a href={to}>{link}</a></p></details>
+    ))}
+  </div>
+  <div class="scenes">{uses.map(([id]) => <svg viewBox="0 0 640 600" aria-hidden="true" set:html={SCENES[id]} />)}</div>
+</section>
+<style>
+  .uses { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .words { padding: clamp(3.5rem, 6.5vw, 5.5rem) var(--gutter) clamp(3rem, 5.5vw, 4.5rem); } .words > p { margin: 1.125rem 0 2rem; font-size: 1.1875rem; line-height: 1.5; }
+  /* The red was put on by hand here too, down its side. It is the right half, since the tree above grows out of it there. */
+  .words::after { content: ""; position: absolute; inset: 0 auto 0 -5px; width: 14px; background: var(--blood); filter: url(#ink-wide); pointer-events: none; }
+  details { border-top: 1px solid rgb(255 255 255 / .4); } details > p { padding-right: 2.5rem; font-size: 1.125rem; } details > p + p { margin: .5rem 0 1.375rem; font-weight: 600; }
+  summary { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1rem 0; cursor: pointer; } summary::-webkit-details-marker { display: none; }
+  summary::after { content: ""; flex: none; width: .875rem; height: .875rem; background: linear-gradient(#fff, #fff) center / 100% 2.5px no-repeat, linear-gradient(#fff, #fff) center / 2.5px 100% no-repeat; } [open] > summary::after { background: linear-gradient(#fff, #fff) center / 100% 2.5px no-repeat; }
+  summary:hover { color: var(--on-blood-soft); } summary h3 { font-size: clamp(1.25rem, 1rem + .8vw, 1.5rem); }
+  .scenes { order: -1; display: grid; place-items: center; padding: 2rem; overflow: hidden; } .scenes svg { grid-area: 1 / 1; width: 100%; max-width: 40rem; height: auto; visibility: hidden; }
+  /* The drawing follows the use that is open. With all of them closed, the first one stays. */
+  .uses:not(:has(details[open])) svg:nth-child(1), .uses:has(details:nth-of-type(1)[open]) svg:nth-child(1), .uses:has(details:nth-of-type(2)[open]) svg:nth-child(2), .uses:has(details:nth-of-type(3)[open]) svg:nth-child(3), .uses:has(details:nth-of-type(4)[open]) svg:nth-child(4) { visibility: visible; }
+  @media (max-width: 42rem) { .scenes :global(text) { font-size: 1.75rem; } }
+  @media (max-width: 62rem) { .scenes { order: 0; } .uses { grid-template-columns: minmax(0, 1fr); } .words::after { display: none; } .scenes { padding: 1.5rem var(--gutter); } }
+</style>

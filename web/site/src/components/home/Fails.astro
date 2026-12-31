@@ -1,0 +1,28 @@
+---
+import { STAGES } from "../../data/drawings";
+---
+<section class="fails pad" id="how" data-fails>
+  <h2>What happens when something fails</h2>
+  <p class="about">Your machines talk to each other directly when they can. A meeting point helps them find each other, and your server keeps the list of who belongs. Press a button to see what still works.</p>
+  {Object.entries(STAGES).map(([name, { box, number: [x, y, size], art }]) => (
+    <svg class={name} viewBox={box} aria-hidden="true"><Fragment set:html={art} /><text data-time x={x} y={y} font-size={size} class="time">26 ms</text></svg>
+  ))}
+  <p class="said" data-said role="status">The two talk directly. The meeting point only helped them find each other.</p>
+  <div class="keys">
+    <button type="button" class="pill quiet" data-do="block" aria-pressed="false" disabled>Block the direct way</button>
+    <button type="button" class="pill quiet" data-do="off" aria-pressed="false" disabled>Switch off your server</button>
+    <button type="button" class="pill quiet" data-do="out" aria-pressed="false" disabled>Remove the laptop</button>
+  </div>
+  <p class="note">This is the real Vein, running in this page on a made-up internet. The times are the ones that it measures there.</p>
+</section>
+<script>
+  // It takes 2 MB, so it comes once somebody is near.
+  const part = document.querySelector<HTMLElement>("[data-fails]")!;
+  new IntersectionObserver(([e], seen) => { if (!e.isIntersecting) return; seen.disconnect(); import("../../scripts/fails").then(m => m.startFails(part)).catch(console.error); }, { rootMargin: "600px" }).observe(part);
+</script>
+<style>
+  .fails { padding-block: var(--gap); text-align: center; } .about { max-width: 34em; margin: 1.25rem auto 0; font-size: 1.1875rem; line-height: 1.5; }
+  svg { width: 100%; height: auto; margin: 2.75rem auto 0; overflow: visible; } .wide { max-width: 73.75rem; } .tall { display: none; max-width: 24rem; } .time { letter-spacing: -.05em; }
+  .said { max-width: 32em; min-height: 2.8em; margin: 2.125rem auto 1.5rem; font-weight: 600; font-size: 1.3125rem; line-height: 1.4; text-wrap: balance; } .keys { display: flex; flex-wrap: wrap; justify-content: center; gap: .875rem; } .note { margin: 1.5rem auto 0; max-width: 40em; color: var(--soft); }
+  @media (max-width: 62rem) { .wide { display: none; } .tall { display: block; } .said { font-size: 1.125rem; min-height: 5.6em; } } @media (max-width: 42rem) { .keys { flex-direction: column; } }
+</style>
