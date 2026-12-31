@@ -14,3 +14,34 @@ const groups = sidebar.map(group => {
 ---
 <SidebarSublist sublist={groups} />
 <div class="md:sl-hidden"><MobileMenuFooter /></div>
+<script is:inline>
+  // Restore before the first paint. Only a sidebar link carries the open groups to its destination.
+  (() => {
+    const menu = document.getElementById("starlight__sidebar");
+    const groups = [...menu.querySelectorAll(".top-level > li > details")];
+    const key = "vein-docs-sidebar";
+    const firstLink = group => group.querySelector("a")?.pathname;
+    try {
+      const raw = sessionStorage.getItem(key);
+      if (raw) {
+        sessionStorage.removeItem(key);
+        const saved = JSON.parse(raw);
+        if (saved.href === location.href) {
+          for (const group of groups) if (saved.open.includes(firstLink(group))) group.open = true;
+          if (menu.clientHeight) menu.scrollTop = saved.scroll;
+          else menu.dataset.pendingScroll = saved.scroll;
+        }
+      }
+    } catch { /* The HTML still opens the current group if storage is unavailable. */ }
+
+    menu.addEventListener("click", event => {
+      if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target.closest?.(".top-level a[href]");
+      if (!link || link.target || link.hasAttribute("download")) return;
+      const open = groups.filter(group => group.open).map(firstLink);
+      try {
+        sessionStorage.setItem(key, JSON.stringify({ href: link.href, open, scroll: menu.scrollTop }));
+      } catch { /* Leave the link usable even when the browser blocks storage. */ }
+    });
+  })();
+</script>

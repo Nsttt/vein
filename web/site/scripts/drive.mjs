@@ -193,6 +193,30 @@ const checks = {
     await p.click("button.sl-menu-button");
     assert.deepEqual(await openGroups(p), ["Reference"]);
   },
+  "returning to a cached page before opening its mobile menu discards the old scroll position": async p => {
+    await p.setViewportSize({ width: 390, height: 400 });
+    await p.goto(base + "/docs/start/install/");
+    await p.click("button.sl-menu-button");
+    for (const label of ["Concepts and labs", "Apps and permissions"]) {
+      await p.locator(".sidebar-content summary", { hasText: label }).click();
+    }
+    const app = p.locator('.sidebar-content a[href="/docs/machine/app/"]');
+    await app.evaluate(el => el.scrollIntoView({ block: "start" }));
+    await app.click();
+    await p.waitForURL(base + "/docs/machine/app/");
+    // Playwright disables the back/forward cache by default. Simulate its pageshow event.
+    await p.evaluate(async () => {
+      await document.fonts.ready;
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      const panel = document.querySelector(".sidebar-pane");
+      panel.addEventListener("toggle", () => { window.scrollOnOpen = panel.scrollTop; }, { once: true });
+    });
+    await p.click("button.sl-menu-button");
+    await p.waitForFunction(() => window.scrollOnOpen !== undefined);
+    assert.equal(await p.evaluate(() => window.scrollOnOpen), 0);
+    assert.deepEqual(await openGroups(p), ["Apps and permissions"]);
+    await visibleLink(p, '.sidebar-content a[aria-current="page"]');
+  },
   // One check for both, since all of them share one clipboard.
   "a command is copied, and a prompt whole and as plain text": async p => {
     const copied = async (path, box) => { await p.goto(base + path); await p.click(`${box} .copy`); await p.waitForSelector(`${box} .copy[data-done]`); return p.evaluate(() => navigator.clipboard.readText()); };

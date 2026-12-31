@@ -9,12 +9,20 @@ function reveal(panel: HTMLElement, link: Element | null) {
 
 const menu = document.getElementById("starlight__sidebar");
 if (menu) {
-  const group = menu.querySelector("details[open]");
-  const page = menu.querySelector('a[aria-current="page"]') ?? group?.querySelector("summary");
-  const show = () => reveal(menu, page ?? null);
+  const page = menu.querySelector('a[aria-current="page"]') ?? menu.querySelector("details[open] > summary");
+  const group = page?.closest("details");
+  const show = () => {
+    // Restore the mobile scroll position once the popover is visible, before revealing the link.
+    if (menu.clientHeight && menu.dataset.pendingScroll) {
+      menu.scrollTop = Number(menu.dataset.pendingScroll);
+      delete menu.dataset.pendingScroll;
+    }
+    reveal(menu, page);
+  };
   // Back and Forward can restore the entire document, including manual toggles.
   window.addEventListener("pageshow", event => {
     if (!event.persisted) return;
+    delete menu.dataset.pendingScroll;
     for (const item of menu.querySelectorAll("details")) item.open = item === group;
     show();
   });
