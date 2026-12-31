@@ -68,6 +68,12 @@ test("the site speaks of a product", { skip: !existsSync(dist) && "there is no d
   assert.deepEqual(text.flatMap(([f, t]) => (t.match(/.{0,40}\b(experiment\w*|audit\w*|pre-alpha|pre-release|do not trust|young)\b.{0,40}/gi) ?? []).map(m => `${f}: ${m.trim()}`)), []);
 });
 
+// Try it, find out, or leave it out. What is still untested is noted in docs/TESTING.md, for whoever works on Vein.
+test("no page leaves open whether something works", { skip: !existsSync(dist) && "there is no dist yet" }, () => {
+  const text = readdirSync(dist, { recursive: true }).filter(f => /\.(html|md|txt)$/.test(f)).map(f => [f, readFileSync(new URL(f, dist), "utf8").replace(/<(script|style)[\s\S]*?<\/\1>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")]);
+  assert.deepEqual(text.flatMap(([f, t]) => (t.match(/.{0,40}\b(untested|not (yet |been |yet been )?(tested|tried)|not yet on an?|has (tested|tried|reviewed) (it|them|this)|(should|might) (work|show|keep)|perhaps|for now)\b.{0,40}/gi) ?? []).map(m => `${f}: ${m.trim()}`)), []);
+});
+
 test("a warning in the docs looks like one", { skip: !existsSync(dist) && "there is no dist yet" }, () => {
   assert.match(readFileSync(new URL("docs/reach/routes/index.html", dist), "utf8"), /<aside[^>]*starlight-aside--caution/);
 });
