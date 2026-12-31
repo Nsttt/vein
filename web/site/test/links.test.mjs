@@ -4,6 +4,17 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 const dist = new URL("../dist/", import.meta.url);
+test("the built docs link each screenshot to its original lossless WebP", { skip: !existsSync(dist) && "there is no dist yet" }, () => {
+  const source = new URL("../public/screenshots/", import.meta.url);
+  const pages = ["machine/app", "network/controller-screenshots"].map(path => readFileSync(new URL(`docs/${path}/index.html`, dist), "utf8"));
+  const linked = pages.flatMap(html => [...html.matchAll(/<a\b[^>]*href="(\/screenshots\/[^"]+\.webp)"[^>]*>\s*<img\b[^>]*src="\1"/g)].map(m => m[1]));
+  const files = readdirSync(source).filter(name => name.endsWith(".webp"));
+  assert.deepEqual([...new Set(linked)].sort(), files.map(name => `/screenshots/${name}`).sort());
+  for (const name of files) {
+    assert.ok(readFileSync(new URL(name, source)).equals(readFileSync(new URL(`screenshots/${name}`, dist))), name);
+  }
+});
+
 test("every column in a reference table has a heading", { skip: !existsSync(dist) && "there is no dist yet" }, () => {
   const ref = new URL("docs/reference/", dist), empty = [];
   for (const file of readdirSync(ref, { recursive: true }).filter(f => f.endsWith(".html"))) {

@@ -3,11 +3,11 @@ title: Desktop app
 description: Join or leave networks and change local permissions from the desktop app on Linux, macOS and Windows.
 ---
 
-On a desktop you use Vein from an icon in the menu bar or the tray. It shows whether this machine is connected, and it joins and
-leaves networks. It does not manage networks: that is what [the container](/docs/network/console/) is for. On a server without a desktop, the
-`vein` commands do the same. For a phone there is [an app of its own](/docs/machine/android/).
+Use the desktop app to manage this machine's connection to each network.
+To approve machines or edit network rules, open the [controller's web console](/docs/network/controller-screenshots/).
+For a server without a desktop, use the [CLI](/docs/reference/commands/). For a phone, see the [Android app](/docs/machine/android/).
 
-| | how to get it | where it is |
+| Platform | Installation | Launch location |
 |---|---|---|
 | macOS | it comes with the package | in the menu bar, and in *Applications* |
 | Windows | it comes with Vein | in the tray. Windows hides new icons: click the arrow in the taskbar and drag it out. Also in the Start menu |
@@ -24,11 +24,40 @@ It starts when you log in. If you have quit it, or cannot see the icon, open *Ve
 3. On a private network, somebody has to approve your machine. Until then the app says *Waiting for approval*, and shows the address of your
    machine for them.
 
+## Desktop screenshots
+
+The main menu shows the node's connection status and each network's state. Open a network to copy an IP address,
+change [local permissions](/docs/machine/permissions/) or leave the network. The screenshots use sample networks.
+
+### macOS menu bar
+
+Select the Vein icon in the menu bar. Here, `work` is connected and `lab` is off.
+The checkmark beside **Use the network's DNS names** applies to `work` on this Mac.
+
+![The macOS menu shows work connected, lab off, and the Join a network and Open the console actions.](/screenshots/macos-menu.webp)
+![The work submenu shows assigned IP addresses and checkmarks for private routes and DNS.](/screenshots/macos-permissions.webp)
+
+### Windows system tray
+
+Open the Vein icon in the notification area. Expand `work` to see its permissions.
+Windows also provides **Prefer this network for games** for [LAN game discovery](/docs/reach/games/).
+
+![The Windows 11 tray menu lists work with its IPv4 address and lab as off.](/screenshots/windows-menu.webp)
+![The Windows network submenu includes On, copy actions, network permissions, the games setting and Leave.](/screenshots/windows-permissions.webp)
+
+### Linux desktop window
+
+On a desktop without a tray, open **Vein** from the applications menu.
+Here, the node is **Connected** but the network still shows **Waiting for approval**.
+Use **Copy** beside the machine's address so the operator can verify the pending request.
+
+![The Linux app shows a connected node, a network waiting for approval and the button to copy the node address.](/screenshots/linux-pending.webp)
+
 <a id="what-is-in-the-menu"></a>
 
 ## Desktop menu
 
-| | |
+| Menu item | Purpose |
 |---|---|
 | **How it is** | connected or not, and what to do if not |
 | **Each network** | its state, and your address in it. Its own menu is [below](/docs/machine/app/#the-menu-of-a-network) |
