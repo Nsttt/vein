@@ -1,6 +1,7 @@
 import { unified } from "@astrojs/markdown-remark";
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
+import { buildWorker } from "./scripts/offline.mjs";
 import { drawings } from "./scripts/drawings.mjs";
 import { MOVED } from "./src/data/moved.mjs";
 import { SIDEBAR } from "./src/data/sidebar.mjs";
@@ -33,6 +34,8 @@ export default defineConfig({
     routeMiddleware: "./src/head.ts",
     components: { Header: own("Header"), PageTitle: own("PageTitle"), ThemeProvider: own("ThemeProvider"), ThemeSelect: own("Nothing"), EditLink: own("EditLink"), Sidebar: own("Sidebar") },
     head: [
+      { tag: "link", attrs: { rel: "manifest", href: "/docs/manifest.webmanifest" } },
+      { tag: "link", attrs: { rel: "apple-touch-icon", href: "/docs/icon-180.png" } },
       { tag: "meta", attrs: { property: "og:image", content: "https://vein.nstlopez.com/og.png" } },
       { tag: "meta", attrs: { name: "theme-color", content: "#0b0a0a" } },
     ],
@@ -42,5 +45,5 @@ export default defineConfig({
       defaultProps: { frame: "none", overridesByLang: { sh: { wrap: true } } },
       styleOverrides: { borderRadius: ".75rem", borderWidth: "0px", codeFontFamily: "var(--code)", codeFontSize: ".9375rem", codeLineHeight: "1.65", codePaddingInline: "1.125rem", codePaddingBlock: ".9375rem", codeBackground: "#181415" },
     },
-  })],
+  }), { name: "vein-docs-offline", hooks: { "astro:build:done": buildWorker } }],
 });

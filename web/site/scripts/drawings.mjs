@@ -16,6 +16,7 @@ export function drawings() {
       for (const [i, image] of p.children.entries()) {
         if (image.type !== "image" || !/^\/screenshots\/[a-z0-9-]+\.webp$/.test(image.url)) continue;
         const { width, height } = await imageMetadata(readFileSync(new URL("../public" + image.url, import.meta.url)), image.url);
+        image.url = "/docs" + image.url;
         image.data = { hProperties: { width, height, loading: "lazy", decoding: "async" } };
         p.children[i] = {
           type: "link", url: image.url, title: "Open full-size screenshot",

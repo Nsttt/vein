@@ -43,6 +43,34 @@ const checks = {
     await p.addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...a) { return k === "webgl2" ? null : get.call(this, k, ...a); }; });
     await p.goto(base); await p.waitForTimeout(500); assert.ok(await p.isVisible("h1")); assert.ok(await p.isVisible(".words .pill")); assert.ok(!await p.isVisible(".seat"));
   },
+  "installed docs open unvisited pages, screenshots and search offline": async p => {
+    await p.goto(base + "/docs/");
+    assert.equal(await p.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length), 0);
+    // Exercise the install event without installing an app on the test machine.
+    await p.evaluate(async () => {
+      await caches.open("vein-docs-obsolete");
+      await caches.open("unrelated");
+      window.dispatchEvent(new Event("appinstalled"));
+    });
+    await p.waitForFunction(() => navigator.serviceWorker.controller);
+    assert.equal(await p.evaluate(async () => (await navigator.serviceWorker.ready).scope), base + "/docs/");
+    const keys = await p.evaluate(() => caches.keys());
+    assert.ok(keys.includes("unrelated") && !keys.includes("vein-docs-obsolete"));
+    await p.context().setOffline(true);
+    await p.goto(base + "/docs/network/controller-screenshots/");
+    await p.locator(".screenshot").first().click();
+    await p.waitForURL(/\/docs\/screenshots\/[^/]+\.webp$/);
+    await p.locator("img").evaluate(img => img.decode());
+    await p.goto(base + "/docs/");
+    await p.keyboard.press("ControlOrMeta+k");
+    await p.waitForSelector("#starlight__search input");
+    await p.keyboard.type("allowDefault");
+    await p.waitForSelector(".pagefind-ui__result-link");
+    await p.click(".pagefind-ui__result-link");
+    await p.waitForURL(/\/docs\/[a-z-]+\//);
+    const markdown = await p.evaluate(() => fetch("/docs/", { headers: { Accept: "text/markdown" } }).then(() => true, () => false));
+    assert.equal(markdown, false);
+  },
   "the search answers, by keyboard alone": async p => {
     await p.goto(base + "/docs/"); await p.keyboard.press("ControlOrMeta+k"); await p.waitForSelector("#starlight__search input"); await p.keyboard.type("allowDefault");
     await p.waitForSelector(".pagefind-ui__result-link"); await p.click(".pagefind-ui__result-link"); await p.waitForURL(/\/docs\/[a-z-]+\//);

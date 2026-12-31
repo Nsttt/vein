@@ -6,6 +6,8 @@ description: Explore the Vein web console, from approving a machine to checking 
 The console shows the networks managed by one controller. These screenshots use sample data from an admin account.
 The `work` network has three members and one pending request. For setup instructions, see [Controller and console](/docs/network/console/).
 
+Select a screenshot to view it at full size.
+
 ## Networks
 
 The **Networks** page lists network IDs, IPv4 ranges and member counts.

@@ -6,6 +6,15 @@ import Top from "../Top.astro";
 <script>
   import "../../scripts/docs-nav";
 
+  // Only an installed app downloads the whole manual. Ordinary visits stay lightweight.
+  if (import.meta.env.PROD && "serviceWorker" in navigator) {
+    const install = () => navigator.serviceWorker.register("/docs/sw.js").catch(error => {
+      console.warn("Could not save Vein documentation offline", error);
+    });
+    if (matchMedia("(display-mode: standalone)").matches) install();
+    else window.addEventListener("appinstalled", install, { once: true });
+  }
+
   // The search opens at once and its box comes after it, from a file of its own. Starlight gives the focus only to a box that is there when it opens.
   const place = document.querySelector("#starlight__search");
   if (place) new MutationObserver((_, seen) => {
