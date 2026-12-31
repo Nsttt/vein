@@ -21,6 +21,21 @@ description: Connect machines on different networks, manage access and troublesh
 | Controller | The node that signs membership and traffic rules for a network. You manage it through the console or the CLI. |
 | Heart | A node that introduces peers and relays encrypted traffic if a direct path is unavailable. Vein includes a common heart. |
 
+<a id="inside"></a>
+
+<a id="how-vein-works"></a>
+
+## Concepts and labs
+
+| Page | Topic |
+|---|---|
+| [Network architecture](/docs/inside/how-it-works/) | How nodes find each other, exchange traffic and verify membership. |
+| [Security model](/docs/inside/security/) | Trust boundaries and local controls. |
+| [Linux namespace lab](/docs/inside/try/) | Run a heart and two nodes on one Linux machine. |
+
+For implementation details, see the [protocol specification](https://github.com/Nsttt/vein/blob/main/docs/SPEC.md),
+[threat model](https://github.com/Nsttt/vein/blob/main/docs/THREATS.md) and [test guide](https://github.com/Nsttt/vein/blob/main/docs/TESTING.md).
+
 <a id="start"></a>
 
 <a id="get-started"></a>
@@ -98,18 +113,3 @@ description: Connect machines on different networks, manage access and troublesh
 | [Limits](/docs/reference/limits/) | Network capacity and platform restrictions. |
 | [Tailscale comparison](/docs/reference/from-tailscale/) | Compare administration, policies, SSH, routing and CLI operations. |
 | [AI assistants](/docs/reference/ai-assistants/) | Markdown exports, the Vein skill and [setup prompts](/agents/). |
-
-<a id="inside"></a>
-
-<a id="how-vein-works"></a>
-
-## Concepts and labs
-
-| Page | Topic |
-|---|---|
-| [Network architecture](/docs/inside/how-it-works/) | How nodes find each other, exchange traffic and verify membership. |
-| [Security model](/docs/inside/security/) | Trust boundaries and local controls. |
-| [Linux namespace lab](/docs/inside/try/) | Run a heart and two nodes on one Linux machine. |
-
-For implementation details, see the [protocol specification](https://github.com/Nsttt/vein/blob/main/docs/SPEC.md),
-[threat model](https://github.com/Nsttt/vein/blob/main/docs/THREATS.md) and [test guide](https://github.com/Nsttt/vein/blob/main/docs/TESTING.md).

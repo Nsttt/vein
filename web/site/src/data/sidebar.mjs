@@ -3,13 +3,13 @@
  * the index.md of a folder. A test says when a page is missing here.
  */
 export const SIDEBAR = [
+  ["Concepts and labs", "inside", ["how-it-works", "security", "try"]],
   ["Getting started", "start", ["install", "first-network", "laptop-to-server", "troubleshooting"]],
   ["Apps and permissions", "machine", ["app", "android", "unifi", "truenas", "permissions"]],
   ["Routing and discovery", "reach", ["routes", "exit", "bridge", "names", "games", "wake"]],
   ["Network administration", "network", ["console", "members", "rules", "lost-controller", "service", "own-page"]],
   ["Peer connectivity", "hearts", ["", "run-a-heart", "what-a-heart-learns"]],
   ["Reference", "reference", ["commands", "settings", "api", "limits", "from-tailscale", "ai-assistants"]],
-  ["Concepts and labs", "inside", ["how-it-works", "security", "try"]],
 ];
 /** Every page by its place under /docs/, such as start/install. */
 export const PAGES = SIDEBAR.flatMap(([, folder, pages]) => pages.map(p => p ? `${folder}/${p}` : folder));
