@@ -31,7 +31,13 @@ That is a short list of all pages, with a sentence on each. The assistant picks 
 ## Vein skill installation
 
 The **skill** tells an assistant how to set up Vein and find faults, what it has to ask you first, and what it must keep secret. Assistants that know
-[Agent Skills](https://agentskills.io/) can load it. In Claude Code, for one:
+[Agent Skills](https://agentskills.io/) can load it. With Node.js, the [skills](https://skills.sh/) command finds it here and asks which of your assistants should get it:
+
+```sh
+npx skills add https://vein.nstlopez.com
+```
+
+Without Node.js, save the file yourself. For Claude Code, on Linux or macOS:
 
 ```sh
 mkdir -p ~/.claude/skills/vein
