@@ -146,7 +146,8 @@ sequenceDiagram
   P->>G: publishes the signed release
   G->>G: pushes the image
   G->>C: asks for a build of main (SITE_HOOK)
-  C->>C: is the release newer than the site, signed, and can people load it?
+  C->>C: is the newest release newer than the site, signed, and can people load it?
+  C->>C: is its tag on main?
   C->>C: builds what has the tag, and puts it online
   G->>C: waits until install.sh names the version
 ```
