@@ -14,6 +14,13 @@ next:
 
 **Can't connect?** [Troubleshoot connections](/docs/start/troubleshooting/) by matching the CLI output to a symptom.
 
+## What you can do with it
+
+- Run coding agents on several servers, and work with all of them from your laptop.
+- Connect T3 Code, Orca or another agent development environment (ADE) to your machines.
+- [Connect your homelab](/docs/reach/routes/), with the devices in it that cannot run Vein.
+- [Share a service](/docs/network/service/) with the network that you control, and nobody else.
+
 <a id="three-words"></a>
 
 ## Key concepts

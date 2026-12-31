@@ -17,6 +17,7 @@ export async function list(site: string) {
   return `# Vein
 
 > Vein joins computers, servers and whole home networks into one private network, wherever they are, encrypted from end to end. You run it yourself, on Linux, macOS and Windows, and Android has an app.
+> People use it to run coding agents on several servers, to connect T3 Code, Orca and other agent development environments, to reach a homelab, and to share a service with nobody but their own network.
 
 Each link below leads to Markdown. Without \`index.md\` at its end, the same address is the page for people. All pages of the docs in one file: ${site}/llms-full.txt
 
