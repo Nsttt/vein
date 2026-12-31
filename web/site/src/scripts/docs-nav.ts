@@ -1,4 +1,3 @@
-// Starlight restores the previous menu position, even when the new page is outside it.
 // Scroll just the panel so a fragment link or history navigation keeps its place in the article.
 function reveal(panel: HTMLElement, link: Element | null) {
   if (!link || !panel.clientHeight) return;
@@ -9,11 +8,16 @@ function reveal(panel: HTMLElement, link: Element | null) {
 }
 
 const menu = document.getElementById("starlight__sidebar");
-const page = menu?.querySelector('a[aria-current="page"]');
-if (menu && page) {
-  const group = page.closest("details");
-  if (group) group.open = true;
-  const show = () => reveal(menu, page);
+if (menu) {
+  const group = menu.querySelector("details[open]");
+  const page = menu.querySelector('a[aria-current="page"]') ?? group?.querySelector("summary");
+  const show = () => reveal(menu, page ?? null);
+  // Back and Forward can restore the entire document, including manual toggles.
+  window.addEventListener("pageshow", event => {
+    if (!event.persisted) return;
+    for (const item of menu.querySelectorAll("details")) item.open = item === group;
+    show();
+  });
   // A mobile popover has no height until the reader opens it.
   new ResizeObserver(show).observe(menu);
   document.fonts.ready.then(show);
