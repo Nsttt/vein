@@ -4,6 +4,26 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 const dist = new URL("../dist/", import.meta.url);
+test("the docs index has a Next link to Install Vein", { skip: !existsSync(dist) && "there is no dist yet" }, () => {
+  const index = readFileSync(new URL("docs/index.html", dist), "utf8");
+  const next = index.match(/<a\b[^>]*\brel="next"[^>]*>[\s\S]*?<\/a>/g) ?? [];
+  assert.equal(next.length, 1);
+  assert.match(next[0], /href="\/docs\/start\/install\/"/);
+  assert.match(next[0].replace(/<[^>]+>/g, " "), /Next\s+Getting Started - Install Vein/);
+});
+
+test("each docs page builds with just its current group open", { skip: !existsSync(dist) && "there is no dist yet" }, () => {
+  const docs = new URL("docs/", dist);
+  for (const file of readdirSync(docs, { recursive: true }).filter(f => f.endsWith(".html"))) {
+    const html = readFileSync(new URL(file, docs), "utf8");
+    const menu = html.match(/<sl-sidebar-pane\b[\s\S]*?<\/sl-sidebar-pane>/)?.[0] ?? "";
+    const groups = menu.match(/<details\b[^>]*\bopen\b[^>]*>[\s\S]*?<\/details>/g) ?? [];
+    assert.equal(groups.length, 1, file);
+    if (file === "index.html") assert.match(groups[0], /href="\/docs\/start\/install\/"/);
+    else assert.match(groups[0], /aria-current="page"/, file);
+  }
+});
+
 test("the built docs link each screenshot to its original lossless WebP", { skip: !existsSync(dist) && "there is no dist yet" }, () => {
   const source = new URL("../public/screenshots/", import.meta.url);
   const pages = ["machine/app", "network/controller-screenshots"].map(path => readFileSync(new URL(`docs/${path}/index.html`, dist), "utf8"));
