@@ -35,8 +35,8 @@ UNREAD = {
     "labs": WORDS + TOOLS + PAGE + ["app/", "packaging/"],
     "page": WORDS + LABS + ["!docs/release-signers", "!web/site/src/content/docs/docs/network/own-page.md", "app/", "packaging/"],
     "macos-tests": WORDS + LABS + TOOLS + ["!docs/release-signers", "!tools/test.sh", "!tools/page.sh", "!tools/release_keys.sh", "web/example/", "app/", "packaging/"],
-    "ios": WORDS + LABS + TOOLS + PAGE + ["app/", "!app/phone/", "!app/android/test/library.py", "packaging/"],
-    "android": WORDS + LABS + TOOLS + PAGE + ["app/", "!app/phone/", "app/phone/ios/", "!app/android/", "packaging/"],
+    "ios": WORDS + LABS + TOOLS + PAGE + ["app/", "!app/phone/", "!app/android/test/library.py", "packaging/", "!packaging/aorta"],
+    "android": WORDS + LABS + TOOLS + PAGE + ["app/", "!app/phone/", "app/phone/ios/", "!app/android/", "packaging/", "!packaging/aorta"],
     "windows-app": WORDS + ["app/", "!app/windows/", "packaging/", "!packaging/windows/", "core/", "node/", "!node/package.blood", "web/", "!web/console/page/icon.svg", "lab/", "tools/", "!tools/ci/unchanged.py", "package.lock"],
 }
 

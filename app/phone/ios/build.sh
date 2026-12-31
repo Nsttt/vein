@@ -20,4 +20,7 @@ quiet() { "$@" >"$out/log" 2>&1 || { grep -E -A6 "error:|\[!\]" "$out/log" | cut
 (cd "$repo" && blood build veind --emit staticlib --target "$triple" -o "$out/$sdk/libvein.a")
 (cd "$here" && quiet pod install)
 quiet xcodebuild -workspace "$here/Vein.xcworkspace" -scheme Vein -configuration Release -sdk "$sdk" -destination "$to" -derivedDataPath "$out/derived" "${sign[@]}" build
-echo "built $out/derived/Build/Products/Release-$sdk/Vein.app"
+app=$out/derived/Build/Products/Release-$sdk/Vein.app
+# Without it both work, and no phone can join with an invite that counts on the common hearts.
+for f in "$app/aorta" "$app/PlugIns/Tunnel.appex/aorta"; do cmp "$f" "$repo/packaging/aorta" || { echo "the app does not have the common hearts" >&2; exit 1; }; done
+echo "built $app"

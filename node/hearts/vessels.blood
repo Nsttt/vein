@@ -127,8 +127,7 @@ pub fn save_grafts(dir: str, grafts: Vec<Graft>) needs { std.os.Libc } fails { S
 /// key removes it.
 pub fn give_common(dir: str, file: str) -> str needs { std.sys.Fs, std.os.Libc, WinSys } fails { StateError } {
     let .Some(signed) = read_bytes_if_there(file)? else { fail StateError { message: "$file: there is no such file" } }
-    let good = if (try vein.open_vessel(signed)) is .Ok(w) { w.kind is .Aorta } else { false }
-    if !good { fail StateError { message: "$file: not a signed aorta" } }
+    if !is_aorta(signed) { fail StateError { message: "$file: not a signed aorta" } }
     open_dir(dir)?
     let ran = std.sys.Fs.exists(std.path.join(dir, "arteries.d")) catch { std.sys.IoError { kind, path } => fail io_message(kind, path) }
     if ran { return "a node has run in $dir: its hearts stay as they are\n" }
@@ -138,14 +137,25 @@ pub fn give_common(dir: str, file: str) -> str needs { std.sys.Fs, std.os.Libc, 
     "the node in $dir starts with the hearts of $file\n"
 }
 
+/// The same for an app on a phone, which hands over the list in base64 at each start. Nobody can take the common hearts away there, so a node that has run without them,
+/// under an app that did not bring them yet, gets them too.
+pub fn give_phone_common(dir: str, text: str) needs { std.sys.Fs, std.os.Libc } fails { StateError } {
+    let path = std.path.join(dir, "aorta")
+    if text.is_empty() || read_bytes_if_there(path)? is .Some(_) { return }
+    let signed = std.enc.base64_decode_vec(text, .Standard) catch { _ => fail StateError { message: "the app brought no signed aorta" } }
+    if !is_aorta(signed) { fail StateError { message: "the app brought no signed aorta" } }
+    write_file(path, signed)?
+}
+
+priv fn is_aorta(signed: Vec<u8>) -> bool { if (try vein.open_vessel(signed)) is .Ok(w) { w.kind is .Aorta } else { false } }
+
 /// Gives a new node its aorta and arteries, and answers which arteries were asked for. A damaged artery is reported and
 /// skipped, since its other hearts may still send it. A damaged aorta or `grafts.json` is an error. With `own_only` the node never
 /// hears of the aorta, so nothing can go to its hearts, and none can send a later version.
 pub fn load_vessels(dir: str, own_only: bool, mut n: vein.Node) -> Vec<Graft> needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } fails { StateError } {
     let path = std.path.join(dir, "aorta")
     if !own_only && read_bytes_if_there(path)? is .Some(signed) {
-        let good = if (try vein.open_vessel(signed)) is .Ok(w) { w.kind is .Aorta } else { false }
-        if !good || !n.add_vessel(signed) { fail StateError { message: "$path: not a signed aorta" } }
+        if !is_aorta(signed) || !n.add_vessel(signed) { fail StateError { message: "$path: not a signed aorta" } }
     }
     // Made here, so that there is a place to put one.
     make_private(std.path.join(dir, "arteries.d"))?

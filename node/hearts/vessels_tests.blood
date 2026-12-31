@@ -68,6 +68,26 @@ test "a list of hearts is for a node that has never run, and for no other" {
     }
 }
 
+test "an app gives a phone the common hearts whenever it has none" {
+    provide { Native } {
+        let t = std.test.TempDir.with_prefix("vein")?
+        defer std.test.TempDir.close_quiet(move t)
+        let (dir, kept, common) = (t.path(), t.join("aorta")?, signed_aorta(identity(4).public)?)
+        // It has run already, under an app that did not bring them.
+        make_private(t.join("arteries.d")?)?
+        give_phone_common(dir, "")?
+        for bad in ["no base64", std.enc.base64_str(signed_artery(identity(4).public, 1)?, .Standard)] {
+            assert (try give_phone_common(dir, bad)) is .Err(e) && e.message.contains("no signed aorta")
+        }
+        assert read_bytes_if_there(kept)? is .None
+        give_phone_common(dir, std.enc.base64_str(common, .Standard))?
+        assert std.slice.eq(read_bytes_if_there(kept)? ?? [], common)
+        // A later one from the hearts stays.
+        give_phone_common(dir, std.enc.base64_str(signed_aorta(identity(5).public)?, .Standard))?
+        assert std.slice.eq(read_bytes_if_there(kept)? ?? [], common)
+    }
+}
+
 test "with own hearts only, nobody looks at the aorta" {
     provide { std.sys.Host, std.os.Libc } {
         let t = std.test.TempDir.with_prefix("vein")?

@@ -21,7 +21,7 @@ final class Runner {
         let (a, b) = (try Node.pair(SOCK_STREAM), try Node.pair(SOCK_STREAM))
         (line, tunnel) = (a.0, b.0)
         keepLog()
-        try Node.write(line, ["dir": Node.folder.path, "words": ["up"], "tunnel": b.1, "name": name, "system": "iOS"])
+        try Node.write(line, ["dir": Node.folder.path, "words": ["up"], "tunnel": b.1, "name": name, "system": "iOS", "common": try Node.commonHearts()])
         // This keeps the runner for as long as the node runs, also after everybody else has let go of it. Only it knows whether the end was wanted.
         Node.run("node") { [self] in
             let code = vein_call(a.1)

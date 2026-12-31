@@ -4,6 +4,7 @@ package vein.app;
 
 import android.content.Context;
 import android.os.ParcelFileDescriptor;
+import android.util.Base64;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -26,6 +27,11 @@ final class Node {
 
     /** Where the node keeps its keys and networks. Android never copies this directory to another phone or into a backup. */
     static File folder(Context c) { return new File(c.getNoBackupFilesDir(), "node"); }
+
+    /** The signed list of common hearts that comes with the app: packaging/aorta. */
+    static String commonHearts(Context c) throws IOException {
+        try (InputStream in = c.getAssets().open("aorta")) { return Base64.encodeToString(bytes(in), Base64.NO_WRAP); }
+    }
 
     static final class Answer {
         final boolean good;
@@ -68,11 +74,15 @@ final class Node {
     }
 
     private static String readAll(ParcelFileDescriptor from) throws IOException {
+        @SuppressWarnings("resource") InputStream in = new java.io.FileInputStream(from.getFileDescriptor());
+        return new String(bytes(in), StandardCharsets.UTF_8);
+    }
+
+    private static byte[] bytes(InputStream in) throws IOException {
         ByteArrayOutputStream all = new ByteArrayOutputStream();
         byte[] part = new byte[8192];
-        @SuppressWarnings("resource") InputStream in = new java.io.FileInputStream(from.getFileDescriptor());
         for (int n; (n = in.read(part)) > 0; ) all.write(part, 0, n);
-        return new String(all.toByteArray(), StandardCharsets.UTF_8);
+        return all.toByteArray();
     }
 
     static void close(ParcelFileDescriptor fd) {

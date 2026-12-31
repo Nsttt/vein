@@ -12,6 +12,8 @@ pub struct AppCall {
     pub tunnel: i64 = -1
     pub name: str = ""
     pub system: str = ""
+    /// For `up`: the signed list of common hearts that the app brings, in base64.
+    pub common: str = ""
     /// Whether it serves as a heart. No app asks for that, but a test needs one.
     pub heart: bool = false
 }
@@ -42,6 +44,7 @@ priv fn serve_call(fd: i32) -> i32 needs { Native } {
     try {
         open_dir(c.dir)?
         if c.words == ["up"] {
+            give_phone_common(c.dir, c.common)?
             return if run(phone_options(c, fd)?) == 0 { 1 } else { 2 }
         }
         let text = if c.words == ["look"] {

@@ -27,6 +27,7 @@ add = lambda do |target, folder|
   end
 end
 
+common = project.main_group.new_file("../../../packaging/aorta")
 tunnel = project.new_target(:app_extension, "Tunnel", :ios, ios)
 app = project.new_target(:application, "Vein", :ios, ios)
 { tunnel => "vein.app.tunnel", app => "vein.app" }.each do |target, id|
@@ -36,6 +37,7 @@ app = project.new_target(:application, "Vein", :ios, ios)
   end
   add.call(target, folder)
   add.call(target, "Shared")
+  target.resources_build_phase.add_file_reference(common)
   target.add_system_framework("NetworkExtension")
 end
 app.build_configurations.each { |c| c.build_settings["ASSETCATALOG_COMPILER_APPICON_NAME"] = "Icon" }

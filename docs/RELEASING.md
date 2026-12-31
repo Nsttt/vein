@@ -56,7 +56,7 @@ change what is offered, and cannot sign it.
   ```
 
   Commit `docs/apt-keys.asc`, and publish the fingerprints beside the others.
-- **The common hearts:** the signed file `aorta` is `packaging/aorta`. After a change to the list, commit the new one there. Every package then brings it, and a machine that has never run
+- **The common hearts:** the signed file `aorta` is `packaging/aorta`. After a change to the list, commit the new one there. Every package and the apps for phones then bring it, and a machine that has never run
   Vein starts with those hearts. The file is public. `aorta.json` and `aorta-next.json`, which can change it, never go into the repository.
   **Look at the common hearts when a release raises a version in `core/types.blood`.** Two nodes talk only if the `PROTOCOL_VERSION` of each is at least the `OLDEST_VERSION` of the
   other. If the hearts would no longer reach the new release, update them together with it. Those who stay on a version that the hearts no longer take are cut off then.
