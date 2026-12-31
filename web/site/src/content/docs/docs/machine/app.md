@@ -28,6 +28,7 @@ It starts when you log in. If you have quit it, or cannot see the icon, open *Ve
 
 The main menu shows the node's connection status and each network's state. Open a network to copy an IP address,
 change [local permissions](/docs/machine/permissions/) or leave the network. The screenshots use sample networks.
+Select a screenshot to view it at full size.
 
 ### macOS menu bar
 

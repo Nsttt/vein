@@ -10,3 +10,4 @@ dist/
 /public/install.ps1
 /public/_redirects
 /.impeccable/hook.cache.json
+/public/docs/icon-*.png

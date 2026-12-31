@@ -18,6 +18,14 @@ pnpm run deploy                           # builds, and puts it online, if the r
 What is for people who work on it stays in `docs/` of the repository, and the site links there. The packages bring these pages too, so `packaging/linux/docs.sh` has to understand what they use:
 Markdown, notes such as `:::note`, and links such as `/docs/start/install/`.
 
+**Offline reading.** Open `/docs/` over HTTPS or on localhost and use the browser's install command. Open **Vein Docs** once while online
+to save the articles, screenshots and search index. Downloads, installers and Markdown exports require a connection.
+
+`pnpm sources` renders the launcher icons from the console SVG. After Starlight builds the search index, `scripts/offline.mjs` writes
+`/docs/sw.js` with the file list and a version derived from the contents. Installation or a standalone launch registers the worker.
+It tries the network first and keeps the previous offline copy until the update finishes and the old tabs close.
+Use `pnpm build` and `pnpm preview` to test it. The development server skips registration.
+
 **A release.** The pull request of the release puts its version into `src/data/release.json`. The addresses of the files follow from it. While `out` is `false` there, the pages
 say that the version is on its way. Cloudflare takes files of up to 25 MiB here.
 `compose.yaml` is made by `scripts/sources.mjs` of the one in `packaging/container`, with the image of that version in `ghcr.io/nsttt/vein`. A release pushes it.

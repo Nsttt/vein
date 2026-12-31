@@ -27,11 +27,15 @@ test("each docs page builds with just its current group open", { skip: !existsSy
 test("the built docs link each screenshot to its original lossless WebP", { skip: !existsSync(dist) && "there is no dist yet" }, () => {
   const source = new URL("../public/screenshots/", import.meta.url);
   const pages = ["machine/app", "network/controller-screenshots"].map(path => readFileSync(new URL(`docs/${path}/index.html`, dist), "utf8"));
-  const linked = pages.flatMap(html => [...html.matchAll(/<a\b[^>]*href="(\/screenshots\/[^"]+\.webp)"[^>]*>\s*<img\b[^>]*src="\1"/g)].map(m => m[1]));
+  const linked = pages.flatMap(html => [...html.matchAll(/<a\b[^>]*href="(\/docs\/screenshots\/[^"]+\.webp)"[^>]*>\s*<img\b[^>]*src="\1"/g)].map(m => m[1]));
   const files = readdirSync(source).filter(name => name.endsWith(".webp"));
-  assert.deepEqual([...new Set(linked)].sort(), files.map(name => `/screenshots/${name}`).sort());
-  for (const name of files) {
-    assert.ok(readFileSync(new URL(name, source)).equals(readFileSync(new URL(`screenshots/${name}`, dist))), name);
+  assert.deepEqual([...new Set(linked)].sort(), files.map(name => `/docs/screenshots/${name}`).sort());
+  for (const path of ["screenshots/", "docs/screenshots/"]) {
+    const dir = new URL(path, dist);
+    assert.deepEqual(readdirSync(dir).filter(name => name.endsWith(".webp")).sort(), files.sort(), path);
+    for (const name of files) {
+      assert.ok(readFileSync(new URL(name, source)).equals(readFileSync(new URL(name, dir))), name);
+    }
   }
 });
 
