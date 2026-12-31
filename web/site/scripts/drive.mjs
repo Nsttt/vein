@@ -67,7 +67,7 @@ const checks = {
   },
   "a wrong address says so": async p => { const r = await p.goto(base + "/nowhere/"); assert.equal(r.status(), 404); assert.match(await p.textContent("h1"), /leads nowhere/); },
 };
-for (const path of ["/", "/get/", "/agents/", "/docs/", "/docs/inside/security/", "/docs/reference/api/", "/docs/reference/commands/", "/docs/reference/settings/", "/docs/start/troubleshooting/", "/docs/reference/from-tailscale/", "/docs/reference/from-zerotier/"]) checks[`${path} fits 320 pixels, and nobody has to guess a name`] = async p => {
+for (const path of ["/", "/get/", "/agents/", "/docs/", "/docs/inside/security/", "/docs/reference/api/", "/docs/reference/commands/", "/docs/reference/settings/", "/docs/start/troubleshooting/", "/docs/reference/from-tailscale/"]) checks[`${path} fits 320 pixels, and nobody has to guess a name`] = async p => {
   await p.setViewportSize({ width: 320, height: 640 }); await p.goto(base + path); await p.waitForTimeout(300);
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
   assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll("a, button, input")].filter(e => !(e.textContent.trim() || e.getAttribute("aria-label") || e.querySelector("svg[aria-label], [aria-label]") || e.title || e.labels?.length)).map(e => e.outerHTML)), []);

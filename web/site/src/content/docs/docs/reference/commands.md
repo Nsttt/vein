@@ -30,7 +30,7 @@ The controller can manage a network without joining it.
 
 | Command | Result |
 |---|---|
-| `vein status` | Node status, current problems and, on a heart, client and traffic counters. Alias **vein info**. |
+| `vein status` | Node status, current problems and, on a heart, client and traffic counters. |
 | `vein networks` | Local memberships, interfaces, assigned addresses, status, refused routes and dropped frames. |
 | `vein peers` | Peers and their paths, direct or relayed through a heart. |
 | `vein path NAME` | Path to a member by name, address or IP address. Includes the attempted endpoints and a suggested action if available. |
@@ -218,4 +218,17 @@ Run these in the console service, for example `docker compose exec console vein 
 | `--advertise IP:PORT` | an address that reaches this node from outside |
 | `--leave-behind` | with `vein net`: makes a change though some members have a Vein that is too old for it. Without this, Vein refuses and says who they are |
 
-See [Vein for Tailscale users](/docs/reference/from-tailscale/#common-cli-tasks) for corresponding CLI operations. The [migration reference](/docs/reference/from-zerotier/#commands) lists the aliases `listpeers`, `listnetworks`, `listmoons`, `orbit` and `deorbit`.
+<a id="commands"></a>
+
+## Command aliases
+
+| Alias | Vein command |
+|---|---|
+| `vein info` | `vein status` |
+| `vein listpeers` | `vein peers` |
+| `vein listnetworks` | `vein networks` |
+| `vein listmoons` | `vein arteries` |
+| `vein orbit` | `vein graft` |
+| `vein deorbit` | `vein sever` |
+
+See the [Tailscale comparison](/docs/reference/from-tailscale/#common-cli-tasks) for equivalent CLI tasks.
