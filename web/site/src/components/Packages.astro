@@ -5,7 +5,7 @@ import { SYSTEMS, RELEASE } from "../data/packages";
   {SYSTEMS.map(s => (
     <section data-system={s.id}>
       <div class="who"><h3>{s.name}</h3><p>{s.needs}</p></div>
-      <ul>{s.files.map(f => <li>{f.url ? <a class="pill quiet" href={f.url} download>{f.name}</a> : <span class="wait"><b>{f.name}</b> coming soon</span>}</li>)}</ul>
+      <ul>{s.files.map(f => <li>{f.url ? <a class="pill quiet" href={f.page ?? f.url} download={!f.page}>{f.name}</a> : <span class="wait"><b>{f.name}</b> coming soon</span>}</li>)}</ul>
       <div class="how"><div class="command"><pre tabindex="0">{s.command}</pre></div><p>{s.note}</p></div>
     </section>
   ))}

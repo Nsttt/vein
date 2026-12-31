@@ -248,6 +248,12 @@ const checks = {
     const text = await copied("/agents/", '[data-copy="ssh"]');
     assert.match(text, /^Read these first/); assert.match(text, /`ssh USER@SERVER`/); assert.match(text, /let me run it\.$/); assert.ok(!/[{}<>]/.test(text));
   },
+  "compose.yaml leads to the docs, which say how to use it": async p => {
+    for (const path of ["/", "/get/"]) {
+      await p.goto(base + path); if (path === "/") await p.click("#tab-container");
+      await p.click('[data-system="container"] a:text-is("compose.yaml")'); await p.waitForURL(base + "/docs/network/console/#start-the-services"); assert.ok(await p.isVisible("#start-the-services"));
+    }
+  },
   "a wrong address says so": async p => { const r = await p.goto(base + "/nowhere/"); assert.equal(r.status(), 404); assert.match(await p.textContent("h1"), /leads nowhere/); },
 };
 for (const path of ["/", "/get/", "/agents/", "/docs/", "/docs/inside/security/", "/docs/reference/api/", "/docs/reference/commands/", "/docs/reference/settings/", "/docs/start/troubleshooting/", "/docs/reference/from-tailscale/", "/docs/network/controller-screenshots/", "/docs/machine/app/"]) checks[`${path} fits 320 pixels, and nobody has to guess a name`] = async p => {
