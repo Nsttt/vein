@@ -8,14 +8,32 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "web/site/src/content/docs/docs/reference/api.md"
 # What the paths of the API take and answer. Those of the console are not for others, and are not in here.
 VIEWS = ["node/api", "node/hearts", "node/net", "node/networks", "node/system"]
-# Where the docs have to name the fields of a struct: in a row of a table that starts like this. For the others anywhere will do.
-ROWS = {
-    "StatusView": "| GET `/status` |", "SlowView": "| GET `/status` |",
-    "PeerView": "| GET `/peer`", "PathView": "| GET `/peer`", "LeftOutView": "| GET `/peer`",
-    "NetworkView": "| GET `/network`", "RefusedRouteView": "| GET `/network`",
-    "ArteryView": "| GET `/artery`", "ArteryHeartView": "| GET `/artery`",
-    "WayView": "| POST `/wake`",
+# A response can have several field tables. Scope reused names to the endpoint that returns them.
+RESPONSES = {
+    "StatusView": "GET /status", "SlowView": "GET /status",
+    "PeerView": "GET /peer", "PathView": "GET /peer", "LeftOutView": "GET /peer",
+    "NetworkView": "GET /network", "RefusedRouteView": "GET /network", "DropsView": "GET /network",
+    "ArteryView": "GET /artery", "ArteryHeartView": "GET /artery",
+    "WayView": "POST /wake",
 }
+
+
+def response_names(text):
+    """Collect level-three sections with their subsections, ignoring headings in code examples."""
+    sections = {}
+    heading, code = None, False
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            code = not code
+        if not code and re.match(r"^#{1,3} ", line):
+            heading = line[4:] if line.startswith("### ") else None
+            if heading in RESPONSES.values():
+                if heading in sections:
+                    sys.exit(f"duplicate API section: {heading}")
+                sections[heading] = []
+        elif heading in sections:
+            sections[heading].append(line)
+    return {heading: names_in("\n".join(lines)) for heading, lines in sections.items()}
 
 
 def camel(name):
@@ -52,18 +70,18 @@ def names_in(text):
 
 def missing(text, every, first):
     """The fields that the docs do not name, of the structs in `first` and of all that these are made of."""
-    lines, everywhere, out, todo, seen = text.split("\n"), names_in(text), [], list(first), set()
+    sections, everywhere, out, todo, seen = response_names(text), names_in(text), [], list(first), set()
     while todo:
         name = todo.pop(0)
         if name in seen or name not in every:
             continue
         seen.add(name)
         said = everywhere
-        if name in ROWS:
-            rows = [line for line in lines if line.startswith(ROWS[name])]
-            if not rows:
-                sys.exit(f"no row starts with {ROWS[name]}, so ROWS in tools/api_names.py is out of date")
-            said = names_in("\n".join(rows))
+        if name in RESPONSES:
+            heading = RESPONSES[name]
+            if heading not in sections:
+                sys.exit(f"missing API section: ### {heading}")
+            said = sections[heading]
         for field, kind in every[name]:
             if field not in said:
                 out.append(f"{name}: {field}")

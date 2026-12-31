@@ -1,50 +1,62 @@
 ---
-title: Commands
-description: Every command of vein, by what it is for.
+title: CLI commands
+description: Inspect a node, join a network or manage one from the controller with the vein command.
 ---
 
-`vein help` prints this list on your machine. Words in capitals are for you to fill in:
+Run `vein help` for the syntax supported by your installed version. On Linux and macOS, prefix administrative commands with
+`sudo`. On Windows, run PowerShell as administrator. Users with [desktop app access](/docs/machine/app/#who-can-use-it)
+can run the app's operations without administrator rights.
 
-| | |
+| To list… | Run | Where |
+|---|---|---|
+| Networks this machine has joined | `vein networks` | On the member |
+| Networks this node controls | `vein net list` | On the controller |
+| Members and pending requests | `vein net members NETWORK` | On the controller |
+
+With Docker Compose, run node commands as `docker compose exec node vein …` in the directory containing `compose.yaml`.
+The controller can manage a network without joining it.
+
+| Argument | Accepted value |
 |---|---|
-| `NETWORK` | the ID of a network, which `vein networks` shows. For `vein net` on the controller, its name will do too |
-| `MEMBER` | the name of a machine on that network, or its address |
-| `ADDRESS` | the 16 letters and digits of a machine, which `vein id` prints there |
+| `NETWORK` | 20-character network ID from `vein networks`. On the controller, `vein net` also accepts a network name. |
+| `ADDRESS` | 16-character node address from `vein id` on that machine. Compare it with the pending request before approval. |
+| `MEMBER`, `FROM`, `TO` | Member address or unambiguous member name. Commands that require an address are marked `ADDRESS` below, even if CLI help calls it `MEMBER`. |
+| `IP` | IPv4 address assigned on the network. |
+| `INVITE` | Complete invite from the network operator. Use `vein join -` for pre-approved invites to avoid shell history. |
 
-**Rights.** On Linux and macOS put `sudo` before a command, and on Windows use a prompt that you opened as administrator. A user who may use
-[the app](/docs/machine/app/#who-can-use-it) can also run the commands of the app without that.
+<a id="see-how-it-is"></a>
 
-**In the container,** put `docker compose exec node` before a command.
+## Status and diagnostics
 
-## See how it is
-
-| command | what it does |
+| Command | Result |
 |---|---|
-| `vein status` | how this machine is, and what is wrong. On a heart also how full it is, and what it passed on. `vein info` is the same |
-| `vein networks` | the networks that it is on, the routes that it does not use, and why it dropped frames |
-| `vein peers` | the nodes that it talks to: *direct*, or *relayed* through a heart |
-| `vein path NAME` | why a member is reached through a heart or not at all, what would help, and where Vein looked for it. NAME is a name, an address or an IP address |
-| `vein id` | the address of this machine, and the key with which others name it as a heart |
-| `vein health` | fails and says why, unless a heart answers and each network in `VEIN_JOIN` is up. For scripts and Docker |
-| `vein watch` | a line of JSON with how it is now, and one more whenever that changes. For programs |
+| `vein status` | Node status, current problems and, on a heart, client and traffic counters. Alias **vein info**. |
+| `vein networks` | Local memberships, interfaces, assigned addresses, status, refused routes and dropped frames. |
+| `vein peers` | Peers and their paths, direct or relayed through a heart. |
+| `vein path NAME` | Path to a member by name, address or IP address. Includes the attempted endpoints and a suggested action if available. |
+| `vein id` | This node's address and the public key used to identify it as a heart. |
+| `vein health` | Fails if no heart responds or a network in `VEIN_JOIN` is down. Used by Docker. |
+| `vein watch` | Prints one line of JSON on startup and another when state changes. Omit `--json`. |
+
+For a network with `waiting for approval` in the **STATUS** column, follow [Troubleshooting](/docs/start/troubleshooting/#a-machine-cannot-join).
 
 ## Join and leave
 
-| command | what it does |
+| Command | Effect |
 |---|---|
-| `vein join INVITE` | joins a network. It says whether the machine is in, or somebody has to approve it |
+| `vein join INVITE` | Request membership. Verify approval and interface state with `vein networks`. |
 | `vein join NETWORK` | the same with only the ID, if this machine can find the controller already |
 | `vein join -` | reads the invite from standard input, so that a pre-approved one does not stay in the history of the shell |
 | `vein leave NETWORK` | leaves it |
 | `vein set NETWORK on=0` | turns it off here without leaving it. `on=1` turns it on again |
 | `vein set NETWORK SETTING=1` | allows the network something on this machine. `=0` takes it back. [What a network may do](/docs/machine/permissions/#what-you-can-allow) has the settings |
-| `vein get NETWORK SETTING` | how that setting is |
+| `vein get NETWORK SETTING` | Print `1` for enabled or `0` for disabled on this machine. |
 
 ## Wake machines
 
 [Wake a machine that sleeps](/docs/reach/wake/) shows how to use these.
 
-| command | what it does |
+| Command | Effect |
 |---|---|
 | `vein wake NAME` | wakes a machine that you saved |
 | `vein wake MAC via MEMBER` | wakes one in the LAN of a member. Without `via` it asks every member who bridges |
@@ -54,7 +66,7 @@ description: Every command of vein, by what it is for.
 
 ## Update
 
-| command | what it does |
+| Command | Effect |
 |---|---|
 | `vein newer` | asks once whether there is a newer version |
 | `vein newer on` | has the app in the tray ask once a day. `off` stops it |
@@ -63,7 +75,7 @@ description: Every command of vein, by what it is for.
 
 ## Run the node
 
-| command | what it does |
+| Command | Effect |
 |---|---|
 | `vein service install` | runs Vein from now on, also after a restart. `uninstall`, `start`, `stop` and `status` do what they say |
 | `vein up` | runs it here, until Ctrl-C. It joins the invites in `VEIN_JOIN`, and uses each once |
@@ -79,7 +91,7 @@ description: Every command of vein, by what it is for.
 
 [Run your own heart](/docs/hearts/run-a-heart/) shows how to use these.
 
-| command | what it does |
+| Command | Effect |
 |---|---|
 | `vein arteries` | the arteries that this machine uses |
 | `vein graft ID KEY@HOST:PORT` | uses an artery. Without the last part it takes the file from `arteries.d`, or once a heart is known, give it an address |
@@ -95,7 +107,7 @@ description: Every command of vein, by what it is for.
 
 These run on the node that controls the network.
 
-| command | what it does |
+| Command | Effect |
 |---|---|
 | `vein net new NAME SUBNET` | creates a network. Add `open` to let anybody join, and `closed` to block everything that no rule allows |
 | `vein net list` | the networks that this node controls |
@@ -104,7 +116,7 @@ These run on the node that controls the network.
 
 ### Invites
 
-| command | what it does |
+| Command | Effect |
 |---|---|
 | `vein net invite NETWORK` | prints the invite |
 | `vein net invite NETWORK once [NAME]` | a pre-approved one, for one machine within 7 days |
@@ -116,19 +128,19 @@ These run on the node that controls the network.
 
 [Manage members](/docs/network/members/) shows how to use these.
 
-| command | what it does |
+| Command | Effect |
 |---|---|
 | `vein net members NETWORK` | who is on it, and who is pending |
-| `vein net approve NETWORK MEMBER [IP]` | approves a machine that has asked, or gives a member another IP address |
+| `vein net approve NETWORK ADDRESS [IP]` | approves a machine that has asked, or gives a member another IP address |
 | `vein net deny NETWORK ADDRESS` | turns down a machine that has asked. `approve` takes that back |
-| `vein net revoke NETWORK MEMBER` | revokes the access of a member. `approve` restores it, with its name and address |
+| `vein net revoke NETWORK ADDRESS` | revokes the access of a member. `approve` restores it, with its name and address |
 | `vein net expect NETWORK ADDRESS [NAME]` | approves one before it asks |
-| `vein net name NETWORK MEMBER NAME` | names one |
-| `vein net owner NETWORK MEMBER NAME` | notes who answers for it. Members do not see it |
-| `vein net until NETWORK MEMBER 7d` | its access expires after that time. Also `12h` or `forever` |
-| `vein net replace NETWORK MEMBER NEW` | revokes a member, and gives its place to the machine with the address NEW |
-| `vein net bridge NETWORK MEMBER on` | lets it [bring in a LAN](/docs/reach/bridge/). `off` takes that back |
-| `vein net whole NETWORK MEMBER on` | gives it the whole list of members, so that it can take the network over. `off` takes that back |
+| `vein net name NETWORK ADDRESS NAME` | names one |
+| `vein net owner NETWORK ADDRESS NAME` | notes who answers for it. Members do not see it |
+| `vein net until NETWORK ADDRESS 7d` | its access expires after that time. Also `12h` or `forever` |
+| `vein net replace NETWORK ADDRESS NEW_ADDRESS` | Transfer membership to the new address and revoke the old key. |
+| `vein net bridge NETWORK ADDRESS on` | lets it [bring in a LAN](/docs/reach/bridge/). `off` takes that back |
+| `vein net whole NETWORK ADDRESS on` | gives it the whole list of members, so that it can take the network over. `off` takes that back |
 | `vein net strangers NETWORK 30d` | after how long a machine is removed that joined an open network without approval, and is not heard of any more. Also `12h` or `forever` |
 | `vein net rush NETWORK on` | turns on approval when strangers take half of the free places of an open network within a day. `over` opens it again, and `off` ends this |
 
@@ -136,19 +148,19 @@ These run on the node that controls the network.
 
 [Rules and groups](/docs/network/rules/) shows how to use these.
 
-| command | what it does |
+| Command | Effect |
 |---|---|
 | `vein net rules NETWORK` | shows the rules |
-| `vein net rules NETWORK FILE` | replaces them |
-| `vein net test NETWORK FROM TO tcp PORT` | whether one member may open that to another, and which rule says so. Also `udp PORT` or `ping` |
+| `vein net rules NETWORK FILE` | Replace all rules with the contents of a file accessible to the CLI. |
+| `vein net test NETWORK FROM TO tcp PORT` | Evaluate saved rules for a new connection without sending packets. Also accepts `udp PORT` or `ping`. |
 | `vein net groups NETWORK` | the groups. `add NAME`, `del NAME` and `rename NAME NEW` change them |
 | `vein net group NETWORK MEMBER GROUP...` | puts a member into these groups. Without a group, into none |
 | `vein net hide NETWORK on` | two machines see each other only if the rules let one of them talk to the other. `off` turns it off |
-| `vein net sees NETWORK MEMBER` | whom a machine sees then, and by which rule |
+| `vein net sees NETWORK MEMBER` | List visible members and the rules that make them visible. |
 
 ### Addresses, routes and names
 
-| command | what it does |
+| Command | Effect |
 |---|---|
 | `vein net subnet NETWORK SUBNET` | shows what [another range](/docs/reach/names/#move-a-network-to-another-range) would change, and prints the command that does it |
 | `vein net route NETWORK add TARGET via IP` | adds a [route](/docs/reach/routes/). `del TARGET` removes it |
@@ -157,7 +169,7 @@ These run on the node that controls the network.
 
 ### How members are connected
 
-| command | what it does |
+| Command | Effect |
 |---|---|
 | `vein net links NETWORK` | which members reach each other directly, which through a heart, and why |
 | `vein net links NETWORK on` | has the network ask them for it. It is off at first, and it turns the network off on a machine whose Vein is too old for it |
@@ -167,7 +179,7 @@ These run on the node that controls the network.
 
 [If the controller is lost](/docs/network/lost-controller/) shows how to use these.
 
-| command | where | what it does |
+| Command | Run on | Effect |
 |---|---|---|
 | `vein backup init` | another machine | makes the key for backups, in `backup.key` |
 | `vein backup key KEY` | controller | names that key, and turns backups on. `off` turns them off |
@@ -182,11 +194,13 @@ These run on the node that controls the network.
 | `vein net take HANDOVER` | member | makes it the controller |
 | `vein net rival NETWORK` | controller | what another controller with the same key has. `theirs` or `ours` says with which to go on |
 
-## Users of the page
+<a id="users-of-the-page"></a>
 
-These run in the container of the page: `docker compose exec console vein console user list`.
+## Console users
 
-| command | what it does |
+Run these in the console service, for example `docker compose exec console vein console user list`.
+
+| Command | Effect |
 |---|---|
 | `vein console user add NAME [viewer]` | adds a user, and asks for a password |
 | `vein console user password NAME` | sets a new one |
@@ -195,9 +209,9 @@ These run in the container of the page: `docker compose exec console vein consol
 
 ## Options
 
-| option | what it does |
+| Option | Effect |
 |---|---|
-| `--json` | output for scripts. For `id`, `status`, `peers`, `path`, `networks`, `arteries`, `blocked`, `newer`, `backup`, `net list`, `net log`, `net members` and `net test` |
+| `--json` | output for scripts. For `id`, `status`, `peers`, `path`, `networks`, `arteries`, `blocked`, `newer`, `backup`, `net list`, `net log`, `net members`, `net links`, `net sees`, `net subnet`, `net test` and `wake list` |
 | `--dir DIR` | another [state directory](/docs/reference/settings/#the-state-directory). `VEIN_DIR` does the same |
 | `--console-dir DIR` | where the console keeps its settings and users. `VEIN_CONSOLE_DIR` does the same |
 | `--port N` | the UDP port, and the TCP port of the local API. 0 picks one |

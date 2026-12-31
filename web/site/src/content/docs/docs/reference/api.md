@@ -1,70 +1,79 @@
 ---
-title: The local API
-description: Write a program or a page of your own.
+title: Local HTTP API
+description: Query a Vein node, manage network membership and configure the networks it controls.
 ---
 
-Everything that `vein` and the page of [the container](/docs/network/console/) can do goes through one HTTP API. A UI of your own can use the same one. There are
-two ways:
+The CLI and console use the same HTTP API. The node can control a network without joining it.
+Choose the endpoint that matches the node's role.
 
-- **A program that talks to the node.** It has a token and calls the API. This file is for you.
-- **A web page that the console serves.** The console does the login and passes calls on, so the page needs no server and
-  no token. See [A page of your own](/docs/network/own-page/), then come back here for the calls.
-
-If you have a UI for ZeroTier already, [Moving from ZeroTier](/docs/reference/from-zerotier/#the-local-api) says what to change.
+| Operation | Endpoint | Equivalent CLI command |
+|---|---|---|
+| Inspect this node | [GET /status](/docs/reference/api/#get-status) | `vein status` |
+| List networks this node joined | [GET /network](/docs/reference/api/#get-network) | `vein networks` |
+| List networks this node controls | [GET /controller/network](/docs/reference/api/#the-controller) | `vein net list` |
+| Check a rule without sending traffic | [POST /controller/network/ID/test](/docs/reference/api/#testing-rules) | `vein net test` |
 
 ## What stays the same
 
-`apiVersion` in `/status` and `/controller` is 2. Within one version, fields and paths may be added. None is removed or
-gets another type or meaning. So ignore fields you do not know. This is about what is in this file.
+`GET /status` and `GET /controller` report `apiVersion` 2. Within a version, the API can add fields and paths.
+Documented fields and paths keep their types and meanings. Ignore unknown response fields.
 
 ## Reaching it
 
-The node listens on `http://127.0.0.1:PORT`, where PORT is 9797 or what the file `port` in the state directory says. The
-state directory is `/var/lib/vein` on Linux, `/Library/Application Support/Vein` on macOS and `C:\ProgramData\Vein` on
-Windows.
+The node listens on `http://127.0.0.1:9797` by default. Read `port` in the [state directory](/docs/reference/settings/#the-state-directory)
+for the current port. The local listener accepts `Host` values of `127.0.0.1` and `localhost`. The node rejects requests with an `Origin` header.
 
-Send a token with every request, as `X-Vein-Auth: TOKEN` or `Authorization: Bearer TOKEN`. There are three, all in the state
-directory:
+For a [custom console page](/docs/network/own-page/), use the same-origin `/api/` proxy. The console authenticates the user and
+keeps the node token out of the browser. Console permissions still apply.
 
-| file | what it may do |
-|---|---|
-| `controllertoken.secret` | `/status`, `/peer` and `/controller`: everything about the networks this node controls, but for naming the key for backups and a handover key |
-| `usertoken.secret` | `/status`, `/network`, `/watch`, `/artery` and `/newer`: joining and leaving networks. On this machine only |
-| `authtoken.secret` | everything |
+For a native client, verify the node first. Then send one of `X-Vein-Auth: TOKEN` or `Authorization: Bearer TOKEN`.
+Choose the least privileged token that supports the request. `GET /status` reports the token's scope in `access`.
 
-Give a UI the first one unless it needs more. `access` in `/status` is `controller`, `user` or `full`.
+| Scope | File in the state directory | Access |
+|---|---|---|
+| `controller` | `controllertoken.secret` | `/status`, `/peer` and `/controller`. Setting backup and handover keys requires full access. |
+| `user` | `usertoken.secret` | Local requests to `/status`, `/network`, `/watch`, `/artery`, `/newer` and restricted machine and wake operations. |
+| `full` | `authtoken.secret` | All node operations. |
 
-```sh
-curl -H "X-Vein-Auth: $(sudo cat /var/lib/vein/controllertoken.secret)" http://127.0.0.1:9797/controller/network
-```
+### Who gets your token
 
-It is HTTP/1.1, with one request per connection, and bodies need a `Content-Length`. The `Host` has to be `127.0.0.1` or
-`localhost`, and a request with an `Origin` is refused: there is no CORS. So a browser cannot call it directly from your
-page. Put your program or the console in between, and keep the token there.
+When the node stops, another program can listen on the same port. Before sending a token, verify that the listener knows it.
+The console uses this check. The CLI also uses it when it cannot verify the node's port lock.
+
+1. Generate a fresh nonce `N` of 64 random hexadecimal digits. Send `GET /proof` with `X-Vein-Nonce: N`, no body and no token.
+2. Check that the returned `port` matches the requested port. A response has this shape.
+
+   ```json
+   { "port": 9797, "proofs": ["...", "...", "..."] }
+   ```
+
+3. Check that an entry in `proofs` matches the hexadecimal HMAC-SHA256 of `vein api v1 PORT N` with the token as the key.
+   Substitute the decimal port and the nonce. Stop if verification fails. Older nodes without `/proof` return 401.
 
 ### The token of users
 
-Only administrators can read the state directory. `sudo vein app allow USER` puts a copy of `usertoken.secret` where that user can
-read it, for the app in the tray and for `vein` without `sudo`. The first installation of the app does that for one person: [The app in the tray](/docs/machine/app/#who-can-use-it) says for whom.
+Administrators can grant the desktop app and CLI access without `sudo`. The [desktop app installer](/docs/machine/app/#who-can-use-it)
+initially grants access to one user. `sudo vein app allow USER` installs a copy of the user token for another user.
+`sudo vein app list` lists grants. `sudo vein app forbid USER` revokes the grant and rotates the token, invalidating old copies.
 
-Each person has to be allowed by name, also on a machine that many use. A network can change the routes of the machine, and with
-`allowDefault` it gets the traffic of everybody who uses the machine. So whoever is allowed can do that to the others, and so can
-any program that runs as that person. `sudo vein app forbid USER` takes it back. It makes a new token at once, so an old copy is
-worth nothing. `sudo vein app list` says who is allowed. On Linux and macOS a copy is for the number of a user, which the system may give to
-somebody else later. So run `vein app forbid` before you delete the account of somebody.
+:::caution[Warning]
+Programs running as an authorized user can change routing for everyone on the machine, including the default route.
+Revoke access before deleting a system account. Linux and macOS can reassign its numeric ID.
+:::
 
-Users may take away arteries that a user added, and up to 8 of those can be there. They cannot change one that an administrator added.
-They may wake a sleeping machine that an administrator has [saved](/docs/reference/api/#with-the-full-token-waking-machines), and no other one.
+The copy directory is `/var/lib/vein-app` on Linux, `/Library/Application Support/Vein App` on macOS and `C:\ProgramData\Vein App`
+on Windows. With `--dir DIR`, use `DIR-app`. The directory contains `port` and one private JSON file per user with `user` and `token`.
+Each filename starts with the numeric user ID or Windows SID.
 
-The copies are in `/var/lib/vein-app` on Linux, `/Library/Application Support/Vein App` on macOS and `C:\ProgramData\Vein App` on
-Windows. For `--dir DIR` it is `DIR-app`. `port` there has the port, and each user has a file `{"user": NAME, "token": TOKEN}` that
-nobody else can read. Its name starts with the number of the user, or on Windows with the SID of the account. A program of your own can use it too, but it has to ask for a [proof](/docs/reference/api/#who-gets-your-token) first, or it can run
-`vein watch`, which prints how the machine is as a line of JSON, and one more whenever that changes. For each network it has a `state`, which is `ok`, `wait`, `bad`
-or `off`, with a `line` and a `help` for people, and `on`, which is `false` for a network that is turned off here.
+Users can add up to eight arteries and remove user-added arteries. They cannot modify an administrator's arteries.
+They can [wake saved machines](/docs/reference/api/#post-wake) using the saved settings.
+
+For a read-only display, `vein watch` prints an initial JSON line and another whenever the state changes. Each network has a
+`state` (`ok`, `wait`, `bad` or `off`), display text in `line` and `help`, and an `on` flag.
 
 ### From another machine or a container
 
-This is off unless `vein.conf` has both of these:
+Remote access is off by default. Set both keys in [vein.conf](/docs/reference/settings/#veinconf) to enable another listener.
 
 ```json
 {
@@ -73,159 +82,349 @@ This is off unless `vein.conf` has both of these:
 }
 ```
 
-`apiListen` is one address of this machine with a port of its own. Only the addresses in `allowManagementFrom` get an answer, and
-they need a token too. It is plain HTTP, so use it over the Vein network, between containers, or on a network you trust. A
-request with an `Origin` is refused here.
-
-### Who gets your token
-
-When the node is off, any program on its machine can take its port, and gets the token if you send it. To be sure, ask for a
-proof first: `GET /proof` with `X-Vein-Nonce: N`, where N is 64 random hex digits, new each time. It needs no token.
-
-```json
-{ "port": 9797, "proofs": ["...", "...", "..."] }
-```
-
-It is the node if the port is the one you asked and one of the proofs is HMAC-SHA256 over `vein api v1 PORT N`, in hex, with
-your token as the key. The console and `vein` do this. A node from before `/proof` answers 401.
+Use a local IP address and a dedicated port for `apiListen`. Only clients in `allowManagementFrom` receive a response.
+They need a controller or full token. HTTP is unencrypted. Keep this connection inside a trusted network, between local containers
+or on a Vein network.
 
 ## Requests and answers
 
-`PUT` is the same as `POST`. A POST changes only the fields it names. A field it does not know is an error, so send what
-you change and not the whole object. `null` is the same as leaving the field out, except for `dns`, which it turns off.
+The node accepts one HTTP/1.1 request per connection. Include `Content-Length` for a body.
+`PUT` behaves like `POST`. Updates change only the fields supplied. Unknown fields cause an error.
+`null` leaves a field unchanged, except for `dns` where it disables DNS.
 
-Every answer is JSON. One that failed has a status of 400 or more and says why, in words for people:
+Responses use JSON. Errors have HTTP status 400 or higher and an `error` message for display.
 
 ```json
 { "error": "that address is outside the subnet, reserved or taken" }
 ```
 
-| status | |
+| HTTP status | Cause |
 |---|---|
-| 400 | the request makes no sense, breaks a limit, or wants an IPv4 address that is taken |
-| 401 | no token, or a wrong one |
-| 403 | the token may not do this, or the `Host`, `Origin` or address is not allowed |
-| 404 | no such path, network or member |
-| 405 | the path does not take this method |
-| 409 | this machine is on 128 networks already, the network is full, no IPv4 address is free, the member has the key or MAC address of another one, or the name of another one where nodes answer for names. A new subnet does not fit, or the network has changed since its plan was made. For an artery: this node can hold no more |
-| 411 | the body has no `Content-Length` |
-| 413 | the body is over 262144 bytes |
-| 431 | the headers are over 8192 bytes |
-| 500 | it could not be saved, and nothing changed |
-| 503 | all 32 places for clients are taken. Try again in a moment |
-| 505 | it is not HTTP/1.1 |
+| 400 | Invalid input, a limit violation or an IPv4 address already in use. |
+| 401 | Missing or invalid token. |
+| 403 | Insufficient permissions, disallowed host, origin or client address. |
+| 404 | Unknown path or resource. |
+| 405 | Unsupported method for this path. |
+| 409 | Conflict with current state. Check capacity, available addresses, duplicate names or keys, and subnet changes. |
+| 411 | Missing `Content-Length`. |
+| 413 | Body exceeds 262,144 bytes. |
+| 431 | Headers exceed 8,192 bytes. |
+| 500 | The node could not save the change. State is unchanged. |
+| 501 | Unsupported operation on this platform. |
+| 503 | All 32 client slots are occupied. Retry later. |
+| 505 | The request requires HTTP/1.1. |
 
-Send the whole request within 5 seconds, and read the answer within 30. Clients with the token of the controller or of users, and
-all that come from other machines, have 24 of the places while they read. If there are more, the one that has been reading
-longest is cut off.
+Send the request within 5 seconds and read the response within 30 seconds. Remote clients and local clients with user or
+controller tokens share 24 slots while reading. When they exceed that limit the node disconnects the oldest reader.
 
-A name has to have something to see in it. Names and descriptions with control characters, marks that turn the direction of
-text, or characters without width are refused with 400. A description may have line breaks and tabs.
+Names need a visible character. Invalid control characters, direction overrides and zero-width characters in names and descriptions
+return 400. Descriptions may include tabs and line breaks.
 
-Times are Unix milliseconds, and 0 means never or unknown. An address of a node has 16 characters and an ID of a network 20,
-from `0123456789abcdefghjkmnpqrstvwxyz`. The ID starts with the address of the controller.
+Times are Unix milliseconds. Zero means never or unknown. A node address has 16 characters, a network ID has 20.
+Both use `0123456789abcdefghjkmnpqrstvwxyz`. A network ID starts with the original controller's address.
+
+<a id="with-the-token-of-a-user-or-the-full-one"></a>
+
+## Joined networks
+
+### GET /network
+
+Lists the networks this node has joined, including networks turned off locally.
+Use a user or full token. The node returns HTTP 403 for a controller token. To list the networks this node **manages**, use
+[GET /controller/network](/docs/reference/api/#the-controller).
+
+HTTP 200 returns an array. This example shows selected fields for a network turned off locally.
+
+```json
+[
+  {
+    "name": "work",
+    "status": "OFF",
+    "on": false,
+    "assignedAddresses": []
+  }
+]
+```
+
+#### Network fields
+
+| Field | JSON type | Meaning |
+|---|---|---|
+| `id`, `nwid` | string | Two names for the same 20-character network ID. |
+| `name` | string | Network name, if known. |
+| `controller` | string | Controller address. The POST request uses a key instead. |
+| `on` | boolean | `false` keeps the membership but turns off the network here. |
+| `status` | string | State of this membership and its local interface. See the table below. |
+| `invite` | string | State of the pre-approved invite, independent of `status`. |
+| `mac` | string | MAC address of the node on this network. |
+| `mtu` | number | Interface MTU in bytes. |
+| `portDeviceName` | string | Interface name on this system. |
+| `portError` | string | Interface problem, or an empty string. Check this even when `status` is `OK`. |
+| `assignedAddresses` | array | IP addresses with prefix lengths, such as `10.77.0.2/24`. An IPv6 address may be the only entry. |
+| `bridge` | boolean | Whether this member may bridge a LAN. |
+| `broadcastEnabled` | boolean | The controller's `enableBroadcast` setting. |
+| `dns` | object | Network DNS configuration, as in [the controller response](/docs/reference/api/#a-network). |
+| `netconfRevision` | number | The network revision this node has received. |
+| `hides`, `members` | boolean, number | When `hides` is true, the count includes this node and only the members it can see. |
+| `askLinks`, `tellsLinks` | boolean | Whether the network requests connection reports and whether this node sends them. |
+
+The response also includes the local permissions `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS`, `allowWake` and
+`preferForGames` as booleans. [Network permissions](/docs/machine/permissions/#what-you-can-allow) lists defaults and effects.
+
+#### Network states
+
+| `status` | Meaning |
+|---|---|
+| `REQUESTING_CONFIGURATION` | Waiting for the controller to send the network configuration. |
+| `AUTHORIZATION_PENDING` | The machine is waiting for approval. Check `invite` if you supplied a ticket. |
+| `ACCESS_DENIED` | The controller denied or revoked access. |
+| `PORT_STARTING` | The node is creating the interface. |
+| `PORT_ERROR` | The interface failed to start. Inspect `portError`. |
+| `OK` | The network is up. Check `assignedAddresses` before using a particular address family. |
+| `OFF` | The user turned this network off locally. |
+| `OUT_OF_TOUCH` | The offline limit expired. The network resumes when the node receives a recent update. |
+| `ENDED` | Access expired while the controller was unreachable. |
+| `VEIN_TOO_OLD` | A required network setting needs a newer version of Vein. Update the node. |
+
+An empty `invite` means there is no ticket to process. Otherwise the value is `ASKING`, `GONE` (used, expired or revoked),
+`NOT_FOR_THIS_MACHINE` (denied or revoked) or `NO_ROOM`. The node clears this field after admission.
+
+#### Routes and dropped frames
+
+`routes` lists the routes the node uses. Each entry in `refusedRoutes` identifies a `target`, a `via` gateway if specified,
+and the `reason` the node rejected that route.
+
+`dropped` counts rejected frames. The `droppedBy` object breaks down the total by cause.
+
+| Counters | Meaning |
+|---|---|
+| `runt`, `oversize` | Frame too short or too large. See [long frames](https://github.com/Nsttt/vein/blob/main/docs/SPEC.md#long-frames). |
+| `rule`, `broadcast`, `storm` | A traffic rule, broadcast setting or rate limit blocked the frame. |
+| `noRoute`, `notMember`, `looped` | No route, a missing membership or a loop. |
+| `spoofedSource`, `spoofedAddress` | The claimed source or address failed a check. |
+
+### GET /network/ID
+
+Returns one network object with the same fields. A valid ID that this node has not joined returns HTTP 404.
+
+### POST /network/ID
+
+Joins the network or updates local settings. Returns the network object. Check `status` for approval and interface state.
+A successful HTTP request can still leave the machine pending.
+
+| Request field | Effect |
+|---|---|
+| `on` | `false` turns the network off without leaving it. Set it to `true` to resume. Joining with an invite also turns it on. |
+| `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS` | Set individual routing, addressing and DNS permissions on this node. |
+| `allowWake` | Allow members to ask this node to wake machines on its LANs. |
+| `preferForGames` | Select this network for broadcasts and multicasts when an application specifies no interface. Enabling it deselects any other network. Unsupported on macOS (501). |
+| `ticket` | Ticket from a pre-approved invite. Keep it secret. |
+| `controller` | Controller key from an invite for the initial join. If this node has already joined with another key, the request returns 409. |
+
+For example, to enable DNS on a joined network, send this JSON body to `/network/ID` with its network ID.
+
+```json
+{ "allowDNS": true }
+```
+
+### DELETE /network/ID
+
+Leaves the network on this machine. Returns `{"result": true}`. Use `{"on": false}` with POST to keep the membership and settings.
+
+## Peers and status
+
+### GET /status
+
+Returns the local node's status for any valid token. `online` means that at least one heart responds or this node is a heart.
+It can take up to 30 seconds to detect that all hearts have stopped responding. Check [GET /network](/docs/reference/api/#get-network)
+for the state of each network.
+
+| Field | Meaning |
+|---|---|
+| `address`, `publicIdentity` | Node address and public identity. |
+| `version`, `apiVersion` | Vein release and HTTP API version. |
+| `access` | Token scope for this request. |
+| `port`, `clock` | Local port and Unix time in milliseconds. |
+| `isHeart`, `hearts`, `heartsOnline` | Whether this node is a heart, how many hearts it knows and how many respond. |
+| `ownHeartsOnly`, `aorta` | Whether the node excludes hearts from its aorta, and the aorta ID or an empty string. |
+| `networks`, `direct`, `relayed` | Active network count and counts of members reached directly or through a heart. |
+| `tcpFallbackActive` | Whether the node uses TCP to reach hearts when UDP is blocked. |
+| `portMapping`, `mappedEndpoint` | Router port mapping status and external `IP:PORT`, or an empty endpoint. |
+| `keptOpenings` | Persistent port mappings, including ones left over from earlier runs. |
+| `cards` | Network cards when several are available. Each has a `name`, `main` (the system default) and `emergency` flag. |
+| `refused` | Count of forged packets and packets addressed to another node. |
+| `slow` | Up to eight active relayed connections. Each entry has `address`, `name`, `reason` and `help`. User tokens receive a reason without the member's address. |
+| `problems`, `newer` | Messages for the administrator and the [update status](/docs/reference/api/#get-newer). |
+
+#### Heart statistics
+
+On a heart, these totals cover the current run. They contain no client identities.
+
+| Field | Meaning |
+|---|---|
+| `clients`, `places` | Current clients and occupied slots, including pending and recently disconnected clients. |
+| `maxClients` | Client capacity. The heart also reserves a slot for each member of networks it controls or joins. |
+| `pushedOut` | Strangers displaced to make room. |
+| `relayedBytes`, `relayRefusedBytes` | Bytes relayed and bytes refused because of limits on strangers. |
+| `blockedRanges`, `blockedPackets` | Blocked ranges and packets received from those ranges. |
+
+### GET /peer
+
+A controller or full token can list peers. `GET /peer/ADDRESS` returns one peer, or 404 for an unknown peer.
+The controller can know a member without joining its network. To see connections **between** members, enable
+[connection reports](/docs/reference/api/#how-members-reach-each-other).
+
+| Field | Meaning |
+|---|---|
+| `address`, `role` | Node address and role (`AORTA`, `ARTERY`, `HEART` or `NODE`). |
+| `member`, `name`, `ipAssignments` | Whether the peer shares a network with this node, its name and assigned IP addresses. |
+| `online`, `lastReceive` | Connection state and last receive time. |
+| `latency` | Round-trip time in milliseconds, or -1 if unknown. |
+| `relayed`, `relayedBytes` | Whether this node reaches the peer through a heart and how many bytes this node relayed for the peer as a heart. |
+| `rxBytes`, `txBytes` | Bytes received and sent. |
+| `paths` | Current path first, then a second responding path if available. Each has an `address`, `active`, `preferred`, `tcp` and `card`. Both can be active. Only the first is preferred. `card` identifies a non-default network card. |
+| `outdated` | `peer` or `self` identifies an incompatible older node. Empty otherwise. |
+| `tried`, `leftOut` | Endpoints attempted and skipped. A skipped endpoint has an `address` and `reason`. |
+| `reason`, `help` | Diagnosis and suggested action when there is no direct path. |
+
+Display diagnostic text as written. Its wording may change. Some causes, such as a router assigning a different port to each connection,
+require observations from two hearts. With only one heart the cause can be unknown.
 
 ## The controller
 
-| | |
+Use a controller or full token. `ID` identifies a network, `ADDRESS` a node. Successful DELETE requests return `{"result": true}`.
+
+| Method and path | Result |
 |---|---|
-| GET `/controller` | this controller |
-| GET `/controller/network` | a list of all networks |
-| POST `/controller/network` | creates one, and answers it |
-| GET, POST, DELETE `/controller/network/ID` | one network |
-| POST `/controller/network/ID/subnet` | what another subnet would change. It changes nothing |
-| GET `/controller/network/ID/member` | a list of its members |
-| GET, POST, DELETE `/controller/network/ID/member/ADDRESS` | one member |
-| GET, POST `/controller/network/ID/ticket`, DELETE `/controller/network/ID/ticket/TICKET` | pre-approved invites, which need no approval: see [A pre-approved invite](/docs/reference/api/#a-pre-approved-invite) |
-| GET `/controller/network/ID/member/ADDRESS/sees` | whom that member sees, if the network has `hides`: `{"revision", "sees"}` with the revision of the network that this is about, and a list of `{"address", "name", "rule", "sends"}`. `rule` is the first one that lets something pass between the two, or empty if none stops it, and `sends` whether that is about what this member sends. Otherwise 409, since everybody sees everybody |
-| GET `/controller/change`, `/controller/network/ID/change` | who changed what, in all networks or in one: see [The log of changes](/docs/reference/api/#the-log-of-changes) |
-| GET `/controller/handover/ID` | for a network that this node is on and does not control: `request`, the line that `vein handover sign` takes, with `id` and `name` |
-| POST `/controller/network/ID/handover` | `{"key": LINE}`, the line of `vein handover init`: names the key that may give the network another controller. It answers the network, and 409 if the network has another key already. Whoever has that key can take the network for good, so this takes the token from `authtoken.secret`, and no `X-Vein-By: user`: otherwise the answer is 403 |
-| POST `/controller/handover` | `{"handover": LINE}`, the answer to that: this node controls the network from now on. It answers the network |
-| POST `/controller/network/ID/rival` | `{"with": "theirs"}` or `{"with": "ours"}`, when `rival` is there: goes on as the only controller, with what the other one signed or with what this one has. It answers the network |
-| GET, POST `/controller/backup` | [backups of this controller](/docs/network/lost-controller/#turn-on-backups): `key`, the public key that they are encrypted for, `hours` between two, `folder`, `last`, `problem`, and `mayRestore`. A POST sets `key` and `hours`. An empty key turns them off. Whoever names the key can read the backups, so `key` takes the token from `authtoken.secret`, and no `X-Vein-By: user`: otherwise the answer is 403 |
-| POST `/controller/backup/now` | makes one within a second |
-| GET `/controller/backup/piece/N` | the newest backup from byte N on: `name`, `size`, `at`, and `data` in base64, at most 128 KiB |
-| POST `/controller/restore/piece` | `{"at": N, "data": BASE64}`: sends a backup to be restored, from byte 0 on, at most 64 MiB. Only to a node that controls no network, and with the token of the controller only to one that is on none either |
-| POST `/controller/restore` | `{"key": "AGE-SECRET-KEY-1..."}`: opens and checks it, answers `address`, `made`, `networks` and `notJoined`, and starts again a second later as that controller. With the token of the controller it does not join the networks that the old machine was on: `notJoined` has their IDs |
-
-The console refuses the last six to network admins and to viewers, since a backup has every network in it.
-
-DELETE answers `{"result": true}`.
+| GET `/controller` | [Controller details](/docs/reference/api/#this-controller). |
+| GET `/controller/network` | Array of networks managed by this controller. |
+| POST `/controller/network` | Create and return [a network](/docs/reference/api/#a-network). |
+| GET, POST, DELETE `/controller/network/ID` | Read, update or delete one network. |
+| POST `/controller/network/ID/subnet` | [Preview an IPv4 subnet change](/docs/reference/api/#another-subnet) without applying it. |
+| GET `/controller/network/ID/member` | Array of member records, including pending requests. |
+| GET, POST, DELETE `/controller/network/ID/member/ADDRESS` | Read, update or remove [a member](/docs/reference/api/#a-member). |
+| GET, POST `/controller/network/ID/ticket` | List or create [pre-approved invites](/docs/reference/api/#a-pre-approved-invite). |
+| DELETE `/controller/network/ID/ticket/TICKET` | Revoke a pre-approved invite. |
+| POST `/controller/network/ID/test` | [Test traffic rules](/docs/reference/api/#testing-rules) for two members. |
+| GET `/controller/network/ID/member/ADDRESS/sees` | List [visible members](/docs/reference/api/#visible-members). |
+| GET `/controller/change`, `/controller/network/ID/change` | [Change log](/docs/reference/api/#the-log-of-changes) for all networks or one network. |
 
 ### This controller
 
-| field | |
+| Field | Meaning |
 |---|---|
-| `controller` | `true` |
-| `apiVersion` | 2 |
-| `address` | of this node |
-| `clock` | the time here |
-| `arteries` | how a new machine finds this network: a list of `{"id": ID, "seeds": ["KEY@HOST:PORT", ...]}`, one for each artery this node holds. `vein graft ID SEED` uses it |
-| `handedOver` | networks that this node controlled until they were handed over: a list of `{"id": ID, "name": "home", "controller": ADDRESS}` |
+| `controller`, `apiVersion` | `true` and `2`. |
+| `address`, `clock` | Local node address and current time. |
+| `arteries` | Array of arteries this node uses. Each contains `id` and `seeds`, a list of `KEY@HOST:PORT` strings for `vein graft ID SEED`. |
+| `handedOver` | Networks transferred to a different controller. Each record contains `id`, `name` and the new `controller` address. |
 
 ### A network
 
-| field | type | POST | |
-|---|---|---|---|
-| `id`, `nwid` | text | | the same ID twice |
-| `name` | text | yes | 1 to 63 bytes. Every member sees it |
-| `description` | text | yes | up to 500 bytes. Only the controller sees it |
-| `subnet` | text | yes | `10.77.0.0/24`. Needed to make a network. To change it later, send it with a `plan` and nothing else: see [Another subnet](/docs/reference/api/#another-subnet) |
-| `private` | bool | yes | new machines need approval. `true` unless you say otherwise |
-| `mtu` | number | yes | of every member's interface, 1280 to 1900. 1320 unless you say otherwise. One that bridges has at least 1500, and packets of that size pass on every network |
-| `enableBroadcast` | bool | yes | Ethernet broadcasts other than ARP pass |
-| `limitHours` | number | yes | after how many hours without news from the network a member stops, up to 8760, or 0 for never |
-| `hides` | bool | yes | each member [sees only those](/docs/network/rules/#hide-machines-from-each-other) that the rules let it talk to, or that may talk to it. A new network that is `closed` has it on unless you say otherwise, and any other has it off |
-| `askLinks` | bool | yes | members are asked whom they talk to and how they reach them. `false` unless you say otherwise, since it shows who talks to whom. Every member sees it, and each machine can refuse |
-| `links` | object | | what they say: see [How members reach each other](/docs/reference/api/#how-members-reach-each-other). Only in the answer about one network, and only while `askLinks` is `true` |
-| `strangerHours` | number | yes | while the network is open: after how many hours a member with `stranger` is removed when it is not heard of, up to 87600. 0 is never. 720 in a new network. Members do not see it |
-| `turnedAway`, `lastTurnedAway` | number, time | | how many strangers found that others from the same place hold all that one place can have in an open network, since this node started, and when the last one asked. They wait and are not on the list of members. A machine counts once, however often it asks, and while very many come at once it can take a while until each does |
-| `fullShares` | number | | from how many places strangers hold all that one place can have: one IPv4 address, one IPv6 /56 or /64, or a heart that does not say where its clients are. 0 in a private network |
-| `approvalInRush` | bool | yes | while the network is open: turn on approval when strangers have taken half of the free places within a day, and at least 8. **Honest machines wait then too**, until you open it again. `false` unless you say otherwise. Members do not see it. [The protocol](https://github.com/Nsttt/vein/blob/main/docs/SPEC.md#strangers-in-an-open-network) has the reasons |
-| `approvalSince` | time | 0 | since when the network has required approval because of that, or 0. `private` stays `false` meanwhile, and new machines are on the list with `authorized` false. POST `0` to open it again: those who are pending get in within a minute. Any other value is an error. `"private": true` and `"approvalInRush": false` end it too |
-| `newestVersion` | text | | the Vein that members should have: the newest that this node has, that the signed list of the newest release names, or that at least two members say they have or surpass. One member alone cannot raise it, and strangers in an open network do not count |
-| `behindMembers` | number | | how many members say that they have an older one. Who says nothing is not counted |
-| `revoked` | list | | who was revoked, as long as a member has not said that it knows, as `{"address", "name", "revision", "time", "notHeard"}`. `revision` is the first one of the network without it, and `notHeard` how many members have not said that they have it. If the network hides its members, `missedBy` has the addresses of those, since only who saw that machine counts. Each of those may still talk to it, or has heard of it from another member and cannot reach this node. An empty list is no proof that nobody does: a member can say that it has what it does not use. Not in here: whoever went at its expiry date, since members go by the date that they know, and a `stranger` that went because it was silent. The last 64 |
-| `routes` | list | yes | `[{"target": "192.168.1.0/24", "via": "10.77.0.2"}]`. The subnet is always there and not in it. To send it is an error |
-| `gateways` | list | | each `via` of `routes` once, as `{"via": "10.77.0.2", "forwards": false}`. `forwards` is what the member at that address says of its system: `true` if it passes packets on, `false` if it drops them, and `null` if that is not known. That is so for a member that has not said it in the last three minutes or has `"reports": false` in its `vein.conf`, and for an address that no member has, such as one behind a bridge. Right after a route is added it is `null` for a moment |
-| `dns` | object | yes | `{"domain": "home.example", "servers": ["10.77.0.1"]}`. Without servers each member's node answers for the names of members itself: `servers` then has the one address where it does that, and `builtIn` is `true`. An empty domain turns it off, whatever `servers` says, and so does `null`. A new network has its name under `internal`, unless you say otherwise |
-| `rules` | list of text | yes | one rule a line, as `vein net rules` takes them |
-| `closed` | bool | | a rule is just `drop`, which ends the list, so only what a rule allows passes, and the answers to it |
-| `groups` | list | yes | the groups that rules can name, as `[{"name": "servers", "members": 3}]`. To change them, POST the names alone: `["laptops", "servers"]`. One that is not in the list goes, unless a rule names it (409). A group that comes with the rules that name it is there first |
-| `renameGroup` | object | only | `{"name": "servers", "to": "machines"}`. Its members stay, and rules that name it follow |
-| `invite` | text | | one line with all that a new machine needs: `vein join INVITE`, or pasted into the app. Empty while this node is on no artery and has no aorta |
-| `handoverKey` | text | | the key that may give the network another controller, or empty. POST `/controller/network/ID/handover` names it |
-| `handovers`, `notFollowed` | number | | how often the network was handed over, and how many members have not followed the last time yet |
-| `tickets` | list | | the [pre-approved invites](/docs/reference/api/#a-pre-approved-invite) that still work |
-| `rival` | object | | what another controller with the same key has signed, if that is newer, or `null`: `revision`, `signed` (a time), `known` (whether a member has said what is in it) and `changes`, a sentence for each difference. Until then every change answers 409 |
-| `backedUpAt` | time | | when the backup was made that the network was restored from, as long as no member has said that it knows nothing newer. Otherwise 0 |
-| `creationTime` | time | | |
-| `revision` | number | | rises with every change that members see |
-| `leaveBehind` | true, false | only | makes the change also if some members have a Vein that is too old for it. Without it such a change answers 409 with their names, and their addresses in `leftBehind` beside `error`, and nothing changes. The same in a change to a member |
-| `changes` | number | | rises with every change, also with those members do not see: a description, `private`, `strangerHours`, `approvalInRush`, `approvalSince`, who is expected, pending or denied, and what a machine says about itself. While it stays the same, only `gateways`, `links`, `turnedAway` and `lastTurnedAway`, and `lastSeen`, `online` and `physicalAddress` of members can be new. 0 before the first change |
-| `authorizedMembers`, `waitingMembers`, `totalMembers` | number | | those who are expected count as authorized. `waitingMembers` are the pending ones, and those who are denied do not count there |
+Create a private network by sending a body like this to `POST /controller/network`. Choose a subnet that does not overlap a member's LAN.
 
-DELETE takes the network away for good. Members that are on it lose it at once, and so does this node if it is one of them. They
-stay joined and show `REQUESTING_CONFIGURATION` until somebody leaves the network there. A member that is off hears of it
-when it comes back, but only if this node still controls another network or is a heart. Otherwise this node answers no
-strangers, and that member keeps the last settings it got until it leaves.
+```json
+{ "name": "work", "subnet": "10.77.0.0/24", "private": true }
+```
 
-The ID of a network that was deleted is not given out again before 32,768 others were deleted too. If an old backup of the state directory is restored, it can be. So
-keep notes of your own with `id` and `creationTime` together, or in `description`.
+For updates use `POST /controller/network/ID`. The following tables distinguish writable settings from response fields.
+The `renameGroup` and `leaveBehind` fields are request-only.
+
+#### Settings
+
+| Field | Type | Effect |
+|---|---|---|
+| `name` | string | 1–63 bytes, visible to members. |
+| `description` | string | Up to 500 bytes, visible only on the controller. |
+| `subnet` | string | Required on creation. To update, send only `subnet` and the [preview plan](/docs/reference/api/#another-subnet). |
+| `private` | boolean | Defaults to `true`. New machines need approval. |
+| `mtu` | number | 1280–1900 bytes, default 1320. A bridge uses at least 1500. Every network can carry 1500-byte packets. |
+| `enableBroadcast` | boolean | Allow Ethernet broadcasts other than ARP. |
+| `limitHours` | number | Offline limit in hours, up to 8760. Zero disables the limit. |
+| `hides` | boolean | [Hide unreachable members](/docs/network/rules/#hide-machines-from-each-other). Defaults to true for networks created closed, false otherwise. |
+| `askLinks` | boolean | Request connection reports. Off by default. Members can see the request and opt out. |
+| `strangerHours` | number | Remove inactive strangers on an open network after this many hours. Default 720, maximum 87600, zero disables removal. Only the controller sees it. |
+| `approvalInRush` | boolean | On open networks, require approval if strangers take half the free places and at least eight within one day. Off by default. Only the controller sees it. |
+| `approvalSince` | time | Start of temporary approval, or 0. Only 0 is writable. See below. |
+| `routes` | array | Example `[{"target":"192.168.1.0/24","via":"10.77.0.2"}]`. The network subnet is implicit. Including it is an error. |
+| `dns` | object | Domain and name servers, for example `{"domain":"work.example","servers":["10.77.0.1"]}`. See DNS behavior below. |
+| `rules` | string array | One rule per string, in evaluation order. See [Rules and groups](/docs/network/rules/). |
+| `groups` | array | Read group records with `name` and `members` (count). Write the complete list of names, such as `["laptops","servers"]`. |
+| `renameGroup` | object | Send `{"name":"servers","to":"machines"}`. Membership and rule references follow the rename. |
+| `leaveBehind` | boolean | Set to `true` to apply a change that older members cannot use. The same option applies to member updates. |
+
+During temporary approval, `private` remains false. New machines stay pending with `authorized: false`.
+Posting `approvalSince: 0` admits pending machines within a minute. Setting `private` to true or `approvalInRush` to false
+also ends temporary approval.
+
+A new network uses its name under `internal` for DNS. Omit name servers for built-in resolution. The response then includes
+`builtIn` set to `true` and one local resolver in `servers`. Set an empty domain or send `dns: null` to disable DNS.
+
+Omitting a group from an updated list removes it, unless a rule still refers to it (409). When one request updates both groups and
+rules, the controller creates groups before evaluating rules. If a change would leave members behind, the default response is 409
+with names in `error` and addresses in `leftBehind`. The controller applies no change.
+
+#### Network response fields
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id`, `nwid` | string | The same network ID. |
+| `creationTime` | time | When the controller created the network. |
+| `revision` | number | Increases on changes visible to members. |
+| `changes` | number | Increases on all recorded changes, including controller-only settings and pending requests. Starts at zero. |
+| `closed` | boolean | A bare `drop` ends the rule list. Only explicitly allowed traffic and its replies pass, subject to the [rule semantics](/docs/network/rules/#how-rules-work). |
+| `authorizedMembers`, `waitingMembers`, `totalMembers` | number | Authorized includes expected machines. Waiting counts pending requests and excludes denied requests. |
+| `links` | object | [Connection reports](/docs/reference/api/#how-members-reach-each-other) on a single network when `askLinks` is true. |
+| `gateways` | array | One object per distinct `via` in `routes`. Each includes `via` and `forwards`. |
+| `turnedAway`, `lastTurnedAway` | number, time | Strangers turned away because their source reached its limit since startup, and the most recent occurrence. |
+| `fullShares` | number | Sources at their limit, grouped by IPv4 address, IPv6 /56 or /64, or a heart withholding client locations. Zero on a private network. |
+| `newestVersion` | string | Most recent version known from this node, its signed release list or reports from at least two members. Strangers do not count. |
+| `behindMembers` | number | Members reporting a version older than `newestVersion`. Excludes members that reported no version. |
+| `revoked` | array | Up to 64 recent revocations awaiting acknowledgement. See below. |
+| `invite` | string | Regular invite. Empty if the node has neither an artery nor an aorta. |
+| `tickets` | array | Active pre-approved invites. |
+| `handoverKey` | string | Key authorized for a handover, or empty. |
+| `handovers`, `notFollowed` | number | Total handovers and members yet to follow the latest one. |
+| `rival` | object or null | Newer state signed by another controller with the same key. Changes return 409 until resolved. |
+| `backedUpAt` | time | Backup timestamp after a restore, until a member confirms it knows no newer state. Otherwise 0. |
+
+Even if `changes` stays constant, `gateways`, `links`, `turnedAway`, `lastTurnedAway` and member fields `lastSeen`, `online`
+and `physicalAddress` may change. `forwards` is the gateway's report of system forwarding. It is `null` until reported,
+after three minutes of silence, when reporting is disabled, or when the address belongs to no member.
+
+Strangers that exceed a source limit wait outside the member list. Each machine counts once. The count can lag during a surge.
+
+Each `revoked` record includes `address`, `name`, `time`, `revision` (first revision without the member) and `notHeard`
+(number of missing acknowledgements). When members are hidden, `missedBy` lists the affected peers that previously saw the member.
+Some peers may still exchange traffic. Others may have learned about the change from a peer without reaching this controller.
+
+An empty list cannot prove enforcement. A member can misreport its revision. Expired members and inactive strangers removed
+automatically do not appear in this list.
+
+#### Deleting a network
+
+`DELETE /controller/network/ID` permanently removes the network. Connected members lose access immediately, including this node
+if it was a member. They stay joined with `REQUESTING_CONFIGURATION` until they leave locally.
+
+An offline member learns of deletion when it reconnects only if this node still controls another network or acts as a heart.
+Otherwise the member keeps its last configuration until it leaves.
+
+The controller waits for 32,768 more deletions before reusing a deleted network ID. Restoring an old state directory can reuse
+an ID sooner. Store `creationTime` alongside `id` in external records or keep notes in `description`.
 
 ### How members reach each other
 
-With `askLinks`, each member says once a minute whom it has talked to in the last minute, and how. GET `/controller/network/ID` has that in `links`. The list of all networks does not.
+When `askLinks` is enabled, members report connections from the preceding minute once per minute.
+Only `GET /controller/network/ID` includes the `links` object. The list endpoint omits it.
 
-| field of `links` | |
+| Field in `links` | Meaning |
 |---|---|
-| `direct`, `relayed`, `unconnected`, `mixed` | how many pairs of members talk directly, through a heart, have no connection although both are online, and do not agree on it |
-| `telling`, `silent` | how many members have said something in the last three minutes, also if that was "I talk to nobody", and how many are online and have not. Those have an administrator who refuses, or have just come |
-| `unnamed` | how many others the members left out, since each names 64 at most |
-| `pairs` | a list of at most 1000 pairs, those with a trouble first |
+| `direct`, `relayed` | Number of pairs that communicate directly or through a heart. |
+| `unconnected`, `mixed` | Pairs with no connection despite both members being online, and pairs whose reports disagree. |
+| `telling`, `silent` | Members reporting in the last three minutes, including empty reports, and online members without a recent report. A member can decline reporting. |
+| `unnamed` | Peers omitted from reports. Each member can report up to 64 peers. |
+| `pairs` | Up to 1,000 pairs, with connection problems first. |
 
-A pair:
+Example of one pair with conflicting reports
 
 ```json
 {
@@ -237,197 +436,315 @@ A pair:
 }
 ```
 
-`says` has what each of the two says, in the order of `members`, and `null` for one that has said nothing about the other: **do not show that as
-if both agreed**. `path` is `DIRECT`, `RELAYED` or `NONE`, and for the pair also `MIXED`. `latency` is the round trip in ms, or `null` if it is not known. `lost` of the
-last `asked` small questions along the direct path had no answer. With `asked` 0, loss is not known, and that is always so through a heart. One
-or two lost ones can be chance: [The protocol](https://github.com/Nsttt/vein/blob/main/docs/SPEC.md#how-members-reach-each-other) says how good the number is. `reason` is for people and may change.
+`says` follows the order of `members`. A null entry means the member did not report this pair.
+`path` is `DIRECT`, `RELAYED` or `NONE`. A pair can also be `MIXED`. `latency` is the round trip in milliseconds or null if unknown.
+
+`lost` counts unanswered probes among the last `asked` probes on the direct path. When `asked` is zero, including relayed paths,
+packet loss is unknown. A few lost probes can occur by chance. See [measurement limits](https://github.com/Nsttt/vein/blob/main/docs/SPEC.md#how-members-reach-each-other).
+Use `reason` only for display.
 
 ### Testing rules
 
-POST to `/controller/network/ID/test` says whether one member may open something to another. Nothing is sent, and nothing changes:
+`POST /controller/network/ID/test` evaluates a connection without sending traffic or changing any settings.
+Supply two distinct member addresses. This example tests SSH from a laptop to a server.
 
-```sh
-curl -H "X-Vein-Auth: $TOKEN" -d '{"from": "ADDRESS", "to": "ADDRESS", "protocol": "tcp", "port": 22}' http://127.0.0.1:9797/controller/network/ID/test
+```json
+{ "from": "1c5g7q2w8e4r9t3y", "to": "9kq8yn4b7tz2m5c1", "protocol": "tcp", "port": 22 }
 ```
 
-`protocol` is `tcp`, `udp` or `ping`, and a ping has no `port`. With `rules`, a list as above, it goes by those and not by the ones of the network. The answer is
-`{"results": [...]}`, with one for IPv4, if both have such an address, and one for IPv6:
+Set `protocol` to `tcp` or `udp` with a destination `port`, or `ping` without a port. The test assumes source port 50000.
+Include an optional `rules` array to test a draft in place of saved rules. The result applies to these members' addresses.
+A machine behind a bridge may match different rules.
 
-| field | |
+The `results` array includes IPv6 and, when both members have IPv4 addresses, IPv4.
+
+| Field | Meaning |
 |---|---|
-| `ip` | `IPv4` or `IPv6` |
-| `passes` | whether it arrives |
-| `rule`, `text` | the rule that decides, counted from 1, and what it says. 0 and nothing if none fits |
-| `answered` | whether the answer comes back. In a network that is not `closed` a rule may drop it |
-| `answerRule`, `answerText` | the rule that drops the answer, if one does |
-
-It is about the two members. A machine behind one of them has other addresses, which rules may name. The port on the side of `from` is taken to be 50000.
+| `ip` | `IPv4` or `IPv6`. |
+| `passes` | Whether the rules permit the initial packet. |
+| `rule`, `text` | Matching rule number (starting at 1) and text. Zero and an empty string mean no match. |
+| `answered` | Whether the rules also permit the reply. |
+| `answerRule`, `answerText` | Number and text of a rule that blocks the reply. |
 
 ### Another subnet
 
-A change of the subnet moves everybody at once, so look first. POST the new one to `/controller/network/ID/subnet`:
+`POST /controller/network/ID/subnet` with `{"subnet":"10.9.0.0/16"}` previews the change without applying it.
 
-```sh
-curl -H "X-Vein-Auth: $TOKEN" -d '{"subnet": "10.9.8.0/24"}' http://127.0.0.1:9797/controller/network/ID/subnet
-```
-
-| field | |
+| Field | Meaning |
 |---|---|
-| `from`, `to` | the subnet now, and the new one |
-| `revision` | the revision of the network that this was worked out for |
-| `changes` | a list of all that gets another address, as `{"kind", "address", "name", "from", "to"}`. `kind` is `member`, `expected`, `away` (one that is not in now and keeps an address), `route`, `nameServer` or `rule`. `address` and `name` are empty for the last three. For a route or a rule, `from` and `to` have all of it |
-| `problems` | why it cannot be done as things are, one sentence each, with what to do about it |
-| `plan` | text to send along with the change. Empty while there are problems |
+| `from`, `to` | Current and proposed subnet. |
+| `revision` | Network revision used for the preview. |
+| `changes` | Array of changes with `kind`, `address`, `name`, `from` and `to`. |
+| `problems` | Blocking conditions and suggested actions. |
+| `plan` | Confirmation string. Empty while there are problems. |
 
-Then POST `{"subnet": "10.9.8.0/24", "plan": PLAN}` to `/controller/network/ID`. It does what `changes` said, in one revision. If the
-network has changed since, so that the same subnet would now do something else, it answers 409 and nothing changes: look again.
+The `kind` identifies a `member`, `expected` machine, `away` machine with a reserved address, `route`, `nameServer` or `rule`.
+The last three kinds have empty `address` and `name`. Routes and rules include the full old and new values.
 
-A member keeps the last part of its address, or all of it if it is in the new subnet too. What names a member or the whole
-subnet follows. These are problems: an address whose last part does not fit, a route or a name server at an address that no member
-has, a rule or a route about a part of the old subnet, and a rule that would begin or cease to be about the network. IPv6
-addresses never change.
+To apply the preview, send the same `subnet` and the returned `plan` together to `POST /controller/network/ID`.
+The controller applies all changes in one revision. If the result would differ from the preview, it returns 409 and makes no changes.
+Request a new preview.
+
+A member keeps its IPv4 address if it fits the new subnet, otherwise it retains its host portion. IPv6 addresses stay unchanged.
+The preview reports conflicts if host bits do not fit, a route or name server points to a nonmember, a rule or route names
+part of the old subnet, or the change would alter whether a rule applies to the network.
 
 ### A member
 
-| field | type | POST | |
-|---|---|---|---|
-| `id`, `address` | text | | the address of the node, twice |
-| `nwid` | text | | |
-| `identity` | text | | its public key, or empty while it is only expected |
-| `name` | text | yes | up to 63 bytes, or empty for none. Every member sees it |
-| `description` | text | yes | up to 500 bytes. Only the controller sees it |
-| `owner` | text | yes | who answers for the machine, up to 63 bytes, or empty. Only the controller sees it |
-| `until` | time | yes | when its access expires, or 0 for never. It has to be ahead, and before the year 2201. All members see it. It stays after it has come, and `authorized` is false then: to approve that machine again, send a later one or 0 with `"authorized": true`, or the answer is 409 |
-| `authorized` | bool | yes | it is approved, or an open network let it in |
-| `denied` | bool | yes | it asked, and you turned it down. It is told so |
-| `expected` | bool | | you approved it before it ever asked |
-| `stranger` | bool | | the network was open and let it in without approval, and nobody has done anything about it since. Any POST that sets `authorized`, `name`, `description`, `groups`, `owner`, `until`, `activeBridge` or `ipAssignments` makes it stay |
-| `groups` | list of text | yes | the names of all groups that it is in. An empty list takes it out of all |
-| `replacedBy` | text | only | the address of the machine that gets the place of this one: its name, IPv4 address, `activeBridge`, `description`, `owner`, `until` and `groups`. It is a member at once, or as soon as it asks. This one is revoked and `denied` then. It goes with no other field, and the answer is the new member. 409 if that is a member already, or if the expiry date of this one has come |
-| `activeBridge` | bool | yes | may bring other machines behind it |
-| `ipAssignments` | list of text | yes | its IPv4 address, or none. An empty list has one picked, or keeps the one it has |
-| `ipv6` | text | | its fixed IPv6 address |
-| `dnsName` | text | | what finds it by name, such as `nas.home.internal`. Empty where nodes do not answer for names, and for a member whose name has no letter or digit that DNS knows, or has the same one there as another, which `dnsNameShared` says |
-| `dnsNameShared` | bool | | another member has the same name in DNS, so neither is found by it. New ones cannot come about while nodes answer for names |
-| `creationTime` | time | | when it first asked |
-| `lastSeen` | time | | when the controller last heard from it. A member asks for news every minute. This is saved once a day and when the node stops, so after a crash it can be a day old |
-| `online` | bool | | heard from in the last three minutes |
-| `notFollowed` | bool | | the network was handed over to this node, and this member has not heard of it yet |
-| `mayMiss` | number | | the first revision of the network that it may not know, going by what it said it has, or 0 if it said that it has the newest, or none. It may still talk to whoever is in `revoked` with that revision or a later one, unless `missedBy` is there and does not name it. 1 if it has not said anything. A member that lies about this is not found out |
-| `sees` | number | | how many others it sees, if the network has `hides`. Only for a member that is in and has come |
-| `whole` | bool | yes | it gets the whole list of members, whatever it sees, so that it can take the network over. `true` only if the network has `hides`: otherwise 409, since everybody has the whole list |
-| `canTakeOver` | bool | | with `whole`: it has said that it has the whole list, so it could take the network over now |
-| `claimedName`, `claimedSystem`, `claimedVersion` | text | | what the machine says it is called, its system and its version of Vein, for one that is pending too. **Anybody can say anything**, so show it as that. Empty if it does not say. Control characters and marks that turn text around are replaced by `?` |
-| `tooOldFor` | list | | what the network uses now that the Vein there is too old for, in words. It goes by what the machine said when it last asked, so one that has been off since this node was updated can be better than this says |
-| `cutOff` | true, false | | with `tooOldFor`: whether the network is off for it because of that. If not, only the members who have such a thing are out of its reach |
-| `behind` | bool | | that version is older than `newestVersion` of the network |
-| `usedTwice` | list | | two machines use its key: the `IP:PORT` of each, or an empty text if that is not known, which is so for a controller that is neither a heart nor a member. Empty while there is only one. `problems` in `/status` has it in words |
-| `invitedBy` | text | | who created the [pre-approved invite](/docs/reference/api/#a-pre-approved-invite) that it came with, or empty |
-| `physicalAddress` | text | | the `IP:PORT` it was last heard from, or empty if that was through a heart. That is so for most members, unless the controller is a heart or a member itself |
+Use `GET /controller/network/ID/member/ADDRESS` to read a member. A pending request has both `authorized` and `denied`
+set to false. Verify the address against the one on the joining machine before you approve it. A machine can claim any name.
 
-An open network lets machines in without approval. Those who come within three seconds share one `revision`, and until it is signed they are on
-the list with `authorized` true and hear that they wait. When the strangers from one address hold their share of the places, the next one
-from there waits and is not on the list. `turnedAway` of the network counts those. POST `{"authorized": true}` for its address approves it all the same.
+To approve the request and assign the name `web`, send this body to `POST /controller/network/ID/member/ADDRESS`.
 
-A machine that asks to join a private network, or one with `approvalSince`, is **pending**: it shows up with `authorized` and `denied` false. To approve it:
-
-```sh
-curl -H "X-Vein-Auth: $TOKEN" -d '{"authorized": true, "name": "nas"}' http://127.0.0.1:9797/controller/network/ID/member/ADDRESS
+```json
+{ "authorized": true, "name": "web" }
 ```
 
-Approving it does not take `claimedName` for its `name`. The page does that when somebody clicks *Approve*, by sending both as above.
+The API does not automatically copy `claimedName` to `name`. The console can send both the approval and a name.
+Posting approval before a machine requests access marks it as `expected`. Its address derives from its keys.
+If it cannot join later, check `problems` in `/status`.
 
-To approve a machine before it asks, POST the same to its address. It is `expected` until it comes. Its address is a hash of
-its keys, so nobody else can come in its place. DELETE takes that back, and so does `"authorized": false`. If it comes and cannot
-be let in after all, `problems` in `/status` says so.
+| Action | Request | Effect |
+|---|---|---|
+| Deny a pending request | POST `{"denied":true}` | Reject the request and notify the machine. |
+| Revoke access | POST `{"authorized":false}` | Keep the member's name and IP for later restoration. For an expected machine, cancel pre-approval. |
+| Restore access | POST `{"authorized":true}` | For expired access, also supply a future `until` or 0, otherwise the request returns 409. |
+| Remove a record | DELETE | Discard the record. The machine can request access again, or immediately rejoin an open network. |
 
-`"authorized": false` revokes the access of a member, which keeps its name and address for when you restore it. DELETE removes it. In a
-private network it can then ask again, and in one that is open it comes straight back.
+On an open network, machines joining within three seconds share one revision. They can appear as authorized while still waiting
+for the signed revision. If a source has reached its limit, further requests wait outside the member list. The network counts
+these in `turnedAway`. Explicitly approving the address overrides that limit.
 
-### The log of changes
+#### Writable member fields
 
-A list, the newest first. The last 500 changes of each network are kept, and 2000 in all. When there are more, the network with the most of them loses its oldest. The log
-of all networks also has those that were deleted.
+| Field | Type | Constraints and effect |
+|---|---|---|
+| `authorized`, `denied` | boolean | Membership approval and request denial as described above. Open networks can authorize a machine automatically. |
+| `name` | string | Up to 63 bytes, empty for no name. Visible to members. |
+| `description`, `owner` | string | Controller-only note (up to 500 bytes) and owner (up to 63 bytes). The owner has no additional rights. |
+| `until` | time | Expiry in Unix milliseconds. Use a future date before 2201, or 0 for no expiry. Visible to members. Expiry clears authorization but keeps the date. |
+| `groups` | string array | Replace group membership. An empty array removes the member from all groups. |
+| `activeBridge` | boolean | Permit this member to bridge other machines. |
+| `ipAssignments` | string array | One IPv4 address or none. Sending an empty array preserves an existing address or selects one. |
+| `whole` | boolean | Send the whole list for a possible handover. Setting true requires `hides`, otherwise the response is 409. |
+| `replacedBy` | string | Write only. Send the replacement machine's address by itself. Returns the replacement record. |
 
-| field | |
+Replacement transfers the name, IPv4 address, bridge permission, description, owner, expiry and groups.
+The original machine loses access and is marked denied. The replacement becomes a member immediately or when it first requests access.
+An existing member as the replacement or expired access on the original returns 409.
+
+#### Additional member response fields
+
+| Field | Meaning |
 |---|---|
-| `at` | when |
-| `from`, `by` | who: `user` with the name in `by`, `command` for `vein` on the machine of the controller, `program` for one that did not say who uses it, `invite` for a machine that came with a pre-approved invite, with who created that in `by`, or `date` for one whose expiry date has come |
-| `network`, `networkName` | which network, and what it was called after the change |
-| `member`, `memberName` | whom it is about, and both empty for a setting |
-| `what` | `made`, `deleted`, `name`, `description`, `access`, `subnet`, `mtu`, `strangers`, `rush`, `rushOver`, `broadcast`, `links`, `limit`, `hides`, `handoverKey`, `tookOver` (this node is the controller since then), `wentOn` (with `theirs` or `ours`, after another controller with the same key), `backupKey` and `backupHours` (of no network), `dns`, `routes`, `groups`, `rules`, and for members `approved`, `denied`, `pending` (not denied any more), `revoked`, `ended` (its expiry date came), `replaced` (`now` is the address of who has the place), `expected`, `unexpected`, `removed`, `name`, `description`, `owner`, `until`, `address`, `bridge`, `groups`, `whole`, and `ticketMade` and `ticketGone` for pre-approved invites. There may be more later |
-| `was`, `now` | what was there before and what is there now, for those that have it. Long ones are cut. For `routes`, `rules` and the `groups` of a network the lines that went, and those that came |
-| `text` | all of it but the time and who did it, as a sentence for people. It may be worded differently later |
-
-It has what is different after a request, and not what the request said. So one that changes nothing is not in it, nor is one that was refused. What
-machines do by themselves is not in it either: that they ask, or that an open network lets them in.
-
-If your UI has users of its own, say with each request who asks, as `X-Vein-By: user NAME`. A name has 1 to 63 bytes, and a header that makes no
-sense is answered with 400. The node believes it, since whoever has the token could do all of this in any case. So take the name from your own login, and never pass on such a
-header from a browser. The console does both.
-
-## Peers and status
-
-| | |
-|---|---|
-| GET `/status` | this node: `address`, `publicIdentity`, `version`, `apiVersion`, `access`, `online`, `isHeart`, `hearts`, `heartsOnline`, `ownHeartsOnly` (it uses no heart of the aorta: a setting in `vein.conf`), `aorta` (the ID of the one it uses, or empty), `direct` and `relayed` (how many members of its networks it reaches directly, and through a heart), `networks` (how many it is on), `port`, `clock`, `problems` (what its owner should look at, one line each), `keptOpenings` (what it opened in routers that keep an opening until somebody removes it, in use or left over, one sentence each), `cards` (each network card that leads out of this machine, if there is more than one: `name`, `main` for the one that the system uses, and `emergency`), `slow` (up to 8 members that this node is talking to through a heart because it found no direct path, each with `address`, `name`, `reason` and `help`), `newer` (what [`/newer`](/docs/reference/api/#with-the-token-of-a-user-or-the-full-one) says), `refused` (packets that were not for this node, or were forged), `tcpFallbackActive` (UDP is blocked here, and hearts are reached over TCP), `portMapping` (how the router sends the port of this node to it, or why it does not, in words), `mappedEndpoint` (its `IP:PORT` there, or empty), and more. `online` means that a heart answers, or that this node is one. It takes up to half a minute to notice that none does any more |
-| GET `/peer`, `/peer/ADDRESS` | nodes it talks to: `address`, `role` (`AORTA`, `ARTERY`, `HEART` or `NODE`), `member` (it is on a network with this node), `name`, `ipAssignments`, `online`, `latency` in ms or -1, `relayed`, `paths` (the one in use, and then a second one that has answered, with `preferred` false. `active` is `true` for both. `card` names the network card if it is not the one that the system uses, and `tcp` says whether it is over TCP), `lastReceive`, `rxBytes`, `txBytes`, `relayedBytes` (what this node passed on for it as a heart), `outdated` (`peer` or `self` when one of the two has a Vein too old for the other, so that nothing passes, and otherwise empty), `reason` and `help` (why it is not reached directly in one sentence, and what would help), `tried` (each `IP:PORT` where this node looked for it) and `leftOut` (`address`, an `IP:PORT`, and `reason` of each that it named and this node does not use) |
-
-`reason` says only what the node knows. Whether a router gives every connection another port shows when two hearts see the same machine, so
-with one heart it says that this is not known. The words are for people and may change: do not look for one of them in a program. The
-token of users gets `reason` in `slow`, without any address of the member.
-
-A controller does not have to be on its own networks. It then knows its members as peers, but not how they reach each other, unless the network [asks them](/docs/reference/api/#how-members-reach-each-other).
+| `id`, `address`, `nwid` | The first two identify the same node. `nwid` is its network ID. |
+| `identity` | Public identity, empty for a machine that has only been pre-approved. |
+| `expected` | Approved before the first request. |
+| `stranger` | Joined an open network automatically. Setting `authorized`, `name`, `description`, `groups`, `owner`, `until`, `activeBridge` or `ipAssignments` ends automatic removal. |
+| `ipv6` | Fixed IPv6 address derived from the member's key. |
+| `dnsName`, `dnsNameShared` | Built-in DNS name or empty when disabled, invalid or shared. The flag marks a collision. Built-in DNS rejects new collisions. |
+| `creationTime`, `lastSeen` | First request and last contact. Members check in every minute. The controller saves last contact daily and on shutdown, so it can be a day old after a crash. |
+| `online` | The controller heard from this member within three minutes. |
+| `notFollowed` | This member has not yet followed the latest handover to this controller. |
+| `mayMiss` | Earliest revision this member might lack. Zero means no known gap. A member may still reach machines revoked at or after this revision unless excluded by `missedBy`. |
+| `sees` | Count of visible peers for a member that has joined a network with `hides`. |
+| `canTakeOver` | The member reports receiving the whole list needed for handover. |
+| `claimedName`, `claimedSystem`, `claimedVersion` | Self-reported name, OS and version, even for pending machines. Empty when withheld. Unsafe control and direction characters become `?`. |
+| `tooOldFor`, `cutOff` | Unsupported features based on the last report. `cutOff` indicates the network is off for this member. Otherwise only affected peers are unreachable. |
+| `behind` | The reported version precedes the network's `newestVersion`. |
+| `usedTwice` | Endpoints of machines sharing this key. An unknown endpoint is an empty string. An empty array indicates no known conflict. See `/status` for details. |
+| `invitedBy` | Creator of the pre-approved invite, or empty. |
+| `physicalAddress` | Last known `IP:PORT`, empty for contact through a heart. |
 
 ### An invite
 
-`vein1/NETWORK/ARTERY/KEY@HOST:PORT/` says which artery to graft to, where to get that, and which network to join. A controller on no artery
-gives `vein1/NETWORK/aorta/ID/` instead, with the ID of its aorta, the list of hearts that it started with. The other machine needs the same one, and `vein join` says so if
-it has another one, none, or `ownHeartsOnly`. For a network that was handed over it is `vein2/NETWORK/.../.../CONTROLLER/`, with the key of its controller. Such an invite, without a ticket, is no secret and no permission: on a private network somebody still has to approve the machine. Take it as it
-is, since later versions may look different.
+A regular invite describes how to reach a network. On a private network it grants no access by itself.
+Pass the entire line to `vein join` or the app. Avoid parsing invites in clients. Their format can change.
+
+| Form | Meaning |
+|---|---|
+| `vein1/NETWORK/ARTERY/KEY@HOST:PORT/` | Add the specified artery and contact its heart. |
+| `vein1/NETWORK/aorta/ID/` | Requires the same aorta and access to its hearts. A missing or different aorta or `ownHeartsOnly` prevents this join. |
+| `vein2/NETWORK/.../.../CONTROLLER/` | After a handover, the invite also carries the new controller key. |
 
 ### A pre-approved invite
 
-`vein1-secret/NETWORK/TICKET/ARTERY/KEY@HOST:PORT/`, or the same with `aorta/ID` or as `vein2-secret` with `CONTROLLER/` at the end, gets the machine in without approval. **Whoever has it gets in**, so share it like a password. POST to `/controller/network/ID/ticket`:
+:::caution[Warning]
+A pre-approved invite authorizes its holder to join. Treat it as a password. The controller stores only a hash and returns the
+invite once. Keep the invite out of logs.
+:::
 
-| field | |
+A pre-approved invite begins with `vein1-secret/NETWORK/TICKET/` or `vein2-secret/NETWORK/TICKET/`.
+It carries the same heart selection and, after a handover, the controller key.
+
+`POST /controller/network/ID/ticket` accepts the following fields.
+
+| Field | Default and constraints |
 |---|---|
-| `once` | `true`, for one machine, unless you say `false`, for all that come |
-| `hours` | how long it is good, up to 2160. 168 for one machine, and 1 for all, unless you say otherwise |
-| `name` | what the machine will be called, for one machine only |
+| `once` | `true` for single use. Set to `false` to allow multiple machines. |
+| `hours` | 168 for single use or 1 for multiple uses. Maximum 2160. |
+| `name` | Optional machine name for a single-use invite. |
 
-The answer is `{"id", "invite", "once", "until"}`. It is the only time that anybody sees the invite: the controller keeps a hash. GET has those that still work, each with `id`,
-`once`, `until`, `made`, `by`, `name` and `used`, which is how many have come with it. DELETE revokes one. Those who have come with it already keep their access.
+The response includes `id`, `invite`, `once` and `until`. HTTP 409 means the network has no invite yet, the name is taken
+or 64 active invites already exist. GET lists active tickets with `id`, `once`, `until`, `made`, `by`, `name` and `used` (join count).
 
-409 says that there is no invite yet, that somebody has the name, or that 64 of them are there. A machine that you revoke or deny does not come back with one. One that you *remove* does, so revoke the invite
-too.
+Revoking a ticket leaves existing members connected. A denied or revoked machine cannot use a ticket, but a removed machine can.
+Revoke the ticket too if necessary.
 
-## With the token of a user, or the full one
+### Visible members
 
-| | |
+`GET /controller/network/ID/member/ADDRESS/sees` returns the network `revision` and a `sees` array.
+Each record has an `address`, `name`, first matching `rule` that permits traffic (empty for implicit access)
+and `sends` indicating whether the named source sends that traffic. If `hides` is off, the node returns 409.
+
+### Handover and conflicting controllers
+
+To register a handover key or backup key, use the full token without an `X-Vein-By: user` header.
+The node returns 403 otherwise. The console cannot register these keys. See [controller recovery](/docs/network/lost-controller/).
+
+| Method and path | Request and result |
 |---|---|
-| GET `/network`, and GET, POST, DELETE `/network/ID` | networks this machine is on: `id` and `nwid` (the same twice), `name`, `mac` (of this machine there), `mtu`, `bridge` (this machine may bring others behind it) and `dns`, as the controller has them. `status` is `ENDED` when the access of this machine has expired and the controller cannot be asked. It is `OFF`, and `on` is `false`, for one that the user has turned off here without leaving it: a POST with `on` does that, and turns it on again. An invite turns it on, too. POST joins, or changes `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS`, `allowWake`, `preferForGames`, and takes the TICKET of a [pre-approved invite](/docs/reference/api/#a-pre-approved-invite) as `ticket`. What came of that is in `invite`: `ASKING`, `GONE` (used, expired or revoked), `NOT_FOR_THIS_MACHINE` (denied or revoked), `NO_ROOM`, or empty without such an invite and once this machine is in. It also takes `controller`, a key from an invite, for a network that this machine is not on yet: 409 if it is on it with another one. `controller` in the answer is an address. `portDeviceName` is what the system calls the interface, and `portError` why there is none or what is wrong with it, or empty. `assignedAddresses` has the addresses of this machine on it, such as `10.77.0.2/24`. `netconfRevision` is the `revision` of the network that this machine has, and `broadcastEnabled` its `enableBroadcast`. `allowWake` lets members of the network have this machine wake others on its LANs. `preferForGames` sends the broadcasts and multicasts of programs that name no interface to this network. It is on for one network at most, so turning it on turns it off for the others. On macOS that is answered with 501. `status` is `OK`, `REQUESTING_CONFIGURATION`, `AUTHORIZATION_PENDING`, `ACCESS_DENIED`, `PORT_STARTING`, `PORT_ERROR`, or `OUT_OF_TOUCH` (off, because the network has an offline limit and nobody on it was heard for longer than that), `VEIN_TOO_OLD` when the network uses something that this Vein does not know and has to: it is off then, until Vein is updated. `routes` has those that this machine uses, and `refusedRoutes` the others that the network lists, each with `target`, `via` and a `reason`. `askLinks` says that the network asks its members whom they talk to, and `tellsLinks` that this machine answers. `dropped` counts the frames that this machine refused, and `droppedBy` by reason: `oversize` (too long, see [The protocol](https://github.com/Nsttt/vein/blob/main/docs/SPEC.md#long-frames)), `rule`, `storm`, `broadcast`, `noRoute`, `spoofedSource`, `spoofedAddress`, `looped`, `notMember` and `runt`. `hides` is `true` for one that shows this machine only those members that it may talk to, or that may talk to it, and `members` counts only them and this machine |
-| GET `/artery`, and GET, POST, DELETE `/artery/ID` | arteries it is grafted to: `id`, `timestamp` (when the version in force was made, a time as above), `waiting` (the artery has not arrived yet), `seed`, and `hearts`, each with `address`, `identity` and `stableEndpoints`, the `IP:PORT` where it is. POST `{"seed": "ADDRESS"}` or `{"seed": "KEY@HOST:PORT"}` |
-| GET `/watch` | `{"status", "networks", "machines"}`: what GET `/status`, `/network` and `/machine` say, in one answer. `vein watch` asks for this every two seconds |
-| GET `/newer` | whether there is a newer Vein, as far as this machine has heard: `state` is `newer`, `current`, `old` (the list says nothing about today any more) or `unknown`, `line` says it in words, `newest` and `released` are the version and its day, and `signed` and `asked` are when the list was signed and when a good one last came, in Unix milliseconds or 0. `from` is where to ask, and `on` whether the app asks once a day |
-| POST `/newer` | `{"list": "...", "signature": "..."}` hands over `vein-release.txt` and `vein-release.txt.sig` as they are. The node checks them: 400 if nobody it knows has signed the list, 409 if it is older than one that the node has seen. `{"on": true}` takes the full token |
+| POST `/controller/network/ID/handover` | Send `key` from `vein handover init`. Returns the network or 409 if another key is already set. |
+| GET `/controller/handover/ID` | On a member that does not control this network, returns `id`, `name` and the `request` to sign with `vein handover sign`. |
+| POST `/controller/handover` | Send the signed `handover`. This node takes control and returns the network. |
+| POST `/controller/network/ID/rival` | Set `with` to `"theirs"` to accept the other controller's signed state or `"ours"` to keep local state. Returns the network. |
 
-## With the full token: waking machines
+A non-null `rival` contains `revision`, `signed` (time), `known` (a member reported this state) and `changes`
+(one description per difference). Resolve the conflict before making further changes.
 
-The token of a user reads the names, and wakes a machine that is among them, with the same `mac` and `via`. All else is answered with 403.
+### Backups and restore
 
-| | |
+A backup covers every network on the controller. Only console admins can access backups through the console.
+
+| Method and path | Request and result |
 |---|---|
-| GET `/machine`, and GET, POST, DELETE `/machine/NAME` | names for MAC addresses, on this machine alone. POST `{"mac": "02:11:22:33:44:55"}`, with `"via": "ADDRESS"` for a member who wakes it |
-| POST `/wake` | `{"mac": "...", "via": "ADDRESS"}` asks that member to wake a machine on its LAN. Without `via` the packet goes to the LAN behind every member who bridges. It answers at once with `{"id": "...", "ways": [...]}`, one way for each member who is asked: its `address` and `name`, the `network` that it is asked on and `networkName`, `bridge` (it bridges, so the packet goes behind it), `state` and `lans`. 404 if `via` is no other member, and 409 if nobody bridges |
-| GET `/wake/ID` | the same again. The `state` of a way is `ASKING` at first and then one of `SENT` (on how many LANs is in `lans`), `BRIDGED` (on its way, and nobody says whether it arrived), `NOT_ALLOWED`, `TOO_OFTEN`, `NO_LAN`, `AWAY`, `NO_BROADCAST`, `RULE` and `UNKNOWN`. That takes 12 seconds at most, and is kept for a minute |
+| GET `/controller/backup` | Encryption `key`, interval in `hours`, `folder`, `last` backup, `problem` and `mayRestore`. |
+| POST `/controller/backup` | Set `hours` or `key`. An empty key disables backups. Key changes require full access as described above. |
+| POST `/controller/backup/now` | Request a backup within one second. |
+| GET `/controller/backup/piece/N` | Read the newest backup from byte N. Returns `name`, `size`, `at` and base64 `data` in chunks of up to 128 KiB. |
+| POST `/controller/restore/piece` | Upload chunks with byte offset `at` and base64 `data`. Start at zero. Maximum backup size is 64 MiB. |
+| POST `/controller/restore` | Send the decryption `key`. The node verifies the backup, returns `address`, `made`, `networks` and `notJoined`, then restarts as the restored controller after one second. |
 
-## With the full token: running a heart
+The receiving node must control no networks. With a controller token, it must also have joined none.
+In that case the node skips rejoining the original controller's networks and returns their IDs in `notJoined`.
 
-| | |
+### The log of changes
+
+`GET /controller/change` includes deleted networks. `GET /controller/network/ID/change` filters by network.
+Both return changes in reverse chronological order. The controller keeps up to 500 changes per network and 2,000 overall.
+When space runs out, it discards the oldest entry from the network with the most entries.
+
+| Field | Meaning |
 |---|---|
-| GET `/status` | for a heart it also has `clients` (machines that are there now), `places` that are taken, also by machines that are only just coming or have gone, of `maxClients` and one more for each member of the networks that this node controls or is on, `pushedOut` (strangers that had to make room for others), `relayedBytes`, `relayRefusedBytes` (dropped because strangers have limits), `blockedRanges` (how many this node has blocked) and `blockedPackets` (how many packets came from there). All count from the start of the node, and none names anybody |
-| GET `/blocked` | the addresses and ranges that this node takes nothing from, as a list of texts such as `"203.0.113.0/24"` |
-| POST, DELETE `/blocked/RANGE` | blocks one or takes it back, at once and for good: `/blocked/203.0.113.7`, `/blocked/2001:db8::/32`. Both answer the new list. 400 for everybody at once, 404 for one that is not blocked, 409 for a range that has a heart of this node in it, or when 1024 are blocked |
+| `at` | Event time. |
+| `from`, `by` | Source and actor. Sources include `user` (console username), `command` (local CLI), `program`, `invite` (invite creator) and `date` (expiry). |
+| `network`, `networkName` | Network ID and name after the change. |
+| `member`, `memberName` | Member address and name. Both are empty for settings. |
+| `what` | Change type. Clients should accept new types. |
+| `was`, `now` | Previous and current values where applicable, truncated for long values. For routes, rules and network groups these are the removed and added lines. |
+| `text` | Display message without the time or actor. Its wording may change. |
 
-[Settings and files](/docs/reference/settings/#veinconf) has the settings behind these.
+| Scope | Values of `what` |
+|---|---|
+| Network | `made`, `deleted`, `name`, `description`, `access`, `subnet`, `mtu`, `strangers`, `rush`, `rushOver`, `broadcast`, `links`, `limit`, `hides`, `dns`, `routes`, `groups`, `rules` |
+| Controller | `handoverKey`, `tookOver`, `wentOn` (with `theirs` or `ours`), `backupKey` and `backupHours` (the last two have no network) |
+| Membership | `approved`, `denied`, `pending`, `revoked`, `ended`, `replaced` (`now` holds the replacement address), `expected`, `unexpected`, `removed` |
+| Member details | `name`, `description`, `owner`, `until`, `address`, `bridge`, `groups`, `whole` |
+| Invites | `ticketMade`, `ticketGone` |
+
+The log records actual changes. It excludes rejected requests, requests that change nothing, join requests and automatic admission to open networks.
+
+A trusted application can identify its authenticated user with `X-Vein-By: user NAME`. Names must be 1–63 bytes.
+An invalid header returns 400. The node trusts the caller's attribution. Derive the username from the authenticated session
+and discard any such header supplied by a browser.
+
+## Arteries and updates
+
+These operations accept a user or full token. A user token works only on the local machine.
+
+### GET /artery
+
+Returns the node's arteries. `GET /artery/ID` returns a single artery or 404.
+
+| Field | Meaning |
+|---|---|
+| `id`, `timestamp` | Artery ID and timestamp of the active version. |
+| `waiting` | The signed list has not arrived yet. |
+| `seed` | Initial contact for the artery, if supplied. |
+| `hearts` | Each heart has an `address`, public `identity` and `stableEndpoints` (an array of `IP:PORT` strings). |
+
+### POST /artery/ID
+
+Adds an artery. Supply `{"seed": "ADDRESS"}` for a known node or `{"seed": "KEY@HOST:PORT"}` for an initial connection.
+`DELETE /artery/ID` stops using it. A user token cannot change an artery added by an administrator.
+
+### GET /watch
+
+Returns `status`, `networks` and `machines` from `/status`, `/network` and `/machine` in one object.
+`vein watch` polls this endpoint every two seconds and prints a JSON line on each change.
+
+### GET /newer
+
+| Field | Meaning |
+|---|---|
+| `state` | `newer`, `current`, `old` (release list expired) or `unknown`. |
+| `line` | Human-readable status. |
+| `newest`, `released` | Latest known version and release date. |
+| `signed`, `asked` | Last signature time and last successful check, in Unix milliseconds or 0. |
+| `from`, `on` | Update source and whether the app checks daily. |
+
+### POST /newer
+
+Submit `{"list": "...", "signature": "..."}` with the contents of `vein-release.txt` and `vein-release.txt.sig`.
+An untrusted signature returns 400. An older list returns 409. Setting `{"on": true}` requires the full token.
+
+<a id="with-the-full-token-waking-machines"></a>
+
+## Wake-on-LAN
+
+### GET /machine
+
+List saved machines or read one with `GET /machine/NAME`. A full token can save a machine with `POST /machine/NAME`
+or remove it with `DELETE /machine/NAME`. The request body contains `mac` and an optional `via` member address.
+
+### POST /wake
+
+Send a wake request to a member on the target LAN. A user token can only use a saved combination of `mac` and `via`.
+A full token can specify another target. Omit `via` to ask every member that bridges a LAN.
+
+```json
+{ "mac": "02:11:22:33:44:55", "via": "1c5g7q2w8e4r9t3y" }
+```
+
+A `via` address that identifies no other member returns 404. No bridge or too many concurrent requests returns 409.
+A successful request returns an `id` and a `ways` array immediately. Each entry describes one member asked to send the packet.
+
+| Field | Meaning |
+|---|---|
+| `address`, `name` | Member address and name. |
+| `network`, `networkName` | Network ID and name. |
+| `bridge` | Whether the packet travels through a bridge. |
+| `state` | Initially `ASKING`. Results include `SENT`, `BRIDGED`, `NOT_ALLOWED`, `TOO_OFTEN`, `NO_LAN`, `AWAY`, `NO_BROADCAST`, `RULE` and `UNKNOWN`. |
+| `lans` | Number of LANs the member sent the packet to when `state` is `SENT`. |
+
+### GET /wake/ID
+
+Poll the same result for up to 12 seconds. The node retains it for one minute. `BRIDGED` has no delivery confirmation.
+Even `SENT` only confirms transmission. Check that the target responds separately.
+
+<a id="with-the-full-token-running-a-heart"></a>
+
+## Heart access controls
+
+Use a full token to manage blocked addresses. [GET /status](/docs/reference/api/#heart-statistics) includes counters.
+
+| Method and path | Result |
+|---|---|
+| GET `/blocked` | Array of blocked IP addresses and ranges, such as `"203.0.113.0/24"`. |
+| POST `/blocked/RANGE` | Block an address or range immediately and persist the change. Returns the updated list. |
+| DELETE `/blocked/RANGE` | Remove the block and return the updated list. |
+
+Examples include `/blocked/203.0.113.7` and `/blocked/2001:db8::/32`. Blocking all addresses returns 400.
+Removing an unknown range returns 404. The node returns 409 for a range containing a heart it uses, or when the list is full (1,024 ranges).
+
+See [Node configuration](/docs/reference/settings/#veinconf) for persistent settings.
