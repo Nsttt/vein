@@ -97,7 +97,6 @@ description: Connect machines on different networks, manage access and troublesh
 | [Local HTTP API](/docs/reference/api/) | Token scopes, endpoints, response fields and errors. |
 | [Limits](/docs/reference/limits/) | Network capacity and platform restrictions. |
 | [Tailscale comparison](/docs/reference/from-tailscale/) | Compare administration, policies, SSH, routing and CLI operations. |
-| [ZeroTier migration](/docs/reference/from-zerotier/) | Translate existing commands, paths and network settings. |
 | [AI assistants](/docs/reference/ai-assistants/) | Markdown exports, the Vein skill and [setup prompts](/agents/). |
 
 <a id="inside"></a>

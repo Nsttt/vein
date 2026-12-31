@@ -8,7 +8,7 @@ export const SIDEBAR = [
   ["Routing and discovery", "reach", ["routes", "exit", "bridge", "names", "games", "wake"]],
   ["Network administration", "network", ["console", "members", "rules", "lost-controller", "service", "own-page"]],
   ["Peer connectivity", "hearts", ["", "run-a-heart", "what-a-heart-learns"]],
-  ["Reference", "reference", ["commands", "settings", "api", "limits", "from-tailscale", "from-zerotier", "ai-assistants"]],
+  ["Reference", "reference", ["commands", "settings", "api", "limits", "from-tailscale", "ai-assistants"]],
   ["Concepts and labs", "inside", ["how-it-works", "security", "try"]],
 ];
 /** Every page by its place under /docs/, such as start/install. */
