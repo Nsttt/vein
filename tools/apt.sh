@@ -3,8 +3,8 @@
 #   RELEASE   a directory with the files of a release: the .deb files and vein-release.txt
 #   OUT       the new directory. It must not be there yet, so that nothing gets signed that was lying around
 #   KEY       the OpenPGP key to sign with, as gpg names it. Its public half is in docs/apt-keys.asc
-# Only what the list of the release has goes in. apt refuses the repository 90 days after this, so that nobody can keep an old one alive:
-# make it again at least every two months, as docs/RELEASING.md says. It takes gpg, and on a Mac nothing else.
+# Only what the list of the release has goes in, and what GitHub says that our workflow has built from its tag. apt refuses the repository 90 days after this, so that nobody can keep an old one alive:
+# make it again at least every two months, as docs/RELEASING.md says. It takes gpg and gh.
 set -euo pipefail
 [ $# = 3 ] || { echo "usage: apt.sh RELEASE OUT KEY" >&2; exit 2; }
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -33,6 +33,8 @@ while read -r want name; do
   cp "$from/$name" "$root/$pool/$name"
   # The copy, so that nobody changes it in between.
   [ "$(sum "$root/$pool/$name")" = "$want" ] || { echo "$name is not the file of the release" >&2; exit 1; }
+  # The list came with the packages, so whoever has changed one may have changed both.
+  "$here/tools/built_from.sh" "v$version" "$root/$pool/$name"
   control "$root/$pool/$name" >"$work/control"
   arch=$(sed -n 's/^Architecture: //p' "$work/control")
   [ "$(sed -n 's/^Version: //p' "$work/control")" = "$version" ] || { echo "$name has another version than the list" >&2; exit 1; }
