@@ -58,10 +58,8 @@ const checks = {
     const n = await uses.count(); assert.ok(n > 3); assert.equal(await p.locator(".scenes svg").count(), n);
     for (let i = n - 1; i >= 0; i--) { await uses.nth(i).locator("summary").click(); assert.deepEqual(await shown(), Array.from({ length: n }, (_, k) => k === i)); assert.equal(await p.locator(".uses details[open]").count(), 1); }
   },
-  "the handle, Approve, the tabs and the example of an agent work with keys alone": async p => {
-    await p.goto(base); await p.focus("[data-lens] input"); const at = () => p.evaluate(() => document.querySelector("[data-lens]").style.getPropertyValue("--at"));
-    await p.keyboard.press("ArrowRight"); assert.equal(await at(), "57%");
-    await p.focus("[data-approve] button"); await p.keyboard.press("Enter"); assert.equal(await p.textContent("[data-approve] [role=status]"), "Approved");
+  "Approve, the tabs and the example of an agent work with keys alone": async p => {
+    await p.goto(base); await p.focus("[data-approve] button"); await p.keyboard.press("Enter"); assert.equal(await p.textContent("[data-approve] [role=status]"), "Approved");
     await p.focus("#tab-set-up"); await p.keyboard.press("ArrowRight"); assert.equal(await p.evaluate(() => document.activeElement.id), "tab-rules"); assert.ok(await p.isVisible("#example-rules")); assert.ok(!await p.isVisible("#example-set-up"));
     await p.focus('#example-rules [data-answer="yes"]'); await p.keyboard.press("Enter"); assert.ok(await p.isVisible('#example-rules [data-after="yes"]')); assert.ok(!await p.isVisible("#example-rules [data-asks]"));
     await p.focus("#tab-mac"); await p.keyboard.press("End"); assert.ok(await p.isVisible("#get-container")); assert.equal(await p.locator("[data-system]:visible").count(), 1);

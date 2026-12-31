@@ -50,6 +50,13 @@ SOFTWARE.
   2021-present Tanner Linsley. Copyright (c) 2025 Alexis Munsayac.
 - How they are used: `tools/page.sh` builds them into the script of the page, which is part of the program. Nothing is loaded from elsewhere.
 
+## Marks of AI agents on the home page of the site
+
+- What: the marks of OpenAI, Claude, Pi, OpenCode and Antigravity, in `web/site/src/assets/agents/`. They say which agents the prompts are for. None of their owners has to do with Vein,
+  and the marks stay theirs.
+- From: <https://github.com/lobehub/lobe-icons>, package `@lobehub/icons-static-svg` 1.107.0, without their titles and sizes.
+- License: MIT, with the same words as [above](#bloods-package-tls-010). Copyright (c) 2023 LobeHub.
+
 ## Fonts of the page
 
 - What: Libre Franklin in `web/console/page/text.woff2` and Atkinson Hyperlegible Mono in `web/console/page/code.woff2`, cut down to Latin letters

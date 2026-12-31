@@ -18,12 +18,6 @@ export function startTabs(box: HTMLElement, first = 0) {
   show(first);
 }
 
-/** The handle between what your machines see and what everybody else sees. A slider lies over all of it, so keys and fingers work too. */
-export function startLens(lens: HTMLElement) {
-  const slider = lens.querySelector("input")!;
-  slider.oninput = () => lens.style.setProperty("--at", `${slider.value}%`);
-}
-
 /** An example of an agent at work: it stops at its question, and goes on with the answer. */
 export function startAgents(part: HTMLElement) {
   for (const talk of part.querySelectorAll<HTMLElement>("[data-talk]")) {

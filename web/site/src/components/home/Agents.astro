@@ -1,11 +1,18 @@
 ---
 import { examples } from "../../data/examples";
+import antigravity from "../../assets/agents/antigravity.svg?raw";
+import claude from "../../assets/agents/claude.svg?raw";
+import openai from "../../assets/agents/openai.svg?raw";
+import opencode from "../../assets/agents/opencode.svg?raw";
+import pi from "../../assets/agents/pi.svg?raw";
+/** Agents that run commands. A prompt is plain text, so it works in others too. THIRD-PARTY.md says where the marks are from. */
+const marks = [["OpenAI Codex", openai], ["Claude", claude], ["Pi", pi], ["OpenCode", opencode], ["Antigravity", antigravity]];
 const all = examples(Astro.site!.origin);
 ---
 <section class="agents drenched pad" data-agents>
   <div>
     <h2>Your AI agent can do it for you</h2>
-    <p>Do you work with an agent that runs commands, such as Claude Code? Copy a prompt and give it to the agent. It reads our docs, does the work on your machine, and tells you what it found.</p>
+    <p>Do you work with an agent that runs commands, such as Codex, Claude Code, Pi, OpenCode or Antigravity? Copy a prompt and give it to the agent. It reads our docs, does the work on your machine, and tells you what it found.</p>
     <p>The prompt tells it to ask you first, for one before it lets a machine in or loads new rules. These are examples:</p>
     <div class="tabs" role="tablist" aria-label="Examples" hidden>{all.map(x => <button type="button" class="pill quiet" role="tab" id={`tab-${x.id}`} aria-controls={`example-${x.id}`}>{x.name}</button>)}</div>
     <p class="more"><a href="/agents/">All prompts</a> <a href="/docs/reference/ai-assistants/">The skill for agents</a></p>
@@ -19,7 +26,7 @@ const all = examples(Astro.site!.origin);
         <div data-after="yes" tabindex="-1" hidden><ul>{x.then!.map(c => <li>{c}</li>)}</ul><p class="asks">{x.end}</p><p class="keys"><button type="button" class="pill quiet" data-again>Ask again</button></p></div>
         <div data-after="no" tabindex="-1" hidden><p class="asks">{x.no}</p><p class="keys"><button type="button" class="pill quiet" data-again>Ask again</button></p></div>
       </> : <p class="asks">{x.end}</p>}
-      <p class="copy-it"><button type="button" class="pill dark" data-prompt={x.prompt}>Copy this prompt</button></p>
+      <div class="copy-it"><button type="button" class="pill dark" data-prompt={x.prompt}>Copy this prompt</button><ul class="marks" aria-label="It works with">{marks.map(([name, mark]) => <li title={name}><Fragment set:html={mark} /><span class="hidden">{name}</span></li>)}</ul></div>
     </div>
   ))}</div>
 </section>
@@ -29,6 +36,7 @@ const all = examples(Astro.site!.origin);
   .pill.quiet { background: none; color: #fff; box-shadow: inset 0 0 0 2px #fff; } .pill.quiet:hover:not(:disabled), .pill.quiet[aria-selected="true"], .pill.yes { background: #fff; color: var(--blood); } .pill.dark { background: var(--specimen); min-height: 2.75rem; padding: .375rem 1.25rem; font-size: 1rem; } .pill.dark:hover { background: var(--sheet); }
   .talk:not([hidden]) { display: grid; gap: 1.25rem; min-height: 32rem; align-content: start; } .talk + .talk { margin-top: 3rem; } [hidden] + .talk { margin-top: 0; }
   .says { font-weight: 800; font-size: clamp(1.625rem, 1.2rem + 1.2vw, 2.125rem); line-height: 1.1; letter-spacing: -.035em; min-height: 2.2em; text-wrap: balance; } ul { list-style: none; display: grid; gap: .625rem; } li { background: var(--sheet); color: var(--ink); border-radius: var(--round); padding: .875rem 1.25rem; font: 500 1rem/1.45 var(--code); overflow-wrap: anywhere; }
-  .asks { font-weight: 700; font-size: 1.5rem; line-height: 1.25; } [data-after]:focus { outline: none; } [data-after] .asks { margin-top: 1.25rem; } [data-after="no"] .asks { margin-top: 0; } pre { margin-top: .625rem; font: 500 1rem/1.6 var(--code); white-space: pre-wrap; } .keys { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.25rem !important; } .copy-it { margin-top: .5rem; }
+  .asks { font-weight: 700; font-size: 1.5rem; line-height: 1.25; } [data-after]:focus { outline: none; } [data-after] .asks { margin-top: 1.25rem; } [data-after="no"] .asks { margin-top: 0; } pre { margin-top: .625rem; font: 500 1rem/1.6 var(--code); white-space: pre-wrap; } .keys { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.25rem !important; } .copy-it { display: flex; flex-wrap: wrap; align-items: center; gap: .875rem 1.5rem; margin-top: .5rem; }
+  .marks { display: flex; gap: 1.125rem; } .marks li { position: relative; padding: 0; background: none; color: #fff; } .marks :global(svg) { width: 1.625rem; height: 1.625rem; }
   @media (max-width: 62rem) { .agents { grid-template-columns: minmax(0, 1fr); } .says { min-height: 0; } }
 </style>

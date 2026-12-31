@@ -256,8 +256,8 @@ width of the window. Parts have 4.5rem to 8rem of room above and below.
 while the exhibit scrolls. Beside it stand the packages of `/get/` or the prompts of `/agents/`. At 62rem and
 below, the rail goes above the exhibit and no longer stays in place.
 
-**The home page** changes its layout from part to part: half black and half red, with the red below the root of the tree, a band from edge to edge, a drawing in the middle, steps beside a large picture, two columns on red.
-The screenshot of the console runs off the right edge of the window. On a phone its right side is what one sees, since there is something to press.
+**The home page** changes its layout from part to part: half black and half red, with the red below the root of the tree, a drawing in the middle, steps beside a picture, two columns on red.
+Pictures stay between the gutters, and a part with one fits into a window.
 
 **The first view** is as high as the window, between 46rem and 64rem. Words are at the top left, the tree grows from the bottom
 right of the middle, and the machines stand at the edges. Below 62rem the words come first and the tree has 40rem below them.
@@ -388,7 +388,6 @@ them while the site is built, so they are there without scripts. Letters are nev
 ### Things to press on the home page
 
 - **Uses:** rows between thin white lines on red. One is open at a time, and its drawing is beside it. README.md and the index of the docs have the same uses.
-- **The handle:** what your machines see is on Sheet, and what everybody else sees on Blood. The noise there stands for encrypted data.
 - **What fails:** the real engine runs it, in `src/scripts/fails.ts`. The times and the way that a message takes are what it says, and no script of ours makes them up.
 - **An agent at work:** its commands on Sheet, then its question. It goes on when somebody has answered. It is an example, and nothing is run.
 - **Tabs:** quiet pills. The chosen one is turned round. Without scripts there are none, and all that belongs to them is shown.
