@@ -688,8 +688,8 @@ test "no file makes a program trap that reads it, whoever wrote it" (seed: u64) 
                     10 => (try load_used(dir)).is_ok()
                     11 => (try load_hearts(dir)).is_ok()
                     12 => (try load_token(dir)).is_ok()
-                    13 | 14 => load_newer(dir, "").trouble.is_empty()
-                    15 => {
+                    13 => load_newer(dir, "").trouble.is_empty()
+                    14 => {
                         let f = try std.json.decode<KeyFile>(std.bytes.to_str(text) ?? "")
                         if f is .Ok(k) { (try sign_ask(k, bent(ask, if round == 0 { 0u64 } else { 1 }, mut r))).is_ok() } else { false }
                     }
