@@ -31,7 +31,7 @@ Node, network, member, peer and controller mean the same in both.
 
 ## What is different
 
-| | ZeroTier | Vein |
+| Feature | ZeroTier | Vein |
 |---|---|---|
 | Who runs the common servers | its company | you, or someone you trust |
 | The page to manage networks | a website of the company, or a program from others | your own, in a container |

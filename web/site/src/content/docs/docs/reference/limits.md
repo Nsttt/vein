@@ -7,7 +7,7 @@ What Vein cannot do, or not yet. If something fails and is not here, see [When s
 
 ## Numbers
 
-| | at most |
+| Resource | Maximum |
 |---|---|
 | Members of a network where all see all | 1024 |
 | Members of a network that [hides its members](/docs/network/rules/#hide-machines-from-each-other) | 16,384, as long as each sees 1024 others on average |

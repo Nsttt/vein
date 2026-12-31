@@ -1,6 +1,6 @@
 ---
-title: Settings and files
-description: Every key of vein.conf, and what is in the state directory.
+title: Node configuration and state files
+description: Configure a node in vein.conf and locate its identity, network settings and backups.
 ---
 
 You need none of these settings to use Vein. What a network may do on your machine is not here, but in
@@ -42,9 +42,11 @@ nothing about itself. And if the file names `ownHeartsOnly` and does not say `fa
 
 `--port` and `--advertise` win over the file.
 
-### Being reached
+<a id="being-reached"></a>
 
-| key | default | |
+### Connectivity
+
+| Key | Default | Effect |
 |---|---|---|
 | `port` | 9797 | the UDP port, and the TCP port of the local API. 0 picks one |
 | `advertise` | `[]` | `"IP:PORT"` that reach this node from outside, for a [port forward](/docs/start/troubleshooting/#forward-a-port-by-hand) made by hand |
@@ -53,25 +55,27 @@ nothing about itself. And if the file names `ownHeartsOnly` and does not say `fa
 | `interfacePrefix` | `"vein"` | what the names of our interfaces on Linux start with. `"tapvein"` is for a system that takes the addresses from interfaces that it does not know, such as [TrueNAS](/docs/machine/truenas/) |
 | `interfacePrefixBlacklist` | `[]` | never reaches peers through interfaces whose names start so |
 | `interfacePrefixEmergency` | `[]` | uses interfaces whose names start so only when nothing answers on any other. `["wwan"]` saves mobile data that costs money |
-| `sendRows` | | only on Linux: whether to give the system several datagrams for one peer as one message, which saves processor time. [Below](/docs/reference/settings/#sendrows) is when to set it |
+| `sendRows` | Automatic | only on Linux: whether to give the system several datagrams for one peer as one message, which saves processor time. [Below](/docs/reference/settings/#sendrows) is when to set it |
 
-### What it says about itself
+<a id="what-it-says-about-itself"></a>
 
-| key | default | |
+### Machine name and reporting
+
+| Key | Default | Effect |
 |---|---|---|
-| `machineName` | | what the controllers of its networks hear in place of the host name. Empty sends no name, no system and no version. Which newer settings of a network it can read they hear all the same |
+| `machineName` | First part of the system host name (empty for `localhost`) | Set a name to report it to controllers. Set `""` to withhold the name, operating system and Vein version. The node still reports which network settings it supports. |
 | `reports` | `true` | when a route of a network leads through this machine, tells the controller whether the system forwards. `false` also turns off `reportLinks` |
 | `reportLinks` | `true` | when a network asks for it, tells its controller once a minute which members this machine has talked to, and how it reaches them |
 
 ### Hearts
 
-| key | default | |
+| Key | Default | Effect |
 |---|---|---|
 | `ownHeartsOnly` | `false` | uses [only your own hearts](/docs/hearts/#only-your-own-hearts), and none of the aorta |
 
 For a machine that is a heart. [Run your own heart](/docs/hearts/run-a-heart/#run-a-heart-for-many) says when to change these:
 
-| key | default | |
+| Key | Default | Effect |
 |---|---|---|
 | `tcpPorts` | `[]` | where it listens on TCP beside its own port. Give it 443 if nothing else there needs it |
 | `maxClients` | 4096 | how many machines it keeps at one time, up to 65536. Members of the networks that it controls or is on do not count |
@@ -81,18 +85,20 @@ For a machine that is a heart. [Run your own heart](/docs/hearts/run-a-heart/#ru
 
 A stranger here is a machine that is on none of the heart's networks. A heart on a server of its own knows no members, so to it yours are strangers too.
 
-### Copies and updates
+<a id="copies-and-updates"></a>
 
-| key | default | |
+### Backups and updates
+
+| Key | Default | Effect |
 |---|---|---|
-| `backupDirectory` | | the whole path of a directory for the [backups of a controller](/docs/network/lost-controller/#turn-on-backups), in place of `backups` in the state directory |
-| `newerFrom` | | `"https://..."`: where to ask for the newest release, for whoever makes packages of their own. The keys for it go into the file `release-signers`, in the form of `docs/release-signers`, and count in place of ours |
+| `backupDirectory` | `backups/` in the state directory | the whole path of a directory for the [backups of a controller](/docs/network/lost-controller/#turn-on-backups), in place of `backups` in the state directory |
+| `newerFrom` | Vein release list | `"https://..."`: where to ask for the newest release, for whoever makes packages of their own. The keys for it go into the file `release-signers`, in the form of `docs/release-signers`, and count in place of ours |
 
 ### The local API
 
-| key | default | |
+| Key | Default | Effect |
 |---|---|---|
-| `apiListen` | | `"IP:PORT"`: the [local API](/docs/reference/api/#from-another-machine-or-a-container) also listens here, for other machines |
+| `apiListen` | Disabled | `"IP:PORT"`: the [local API](/docs/reference/api/#from-another-machine-or-a-container) also listens here, for other machines |
 | `allowManagementFrom` | `[]` | addresses and ranges that get an answer there. They need a token too |
 
 These two go together, and one without the other is a mistake. While the node cannot listen there, it tries again every 5 seconds, and `vein status` says why.
@@ -108,7 +114,7 @@ Leave it out, and Vein decides by the kernel: yes, unless it is a 7.0 or a 7.1 b
 
 These are in the state directory. You write only `vein.conf`, and leave the rest to Vein.
 
-| file | |
+| File or directory | Purpose |
 |---|---|
 | `identity` | the keys of this node. Whoever has them is this machine, so keep them secret |
 | `vein.conf` | [settings](/docs/reference/settings/#veinconf) that you write |

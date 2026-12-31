@@ -13,7 +13,7 @@ Vein joins machines on different networks into one private Ethernet network, enc
 - **Controller**: the one machine that decides who is in a network. It can be the container with the web page, or any machine with Vein.
 - **Heart**: a server that introduces machines to each other. Vein comes with a common one, so nobody needs their own to start.
 - **Member**: a machine that was approved on a network.
-- **Invite**: a line that starts with `vein1/`. A plain one only lets a machine ask. A pre-approved one, which starts with `vein1-secret/`, gets it in at once.
+- **Invite**: a regular invite (`vein1/` or `vein2/` after a handover) requests membership. An open network accepts requests automatically. A pre-approved invite (`vein1-secret/` or `vein2-secret/`) grants access without a separate approval. Keep it secret.
 
 ## First look
 
@@ -36,7 +36,7 @@ With the web page: [Your first network](https://vein.nstlopez.com/docs/start/fir
 2. `vein net invite NETWORK` prints the invite.
 3. `vein join INVITE` on each machine. The controller is not on the network by itself, so join there too if it is to be a member.
 4. `vein id` on each machine that joined shows its address, and `vein net members NETWORK` on the controller shows who is pending.
-5. `vein net approve NETWORK MEMBER` approves one, by that address.
+5. `vein net approve NETWORK ADDRESS` approves one, by that address.
 
 Then ping one member from another, and look at `vein path NAME`.
 
