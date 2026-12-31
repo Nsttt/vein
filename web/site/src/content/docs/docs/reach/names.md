@@ -1,6 +1,6 @@
 ---
-title: Names and addresses
-description: Type nas.home.internal and not an IP address, and move a network to another range.
+title: DNS and IP addresses
+description: Resolve members by name, assign static IPv4 addresses and change the network subnet.
 ---
 
 The machine `nas` in the network `home` is `nas.home.internal`. You need no name server for that: each node answers its own machine, from the

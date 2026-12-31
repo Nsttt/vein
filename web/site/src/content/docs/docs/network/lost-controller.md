@@ -1,6 +1,6 @@
 ---
-title: If the controller is lost
-description: "Backups and handover keys: what to prepare, and what to do when it happens."
+title: Controller recovery
+description: Prepare backups and a handover key, then restore a failed controller or transfer control to another member.
 ---
 
 The **controller** is the one node that can change a network. Its key and its networks are in one place: the volume `node` of the container, or the
@@ -8,7 +8,9 @@ state directory of the machine. Without them, nobody can approve or revoke a mac
 
 **While it is only off, nothing is lost.** The network goes on, and only changes wait. This page is for when it does not come back.
 
-## Prepare two things
+<a id="prepare-two-things"></a>
+
+## Backup and handover requirements
 
 Each helps in another case, so make both. It takes a few minutes, and you cannot do it afterwards.
 
@@ -139,12 +141,16 @@ The network keeps its ID, and nobody joins again. Members that are off follow wh
   belong there.
 - **What it does not know:** your notes, whom you approved before they asked, and whom you denied. It starts with approval for each new machine.
 
-## If you have prepared nothing
+<a id="if-you-have-prepared-nothing"></a>
+
+## Recovery without a backup or handover key
 
 Without a backup and without a handover key, nobody can change the network any more. It goes on as it is, but every machine has to join a new one before
 you can approve or revoke anybody.
 
-## Have a network stop without its controller
+<a id="have-a-network-stop-without-its-controller"></a>
+
+## Configure the offline limit
 
 A network goes on for as long as its controller is off. If you would rather have it stop at some point, set a limit:
 

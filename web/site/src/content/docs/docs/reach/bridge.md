@@ -1,6 +1,6 @@
 ---
-title: Bring a home LAN in
-description: Let printers, media servers and games at home find your machines, and be found.
+title: LAN bridging
+description: Bridge a wired LAN on Linux so remote members can discover printers, media servers and games.
 ---
 
 One machine at home can put its whole LAN on a Vein network, as if a cable led there. Then a laptop somewhere else finds the printer, the
@@ -57,7 +57,9 @@ one is called on yours.
 Do this at the machine itself, or have a way to restart it. If you make a mistake, it is off the network.
 :::
 
-### Try it until the machine restarts
+<a id="try-it-until-the-machine-restarts"></a>
+
+### Temporary bridge configuration
 
 As root:
 
@@ -74,7 +76,9 @@ ip route add default via 192.168.77.1
 The address moves from the network card to the bridge. If something else on the machine looks after the network card, such as NetworkManager, it may put it
 back.
 
-### Keep it
+<a id="keep-it"></a>
+
+### Persistent bridge configuration
 
 On a system where systemd-networkd looks after the network, make these files in `/etc/systemd/network/`, take out the file that
 gave `eth0` its address, and restart:
@@ -117,7 +121,7 @@ From the laptop, somewhere else:
 
 - `ping 192.168.77.1` reaches the router at home.
 - A Mac lists printers under *Printers & Scanners*. On Linux, `avahi-browse -art` lists all that announces itself.
-- For games, see [Games on a network](/docs/reach/games/): some take one more setting on the laptop.
+- For games, see [LAN game discovery](/docs/reach/games/): some take one more setting on the laptop.
 
 ### If nothing at home answers
 
@@ -136,5 +140,5 @@ Between two LANs, TCP is about a quarter faster if their machines have an MTU of
 
 ## Related
 
-- [Wake a machine that sleeps](/docs/reach/wake/). Behind a bridge this takes no permission from anybody.
+- [Wake-on-LAN](/docs/reach/wake/). Behind a bridge this takes no permission from anybody.
 - [Limits in a LAN](/docs/reference/limits/#in-a-lan).

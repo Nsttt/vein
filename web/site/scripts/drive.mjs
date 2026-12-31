@@ -46,7 +46,7 @@ const checks = {
     await p.keyboard.press("ControlOrMeta+k"); await p.waitForSelector("#starlight__search input:focus"); assert.equal(held, 1); await p.keyboard.type("allowDefault"); await p.waitForSelector(".pagefind-ui__result-link");
   },
   "the docs have their pages, the place in the page, and the way on": async p => {
-    await p.goto(base + "/docs/network/console/"); assert.equal(await p.locator(".sidebar-content .top-level a").count(), PAGES.length); assert.equal((await p.textContent('.sidebar-content a[aria-current="page"]')).trim(), "Docker controller and console");
+    await p.goto(base + "/docs/network/console/"); assert.equal(await p.locator(".sidebar-content .top-level a").count(), PAGES.length); assert.equal((await p.textContent('.sidebar-content a[aria-current="page"]')).trim(), (await p.textContent("h1")).trim());
     assert.ok(await p.locator("starlight-toc a").count() > 5); assert.equal(await p.locator(".pagination-links a").count(), 2);
   },
   "the menu stays where it is, whatever page is open": async p => {

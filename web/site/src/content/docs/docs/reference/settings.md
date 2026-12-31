@@ -1,10 +1,10 @@
 ---
-title: Node configuration and state files
+title: Node configuration
 description: Configure a node in vein.conf and locate its identity, network settings and backups.
 ---
 
-You need none of these settings to use Vein. What a network may do on your machine is not here, but in
-[What a network may do](/docs/machine/permissions/). The settings of the page are in [`console.conf`](/docs/network/console/#consoleconf).
+All settings are optional. For per-network controls, see
+[Network permissions](/docs/machine/permissions/). Configure the console in [`console.conf`](/docs/network/console/#consoleconf).
 
 ## The state directory
 
@@ -73,7 +73,7 @@ nothing about itself. And if the file names `ownHeartsOnly` and does not say `fa
 |---|---|---|
 | `ownHeartsOnly` | `false` | uses [only your own hearts](/docs/hearts/#only-your-own-hearts), and none of the aorta |
 
-For a machine that is a heart. [Run your own heart](/docs/hearts/run-a-heart/#run-a-heart-for-many) says when to change these:
+For heart capacity and rate limits, see [Heart deployment](/docs/hearts/run-a-heart/#capacity-and-rate-limits).
 
 | Key | Default | Effect |
 |---|---|---|
@@ -121,7 +121,7 @@ These are in the state directory. You write only `vein.conf`, and leave the rest
 | `hosted/` | the networks that it controls. Nobody can change them without this, so [turn on backups](/docs/network/lost-controller/#turn-on-backups) |
 | `networks/`, `local.json` | the networks that it is on, and what they may do |
 | `aorta`, `arteries.d/ID.artery`, `ID.older` beside it, `grafts.json`, `hearts` | the [hearts](/docs/hearts/) that it uses |
-| `authtoken.secret`, `controllertoken.secret`, `usertoken.secret` | tokens for the [local API](/docs/reference/api/#reaching-it) |
+| `authtoken.secret`, `controllertoken.secret`, `usertoken.secret` | tokens for the [local API](/docs/reference/api/#connection-and-authentication) |
 | `backups.json`, `backups/` | who can read the encrypted backups of a controller, and the last seven of them |
 | `before-restore/` | what was here before a backup was restored |
 | `changes.json` | who changed what in the networks that it controls |

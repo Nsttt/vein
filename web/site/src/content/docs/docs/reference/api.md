@@ -13,12 +13,16 @@ Choose the endpoint that matches the node's role.
 | List networks this node controls | [GET /controller/network](/docs/reference/api/#the-controller) | `vein net list` |
 | Check a rule without sending traffic | [POST /controller/network/ID/test](/docs/reference/api/#testing-rules) | `vein net test` |
 
-## What stays the same
+<a id="what-stays-the-same"></a>
+
+## API versioning
 
 `GET /status` and `GET /controller` report `apiVersion` 2. Within a version, the API can add fields and paths.
 Documented fields and paths keep their types and meanings. Ignore unknown response fields.
 
-## Reaching it
+<a id="reaching-it"></a>
+
+## Connection and authentication
 
 The node listens on `http://127.0.0.1:9797` by default. Read `port` in the [state directory](/docs/reference/settings/#the-state-directory)
 for the current port. The local listener accepts `Host` values of `127.0.0.1` and `localhost`. The node rejects requests with an `Origin` header.
@@ -35,7 +39,9 @@ Choose the least privileged token that supports the request. `GET /status` repor
 | `user` | `usertoken.secret` | Local requests to `/status`, `/network`, `/watch`, `/artery`, `/newer` and restricted machine and wake operations. |
 | `full` | `authtoken.secret` | All node operations. |
 
-### Who gets your token
+<a id="who-gets-your-token"></a>
+
+### Verify the node before sending a token
 
 When the node stops, another program can listen on the same port. Before sending a token, verify that the listener knows it.
 The console uses this check. The CLI also uses it when it cannot verify the node's port lock.
@@ -50,9 +56,11 @@ The console uses this check. The CLI also uses it when it cannot verify the node
 3. Check that an entry in `proofs` matches the hexadecimal HMAC-SHA256 of `vein api v1 PORT N` with the token as the key.
    Substitute the decimal port and the nonce. Stop if verification fails. Older nodes without `/proof` return 401.
 
-### The token of users
+<a id="the-token-of-users"></a>
 
-Administrators can grant the desktop app and CLI access without `sudo`. The [desktop app installer](/docs/machine/app/#who-can-use-it)
+### User tokens
+
+Administrators can grant the desktop app and CLI access without `sudo`. The [desktop app installer](/docs/machine/app/#local-user-access)
 initially grants access to one user. `sudo vein app allow USER` installs a copy of the user token for another user.
 `sudo vein app list` lists grants. `sudo vein app forbid USER` revokes the grant and rotates the token, invalidating old copies.
 
@@ -86,7 +94,9 @@ Use a local IP address and a dedicated port for `apiListen`. Only clients in `al
 They need a controller or full token. HTTP is unencrypted. Keep this connection inside a trusted network, between local containers
 or on a Vein network.
 
-## Requests and answers
+<a id="requests-and-answers"></a>
+
+## Requests and responses
 
 The node accepts one HTTP/1.1 request per connection. Include `Content-Length` for a body.
 `PUT` behaves like `POST`. Updates change only the fields supplied. Unknown fields cause an error.
@@ -163,13 +173,13 @@ HTTP 200 returns an array. This example shows selected fields for a network turn
 | `assignedAddresses` | array | IP addresses with prefix lengths, such as `10.77.0.2/24`. An IPv6 address may be the only entry. |
 | `bridge` | boolean | Whether this member may bridge a LAN. |
 | `broadcastEnabled` | boolean | The controller's `enableBroadcast` setting. |
-| `dns` | object | Network DNS configuration, as in [the controller response](/docs/reference/api/#a-network). |
+| `dns` | object | Network DNS configuration, as in [the controller response](/docs/reference/api/#network-settings). |
 | `netconfRevision` | number | The network revision this node has received. |
 | `hides`, `members` | boolean, number | When `hides` is true, the count includes this node and only the members it can see. |
 | `askLinks`, `tellsLinks` | boolean | Whether the network requests connection reports and whether this node sends them. |
 
 The response also includes the local permissions `allowManaged`, `allowGlobal`, `allowDefault`, `allowDNS`, `allowWake` and
-`preferForGames` as booleans. [Network permissions](/docs/machine/permissions/#what-you-can-allow) lists defaults and effects.
+`preferForGames` as booleans. [Network permissions](/docs/machine/permissions/#permission-settings) lists defaults and effects.
 
 #### Network states
 
@@ -296,20 +306,22 @@ Use a controller or full token. `ID` identifies a network, `ADDRESS` a node. Suc
 
 | Method and path | Result |
 |---|---|
-| GET `/controller` | [Controller details](/docs/reference/api/#this-controller). |
+| GET `/controller` | [Controller details](/docs/reference/api/#controller-fields). |
 | GET `/controller/network` | Array of networks managed by this controller. |
-| POST `/controller/network` | Create and return [a network](/docs/reference/api/#a-network). |
+| POST `/controller/network` | Create and return [a network](/docs/reference/api/#network-settings). |
 | GET, POST, DELETE `/controller/network/ID` | Read, update or delete one network. |
-| POST `/controller/network/ID/subnet` | [Preview an IPv4 subnet change](/docs/reference/api/#another-subnet) without applying it. |
+| POST `/controller/network/ID/subnet` | [Preview an IPv4 subnet change](/docs/reference/api/#subnet-changes) without applying it. |
 | GET `/controller/network/ID/member` | Array of member records, including pending requests. |
-| GET, POST, DELETE `/controller/network/ID/member/ADDRESS` | Read, update or remove [a member](/docs/reference/api/#a-member). |
-| GET, POST `/controller/network/ID/ticket` | List or create [pre-approved invites](/docs/reference/api/#a-pre-approved-invite). |
+| GET, POST, DELETE `/controller/network/ID/member/ADDRESS` | Read, update or remove [a member](/docs/reference/api/#member-management). |
+| GET, POST `/controller/network/ID/ticket` | List or create [pre-approved invites](/docs/reference/api/#pre-approved-invites). |
 | DELETE `/controller/network/ID/ticket/TICKET` | Revoke a pre-approved invite. |
 | POST `/controller/network/ID/test` | [Test traffic rules](/docs/reference/api/#testing-rules) for two members. |
 | GET `/controller/network/ID/member/ADDRESS/sees` | List [visible members](/docs/reference/api/#visible-members). |
-| GET `/controller/change`, `/controller/network/ID/change` | [Change log](/docs/reference/api/#the-log-of-changes) for all networks or one network. |
+| GET `/controller/change`, `/controller/network/ID/change` | [Change log](/docs/reference/api/#change-log) for all networks or one network. |
 
-### This controller
+<a id="this-controller"></a>
+
+### Controller fields
 
 | Field | Meaning |
 |---|---|
@@ -318,7 +330,9 @@ Use a controller or full token. `ID` identifies a network, `ADDRESS` a node. Suc
 | `arteries` | Array of arteries this node uses. Each contains `id` and `seeds`, a list of `KEY@HOST:PORT` strings for `vein graft ID SEED`. |
 | `handedOver` | Networks transferred to a different controller. Each record contains `id`, `name` and the new `controller` address. |
 
-### A network
+<a id="a-network"></a>
+
+### Network settings
 
 Create a private network by sending a body like this to `POST /controller/network`. Choose a subnet that does not overlap a member's LAN.
 
@@ -335,7 +349,7 @@ The `renameGroup` and `leaveBehind` fields are request-only.
 |---|---|---|
 | `name` | string | 1–63 bytes, visible to members. |
 | `description` | string | Up to 500 bytes, visible only on the controller. |
-| `subnet` | string | Required on creation. To update, send only `subnet` and the [preview plan](/docs/reference/api/#another-subnet). |
+| `subnet` | string | Required on creation. To update, send only `subnet` and the [preview plan](/docs/reference/api/#subnet-changes). |
 | `private` | boolean | Defaults to `true`. New machines need approval. |
 | `mtu` | number | 1280–1900 bytes, default 1320. A bridge uses at least 1500. Every network can carry 1500-byte packets. |
 | `enableBroadcast` | boolean | Allow Ethernet broadcasts other than ARP. |
@@ -466,7 +480,9 @@ The `results` array includes IPv6 and, when both members have IPv4 addresses, IP
 | `answered` | Whether the rules also permit the reply. |
 | `answerRule`, `answerText` | Number and text of a rule that blocks the reply. |
 
-### Another subnet
+<a id="another-subnet"></a>
+
+### Subnet changes
 
 `POST /controller/network/ID/subnet` with `{"subnet":"10.9.0.0/16"}` previews the change without applying it.
 
@@ -489,7 +505,9 @@ A member keeps its IPv4 address if it fits the new subnet, otherwise it retains 
 The preview reports conflicts if host bits do not fit, a route or name server points to a nonmember, a rule or route names
 part of the old subnet, or the change would alter whether a rule applies to the network.
 
-### A member
+<a id="a-member"></a>
+
+### Member management
 
 Use `GET /controller/network/ID/member/ADDRESS` to read a member. A pending request has both `authorized` and `denied`
 set to false. Verify the address against the one on the joining machine before you approve it. A machine can claim any name.
@@ -556,7 +574,9 @@ An existing member as the replacement or expired access on the original returns 
 | `invitedBy` | Creator of the pre-approved invite, or empty. |
 | `physicalAddress` | Last known `IP:PORT`, empty for contact through a heart. |
 
-### An invite
+<a id="an-invite"></a>
+
+### Regular invites
 
 A regular invite describes how to reach a network. On a private network it grants no access by itself.
 Pass the entire line to `vein join` or the app. Avoid parsing invites in clients. Their format can change.
@@ -567,7 +587,9 @@ Pass the entire line to `vein join` or the app. Avoid parsing invites in clients
 | `vein1/NETWORK/aorta/ID/` | Requires the same aorta and access to its hearts. A missing or different aorta or `ownHeartsOnly` prevents this join. |
 | `vein2/NETWORK/.../.../CONTROLLER/` | After a handover, the invite also carries the new controller key. |
 
-### A pre-approved invite
+<a id="a-pre-approved-invite"></a>
+
+### Pre-approved invites
 
 :::caution[Warning]
 A pre-approved invite authorizes its holder to join. Treat it as a password. The controller stores only a hash and returns the
@@ -628,7 +650,9 @@ A backup covers every network on the controller. Only console admins can access 
 The receiving node must control no networks. With a controller token, it must also have joined none.
 In that case the node skips rejoining the original controller's networks and returns their IDs in `notJoined`.
 
-### The log of changes
+<a id="the-log-of-changes"></a>
+
+### Change log
 
 `GET /controller/change` includes deleted networks. `GET /controller/network/ID/change` filters by network.
 Both return changes in reverse chronological order. The controller keeps up to 500 changes per network and 2,000 overall.

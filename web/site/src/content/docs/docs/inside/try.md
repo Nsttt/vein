@@ -1,6 +1,6 @@
 ---
-title: Three machines in one
-description: Run a heart and two machines inside one Linux machine.
+title: Linux namespace lab
+description: Run a heart and two nodes in separate network namespaces on a single Linux machine.
 ---
 
 This runs three machines inside one Linux machine, as network namespaces. Run it as root, in the directory with the

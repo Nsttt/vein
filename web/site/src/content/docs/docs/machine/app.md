@@ -1,6 +1,6 @@
 ---
-title: The app in the tray
-description: Join and leave networks from the menu bar or the tray.
+title: Desktop app
+description: Join or leave networks and change local permissions from the desktop app on Linux, macOS and Windows.
 ---
 
 On a desktop you use Vein from an icon in the menu bar or the tray. It shows whether this machine is connected, and it joins and
@@ -24,7 +24,9 @@ It starts when you log in. If you have quit it, or cannot see the icon, open *Ve
 3. On a private network, somebody has to approve your machine. Until then the app says *Waiting for approval*, and shows the address of your
    machine for them.
 
-## What is in the menu
+<a id="what-is-in-the-menu"></a>
+
+## Desktop menu
 
 | | |
 |---|---|
@@ -43,7 +45,7 @@ It starts when you log in. If you have quit it, or cannot see the icon, open *Ve
 - **On** has a check mark while the network is on. Without it, nothing is sent, and nobody on it sees this machine. It keeps its settings, so you can turn it on
   again at any time. An invite to it turns it on, too. On Linux, *On* is also in the window, at the top of each network.
 - **Permissions** say what the network may do, such as answer for names or take all your traffic.
-  [What a network may do to your machine](/docs/machine/permissions/#what-you-can-allow) explains each one.
+  See [Network permissions](/docs/machine/permissions/#permission-settings) for the available settings and defaults.
 - You can also copy the addresses, and leave the network.
 
 All of this applies to the whole machine, and so to everybody who uses it.
@@ -63,7 +65,9 @@ the menu of the icon, and does the same.
 | Cinnamon, Budgie, COSMIC | should show, but is not tested |
 | **i3** with its own bar | **does not show** |
 
-## Who can use it
+<a id="who-can-use-it"></a>
+
+## Local user access
 
 Only people whom an administrator has allowed. The first installation allows one: on macOS and Windows whoever is at the screen, and on
 Linux whoever typed `sudo`. If it cannot tell who that is, it says so. An update allows nobody new. For somebody else:
@@ -77,4 +81,4 @@ On Windows, leave out `sudo` and use a prompt that you opened with "Run as admin
 
 Think about this on a machine that several people share. A network can change where the traffic of the machine goes, so whoever may
 join one can do that to all the others. The same is true for every program that runs as that person. What the app can not do is
-touch the networks that this machine controls, or read its keys. [The local API](/docs/reference/api/#the-token-of-users) says how that works.
+touch the networks that this machine controls, or read its keys. [The local API](/docs/reference/api/#user-tokens) says how that works.

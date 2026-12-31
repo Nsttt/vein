@@ -1,6 +1,6 @@
 ---
-title: Games on a network
-description: For games that look for others in the LAN.
+title: LAN game discovery
+description: Troubleshoot games that use broadcasts or multicast to find other players on a LAN.
 ---
 
 Members of a network find each other as they would on one LAN. So a game that lists the others in the LAN can list those on your network, too.
@@ -8,7 +8,9 @@ The same goes for machines behind a [bridge](/docs/reach/bridge/).
 
 Printers and media servers announce themselves by mDNS (Bonjour) and SSDP. That works without any setting.
 
-## If a game does not list the others
+<a id="if-a-game-does-not-list-the-others"></a>
+
+## Troubleshoot game discovery
 
 First look whether it lets you type an address. If so, type the IP address of the other member. You need nothing else.
 
@@ -32,4 +34,4 @@ when macOS asks. That fails on a Mac that [forwards packets](/docs/reach/routes/
 
 ## On a phone
 
-The app for Android cannot pass on such calls. [What does not work](/docs/machine/android/#what-does-not) has more.
+The Android app cannot forward game discovery broadcasts. See [Android limitations](/docs/machine/android/#platform-limitations).

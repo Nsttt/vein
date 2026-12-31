@@ -1,5 +1,5 @@
 ---
-title: Troubleshoot connections
+title: Troubleshooting
 description: Use the CLI to diagnose a failed join, an unreachable member, slow connections, DNS or routing problems.
 ---
 
@@ -21,8 +21,8 @@ for each joined network. Find the row for the affected network.
 | The IP address works but the name fails | [DNS](/docs/start/troubleshooting/#a-name-is-not-found) |
 | A member responds but its LAN does not | [Routes and bridges](/docs/start/troubleshooting/#a-route-does-not-work) |
 | The console is unavailable or a container fails to start | [Docker Compose](/docs/start/troubleshooting/#the-container) |
-| Two machines repeatedly disconnect each other | [Duplicate identity](/docs/start/troubleshooting/#two-machines-have-one-key) |
-| A network requires a newer version | [Update the node](/docs/start/troubleshooting/#a-network-says-that-vein-is-too-old) |
+| Two machines repeatedly disconnect each other | [Duplicate identity](/docs/start/troubleshooting/#duplicate-node-identity) |
+| A network requires a newer version | [Update the node](/docs/start/troubleshooting/#incompatible-versions) |
 
 ## A machine cannot join
 
@@ -129,12 +129,14 @@ Run Compose commands from the directory containing `compose.yaml` on the Docker 
 | Symptom | Action |
 |---|---|
 | Port 9797 is in use | If Vein already runs on the host, set `VEIN_PORT=9799` in `.env` and run `docker compose up -d`. |
-| The console opens only on the Docker host | The default binding is local. Use [SSH port forwarding or HTTPS](/docs/network/console/#reach-the-page-from-another-machine). |
+| The console opens only on the Docker host | The default binding is local. Use [SSH port forwarding or HTTPS](/docs/network/console/#remote-console-access). |
 | The console stopped after editing `console.conf` | Run `docker compose logs console`, correct the reported setting and restart the console. |
-| No admin can sign in | [Reset the password](/docs/network/console/#if-nobody-can-sign-in-any-more) on the Docker host. |
-| A service container cannot join | [Match its log message to the cause](/docs/network/service/#what-the-log-says). |
+| No admin can sign in | [Reset the password](/docs/network/console/#reset-the-admin-password) on the Docker host. |
+| A service container cannot join | [Match its log message to the cause](/docs/network/service/#log-messages). |
 
-## Two machines have one key
+<a id="two-machines-have-one-key"></a>
+
+## Duplicate node identity
 
 Cloning a disk or volume that contains `identity` can cause two machines to use the same key.
 Keep the original machine's identity. Stop Vein on the **clone**. If the clone controls networks, review
@@ -144,7 +146,9 @@ For a cloned member, move the `identity` file out of its [state directory](/docs
 and protect that file as a secret. Restart Vein on the clone. Verify its new address with `vein id` and approve the new request.
 Exclude `identity` from future images.
 
-## A network says that Vein is too old
+<a id="a-network-says-that-vein-is-too-old"></a>
+
+## Incompatible versions
 
 The network requires a setting this node cannot enforce. Vein disables that network until the node can enforce the configuration.
 [Update Vein](/docs/start/install/#update) on that machine and check `sudo vein networks` again.

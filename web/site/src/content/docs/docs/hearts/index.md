@@ -1,12 +1,12 @@
 ---
 title: Hearts and arteries
-description: How your machines find each other, and which servers they use for that.
+description: Learn how nodes select a heart and how signed lists of hearts affect connectivity.
 ---
 
 Two machines behind home routers cannot find each other alone. Both keep a connection to a server with a public address, the **heart**. It introduces them,
 and passes their packets on until a direct path opens. If none opens, it goes on passing them. It never has their keys, so it cannot read anything.
 
-This page explains which hearts your machines use, and why. To set one up, see [Run your own heart](/docs/hearts/run-a-heart/).
+This page explains which hearts your machines use, and why. To set one up, see [Heart deployment](/docs/hearts/run-a-heart/).
 
 | | what it is |
 |---|---|
@@ -40,7 +40,9 @@ Nothing in Vein works only with the common heart, so a heart of your own takes i
 
 Do it before you need it. The line works without the common heart, but a machine that you reach only through Vein may be out of reach by then.
 
-## Your own hearts first
+<a id="your-own-hearts-first"></a>
+
+## Heart selection order
 
 A machine opens connections through the hearts of its arteries, as long as one of them answers. This holds also when they are farther away. The hearts of the
 aorta help out when none does, and for whoever is not at yours.
@@ -87,7 +89,9 @@ An invite says how a new machine finds the controller of the network:
 - If it has only the aorta, the invite names the aorta by its ID: `vein1/NETWORK/aorta/ID/`. A machine with the same aorta joins with it. Any other one says
   what is wrong: it uses another aorta, it has none, or it has `ownHeartsOnly` on.
 
-## Two keys
+<a id="two-keys"></a>
+
+## Artery signing keys
 
 `vein artery init` writes two files:
 
@@ -108,7 +112,9 @@ A node takes a new version only if it is newer, and signed with the key that the
 sends them one after the other. A machine that has missed more than that needs the file again. So does one whose hearts have all been replaced by some that never
 had those versions.
 
-## An aorta of your own
+<a id="an-aorta-of-your-own"></a>
+
+## Custom aorta
 
 You can also replace the list that machines start with:
 
@@ -122,7 +128,9 @@ That writes a file named `aorta`. Put it into the state directory of every machi
 **In a package:** if `packaging/aorta` is there when you build one, a machine that has never run Vein starts with those hearts. A machine that has a list
 already, or has run without one, keeps what it has. `vein start-with FILE` does the same by hand, before the first start.
 
-## What an artery cannot do
+<a id="what-an-artery-cannot-do"></a>
+
+## Artery trust boundaries
 
 - **It does not decide who is in a network.** The controller does. A bad heart can drop or delay packets, and can see who talks to whom. It cannot read, change or
   join anything.

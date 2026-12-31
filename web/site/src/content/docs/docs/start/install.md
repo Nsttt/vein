@@ -1,6 +1,6 @@
 ---
-title: Install
-description: Put Vein on Linux, macOS or Windows, update it, and take it off again.
+title: Install Vein
+description: Install, verify, update or remove Vein on Linux, macOS or Windows.
 ---
 
 Install Vein on each machine that is to be on your network. One command does it, and starts a service that comes back after a restart.
@@ -23,7 +23,7 @@ On a server:
 curl -fsSL https://vein.nstlopez.com/install.sh | sudo sh
 ```
 
-On a desktop, this installs [the app in the tray](/docs/machine/app/) with it:
+On a desktop, this installs [the desktop app](/docs/machine/app/) with it:
 
 ```sh
 curl -fsSL https://vein.nstlopez.com/install.sh | sudo sh -s -- app
@@ -59,7 +59,9 @@ irm https://vein.nstlopez.com/install.ps1 | iex
 The command checks our signature with the OpenSSH client of Windows, version 8.1 or later. The first releases of Windows 10 have an older one, or none.
 Take the `.msi` there.
 
-## See whether it runs
+<a id="see-whether-it-runs"></a>
+
+## Check the service status
 
 ```sh
 sudo vein status
@@ -83,7 +85,9 @@ sudo vein newer on      # have the app in the tray ask once a day
 
 If you run a network, its page and `vein net members NETWORK` also show which members have an older version than the others.
 
-## What the command does
+<a id="what-the-command-does"></a>
+
+## Package verification
 
 It loads the list of the newest release from GitHub and checks our signature on it. Then it loads the package for your system, compares it with that
 list, and installs it. If something does not fit, it says so and installs nothing.

@@ -1,5 +1,5 @@
 ---
-title: Docker controller and console
+title: Controller and console
 description: Run the controller and web console with Docker Compose, configure remote access and manage console users.
 ---
 
@@ -28,7 +28,7 @@ docker compose logs console
 ```
 
 The console log contains the initial password for `admin`. On the Docker host, open `http://localhost:9798` and change the
-password under **Account**. For a remote server, use [SSH port forwarding](/docs/network/console/#through-ssh).
+password under **Account**. For a remote server, use [SSH port forwarding](/docs/network/console/#ssh-port-forwarding).
 
 Run the Compose commands below from the same directory. Check the node's status with this command.
 
@@ -36,7 +36,9 @@ Run the Compose commands below from the same directory. Check the node's status 
 docker compose exec node vein status
 ```
 
-## Only the controller, without the page
+<a id="only-the-controller-without-the-page"></a>
+
+## Run the controller without the console
 
 To run the controller without the console, start `node` and its `net` dependency in a new deployment.
 
@@ -72,7 +74,9 @@ A network has two pages:
 
 The page manages the networks of one controller. It cannot make another machine join or leave. The app and the commands there do that.
 
-## Settings of the container
+<a id="settings-of-the-container"></a>
+
+## Compose environment variables
 
 Put these into a file `.env` beside `compose.yaml`, and run `docker compose up -d` again:
 
@@ -81,9 +85,9 @@ Put these into a file `.env` beside `compose.yaml`, and run `docker compose up -
 | `VEIN_PORT` | the port of the host for Vein, if 9797 is taken. That is so if Vein is installed there too: take 9799 |
 | `VEIN_CONSOLE_PORT` | the port of the host for the page, if not 9798 |
 | `VEIN_JOIN` | invites to networks that the node is to be on itself, with spaces or commas between them |
-| `VEIN_HEART` | the public address of the host, with the port from `VEIN_PORT` if you set that. It makes the [container a heart](/docs/network/console/#make-the-container-a-heart) |
+| `VEIN_HEART` | the public address of the host, with the port from `VEIN_PORT` if you set that. It makes the [container a heart](/docs/network/console/#run-a-heart-in-compose) |
 | `VEIN_CONSOLE_HOSTS` | other names that people type to get to the page, such as `vein.example.com,nas`. Only for the first start. Later `hosts` in [`console.conf`](/docs/network/console/#consoleconf) counts |
-| `VEIN_UI` | a directory with [a page of your own](/docs/network/own-page/) |
+| `VEIN_UI` | a directory with [a custom console UI](/docs/network/own-page/) |
 | `VEIN_IMAGE` | another image. `ghcr.io/nsttt/vein` is the one of the newest release |
 
 ## Update
@@ -96,7 +100,9 @@ docker compose up -d
 The new `compose.yaml` names the image of the newest release. The volumes stay, and with them the networks and the users. If you have changed something in
 `compose.yaml`, change it again, or keep your file and put the new version into it.
 
-## Put the container on its own networks
+<a id="put-the-container-on-its-own-networks"></a>
+
+## Join a network from the controller
 
 The container controls networks without being on them. Join one if you want to reach the page over it, for example. Then approve it on the page:
 
@@ -104,21 +110,25 @@ The container controls networks without being on them. Join one if you want to r
 docker compose exec node vein join NETWORK
 ```
 
-## Reach the page from another machine
+<a id="reach-the-page-from-another-machine"></a>
+
+## Remote console access
 
 At first, only the machine that runs the container reaches the page. Passwords must not cross a network in the clear, so there are four ways to
 change that:
 
 | way | good for |
 |---|---|
-| [Through SSH](/docs/network/console/#through-ssh) | a look now and then, with nothing to set up |
-| [Over your Vein network](/docs/network/console/#over-your-vein-network) | every day, for people who are on the network |
-| [Behind a web server](/docs/network/console/#behind-a-web-server) | an address on the internet |
-| [With HTTPS of its own](/docs/network/console/#with-https-of-its-own) | a LAN |
+| [SSH port forwarding](/docs/network/console/#ssh-port-forwarding) | a look now and then, with nothing to set up |
+| [Access over Vein](/docs/network/console/#access-over-vein) | every day, for people who are on the network |
+| [HTTPS reverse proxy](/docs/network/console/#https-reverse-proxy) | an address on the internet |
+| [Built-in HTTPS](/docs/network/console/#built-in-https) | a LAN |
 
 All but the first need a change in [`console.conf`](/docs/network/console/#consoleconf).
 
-### Through SSH
+<a id="through-ssh"></a>
+
+### SSH port forwarding
 
 ```sh
 ssh -L 9798:localhost:9798 you@SERVER
@@ -126,7 +136,9 @@ ssh -L 9798:localhost:9798 you@SERVER
 
 While this is open, the page is at `http://localhost:9798` on your computer.
 
-### Over your Vein network
+<a id="over-your-vein-network"></a>
+
+### Access over Vein
 
 Everything on the network is encrypted already. Put the container on it, as above, and add its address there to `hosts`:
 
@@ -136,7 +148,9 @@ Everything on the network is encrypted already. Put the container on it, as abov
 
 The page is then at `http://10.77.0.1:9798`.
 
-### Behind a web server
+<a id="behind-a-web-server"></a>
+
+### HTTPS reverse proxy
 
 Let Caddy, nginx or a Cloudflare Tunnel on the host do HTTPS:
 
@@ -166,7 +180,9 @@ location / {
 The web server has to set `X-Forwarded-For`, since the console slows down whoever guesses passwords by that address. Caddy and Cloudflare do so by
 themselves.
 
-### With HTTPS of its own
+<a id="with-https-of-its-own"></a>
+
+### Built-in HTTPS
 
 This is meant for a LAN. On the open internet, use a web server in front.
 
@@ -199,7 +215,9 @@ An admin adds others under *Users*, with one of three roles:
 Each user can have an expiry date. After that day their session ends, and nobody signs in with that name until an admin changes it. One admin without
 an expiry date always remains.
 
-### If nobody can sign in any more
+<a id="if-nobody-can-sign-in-any-more"></a>
+
+### Reset the admin password
 
 ```sh
 docker compose exec console vein console user password admin
@@ -211,7 +229,9 @@ It asks for a new password, or makes one if you enter nothing. The other command
 A new password ends all sessions of that user, except the one in which they changed it themselves. A restart of the console ends the sessions of
 everybody.
 
-## Who changed what
+<a id="who-changed-what"></a>
+
+## Activity log
 
 *Activity* in the settings of a network lists who approved or revoked a machine or changed something, and when. The page *Networks* has the changes of
 all networks, also of deleted ones, and *Users* those of the users.
@@ -220,7 +240,9 @@ Each line has the name that somebody was signed in with, or *Command line* for a
 
 The node keeps the last 500 changes of each network, and 2000 in all.
 
-## Make the container a heart
+<a id="make-the-container-a-heart"></a>
+
+## Run a heart in Compose
 
 You need no heart of your own, since there is [a common one](/docs/hearts/#the-common-heart). If you want one, a [server of its own](/docs/hearts/run-a-heart/) is
 the safer choice. The container can be one too, which is less work.
@@ -285,7 +307,9 @@ If the page does not come back, `docker compose logs console` says what is wrong
 
 A path that does not start at the root is from the directory of the console on.
 
-## Use the page with a node outside of the container
+<a id="use-the-page-with-a-node-outside-of-the-container"></a>
+
+## Connect the console to an external node
 
 If a node that is not in the container controls your networks already, the page alone is enough. On Linux:
 
@@ -308,7 +332,9 @@ Docker can read, and name that in `-v`. Leave out `--network host`, and add this
 [From another machine or a container](/docs/reference/api/#from-another-machine-or-a-container). `VEIN_NODE` is then the name of that container with the port of
 `apiListen`.
 
-## How the page is kept apart from the node
+<a id="how-the-page-is-kept-apart-from-the-node"></a>
+
+## Console and node isolation
 
 The node runs as root and moves packets, so it never sees a password or a request from a browser. The page comes from another program, the console,
 which has no rights. It has a token for the controller only. Somebody who breaks into the console can change your networks, but not take over the

@@ -1,12 +1,14 @@
 ---
-title: The app for Android
-description: Take a phone or a tablet onto your networks.
+title: Android app
+description: Install Vein on an Android phone or tablet, join networks and configure the VPN.
 ---
 
 With it a phone or a tablet is a member of your networks like any other machine: it has keys of its own, and what it sends is encrypted up to the
 other member. It takes Android 9 or later and a processor with 64 bits from ARM, which nearly every phone has.
 
-## Install it
+<a id="install-it"></a>
+
+## Install the Android app
 
 [Each release](https://github.com/Nsttt/vein/releases) has it as `vein-VERSION.apk`. Load that file on the phone and open it. Android asks once whether the browser may install apps. For a new version do
 the same again: the app keeps its keys, its networks and its settings.
@@ -30,7 +32,9 @@ Each network has a switch. One that is off sends nothing, nobody on it sees the 
 all of them off it takes no battery and leaves the place of the VPN free. What was on comes back by itself after the phone was started anew. To have it on
 always, choose Vein in the settings of Android, under *VPN*, as *Always-on VPN*.
 
-## What works
+<a id="what-works"></a>
+
+## Supported features
 
 - Members, and [whole LANs](/docs/reach/routes/) behind one of them, over Wi-Fi and mobile data. Members reach the phone, too.
 - Several networks at the same time.
@@ -38,7 +42,9 @@ always, choose Vein in the settings of Android, under *VPN*, as *Always-on VPN*.
 - [All traffic through a member](/docs/reach/exit/), with the same warning about IPv6.
 - Everything that is not for one of your networks goes on as if there were no VPN.
 
-## What does not
+<a id="what-does-not"></a>
+
+## Platform limitations
 
 - **Another VPN at the same time.** Android allows one. When another one starts, all networks go off, and Vein says so.
 - **Names, if you have fixed a provider under *Private DNS*** in the settings of Android. Every name goes to that provider then. The app says so. Set it to
@@ -49,12 +55,16 @@ always, choose Vein in the settings of Android, under *VPN*, as *Always-on VPN*.
   phone itself begins works again after a moment.
 - **Being a heart, a controller or a bridge.** Those need a machine that is always on.
 
-## When something does not work
+<a id="when-something-does-not-work"></a>
+
+## Troubleshooting
 
 The first screen says what is wrong and what to do. *Log* shows what Vein did. It has the names of your networks and the addresses of other machines, so be
 careful who you share it with.
 
-## A phone that is lost
+<a id="a-phone-that-is-lost"></a>
+
+## Revoke access for a lost phone
 
 Whoever can unlock it is on your networks. Revoke its access on the page of the network, or with `vein net revoke NETWORK ADDRESS` using the phone's 16-character address. Members stop talking to it within
 seconds. For a new phone, `vein net replace` gives it the place of the old one.

@@ -1,6 +1,6 @@
 ---
-title: Docs for AI assistants
-description: Have an assistant read these pages, as Markdown and without the menu around them.
+title: AI assistants
+description: Access the Markdown documentation, page index and Vein skill from an AI assistant.
 ---
 
 An AI assistant that can open web pages can look things up here before it answers. Give it this address with your question:
@@ -26,7 +26,9 @@ That is a short list of all pages, with a sentence on each. The assistant picks 
 
 *Read as Markdown* at the end of each page leads to its Markdown.
 
-## An assistant that runs commands
+<a id="an-assistant-that-runs-commands"></a>
+
+## Vein skill installation
 
 The **skill** tells an assistant how to set up Vein and find faults, what it has to ask you first, and what it must keep secret. Assistants that know
 [Agent Skills](https://agentskills.io/) can load it. In Claude Code, for one:
@@ -40,7 +42,9 @@ curl -o ~/.claude/skills/vein/SKILL.md https://vein.nstlopez.com/.well-known/age
 An assistant with administrator rights can change your network and who is in it. Have it ask before each command that changes something.
 :::
 
-## Programs that talk to Vein
+<a id="programs-that-talk-to-vein"></a>
+
+## CLI and API access
 
 - Commands that list something have `--json`. [Commands](/docs/reference/commands/) has all of them.
 - [The local API](/docs/reference/api/) manages networks and members on a running node.

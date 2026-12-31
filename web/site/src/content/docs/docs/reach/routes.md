@@ -1,6 +1,6 @@
 ---
-title: Reach a whole LAN
-description: Get to machines without Vein, through one member in their LAN.
+title: LAN routing
+description: Use a gateway to reach machines on a remote LAN by IP address without installing Vein on each machine.
 ---
 
 One member can lead the others to the LAN that it is in. Then your laptop reaches the printer or the camera there by its IP address, though
@@ -64,7 +64,9 @@ A Linux machine that forwards IPv6 stops listening to its own router. If it gets
 `net.ipv6.conf.eth0.accept_ra=2`, with the name of the interface that leads to the router.
 :::
 
-## 3. Give the answers a way back
+<a id="3-give-the-answers-a-way-back"></a>
+
+## 3. Configure source NAT or a return route
 
 The printer gets a packet from `10.77.0.2`, and does not know where that is. Do one of these two:
 
@@ -80,7 +82,9 @@ The printer gets a packet from `10.77.0.2`, and does not know where that is. Do 
 - **On the router of the LAN,** add a route to `10.77.0.0/24` through the address that the gateway has in the LAN. Then machines there
   can also open connections to yours.
 
-## 4. Let it through the firewall
+<a id="4-let-it-through-the-firewall"></a>
+
+## 4. Allow forwarding through the firewall
 
 The firewall of the gateway has to let these packets pass. On Linux, ufw and Docker may both stop them.
 
@@ -101,6 +105,6 @@ If nothing answers, look at these in turn:
 
 ## Related
 
-- [Send all traffic through a member](/docs/reach/exit/): the same, for the whole internet.
-- [Bring a home LAN in](/docs/reach/bridge/): when things have to find each other.
+- [Default gateway](/docs/reach/exit/) covers internet traffic.
+- [LAN bridging](/docs/reach/bridge/) enables Ethernet discovery.
 - [Rules and groups](/docs/network/rules/): who may use the route.

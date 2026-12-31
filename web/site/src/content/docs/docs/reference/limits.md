@@ -1,11 +1,13 @@
 ---
 title: Limits
-description: How large a network can be, and what Vein cannot do.
+description: Check capacity limits, platform support and restrictions on routing and connectivity.
 ---
 
-What Vein cannot do, or not yet. If something fails and is not here, see [When something does not work](/docs/start/troubleshooting/).
+For connection problems, see [Troubleshooting](/docs/start/troubleshooting/).
 
-## Numbers
+<a id="numbers"></a>
+
+## Capacity limits
 
 | Resource | Maximum |
 |---|---|
@@ -17,7 +19,9 @@ What Vein cannot do, or not yet. If something fails and is not here, see [When s
 | Hearts on one list | 4, with 8 addresses each |
 | Clients of a heart | 4096, or up to 65,536 with `maxClients` |
 
-## Not there yet
+<a id="not-there-yet"></a>
+
+## Unsupported platforms and features
 
 - iPhones, FreeBSD, Intel Macs, and Windows on ARM.
 - NAS systems other than [TrueNAS](/docs/machine/truenas/), and an app in its catalog.
@@ -34,7 +38,7 @@ What Vein cannot do, or not yet. If something fails and is not here, see [When s
 a network that hides its members, new members are the exception: only the controller can tell of those.
 
 **A member that reaches nobody** keeps the list that it has, for as long as that takes, or until the
-[limit of the network](/docs/network/lost-controller/#have-a-network-stop-without-its-controller).
+[limit of the network](/docs/network/lost-controller/#configure-the-offline-limit).
 
 **A Vein that is too old** for a setting of a network turns that network off and says so, or leaves alone the one member that it cannot understand. It does not go
 on with half of the rules.
@@ -51,7 +55,7 @@ somebody with more than four can still fill it. The page and `vein net members` 
 
 ## Connections
 
-- **A heart sees who talks to whom,** when, and how much. It does not see what. [What a heart learns](/docs/hearts/what-a-heart-learns/) has all of it.
+- **A heart sees who talks to whom,** when, and how much. It does not see what. See [Heart metadata](/docs/hearts/what-a-heart-learns/) for details.
 - **Two routers that pick a new port for every connection** cannot be opened, unless one of them maps ports when asked. That traffic stays on the heart.
 - **Without UDP** all traffic goes through a heart, over TCP. TCP inside TCP is slow when packets get lost.
 - **A second network card** helps only if the system has a default route over it too. On Linux, `rp_filter` must be 0 or 2 for it. With 1 the system drops the answers
@@ -73,9 +77,11 @@ somebody with more than four can still fill it. The page and `vein net members` 
 ## On Android
 
 There is one VPN at a time, broadcasts and multicasts of other apps do not reach a network, and nobody may get through to a phone that sleeps.
-[What does not work](/docs/machine/android/#what-does-not) has more.
+See [Android limitations](/docs/machine/android/#platform-limitations) for details.
 
-## The page
+<a id="the-page"></a>
+
+## Console limitations
 
 - It manages the networks of one controller, and cannot make another machine join or leave.
-- Its own HTTPS is meant for a LAN. On the open internet, [put a web server in front](/docs/network/console/#behind-a-web-server).
+- Its own HTTPS is meant for a LAN. On the open internet, [put a web server in front](/docs/network/console/#https-reverse-proxy).

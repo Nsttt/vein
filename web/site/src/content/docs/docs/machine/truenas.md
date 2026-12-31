@@ -1,6 +1,6 @@
 ---
-title: Put a TrueNAS on a network
-description: Your NAS joins from its page for apps, without a shell.
+title: TrueNAS
+description: Join a TrueNAS system to a Vein network using the TrueNAS Apps interface.
 ---
 
 Your NAS becomes a member of a network. The others then reach its shares, its page and its SSH from anywhere, and you open no port to the internet.
@@ -74,9 +74,11 @@ network home (ID) is up on tapvein0 as 10.77.0.5/24
 From another member, open `http://10.77.0.5` for the page of TrueNAS, or `smb://10.77.0.5` for its shares. If TrueNAS shows its page or its shares only
 on chosen addresses, they stay there: choose all of them, `0.0.0.0`.
 
-If the log says something else, look at [what it means](/docs/network/service/#what-the-log-says).
+If the log says something else, look at [what it means](/docs/network/service/#log-messages).
 
-## What the lines are for
+<a id="what-the-lines-are-for"></a>
+
+## Compose settings
 
 | line | why |
 |---|---|
@@ -86,17 +88,21 @@ If the log says something else, look at [what it means](/docs/network/service/#w
 | `interfacePrefix` | TrueNAS takes the addresses from interfaces that it does not know, but leaves alone those that start with `tap` |
 | `interfacePrefixBlacklist` | other members need not try the bridges of Docker |
 
-**If your heart runs in a container on the same NAS,** such as [the container and its page](/docs/network/console/), take `"docker"` and `"br-"` out of that list. Otherwise
+**If your heart runs in a container on the same NAS,** such as [the Compose deployment](/docs/network/console/), take `"docker"` and `"br-"` out of that list. Otherwise
 the log says `no heart answers`.
 
 **If the NAS has a network card for storage alone,** add the start of its name to `interfacePrefixBlacklist`, such as `"enp5s0"`. Vein then never uses that
 card. The names are on the page of TrueNAS, under *Network*. All other settings of [`vein.conf`](/docs/reference/settings/#veinconf) can go there too.
 
-## Update it
+<a id="update-it"></a>
+
+## Update the app
 
 TrueNAS says when there is a newer image, and the update button of the app gets it. The NAS keeps its key, its address and its networks.
 
-## Take it off the network
+<a id="take-it-off-the-network"></a>
+
+## Leave the network
 
 Do this before you delete the app. Open the shell of its container, on the page of the app, and leave:
 
@@ -106,7 +112,9 @@ vein leave NETWORK
 
 Otherwise the interface `tapvein0` stays until the NAS restarts, without addresses. It does no harm.
 
-## What does not work there
+<a id="what-does-not-work-there"></a>
+
+## Platform limitations
 
 - **Names on the NAS itself.** Others find it as `nas.home.internal`, but the NAS cannot look up [names](/docs/reach/names/) of a network, since TrueNAS has no
   systemd-resolved. Use addresses there.

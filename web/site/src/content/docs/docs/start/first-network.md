@@ -1,5 +1,5 @@
 ---
-title: Create your first network
+title: Create a network
 description: Connect a laptop and a server on a private Vein network, then verify the connection with ping.
 ---
 
@@ -89,10 +89,12 @@ If the ping times out, run `sudo vein networks` on each machine.
 | `looking for the controller` | [Check the controller and heart](/docs/start/troubleshooting/#a-machine-cannot-join). |
 | `ok` on both machines | Check the assigned addresses, [traffic rules and server firewall](/docs/start/troubleshooting/#a-member-is-not-reached). |
 
-## What you have now
+<a id="what-you-have-now"></a>
+
+## Controller and heart roles
 
 The controller signs membership and rules. Members can keep communicating while the controller is offline, unless an
-[offline limit](/docs/network/lost-controller/#have-a-network-stop-without-its-controller) expires. Membership changes require the controller.
+[offline limit](/docs/network/lost-controller/#configure-the-offline-limit) expires. Membership changes require the controller.
 
 A **heart** introduces the two nodes and relays encrypted traffic when they cannot connect directly.
 The common heart can see connection metadata, including addresses and timing.

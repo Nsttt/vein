@@ -4,7 +4,7 @@ description: Inspect a node, join a network or manage one from the controller wi
 ---
 
 Run `vein help` for the syntax supported by your installed version. On Linux and macOS, prefix administrative commands with
-`sudo`. On Windows, run PowerShell as administrator. Users with [desktop app access](/docs/machine/app/#who-can-use-it)
+`sudo`. On Windows, run PowerShell as administrator. Users with [desktop app access](/docs/machine/app/#local-user-access)
 can run the app's operations without administrator rights.
 
 | To list… | Run | Where |
@@ -49,12 +49,12 @@ For a network with `waiting for approval` in the **STATUS** column, follow [Trou
 | `vein join -` | reads the invite from standard input, so that a pre-approved one does not stay in the history of the shell |
 | `vein leave NETWORK` | leaves it |
 | `vein set NETWORK on=0` | turns it off here without leaving it. `on=1` turns it on again |
-| `vein set NETWORK SETTING=1` | allows the network something on this machine. `=0` takes it back. [What a network may do](/docs/machine/permissions/#what-you-can-allow) has the settings |
+| `vein set NETWORK SETTING=1` | Enable a setting on this machine. Use `=0` to disable it. See [Network permissions](/docs/machine/permissions/#permission-settings) for available settings. |
 | `vein get NETWORK SETTING` | Print `1` for enabled or `0` for disabled on this machine. |
 
 ## Wake machines
 
-[Wake a machine that sleeps](/docs/reach/wake/) shows how to use these.
+See [Wake-on-LAN](/docs/reach/wake/) for setup and verification.
 
 | Command | Effect |
 |---|---|
@@ -89,7 +89,7 @@ For a network with `waiting for approval` in the **STATUS** column, follow [Trou
 
 ## Hearts
 
-[Run your own heart](/docs/hearts/run-a-heart/) shows how to use these.
+See [Heart deployment](/docs/hearts/run-a-heart/) for setup and monitoring.
 
 | Command | Effect |
 |---|---|
@@ -177,7 +177,7 @@ These run on the node that controls the network.
 
 ## Backups and handover
 
-[If the controller is lost](/docs/network/lost-controller/) shows how to use these.
+See [Controller recovery](/docs/network/lost-controller/) for backup and handover procedures.
 
 | Command | Run on | Effect |
 |---|---|---|
