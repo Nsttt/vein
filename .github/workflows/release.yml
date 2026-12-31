@@ -47,6 +47,8 @@ jobs:
 
   publish:
     needs: [build, random]
+    # Two at a time could both take themselves for the newest.
+    concurrency: { group: publish, cancel-in-progress: false }
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -91,6 +93,8 @@ jobs:
       - if: steps.look.outputs.draft == 'true'
         run: |
           gh release upload "$GITHUB_REF_NAME" --clobber out/release/*
-          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+          # One that was tried again after a newer one had come out must not take its place: the scripts that install Vein refuse to go back.
+          newest=$({ gh release view --json tagName --jq .tagName; echo "$GITHUB_REF_NAME"; } | sort -V | tail -1)
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest="$([ "$newest" = "$GITHUB_REF_NAME" ] && echo true || echo false)"
       # GitHub starts nothing by itself for a release that a workflow has published.
       - run: gh workflow run image.yml --ref "$GITHUB_REF_NAME" -f tag="$GITHUB_REF_NAME"

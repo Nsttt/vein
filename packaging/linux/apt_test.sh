@@ -35,6 +35,14 @@ for k in one two other; do
 done
 gpg --armor --export one@vein.invalid two@vein.invalid >"$work/keys.asc"
 export APT_KEYS=$work/keys.asc
+# In the place of GitHub: it knows every file but those in $work/strange, by their sums.
+mkdir "$work/bin"; : >"$work/strange"
+cat >"$work/bin/gh" <<END
+#!/bin/bash
+[ "\$1 \$2" = "attestation verify" ] && [[ " \$* " == *" --source-ref refs/tags/v"* ]] || exit 2
+! grep -qF "\$(shasum -a 256 "\$3" | cut -d' ' -f1)" "$work/strange" || { echo "no attestations found"; exit 1; }
+END
+chmod 755 "$work/bin/gh"; export PATH=$work/bin:$PATH
 version=$(ls "$here"/out/linux/vein-app_*_all.deb | sed 's/.*_\(.*\)_all.deb/\1/'); next=$version.1
 mkdir "$work/old" "$work/new" "$work/web"
 cp "$here"/out/linux/*.deb "$work/old/" || exit 1
@@ -53,6 +61,8 @@ refuses "a key that people do not have" "is none of the keys" apt_repo new x oth
 [ ! -e "$work/web/x" ]; report $? "leaves nothing behind" "$(ls "$work/web")"
 cp -R "$work/new" "$work/bent"; echo x >>"$(ls "$work"/bent/vein_*_arm64.deb "$work"/bent/vein_*_amd64.deb 2>/dev/null | head -1)"
 refuses "a package that is not the one on the list" "is not the file of the release" apt_repo bent x one
+cp -R "$work/bent" "$work/both"; rm "$work/both/vein-release.txt"; "$here/tools/release_list.sh" "$next" "$work/both" >/dev/null; for f in "$work"/both/*.deb; do cmp -s "$f" "$work/new/$(basename "$f")" || shasum -a 256 "$f" >>"$work/strange"; done
+refuses "a package that was changed together with the list" "is not what the workflow release has built" apt_repo both x one
 sed -i.x 1d "$work/bent/vein-release.txt"; refuses "a list in another format" "is no list" apt_repo bent x one
 gpg --armor --export one@vein.invalid >"$work/single.asc"; APT_KEYS=$work/single.asc refuses "one key alone" "needs two keys" apt_repo new x one
 # Those that apt has to refuse: signed by somebody else, with another package, and one that has run out.

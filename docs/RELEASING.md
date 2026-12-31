@@ -168,7 +168,7 @@ gh attestation verify FILE --repo Nsttt/vein
 ```
 
 It says `Verification succeeded!`, or that there is no such proof. Then do not install the file, and tell us as [SECURITY.md](../SECURITY.md) says. `--signer-workflow Nsttt/vein/.github/workflows/release.yml` asks for that
-workflow too, and `--source-ref refs/tags/v0.1.0` for the tag. `image.yml` does both before it makes the image. Releases before 0.3.0 have no such proof.
+workflow too, and `--source-ref refs/tags/v0.1.0` for the tag. `tools/built_from.sh` does both, for the image and for the apt repository. Releases before 0.3.0 have no such proof.
 
 **What it is worth.** Somebody who changes a file of a release cannot make a proof for it. Somebody who can push to the repository can, since then our own workflow builds what they want. Then the proof names
 the commit, and everybody can read that. Whoever wants to rely on nobody [builds the release again](#building-a-release-again).
@@ -194,7 +194,7 @@ gh release download v0.1.0 -D release
 tools/apt.sh release repository "=vein-apt <releases@vein>"
 ```
 
-It takes only what is on the list of the release, with the right sum. Then it signs the repository and reads it as apt will. Put all of `repository` at
+It takes only what is on the list of the release, and [what GitHub says](#how-people-check-it) that `release.yml` has built from its tag. Then it signs the repository and reads it as apt will. Put all of `repository` at
 its address, and `dists` last. What is there of the version before may stay for a day, for machines that are just loading it.
 
 People add it once, with the address in place of `ADDRESS`:
