@@ -52,6 +52,11 @@ export class Engine {
     return h;
   }
   join(h: number) { this.w.vein_join(this.demo, h); }
+  /** The controller lets it in again, or puts it out. Both need the controller to be on. */
+  approve(h: number) { this.w.vein_approve(this.demo, h); }
+  revoke(h: number) { this.w.vein_revoke(this.demo, h); }
+  /** Switches any of them on or off, the heart and the controller too. */
+  power(h: number, on: boolean) { this.w.vein_power(this.demo, h, on); }
   ping(a: number, b: number) { return this.w.vein_ping(this.demo, a, b) >>> 0; }
   /** Moves the clock and says how many packets are on their way. */
   step(micros: number) { return this.w.vein_step(this.demo, Math.max(0, Math.round(micros))) >>> 0; }

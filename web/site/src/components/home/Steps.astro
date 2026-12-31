@@ -1,0 +1,26 @@
+---
+import { Image } from "astro:assets";
+import page from "../../assets/console.png";
+---
+<section class="steps">
+  <h2>Set it up in three steps</h2>
+  <p class="about">You need one machine that is always on, such as a small server with Docker. It keeps the list of your machines. <a href="/docs/start/first-network/">Read the full guide</a></p>
+  <ol>
+    <li><h3>Start Vein</h3><p>Run this on the machine that is always on, in a directory with <a href="/compose.yaml" download>compose.yaml</a>. You get a web page to manage your network. You can also do <a href="/docs/start/first-network/#without-the-container">without Docker</a>.</p><div class="command"><pre tabindex="0">docker compose up -d</pre></div></li>
+    <li><h3>Add your machines</h3><p>Install Vein on each of them, choose <b>Join a network</b> in its menu, and paste the invite from that page.</p><img src="/screenshots/macos-menu.webp" width="492" height="518" loading="lazy" alt="The menu of Vein on a Mac, with the entry Join a network" /></li>
+    <li><h3>Approve them</h3><p>Each new machine shows up on the page and waits. Compare its address with the one on the machine, press <b>Approve</b>, and it is connected. Try it here:</p>
+      <figure><div class="view"><div class="picture" data-approve><Image src={page} alt="The page where you manage a network. One called office, with two pending machines and a list of its members." widths={[640, 1100, 1600]} sizes="(max-width: 62rem) 50rem, 62vw" /><button type="button" aria-label="Approve the first machine that waits" hidden></button><span role="status"></span></div></div><figcaption>The page where you manage your network, here with made-up machines.</figcaption></figure></li>
+  </ol>
+</section>
+<style>
+  .steps { padding: 0 0 var(--gap) var(--gutter); } .about { max-width: 34em; margin-top: 1.125rem; padding-right: var(--gutter); font-size: 1.1875rem; line-height: 1.5; }
+  ol { list-style: none; counter-reset: n; display: grid; grid-template-columns: minmax(0, 21.25rem) minmax(0, 1fr); gap: 2.75rem clamp(2rem, 4vw, 3.5rem); margin-top: 3.5rem; align-items: start; } li { counter-increment: n; min-width: 0; } li:last-child { grid-area: 1 / 2 / span 2; }
+  h3 { font-size: 1.75rem; } h3::before { content: counter(n); color: var(--lit); margin-right: .35em; } li p { max-width: 36em; margin: .5rem 0 1.125rem; }
+  li > img { display: block; width: 100%; max-width: 24rem; height: auto; border-radius: var(--round); } .view { overflow: hidden; border-radius: var(--round) 0 0 var(--round); } .picture { position: relative; } .picture :global(img) { display: block; width: 100%; height: auto; }
+  /* These lie on the buttons in src/assets/console.png. With a new picture, look whether they still do. */
+  .picture button { position: absolute; left: 81.7%; top: 55.6%; width: 8%; height: 5.2%; padding: 0; border: 0; background: none; border-radius: .375rem; box-shadow: 0 0 0 3px var(--ink); animation: beat 1.6s ease-in-out infinite; } .picture button[hidden] { display: none; } @keyframes beat { 50% { box-shadow: 0 0 0 .5rem rgb(244 240 240 / .28); } }
+  .picture span { position: absolute; left: 81%; top: 55.4%; width: 17.4%; height: 5.8%; display: none; align-items: center; background: #13171a; color: var(--ink); font-weight: 700; font-size: 1rem; } .picture .shown { display: flex; } figcaption { margin-top: .875rem; color: var(--soft); font-size: 1rem; }
+  @media (max-width: 62rem) { ol { grid-template-columns: minmax(0, 1fr); } li:last-child { grid-area: auto; } li:not(:last-child), li p { padding-right: var(--gutter); } li p { padding-right: var(--gutter); } li:not(:last-child) p { padding-right: 0; }
+    /* What there is to press stands at the right of the picture. */
+    .view { display: flex; justify-content: flex-end; } .picture { flex: none; width: max(100%, 46rem); } }
+</style>

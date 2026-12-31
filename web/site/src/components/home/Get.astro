@@ -1,0 +1,26 @@
+---
+import { SYSTEMS, RELEASE } from "../../data/packages";
+const pictures: Record<string, [string, number, number, string]> = {
+  mac: ["macos-permissions", 638, 540, "The menu of Vein on a Mac, with what a network may do there"], windows: ["windows-menu", 248, 187, "The menu of Vein in the tray of Windows"],
+  linux: ["linux-pending", 482, 584, "The window of Vein on Linux, with a network that waits for approval"], other: ["linux-pending", 482, 584, "The window of Vein on Linux, with a network that waits for approval"], container: ["controller-networks", 2160, 1888, "The page of the container, with its networks"],
+};
+const all = ["mac", "windows", "linux", "other", "container"].map(id => SYSTEMS.find(s => s.id === id)!);
+---
+<section class="get pad" id="get" data-get>
+  <h2>Get Vein</h2>
+  <p class="about">Vein is free and open source under the MIT license. There is no paid plan, and you need no account. {RELEASE.out ? `This is version ${RELEASE.version}. Pick your system.` : `Version ${RELEASE.version} is on its way. You will be able to download it here.`}</p>
+  <div class="tabs" role="tablist" aria-label="Your system" hidden>{all.map(s => <button type="button" class="pill quiet" role="tab" id={`tab-${s.id}`} aria-controls={`get-${s.id}`}>{s.id === "container" ? "Docker" : s.name}</button>)}</div>
+  {all.map(s => { const [file, w, h, alt] = pictures[s.id]; return (
+    <div class="system" role="tabpanel" id={`get-${s.id}`} aria-labelledby={`tab-${s.id}`} data-system={s.id}>
+      <div><h3>{s.name}</h3><p class="needs">{s.needs}</p><div class="command"><pre tabindex="0">{s.command}</pre></div><p>{s.note}</p>
+        <ul>{s.files.map(f => <li>{f.url ? <a class="pill quiet" href={f.url} download>{f.name}</a> : <span><b>{f.name}</b> coming soon</span>}</li>)}</ul></div>
+      <img src={`/screenshots/${file}.webp`} width={w} height={h} loading="lazy" alt={alt} />
+    </div>); })}
+  <p class="more">Also for <a href="/docs/machine/android/">Android</a>, <a href="/docs/machine/unifi/">UniFi gateways</a> and <a href="/docs/machine/truenas/">TrueNAS</a>. Do you use another private network today? <a href="/docs/reference/from-tailscale/">See what changes</a>.</p>
+</section>
+<style>
+  .get { padding-block: var(--gap); } .about { max-width: 34em; margin-top: 1.125rem; font-size: 1.1875rem; line-height: 1.5; } .tabs { display: flex; flex-wrap: wrap; gap: .625rem; margin-top: 2rem; } .tabs[hidden] { display: none; } .pill.quiet[aria-selected="true"] { background: var(--ink); color: var(--specimen); }
+  .system:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 27.5rem); gap: 2rem clamp(2rem, 5vw, 4rem); align-items: center; min-height: 27rem; margin-top: 2rem; } .needs { color: var(--soft); margin: .25rem 0 1.25rem; } .command + p { margin: .875rem 0 1.25rem; color: var(--soft); font-size: 1rem; max-width: 40em; }
+  ul { list-style: none; display: flex; flex-wrap: wrap; gap: .625rem; } img { justify-self: center; max-width: 100%; width: auto; height: auto; max-height: 26rem; border-radius: var(--round); } .more { margin-top: 2rem; }
+  @media (max-width: 62rem) { .system:not([hidden]) { grid-template-columns: minmax(0, 1fr); min-height: 0; } img { justify-self: start; } }
+</style>
