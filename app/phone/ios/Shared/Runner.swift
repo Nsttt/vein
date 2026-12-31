@@ -18,16 +18,23 @@ final class Runner {
 
     /// `make` answers the descriptor of the interface for a wish, which is the node's from then on, or -1 for none. `ended` hears the code with which the node ended by itself.
     init(name: String, make: @escaping (Wish) throws -> Int32, ended: @escaping (Int32) -> Void) throws {
+        let common = try Node.commonHearts()
         let (a, b) = (try Node.pair(SOCK_STREAM), try Node.pair(SOCK_STREAM))
         (line, tunnel) = (a.0, b.0)
         keepLog()
-        try Node.write(line, ["dir": Node.folder.path, "words": ["up"], "tunnel": b.1, "name": name, "system": "iOS", "common": try Node.commonHearts()])
         // This keeps the runner for as long as the node runs, also after everybody else has let go of it. Only it knows whether the end was wanted.
         Node.run("node") { [self] in
             let code = vein_call(a.1)
             close(a.1)
             close(b.1)
             if !isStopping { ended(code) }
+        }
+        // Only now that somebody reads: with the common hearts it is more than fits into the socket.
+        do { try Node.write(line, ["dir": Node.folder.path, "words": ["up"], "tunnel": b.1, "name": name, "system": "iOS", "common": common]) } catch {
+            stop()
+            close(line)
+            close(tunnel)
+            throw error
         }
         listen(tunnel) { [weak self] text in
             guard let wish = try? JSONDecoder().decode(Wish.self, from: text) else { return }
