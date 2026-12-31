@@ -48,7 +48,11 @@ header.header { border-bottom: 0; }
 .sidebar-content ul ul li a[aria-current="page"] { color: var(--lit); font-weight: 500; -webkit-text-stroke: .045em; background: none; } .sidebar-content ul ul li a[aria-current="page"]::before { border-color: var(--stamp); border-width: 0 0 5px 5px; left: -1.5px; z-index: 1; }
 .sidebar-content ul ul li:has(~ li a[aria-current="page"])::before { background: var(--stamp); width: 5px; left: -1.5px; z-index: 1; }
 
-.right-sidebar h2 { font-size: 1.0625rem; font-weight: 800; letter-spacing: -.01em; } starlight-toc a { color: var(--soft) !important; font-size: 1rem !important; line-height: 1.35; } starlight-toc a[aria-current="true"] { color: var(--ink) !important; font-weight: 400; -webkit-text-stroke: .035em; }
+/* Keep the section list's scroll area below the fixed header. */
+@media (min-width: 72rem) { .right-sidebar { inset-block: var(--sl-nav-height) 0; height: auto; padding-top: 0; } }
+.right-sidebar h2 { font-size: 1.0625rem; font-weight: 800; letter-spacing: -.01em; }
+starlight-toc a { color: var(--soft) !important; font-size: 1rem !important; line-height: 1.35; }
+starlight-toc a[aria-current="true"] { color: var(--lit) !important; font-weight: 400; -webkit-text-stroke: .035em; box-shadow: inset 3px 0 var(--stamp); border-radius: 0; }
 .pagination-links a { border: 0; border-top: 2px solid var(--ink); border-radius: 0; box-shadow: none; padding-inline: 0; } .pagination-links .link-title { font-weight: 800; font-size: 1.3125rem; letter-spacing: -.015em; }
 site-search > button { border-radius: 99px !important; } #starlight__search { --pagefind-ui-primary: var(--lit); --sl-search-result-spacing: 1rem; }
 @media (max-width: 50rem) { :root, :root[data-theme="dark"] { --sl-nav-height: 4.5rem; } .sl-markdown-content table:not(:has(th:nth-child(4))) :is(td, th) { min-width: 0; padding-inline-end: .75rem; } .sl-markdown-content td code { overflow-wrap: anywhere; } }

@@ -4,6 +4,8 @@ import Top from "../Top.astro";
 ---
 <Top class="docs-top"><div class="find print:hidden"><Search /></div></Top>
 <script>
+  import "../../scripts/docs-nav";
+
   // The search opens at once and its box comes after it, from a file of its own. Starlight gives the focus only to a box that is there when it opens.
   const place = document.querySelector("#starlight__search");
   if (place) new MutationObserver((_, seen) => {
