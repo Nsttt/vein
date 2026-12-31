@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/Nsttt/vein/compare/v0.2.0...v0.2.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* the apps for phones bring the common hearts, so a phone joins with any invite ([c0fdc4b](https://github.com/Nsttt/vein/commit/c0fdc4b6a9a1043a6e83154e1d22723871bb5232))
+
 ## [0.2.0](https://github.com/Nsttt/vein/compare/v0.1.0...v0.2.0) (2026-12-31)
 
 
