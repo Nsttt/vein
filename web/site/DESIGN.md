@@ -390,6 +390,7 @@ them while the site is built, so they are there without scripts. Letters are nev
 - **Uses:** rows between thin white lines on red. One is open at a time, and its drawing is beside it. README.md and the index of the docs have the same uses.
 - **What fails:** the real engine runs it, in `src/scripts/fails.ts`. The times and the way that a message takes are what it says, and no script of ours makes them up.
 - **An agent at work:** its commands on Sheet, then its question. It goes on when somebody has answered. It is an example, and nothing is run.
+  *Copy this prompt* has the marks of five agents in it, on black and in their own colours. That is the one place on the site with other hues.
 - **Tabs:** quiet pills. The chosen one is turned round. Without scripts there are none, and all that belongs to them is shown.
 
 A picture that can be pressed has a ring of Ink around the place.

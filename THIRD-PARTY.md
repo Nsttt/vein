@@ -54,8 +54,9 @@ SOFTWARE.
 
 - What: the marks of OpenAI, Claude, Pi, OpenCode and Antigravity, in `web/site/src/assets/agents/`. They say which agents the prompts are for. None of their owners has to do with Vein,
   and the marks stay theirs.
-- From: <https://github.com/lobehub/lobe-icons>, package `@lobehub/icons-static-svg` 1.107.0, without their titles and sizes.
-- License: MIT, with the same words as [above](#bloods-package-tls-010). Copyright (c) 2023 LobeHub.
+- From: <https://pi.dev/logo.svg> and <https://opencode.ai/favicon.svg> without the room around them. The others are from <https://github.com/lobehub/lobe-icons>,
+  package `@lobehub/icons-static-svg` 1.107.0, without their titles and sizes.
+- License of those: MIT, with the same words as [above](#bloods-package-tls-010). Copyright (c) 2023 LobeHub.
 
 ## Fonts of the page
 
