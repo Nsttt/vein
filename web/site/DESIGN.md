@@ -257,7 +257,7 @@ while the exhibit scrolls. Beside it stand the packages of `/get/` or the prompt
 below, the rail goes above the exhibit and no longer stays in place.
 
 **The home page** changes its layout from part to part: half black and half red, with the red below the root of the tree, a drawing in the middle, steps beside a picture, two columns on red.
-Pictures stay between the gutters, and a part with one fits into a window.
+Pictures stay between the gutters. The screenshot of the console is as wide as the window is high, so that its part fits into a window of any size: neither too large on a laptop nor lost on a wide screen.
 
 **The first view** is as high as the window, between 46rem and 64rem. Words are at the top left, the tree grows from the bottom
 right of the middle, and the machines stand at the edges. Below 62rem the words come first and the tree has 40rem below them.

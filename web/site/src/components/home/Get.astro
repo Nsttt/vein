@@ -21,6 +21,6 @@ const all = ["mac", "windows", "linux", "other", "container"].map(id => SYSTEMS.
 <style>
   .get { padding-block: var(--gap); } .about { max-width: 34em; margin-top: 1.125rem; font-size: 1.1875rem; line-height: 1.5; } .tabs { display: flex; flex-wrap: wrap; gap: .625rem; margin-top: 2rem; } .tabs[hidden] { display: none; } .pill.quiet[aria-selected="true"] { background: var(--ink); color: var(--specimen); }
   .system:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 27.5rem); gap: 2rem clamp(2rem, 5vw, 4rem); align-items: center; min-height: 27rem; margin-top: 2rem; } .needs { color: var(--soft); margin: .25rem 0 1.25rem; } .command + p { margin: .875rem 0 1.25rem; color: var(--soft); font-size: 1rem; max-width: 40em; }
-  ul { list-style: none; display: flex; flex-wrap: wrap; gap: .625rem; } img { justify-self: center; max-width: 100%; width: auto; height: auto; max-height: 26rem; border-radius: var(--round); } .more { margin-top: 2rem; }
+  .command { max-width: 52rem; } ul { list-style: none; display: flex; flex-wrap: wrap; gap: .625rem; } img { justify-self: center; max-width: 100%; width: auto; height: auto; max-height: 26rem; border-radius: var(--round); } .more { margin-top: 2rem; }
   @media (max-width: 62rem) { .system:not([hidden]) { grid-template-columns: minmax(0, 1fr); min-height: 0; } img { justify-self: start; } }
 </style>
