@@ -122,7 +122,7 @@ public final class Vpn extends VpnService {
             tunnel = b[0];
             String name = Settings.Global.getString(getContentResolver(), Settings.Global.DEVICE_NAME);
             Node.write(line, new JSONObject().put("dir", folder.getPath()).put("words", new JSONArray().put("up")).put("tunnel", b[1].getFd())
-                .put("name", name == null || name.isEmpty() ? Build.MODEL : name).put("system", "Android"));
+                .put("name", name == null || name.isEmpty() ? Build.MODEL : name).put("system", "Android").put("common", Node.commonHearts(this)));
             on = true;
             trouble = "";
             stopping = false;

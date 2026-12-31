@@ -20,11 +20,12 @@ number=$(echo "${version%%-*}" | awk -F. '{ print $1 * 1000000 + $2 * 1000 + $3 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-mkdir -p "$work/lib/arm64-v8a" "$repo/out" "$(dirname "$out")"
+mkdir -p "$work/lib/arm64-v8a" "$work/assets" "$repo/out" "$(dirname "$out")"
 # Only what the lock file names, and nothing that a package wants to run while it is installed.
 (cd "$here/../phone" && pnpm install --frozen-lockfile --ignore-scripts >"$work/pnpm" 2>&1) || { cat "$work/pnpm" >&2; exit 1; }
 (cd "$repo" && blood build veind --emit cdylib --target android-arm64 -o "$work/lib/arm64-v8a/libvein.so")
-(cd "$here" && ./gradlew --no-daemon --quiet :app:assembleRelease "-PveinNumber=$number" "-PveinVersion=$version" "-PveinLibraries=$work/lib")
+cp "$repo/packaging/aorta" "$work/assets/"
+(cd "$here" && ./gradlew --no-daemon --quiet :app:assembleRelease "-PveinNumber=$number" "-PveinVersion=$version" "-PveinLibraries=$work/lib" "-PveinAssets=$work/assets")
 "$tools/zipalign" -f -P 16 4 "$here/app/build/outputs/apk/release/app-release-unsigned.apk" "$work/aligned.apk"
 if [ -n "$release_key" ]; then SIGN_APK_KEY=$release_key "$here/sign.sh" "$work/aligned.apk" "$out"; else
     key=$repo/out/android-test.jks
@@ -32,4 +33,6 @@ if [ -n "$release_key" ]; then SIGN_APK_KEY=$release_key "$here/sign.sh" "$work/
     "$tools/apksigner" sign --ks "$key" --ks-pass pass:only-for-tests --out "$out" "$work/aligned.apk"
     rm -f "$out.idsig"
 fi
+# Without it the app works, and no phone can join with an invite that counts on the common hearts.
+unzip -p "$out" assets/aorta | cmp - "$repo/packaging/aorta" || { rm -f "$out"; echo "the app does not have the common hearts" >&2; exit 1; }
 echo "built $out, version $version ($number)"

@@ -27,7 +27,10 @@ android {
         versionCode((findProperty("veinNumber") ?: "1").toInteger())
         versionName((findProperty("veinVersion") ?: "0.0.0").toString())
     }
-    sourceSets { main { jniLibs.srcDirs += [findProperty("veinLibraries") ?: "$rootDir/../../out/android/lib"] } }
+    sourceSets { main {
+        jniLibs.srcDirs += [findProperty("veinLibraries") ?: "$rootDir/../../out/android/lib"]
+        assets.srcDirs += [findProperty("veinAssets") ?: "$rootDir/../../out/android/assets"]
+    } }
     // The libraries stay uncompressed, so that Android can use them from inside the file.
     packagingOptions { jniLibs { useLegacyPackaging = false } }
     // Google alone can read this list of packages, and it makes every build another file.

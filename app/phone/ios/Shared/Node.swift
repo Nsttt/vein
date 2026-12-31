@@ -31,6 +31,12 @@ enum Node {
         return f
     }()
 
+    /// The signed list of common hearts that comes with the app and with its tunnel: packaging/aorta.
+    static func commonHearts() throws -> String {
+        guard let file = Bundle.main.url(forResource: "aorta", withExtension: nil) else { throw Failed(what: "This app came without the common hearts.") }
+        return try Data(contentsOf: file).base64EncodedString()
+    }
+
     /// Runs `words` as `vein` would, and waits for that. Not for the thread that draws.
     static func ask(_ words: [String]) -> Answer {
         do {
