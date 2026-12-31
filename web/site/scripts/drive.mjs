@@ -15,6 +15,7 @@ const visibleLink = (p, selector) => p.waitForFunction(selector => {
   const { top, bottom, height } = link.getBoundingClientRect();
   return height > 0 && top >= document.querySelector("header.header").getBoundingClientRect().bottom && bottom <= innerHeight;
 }, selector);
+const openGroups = p => p.locator(".sidebar-content details[open] > summary").allTextContents().then(labels => labels.map(s => s.trim()));
 const checks = {
   "a screen reader hears what was asked, and not each packet": async p => {
     await demo(p); await p.clock.runFor(15000); assert.equal(await p.textContent("[data-heard]"), "");
@@ -56,21 +57,38 @@ const checks = {
     await p.goto(base + "/docs/network/console/"); assert.equal(await p.locator(".sidebar-content .top-level a").count(), PAGES.length); assert.equal((await p.textContent('.sidebar-content a[aria-current="page"]')).trim(), (await p.textContent("h1")).trim());
     assert.ok(await p.locator("starlight-toc a").count() > 5); assert.equal(await p.locator(".pagination-links a").count(), 2);
   },
-  "the menu stays where it is, whatever page is open": async p => {
-    const at = async id => { await p.goto(`${base}/docs/${id}/`); await p.evaluate(() => document.fonts.ready); return p.evaluate(() => { const top = document.querySelector(".sidebar-pane").scrollTop; return [...document.querySelectorAll(".sidebar-content .top-level a")].map(a => Math.round(a.getBoundingClientRect().top + top)); }); };
-    const first = await at("start/install"); for (const id of ["machine/permissions", "network/console", "reach/exit"]) assert.deepEqual(await at(id), first, id);
+  "the docs index leads to installation and extra groups stay open only on this page": async p => {
+    await p.goto(base + "/docs/");
+    assert.deepEqual(await openGroups(p), ["Getting started"]);
+    await p.locator(".sidebar-content summary", { hasText: "Reference" }).click();
+    assert.deepEqual(await openGroups(p), ["Getting started", "Reference"]);
+    await p.locator('.pagination-links a[rel="next"]').click();
+    await p.waitForURL(base + "/docs/start/install/");
+    assert.deepEqual(await openGroups(p), ["Getting started"]);
+    await p.locator(".sidebar-content summary", { hasText: "Reference" }).click();
+    await p.click('.sidebar-content a[href="/docs/reference/api/"]');
+    await p.waitForURL(base + "/docs/reference/api/");
+    assert.deepEqual(await openGroups(p), ["Reference"]);
+    await p.goBack();
+    assert.deepEqual(await openGroups(p), ["Getting started"]);
   },
   "How it works reveals the first page even after scrolling and closing its group": async p => {
     const how = "/docs/inside/how-it-works/";
-    await p.goto(base + "/docs/");
+    await p.setViewportSize({ width: 1280, height: 420 });
+    await p.goto(base + "/docs/inside/security/");
     const group = p.locator(".sidebar-content details").filter({ has: p.locator(`a[href="${how}"]`) });
     await group.locator("summary").click();
+    await p.locator(".sidebar-content summary", { hasText: "Reference" }).click();
     await p.locator(".sidebar-pane").evaluate(el => el.scrollTop = el.scrollHeight);
     await p.click(`header a[href="${how}"]`);
     await p.waitForURL(base + how);
+    assert.deepEqual(await openGroups(p), ["Concepts and labs"]);
     await visibleLink(p, `.sidebar-content a[aria-current="page"][href="${how}"]`);
     assert.equal(await p.locator(".sidebar-content .top-level a").first().getAttribute("href"), how);
     assert.equal(await p.evaluate(() => scrollY), 0);
+    await p.click('header a[href="/docs/"]');
+    await p.waitForURL(base + "/docs/");
+    assert.deepEqual(await openGroups(p), ["Getting started"]);
   },
   "the section list follows a long article in both directions": async p => {
     await p.setViewportSize({ width: 1280, height: 420 });
@@ -103,8 +121,18 @@ const checks = {
       }));
     }
   },
-  "on a phone the menu of the docs opens": async p => {
-    await p.setViewportSize({ width: 390, height: 844 }); await p.goto(base + "/docs/start/install/"); await p.click("button.sl-menu-button"); assert.ok(await p.isVisible('.sidebar-content a[href="/docs/reference/api/"]')); assert.ok(await p.isVisible('.sidebar-pane a[href="/get/"]'));
+  "on a phone the reader can open a second group and follow a link": async p => {
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.goto(base + "/docs/start/install/");
+    await p.click("button.sl-menu-button");
+    assert.deepEqual(await openGroups(p), ["Getting started"]);
+    assert.ok(await p.isVisible('.sidebar-pane a[href="/get/"]'));
+    await p.locator(".sidebar-content summary", { hasText: "Reference" }).click();
+    await p.click('.sidebar-content a[href="/docs/reference/api/"]');
+    await p.waitForURL(base + "/docs/reference/api/");
+    await p.click("button.sl-menu-button");
+    assert.deepEqual(await openGroups(p), ["Reference"]);
+    await visibleLink(p, '.sidebar-content a[aria-current="page"]');
   },
   // One check for both, since all of them share one clipboard.
   "a command is copied, and a prompt whole and as plain text": async p => {
