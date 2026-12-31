@@ -1,5 +1,5 @@
 ---
-title: Connect to a server over SSH
+title: Connect over SSH
 description: Sign in to a Linux server by its Vein DNS name and verify private access before closing its public SSH port.
 ---
 

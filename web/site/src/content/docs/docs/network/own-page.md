@@ -1,12 +1,14 @@
 ---
-title: A page of your own
-description: Serve a page that you made, behind the login of the container.
+title: Custom console UI
+description: Serve a custom web interface through the console and use its authenticated API proxy.
 ---
 
 The container can serve a page that you made, behind its own login. Your page needs no server and no token: it calls the
 [API](/docs/reference/api/) on its own origin, and the console does the rest.
 
-## Your own page
+<a id="your-own-page"></a>
+
+## Create a custom UI
 
 **1.** Make a directory `my-page` beside `compose.yaml`, with these two files. This is a whole UI, which lists your networks.
 
@@ -61,7 +63,9 @@ Nobody can name the key for backups or a handover key through the console, not e
 
 For a network admin, `GET /api/controller/network` has only theirs, and `GET /api/status` only what is about the controller itself.
 
-## Know who is logged in
+<a id="know-who-is-logged-in"></a>
+
+## Read the current session
 
 `GET /console/session` answers this:
 
@@ -87,9 +91,11 @@ Only an admin can call these:
 | GET `/console/user` | all users |
 | POST `/console/user/NAME` | adds or changes one. It takes `password`, `role` (`admin`, `networks` or `viewer`), `networks` (up to 64 IDs) and `until`, a time in Unix milliseconds or 0 for no expiry date |
 | DELETE `/console/user/NAME` | removes one |
-| GET `/console/change` | who changed which user, in the form of [the log of the node](/docs/reference/api/#the-log-of-changes) with the name in `user` |
+| GET `/console/change` | who changed which user, in the form of [the log of the node](/docs/reference/api/#change-log) with the name in `user` |
 
-## Rules for the files
+<a id="rules-for-the-files"></a>
+
+## Static file requirements
 
 - Scripts have to be files. The page may load from its own origin only, so bring your fonts and libraries along.
 - Start the addresses of your files with `/`. A path without a file and without a dot in its last part gets your `index.html`, so that routers of

@@ -1,6 +1,6 @@
 ---
-title: What a heart learns
-description: What whoever runs a heart can know about your machines, what is kept, and what it never sees.
+title: Heart metadata
+description: Review the connection metadata visible to a heart operator and how long Vein retains it.
 ---
 
 A **heart** is a server that introduces machines to each other, and passes on what they send while they have no direct path. Whoever runs one learns something
@@ -10,12 +10,16 @@ program to it.
 It is about the program as it is. Somebody who runs a heart can change theirs, or write down what comes over its line. So read *learns* as what whoever runs a
 heart **can** know, and *keeps* as what Vein does by itself. If you do not want to trust anybody with this, [run your own](/docs/hearts/run-a-heart/).
 
-## What passes through it
+<a id="what-passes-through-it"></a>
+
+## Relayed packets
 
 ![A packet for the heart that says: pass this on to your home PC. Inside it is a second one for the home PC, which is locked.](../../../../assets/docs/layers-1.svg "While there is no direct path, your laptop puts one packet into another. The heart opens the outer one, and learns where to send the rest.")
 ![The locked packet goes on alone, and only the home PC opens it.](../../../../assets/docs/layers-2.svg "It passes the inner one on as it is. The key for that is on your home PC, and never at the heart.")
 
-## What it learns about each client
+<a id="what-it-learns-about-each-client"></a>
+
+## Client metadata
 
 | | why |
 |---|---|
@@ -27,7 +31,9 @@ heart **can** know, and *keeps* as what Vein does by itself. If you do not want 
 | A random public key, new about once an hour, and random numbers that go with it | for that exchange. It hides what the client asks the heart from whoever records it and has a quantum computer later, and shows each side that the other one is who it says |
 | The lists of hearts that this heart is in, and which version the client has | to send it a newer one |
 
-## What it learns about who talks to whom
+<a id="what-it-learns-about-who-talks-to-whom"></a>
+
+## Connection metadata
 
 - **Whom a client looks for:** the address as a node. That is the controller of each of its networks, and the machine that it gets an artery from.
 - **Between which two nodes it passes something on, when, and how much.** Every pair starts through a heart. When two find a direct path, the heart hears nothing
@@ -35,7 +41,9 @@ heart **can** know, and *keeps* as what Vein does by itself. If you do not want 
 - From that it can **guess** more: machines that talk to the same controller are probably on one network, and somebody who is there every evening is probably
   at home then.
 
-## What it never learns
+<a id="what-it-never-learns"></a>
+
+## Information hidden from the heart
 
 - What anybody sends. It is encrypted from one end to the other, and the heart has no key for it.
 - The ID and the name of a network, who is a member, the addresses in it, its rules and routes.
@@ -45,7 +53,9 @@ heart **can** know, and *keeps* as what Vein does by itself. If you do not want 
   what is encrypted.
 - Which other arteries a client uses.
 
-## What it tells others
+<a id="what-it-tells-others"></a>
+
+## Information shared with other nodes
 
 A heart **never tells a client where another one is.** The two tell each other, encrypted, if they are on a network together. A heart answers four things:
 
@@ -57,7 +67,9 @@ A heart **never tells a client where another one is.** The two tell each other, 
 
 So whoever knows the address of a node can ask whether it is there now.
 
-## What it keeps, and for how long
+<a id="what-it-keeps-and-for-how-long"></a>
+
+## Data retention
 
 | | where | how long |
 |---|---|---|

@@ -1,6 +1,6 @@
 ---
-title: What a network may do
-description: What you can allow a network on your machine, and what your machine tells others.
+title: Network permissions
+description: Control which addresses, routes and DNS settings a network can apply and what the node reports.
 ---
 
 When you join a network, whoever runs it picks the addresses on your interface there. Everything beyond that is up to you, and this page has all
@@ -8,7 +8,9 @@ of it. It also says what your machine tells others about itself.
 
 A network never gets your own LAN or your router, and your name servers only if you allow it to answer for names.
 
-## What you can allow
+<a id="what-you-can-allow"></a>
+
+## Permission settings
 
 Open the network in the menu of the app, or use a command. These settings count for this machine only, and for everybody who uses it:
 
@@ -33,7 +35,9 @@ sudo vein get NETWORK allowDNS         # see how it is
 Join only networks whose operator you trust. A bad one can pick a range that you use for something else.
 :::
 
-## What your machine tells others
+<a id="what-your-machine-tells-others"></a>
+
+## Shared metadata
 
 **Whoever runs the network** hears these when you ask to join:
 
@@ -48,12 +52,14 @@ To send another name, set `machineName` in [`vein.conf`](/docs/reference/setting
 ```
 
 **The other members** hear where your machine can be reached, so that they can find a direct path. That includes its addresses in your LAN, so
-they learn the range of that. They also hear which multicast groups it listens to. [How it works](/docs/inside/how-it-works/#what-members-see-of-your-machine)
+they learn the range of that. They also hear which multicast groups it listens to. [Network architecture](/docs/inside/how-it-works/#metadata-visible-to-members)
 has the full list.
 
-**A heart** hears much less. [What a heart learns](/docs/hearts/what-a-heart-learns/) has all of it.
+See [Heart metadata](/docs/hearts/what-a-heart-learns/) for the connection details a heart can observe and retain.
 
-## Reports that you can turn off
+<a id="reports-that-you-can-turn-off"></a>
+
+## Optional reports
 
 | in `vein.conf` | what stops |
 |---|---|

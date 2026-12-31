@@ -1,6 +1,6 @@
 ---
-title: Send all traffic through a member
-description: Use the internet as if you were somewhere else.
+title: Default gateway
+description: Route IPv4 and IPv6 internet traffic through a member and check which traffic still uses the local network.
 ---
 
 A machine can use the internet through another member, as if it were there. That helps on the Wi-Fi of a hotel, or when something answers only
@@ -11,7 +11,7 @@ Only machines that allow it do this. Adding the route changes nothing for the ot
 ## Before you start
 
 - A member with a good line that is always on. This page calls it the **gateway**.
-- On the gateway, do steps 2 to 4 of [Reach a whole LAN](/docs/reach/routes/#2-let-the-gateway-forward-packets). It has to forward packets, put its own
+- On the gateway, do steps 2 to 4 of [LAN routing](/docs/reach/routes/#2-let-the-gateway-forward-packets). It has to forward packets, put its own
   address on them, and let them through its firewall.
 
 ## 1. Add the routes
@@ -39,7 +39,9 @@ sudo ip6tables -t nat -A POSTROUTING -s NETWORK_IPV6_RANGE -o eth0 -j MASQUERADE
 
 `NETWORK_IPV6_RANGE` is the /48 that the IPv6 addresses of all members begin with.
 
-## 2. Turn it on where you want it
+<a id="2-turn-it-on-where-you-want-it"></a>
+
+## 2. Enable default routes on each client
 
 On each machine that is to use the gateway, turn on *Send all internet traffic through the network* in the menu of the app, or run:
 
@@ -55,7 +57,9 @@ Vein leaves the old route in place, and still reaches hearts and direct peers th
 
 Open a page that shows your IP address. It has to show that of the gateway, for IPv4 and for IPv6.
 
-## What does not go through the gateway
+<a id="what-does-not-go-through-the-gateway"></a>
+
+## Routing exceptions
 
 - **Your own LAN,** so you still reach your printer there.
 - **Questions for names, if your router answers them.** That is so in most homes. The router then still sees which names you look up, and asks

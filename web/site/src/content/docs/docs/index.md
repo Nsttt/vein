@@ -23,14 +23,16 @@ description: Connect machines on different networks, manage access and troublesh
 
 <a id="start"></a>
 
-## Get started
+<a id="get-started"></a>
+
+## Getting started
 
 | Guide | Outcome |
 |---|---|
 | [Install Vein](/docs/start/install/) | Install, verify, update or remove Vein on Linux, macOS or Windows. |
-| [Create your first network](/docs/start/first-network/) | Approve a laptop and server and ping the assigned IP address. |
-| [Connect to a server over SSH](/docs/start/laptop-to-server/) | Use `web.work.internal` and verify private access before closing the public SSH port. |
-| [Troubleshoot connections](/docs/start/troubleshooting/) | Check membership, paths, DNS, routes and the console. |
+| [Create a network](/docs/start/first-network/) | Approve a laptop and server and ping the assigned IP address. |
+| [Connect over SSH](/docs/start/laptop-to-server/) | Use `web.work.internal` and verify private access before closing the public SSH port. |
+| [Troubleshooting](/docs/start/troubleshooting/) | Check membership, paths, DNS, routes and the console. |
 
 <a id="on-your-machine"></a>
 
@@ -39,22 +41,24 @@ description: Connect machines on different networks, manage access and troublesh
 | Guide | Outcome |
 |---|---|
 | [Desktop app](/docs/machine/app/) | Join, disable or leave a network from the menu bar or tray. |
-| [Android](/docs/machine/android/) | Join networks on a phone or tablet. |
+| [Android app](/docs/machine/android/) | Join networks on a phone or tablet. |
 | [UniFi gateways](/docs/machine/unifi/) | Route traffic to LANs behind a UniFi gateway. |
 | [TrueNAS](/docs/machine/truenas/) | Connect a NAS using the TrueNAS app interface. |
 | [Network permissions](/docs/machine/permissions/) | Check what a network can configure and which details the node reports. |
 
 <a id="reach-more"></a>
 
-## Routing, DNS and discovery
+<a id="routing-dns-and-discovery"></a>
+
+## Routing and discovery
 
 | Guide | Outcome |
 |---|---|
-| [Route traffic to a LAN](/docs/reach/routes/) | Reach machines without Vein by IP through a gateway. |
+| [LAN routing](/docs/reach/routes/) | Reach machines without Vein by IP through a gateway. |
 | [Default gateway](/docs/reach/exit/) | Route public IPv4 and IPv6 traffic through a member. |
-| [Bridge a LAN](/docs/reach/bridge/) | Extend Ethernet discovery to a wired LAN. |
+| [LAN bridging](/docs/reach/bridge/) | Extend Ethernet discovery to a wired LAN. |
 | [DNS and IP addresses](/docs/reach/names/) | Resolve member names, assign fixed addresses or change the subnet. |
-| [LAN games](/docs/reach/games/) | Troubleshoot games that rely on broadcast discovery. |
+| [LAN game discovery](/docs/reach/games/) | Troubleshoot games that rely on broadcast discovery. |
 | [Wake-on-LAN](/docs/reach/wake/) | Wake a sleeping machine through a member on its LAN. |
 
 <a id="run-a-network"></a>
@@ -64,21 +68,23 @@ description: Connect machines on different networks, manage access and troublesh
 | Guide | Outcome |
 |---|---|
 | [Controller and console](/docs/network/console/) | Run the Docker services, configure remote access and manage console users. |
-| [Manage members](/docs/network/members/) | Issue invites, approve machines, set expiry dates and revoke access. |
+| [Members and invites](/docs/network/members/) | Issue invites, approve machines, set expiry dates and revoke access. |
 | [Rules and groups](/docs/network/rules/) | Test SSH access in both directions and control member visibility. |
 | [Controller recovery](/docs/network/lost-controller/) | Prepare a backup and handover key, then choose the right recovery method. |
 | [Docker services](/docs/network/service/) | Join one service to a network. |
-| [Custom console page](/docs/network/own-page/) | Serve your own UI with console authentication. |
+| [Custom console UI](/docs/network/own-page/) | Serve your own UI with console authentication. |
 
 <a id="hearts"></a>
 
-## Hearts and connectivity
+<a id="hearts-and-connectivity"></a>
+
+## Peer connectivity
 
 | Guide | Topic |
 |---|---|
 | [Hearts and arteries](/docs/hearts/) | How nodes choose a heart and when they use an artery, a signed list of hearts. |
-| [Run a heart](/docs/hearts/run-a-heart/) | Set up a server and monitor its capacity. |
-| [What a heart learns](/docs/hearts/what-a-heart-learns/) | Metadata exposure and retention. |
+| [Heart deployment](/docs/hearts/run-a-heart/) | Set up a server and monitor its capacity. |
+| [Heart metadata](/docs/hearts/what-a-heart-learns/) | Metadata exposure and retention. |
 
 <a id="look-it-up"></a>
 
@@ -87,22 +93,24 @@ description: Connect machines on different networks, manage access and troublesh
 | Page | Contents |
 |---|---|
 | [CLI commands](/docs/reference/commands/) | Arguments, privileges and output formats. |
-| [Node configuration and state files](/docs/reference/settings/) | `vein.conf` defaults and state directories. |
+| [Node configuration](/docs/reference/settings/) | `vein.conf` defaults and state directories. |
 | [Local HTTP API](/docs/reference/api/) | Token scopes, endpoints, response fields and errors. |
 | [Limits](/docs/reference/limits/) | Network capacity and platform restrictions. |
-| [Vein for Tailscale users](/docs/reference/from-tailscale/) | Compare administration, policies, SSH, routing and CLI operations. |
+| [Tailscale comparison](/docs/reference/from-tailscale/) | Compare administration, policies, SSH, routing and CLI operations. |
 | [ZeroTier migration](/docs/reference/from-zerotier/) | Translate existing commands, paths and network settings. |
 | [AI assistants](/docs/reference/ai-assistants/) | Markdown exports, the Vein skill and [setup prompts](/agents/). |
 
 <a id="inside"></a>
 
-## How Vein works
+<a id="how-vein-works"></a>
+
+## Concepts and labs
 
 | Page | Topic |
 |---|---|
-| [Connections and membership](/docs/inside/how-it-works/) | How nodes find each other, exchange traffic and verify membership. |
-| [Security](/docs/inside/security/) | Trust boundaries and local controls. |
-| [Linux namespace tutorial](/docs/inside/try/) | Run a heart and two nodes on one Linux machine. |
+| [Network architecture](/docs/inside/how-it-works/) | How nodes find each other, exchange traffic and verify membership. |
+| [Security model](/docs/inside/security/) | Trust boundaries and local controls. |
+| [Linux namespace lab](/docs/inside/try/) | Run a heart and two nodes on one Linux machine. |
 
 For implementation details, see the [protocol specification](https://github.com/Nsttt/vein/blob/main/docs/SPEC.md),
 [threat model](https://github.com/Nsttt/vein/blob/main/docs/THREATS.md) and [test guide](https://github.com/Nsttt/vein/blob/main/docs/TESTING.md).

@@ -1,6 +1,6 @@
 ---
-title: How it works
-description: How two machines meet, what is encrypted, and who decides.
+title: Network architecture
+description: See how nodes establish encrypted paths, verify membership and exchange Ethernet frames.
 ---
 
 Vein gives each machine an interface that is plugged into one virtual switch. What you send there goes to the other machine encrypted, and takes the
@@ -13,7 +13,9 @@ Every machine with Vein is a **node**, and all of them run the same program. Two
 | **Heart** | introduces nodes to each other, and passes packets on until they find a direct path | read anything, or let anybody into a network | direct connections go on |
 | **Controller** | signs who is in a network, and its rules | read what two members send each other. But it decides who is a member, so it could let in a machine of its own | the network goes on, and changes wait |
 
-## How two machines meet
+<a id="how-two-machines-meet"></a>
+
+## Peer discovery and direct paths
 
 Your laptop wants to reach your home PC. Both are behind routers that let nobody in from outside.
 
@@ -62,7 +64,9 @@ A network behaves like one Ethernet switch, so broadcasts and multicasts work. I
 - **Rules run twice,** at the sender and again at the receiver.
 - **A multicast stream goes only to those who want it,** since members tell each other what they listen to.
 
-## What members see of your machine
+<a id="what-members-see-of-your-machine"></a>
+
+## Metadata visible to members
 
 A node tells the members of its networks where it can be reached:
 
@@ -77,7 +81,9 @@ ready. If a heart sees a temporary address, members hear of that one all the sam
 
 They also learn which multicast groups its system listens to on the interface of the network.
 
-## On each system
+<a id="on-each-system"></a>
+
+## Platform integration
 
 | | the interface | the service | names |
 |---|---|---|---|
@@ -90,5 +96,5 @@ Uninstalling takes back what Vein has set up on the machine, and changes nothing
 ## Read on
 
 - [Limits](/docs/reference/limits/): how large a network can be, and what does not work.
-- [What a heart learns](/docs/hearts/what-a-heart-learns/), for whoever runs one or uses that of somebody else.
+- [Heart metadata](/docs/hearts/what-a-heart-learns/) explains what the operator can observe and what Vein retains.
 - [The protocol](https://github.com/Nsttt/vein/blob/main/docs/SPEC.md) has the whole protocol.

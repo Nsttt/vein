@@ -3,13 +3,13 @@
  * the index.md of a folder. A test says when a page is missing here.
  */
 export const SIDEBAR = [
-  ["Get started", "start", ["install", "first-network", "laptop-to-server", "troubleshooting"]],
+  ["Getting started", "start", ["install", "first-network", "laptop-to-server", "troubleshooting"]],
   ["Apps and permissions", "machine", ["app", "android", "unifi", "truenas", "permissions"]],
-  ["Routing, DNS and discovery", "reach", ["routes", "exit", "bridge", "names", "games", "wake"]],
+  ["Routing and discovery", "reach", ["routes", "exit", "bridge", "names", "games", "wake"]],
   ["Network administration", "network", ["console", "members", "rules", "lost-controller", "service", "own-page"]],
-  ["Hearts and connectivity", "hearts", ["", "run-a-heart", "what-a-heart-learns"]],
+  ["Peer connectivity", "hearts", ["", "run-a-heart", "what-a-heart-learns"]],
   ["Reference", "reference", ["commands", "settings", "api", "limits", "from-tailscale", "from-zerotier", "ai-assistants"]],
-  ["How Vein works", "inside", ["how-it-works", "security", "try"]],
+  ["Concepts and labs", "inside", ["how-it-works", "security", "try"]],
 ];
 /** Every page by its place under /docs/, such as start/install. */
 export const PAGES = SIDEBAR.flatMap(([, folder, pages]) => pages.map(p => p ? `${folder}/${p}` : folder));

@@ -1,11 +1,11 @@
 ---
-title: Vein for Tailscale users
+title: Tailscale comparison
 description: Compare a tailnet with a Vein network, map common CLI tasks and see how SSH access changes.
 ---
 
 Both systems connect machines across different networks over encrypted paths. Tailscale gives devices IP connectivity in a
 [tailnet](https://tailscale.com/docs/concepts/tailnet). Vein gives each member a virtual Ethernet interface on a network you
-control. On desktops and servers, applications can use IP, Ethernet broadcasts and multicast discovery. [Android has discovery restrictions](/docs/machine/android/#what-does-not).
+control. On desktops and servers, applications can use IP, Ethernet broadcasts and multicast discovery. [Android has discovery restrictions](/docs/machine/android/#platform-limitations).
 
 The Vein client cannot join a tailnet or import a tailnet policy. Create a separate network and enroll each machine.
 If you use identity-based policies, decide which machines should have access and how each service will authenticate its users.

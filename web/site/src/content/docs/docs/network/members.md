@@ -1,5 +1,5 @@
 ---
-title: Manage members
+title: Members and invites
 description: Invite machines, verify pending requests, revoke access and replace member keys.
 ---
 
@@ -49,7 +49,9 @@ vein net approve home ADDRESS
 vein net approve home ADDRESS 10.77.0.9
 ```
 
-### Approve it before it asks
+<a id="approve-it-before-it-asks"></a>
+
+### Approve by address
 
 If you know its address already, it gets in at once when it joins. On the page this is *Approve by address*, or:
 
@@ -71,7 +73,9 @@ vein net revoke home ADDRESS
 
 The others stop talking to it within seconds, as soon as they hear of it. It keeps its name and address, and you find it under *Revoked* on the page. *Restore access* there, or `vein net approve`, lets it back in.
 
-## Give a machine an expiry date
+<a id="give-a-machine-an-expiry-date"></a>
+
+## Set a membership expiry date
 
 A member with an expiry date is a **guest**. After that it loses access by itself, also when nobody looks:
 
@@ -126,7 +130,9 @@ approve, name or give a note stays.
 If many strangers may come at once, `vein net rush party on` turns on approval when they take half of the free places within a day. Honest machines then
 wait too, until you say `vein net rush party over`.
 
-## See how members reach each other
+<a id="see-how-members-reach-each-other"></a>
+
+## Connection reports
 
 `vein net links home on` asks all members whom they talk to, and whether they do so directly or through a heart. `vein net links home` then shows it,
-and so does the page. In its settings this is *Connection reports*. It is off at first, since it shows who talks to whom, and each member can [refuse it](/docs/machine/permissions/#reports-that-you-can-turn-off).
+and so does the page. In its settings this is *Connection reports*. It is off at first, since it shows who talks to whom, and each member can [refuse it](/docs/machine/permissions/#optional-reports).

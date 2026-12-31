@@ -1,6 +1,6 @@
 ---
-title: Wake a machine that sleeps
-description: Turn on the desktop at home from anywhere.
+title: Wake-on-LAN
+description: Send a wake request to a sleeping machine through a member on the same LAN.
 ---
 
 You can turn on the desktop at home from anywhere. Another member in its LAN has to be awake to pass the call on, such as a server or a small
@@ -9,7 +9,7 @@ computer that is always on.
 ## Before you start
 
 - **The desktop has a network cable.** Most machines do not wake over Wi-Fi.
-- **Waking is turned on in the desktop itself.** [Below](/docs/reach/wake/#prepare-the-machine-that-sleeps) is how.
+- **Waking is turned on in the desktop itself.** [Below](/docs/reach/wake/#configure-the-target-machine) is how.
 - **You know its MAC address.** That is the one of its real network card, not the one that Vein shows. Look it up while the machine is on:
 
   | system | where |
@@ -20,7 +20,9 @@ computer that is always on.
 
 - **The LAN there has IPv4.**
 
-## Wake it
+<a id="wake-it"></a>
+
+## Send a wake request
 
 **1. Allow it, once,** on the machine that is always on:
 
@@ -45,11 +47,15 @@ What is saved is also in the menu of [the app](/docs/machine/app/), under *Wake 
 
 If the member in that LAN is a [bridge](/docs/reach/bridge/), leave out step 1 and `via MEMBER`.
 
-## See whether it worked
+<a id="see-whether-it-worked"></a>
+
+## Verify that the machine is online
 
 `vein wake` says when nobody passes the call on. Nobody hears whether the machine really woke. Only a ping to it can tell.
 
-## Prepare the machine that sleeps
+<a id="prepare-the-machine-that-sleeps"></a>
+
+## Configure the target machine
 
 **In its BIOS or UEFI,** turn on *Wake on LAN*, *Power on by PCI-E* or the like. Turn off *ErP* or *Deep sleep*, which cuts the power of the
 network card.

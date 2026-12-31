@@ -1,12 +1,14 @@
 ---
-title: ZeroTier migration reference
+title: ZeroTier migration
 description: Translate ZeroTier CLI commands, file paths and network settings when recreating a network in Vein.
 ---
 
 Create a separate Vein network and join each machine to it. Vein and ZeroTier use different network protocols.
 Keep your existing connection available until you verify the replacement.
 
-## The words
+<a id="the-words"></a>
+
+## Terminology
 
 | ZeroTier | Vein |
 |---|---|
@@ -17,11 +19,13 @@ Keep your existing connection available until you verify the replacement.
 
 ## Before you start
 
-- Check [platform support](/docs/reference/limits/#not-there-yet) for every member.
+- Check [platform support](/docs/reference/limits/#unsupported-platforms-and-features) for every member.
 - Choose a separate address range during the transition. Vein can withhold an IPv4 address if the subnet overlaps an existing network.
 - [Create a network](/docs/start/first-network/) on your controller. Vein includes a common heart. You can also [run your own](/docs/hearts/run-a-heart/).
 
-## What is different
+<a id="what-is-different"></a>
+
+## Protocol differences
 
 Vein uses port 9797 by default and creates separate interfaces. A node address has 16 characters, a network ID has 20.
 Recreate membership and rules on the new controller. Keep the original credentials and state files separate.
@@ -56,7 +60,7 @@ These paths serve similar purposes. Copying an old identity or a controller dire
 | `identity.secret`, `identity.public` | `identity` |
 | `local.conf` | `vein.conf` |
 | `moons.d/`, `planet` | `arteries.d/`, `aorta` |
-| `authtoken.secret` | `authtoken.secret` for full access. See [token scopes](/docs/reference/api/#reaching-it). |
+| `authtoken.secret` | `authtoken.secret` for full access. See [token scopes](/docs/reference/api/#connection-and-authentication). |
 | `controller.d/` | `hosted/` |
 
 ## Settings of a network
@@ -78,7 +82,9 @@ The [local API](/docs/reference/api/) uses `http://127.0.0.1:9797` and `X-Vein-A
 Update clients for the longer IDs, one IPv4 subnet per network, one IPv4 address per member and text rules.
 Use `/artery` instead of `/moon`. Peer roles are `AORTA`, `ARTERY`, `HEART` and `NODE`.
 
-## When everything works
+<a id="when-everything-works"></a>
+
+## Migration checks
 
 Test the application using its Vein IP address and DNS name. Verify permitted and blocked traffic before removing the old client.
 To reuse the previous range after removing it, [preview the subnet change](/docs/reach/names/#move-a-network-to-another-range).

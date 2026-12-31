@@ -1,6 +1,6 @@
 ---
-title: Run your own heart
-description: Set one up, change it, and see how full it is.
+title: Heart deployment
+description: Run a heart on a public server, distribute its signed list and monitor client capacity.
 ---
 
 You need no heart of your own, since [a common one](/docs/hearts/#the-common-heart) comes with Vein. With your own:
@@ -15,7 +15,9 @@ You need no heart of your own, since [a common one](/docs/hearts/#the-common-hea
 - [Vein installed](/docs/start/install/) there.
 - Port 9797 open for UDP and TCP in its firewall, and at its provider.
 
-## 1. Make a list of your hearts
+<a id="1-make-a-list-of-your-hearts"></a>
+
+## 1. Create and sign an artery
 
 An **artery** is a signed list of hearts. Make one on the server, with its public address:
 
@@ -29,7 +31,9 @@ vein graft $(vein id | awk '/^address/ {print $2}')
 
 `vein artery sign` prints the command for other machines, which starts with `vein graft`. Keep it for the next step.
 
-## 2. Tell your machines
+<a id="2-tell-your-machines"></a>
+
+## 2. Add the artery to each node
 
 Run that command on the machine that controls your networks. From then on, all its invites have your heart in them. In the container:
 
@@ -43,10 +47,12 @@ Machines that are on your networks already need it too, so run it on each of the
 sudo vein graft ID KEY@203.0.113.7:9797
 ```
 
-## 3. Put the two keys away
+<a id="3-put-the-two-keys-away"></a>
+
+## 3. Secure the signing keys
 
 Copy `artery.json` and `artery-next.json` to safe places, not the same one. Then delete both on the server. The first has your list, and the second the
-key that signs the next version of it. [Two keys](/docs/hearts/#two-keys) says why there are two.
+key that signs the next version of it. [Artery signing keys](/docs/hearts/#artery-signing-keys) says why there are two.
 
 ## See whether it works
 
@@ -82,7 +88,9 @@ open that port too:
 { "tcpPorts": [443] }
 ```
 
-## Run a heart for many
+<a id="run-a-heart-for-many"></a>
+
+## Capacity and rate limits
 
 A heart keeps 4096 machines at one time, beside the members of the networks that it controls or is on. `maxClients` in `vein.conf` makes room for up to
 65,536:
@@ -97,7 +105,9 @@ address that has the most.
 **It limits what it passes on:** 10 Mbit/s for each machine and 100 Mbit/s for all together. A heart on a server of its own knows no members, so this
 counts for your machines too. If your pairs often have no direct path, raise `relayMbit` and `relayTotalMbit`.
 
-### See how full it is
+<a id="see-how-full-it-is"></a>
+
+### Monitor client capacity
 
 `sudo vein status` has the totals, without anybody's address:
 
@@ -105,7 +115,9 @@ counts for your machines too. If your pairs often have no direct path, raise `re
 heart: 812 clients, 830 of 4096 places taken, 17 strangers had to make room. 1.2 GB passed on, 3.4 MB dropped for a limit
 ```
 
-### Turn somebody away
+<a id="turn-somebody-away"></a>
+
+### Block IP addresses
 
 This counts from the next packet on, and stays after a restart:
 
@@ -118,7 +130,9 @@ sudo vein unblock 203.0.113.7
 
 It goes by the IP address, since anybody can make new keys. Everybody behind that address is turned away, so think of large offices and mobile networks.
 
-### What idle machines cost
+<a id="what-idle-machines-cost"></a>
+
+### Resource usage for idle clients
 
 `lab/speed/many.sh` plays 10,000 idle machines, each with its own keys, address and port. On one x86-64 virtual machine, on 25 December 2026:
 
