@@ -146,13 +146,5 @@ It goes by the IP address, since anybody can make new keys. Everybody behind tha
 What the heart passes on comes on top, and is usually far more. A machine that reaches the heart over both IPv4 and IPv6 sends about twice as much. All of
 them together come to 440 GB a month, which matters where a server pays for traffic.
 
-The [second key exchange](https://github.com/Nsttt/vein/blob/main/docs/SPEC.md#the-second-key-exchange) adds to that. This was measured on an arm64 container, before the exchange also had the lasting
-keys, which take about twice the bytes and the processor time:
-
-| 10,000 idle machines | without it | with it |
-|---|---|---|
-| processor while they all come | 3.8 s | 6.5 s |
-| processor after that | 11.3% of one | 12.9% of one |
-| memory, soon after they came | 47 MB | 63 MB |
-
-Each machine makes a new key with its heart once in 50 minutes, which is 4.7 kB both ways together. For all of them that is another 0.06 Mbit/s each way.
+The [second key exchange](https://github.com/Nsttt/vein/blob/main/docs/SPEC.md#the-second-key-exchange) adds to that. Each machine
+makes a new key with its heart once in 50 minutes, which is 4.7 kB both ways together. For all of them that is another 0.06 Mbit/s each way.

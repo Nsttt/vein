@@ -52,7 +52,7 @@ sudo sysctl -w net.inet.ip.forwarding=1
 sudo sysctl -w net.inet6.ip6.forwarding=1
 ```
 
-**Windows,** in PowerShell as administrator. It should keep this by itself:
+**Windows,** in PowerShell as administrator. It keeps this after a restart:
 
 ```powershell
 Set-NetIPInterface -AddressFamily IPv4 -Forwarding Enabled

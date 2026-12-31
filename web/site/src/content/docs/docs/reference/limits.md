@@ -62,15 +62,14 @@ somebody with more than four can still fill it. The page and `vein net members` 
   that come in there.
 - **With another VPN that takes all traffic,** Vein goes through that, and uses no other network card.
 - **One thread moves all the packets** of a node.
-- **The ML-KEM in Vein is our own code,** and nobody outside has reviewed it. It passes the test vectors of NIST and agrees with OpenSSL. If it is wrong, a session is as
-  safe as one of WireGuard without it.
 
 ## In a LAN
 
 - **A LAN with the same range as a network:** the machine gets no IPv4 address on that network, only the IPv6 one. If it moves to such a LAN, or away from one, it
   notices within about 35 seconds.
 - **A LAN with IPv6 alone:** nodes find each other only if they have an address there besides the one that starts with `fe80`. Most routers give them one.
-- **Games and programs that call out to everybody** may need [a setting](/docs/reach/games/), and some do not work on a Mac.
+- **Games and programs that call out to everybody** need [a setting](/docs/reach/games/) on Linux and Windows if they name no
+  interface. On a Mac, those do not find the others.
 - **Behind a bridge,** a machine that announces itself in one UDP packet of more than 1292 bytes may not be found.
 - **`vein wake`** works in LANs with IPv4. The call also goes to other virtual networks of the member who passes it on.
 

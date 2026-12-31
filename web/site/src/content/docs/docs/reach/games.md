@@ -14,7 +14,7 @@ Printers and media servers announce themselves by mDNS (Bonjour) and SSDP. That 
 
 First look whether it lets you type an address. If so, type the IP address of the other member. You need nothing else.
 
-Otherwise it probably calls out to everybody and names no interface. Windows and Linux send that only to the network that comes first, which is
+Many games call out to everybody and name no interface. Windows and Linux send that only to the network that comes first, which is
 your LAN. On the machine that looks for the others, put the Vein network first:
 
 ```sh

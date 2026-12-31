@@ -64,7 +64,7 @@ Open a page that shows your IP address. It has to show that of the gateway, for 
 - **Your own LAN,** so you still reach your printer there.
 - **Questions for names, if your router answers them.** That is so in most homes. The router then still sees which names you look up, and asks
   for them over your own line.
-- **Perhaps those to a name server on the internet.** The route leads through the gateway, but some systems ask over the network card that the
-  name server was set for. A DNS leak test shows where your questions come out.
+- **Questions to a name server on the internet, if your system asks over the network card that the name server was set for.** A DNS leak test
+  shows where your questions come out.
 
 Whoever runs the gateway sees where your traffic goes, as an internet provider does.

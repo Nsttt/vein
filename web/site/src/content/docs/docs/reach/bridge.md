@@ -10,8 +10,7 @@ If you only want to reach machines at home by their IP address, take a [route](/
 
 ## Before you start
 
-- **A Linux machine at home that is always on, with a network cable.** Wi-Fi does not let a machine bridge. This guide is for Linux, where it is
-  tested. Windows and macOS have bridges too, which are not tested with Vein yet.
+- **A Linux machine at home that is always on, with a network cable.** Wi-Fi does not let a machine bridge. This guide is for Linux.
 - **Trust.** Everybody on the network then reaches every device at home, and every device at home reaches them. A device at home can also
   say that it has any address that no member has. Use a network of its own for this, and let in only who may come into your home.
 - **One home for each network.** Two homes with a router each would give out addresses to each other's machines.

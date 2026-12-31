@@ -18,7 +18,7 @@ This page explains which hearts your machines use, and why. To set one up, see [
 
 ## The common heart
 
-Vein and its container bring the common aorta. A machine that has never run Vein starts with it, and can join a network at once. For now the list has one
+Vein and its container bring the common aorta. A machine that has never run Vein starts with it, and can join a network at once. The list has one
 heart.
 
 - **How to reach it:** on port 9797 over UDP and TCP, and on TCP port 443 where a network lets nothing else out. It has IPv4 and IPv6.
