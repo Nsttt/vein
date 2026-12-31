@@ -1,113 +1,181 @@
 ---
 title: Rules and groups
-description: Decide who may reach what, and who sees whom.
+description: Allow SSH from laptops to servers, test the policy in both directions and block other new connections.
 ---
 
-At first, everybody on a network reaches everybody. **Rules** change that for the whole network. They run at the sender and again at the
-receiver, so no member can get around them on its own.
+**Access** controls which machines can join. **Rules** control traffic between members. Each member checks the rules when
+sending and receiving frames. **Visibility** controls which members a machine can discover.
 
-Run the commands on the controller. In the container, put `docker compose exec node` before them. The page has all of this too, in the settings of a
-network under *Groups*, *Rules* and *Visibility*.
+## Before you start
 
-## Example: laptops reach servers, and nothing else
+- Use a private test network called `work` with two approved [members](/docs/network/members/). The examples use `laptop` and `web`.
+  Substitute the actual names from **Members**, or use the 16-character addresses if the names are ambiguous.
+- Verify that [SSH works](/docs/start/laptop-to-server/#5-log-in-by-name) before changing any rules.
+- Sign in to the console with permission to edit `work`. Run the commands below from the Compose directory on the Docker host.
+  For a standalone controller, replace `docker compose exec node vein` (including `-T` if present) with `sudo vein`. Skip the `docker compose cp` steps and pass the local file path to `vein net rules`.
 
-**1. Make two groups,** and put machines into them:
+:::caution[Warning]
+Replacing rules affects every member and can disconnect you. Keep a way to reach the controller outside Vein.
+Check the current rules and group assignments before changing either.
+:::
+
+<a id="example-laptops-reach-servers-and-nothing-else"></a>
+
+## 1. Save the current rules
+
+Use a new filename on the Docker host. Check that the command succeeds before continuing.
+An empty file is expected on a new network with no rules.
 
 ```sh
-vein net groups home add laptops
-vein net groups home add servers
-vein net group home anna-laptop laptops
-vein net group home nas servers
+docker compose exec -T node vein net rules work > work-before.txt
+docker compose exec node vein net groups work
 ```
 
-**2. Write the rules to a file** `rules.txt`:
+This example starts with no groups or rules. If the network already has a policy, use a separate test network.
+The saved rules do not include group assignments.
 
+## 2. Create and assign the groups
+
+In **work → Settings → Groups**, add `laptops` and `servers`. Under **Members**, select **Edit** for each machine.
+Assign `laptop` to `laptops` and `web` to `servers`.
+
+Alternatively, run these commands. The `group` command replaces all group assignments for that member.
+Omit the group names to clear the assignments.
+
+```sh
+docker compose exec node vein net groups work add laptops
+docker compose exec node vein net groups work add servers
+docker compose exec node vein net group work laptop laptops
+docker compose exec node vein net group work web servers
 ```
-accept tcp from @laptops to @servers dport 443
-accept icmp from @laptops to @servers
-accept icmp6 from @laptops to @servers
+
+## 3. Test the draft
+
+Open **Settings → Rules → Edit or test**. Enter these two lines. The final `drop` sets **Unmatched traffic** to **Block**.
+
+```text
+accept tcp from @laptops to @servers dport 22
 drop
 ```
 
-**3. Load it:**
+Under **Test**, enter **From**, **To**, **Protocol** and **Port**, then select **Run test** for each row.
+The console evaluates unsaved rules without sending packets.
 
-```sh
-vein net rules home rules.txt
+| From | To | Protocol | Port | Expected result |
+|---|---|---|---|---|
+| `laptop` | `web` | TCP | 22 | Allowed by line 1 |
+| `laptop` | `web` | TCP | 443 | Blocked by line 2 |
+| `web` | `laptop` | TCP | 22 | Blocked by line 2 |
+
+A reply to the first connection can return. The third row checks a **new** connection initiated by the server.
+This example also blocks ping. To allow it only from laptops to servers, insert both lines below **before** `drop`.
+
+```text
+accept icmp from @laptops to @servers
+accept icmp6 from @laptops to @servers
 ```
 
-**4. Test it.** This says whether the laptop may open port 443 of the NAS, and which rule decides:
+## 4. Apply the rules
+
+Select **Save rules** when the results match. Use **Discard** to cancel unsaved changes.
+
+For a CLI-only workflow, save the two-line example as `rules.txt` on the Docker host.
+Copy it into the service first. The CLI reads the file on the machine or in the container where it runs.
 
 ```sh
-vein net test home anna-laptop nas tcp 443
+docker compose cp rules.txt node:/tmp/work-rules.txt
+docker compose exec node vein net rules work /tmp/work-rules.txt
 ```
 
-A new laptop now needs only its group, and no new rule.
+On a standalone controller, use `sudo vein net rules work rules.txt`. This command immediately replaces the saved rules.
+
+## Verify the policy
+
+Check the saved rules in both directions. The CLI uses the controller's current rules.
+
+```sh
+docker compose exec node vein net test work laptop web tcp 22
+docker compose exec node vein net test work web laptop tcp 22
+```
+
+For the two-line example with IPv4 and IPv6, the first command should print the following result.
+
+```text
+IPv4: yes, rule 1: accept tcp from @laptops to @servers dport 22
+IPv6: yes, rule 1: accept tcp from @laptops to @servers dport 22
+```
+
+The reverse test should report `no, rule 2: drop` for each address family. With the optional ping rules, `drop` is rule 4.
+
+Open a fresh SSH session from the laptop. A successful policy test cannot confirm that SSH is listening or the server firewall
+allows the connection. If needed, [check the path and firewall](/docs/start/troubleshooting/#a-member-is-not-reached).
+
+### Restore the previous rules
+
+In **Rules**, replace the draft with the contents of `work-before.txt`. For an empty file, clear the editor and check that
+**Unmatched traffic** shows **Allow**. In either case, select **Save rules**.
+
+Alternatively, restore the file from the Docker host.
+
+```sh
+docker compose cp work-before.txt node:/tmp/work-before.txt
+docker compose exec node vein net rules work /tmp/work-before.txt
+```
+
+On the Docker host, verify the restored policy with `docker compose exec node vein net rules work`. Remove the test groups under **Groups** if no rule uses them.
 
 ## How rules work
 
-- **The first rule that fits decides.** What fits none passes.
-- **A last line with only `drop` turns that round.** Then only what a rule allows passes. Such a network is **closed**.
-- **Answers find their way back by themselves** in a closed network, for TCP, UDP and pings. So do large packets that travel in pieces.
-- **`icmp` is a ping over IPv4, and `icmp6` one over IPv6.** Allow both, since a name leads to the IPv6 address first.
+Vein evaluates rules from top to bottom. The first matching rule applies. By default, Vein allows unmatched traffic.
+A single `drop tcp dport 23` rule blocks Telnet and leaves other ports unchanged.
 
-A single rule can also just forbid something. This stops Telnet and lets all else pass:
+A final `drop` makes the network **closed**. It blocks unmatched new connections. Replies to allowed TCP, UDP and ping traffic
+and subsequent fragments of allowed packets can pass. An earlier explicit block can still reject a reply.
+**Allowed · Reply blocked** means the initial packet passes but a rule rejects the response.
 
-```
-drop tcp dport 23
-```
-
-On the page this choice is *Unmatched traffic*, *Allow* or *Block*. To create a network that is closed from the start:
-
-```sh
-vein net new home 10.77.0.0/24 closed
-```
-
-`vein net rules home` without a file shows the rules that count now.
+To start a new network with unmatched traffic blocked, run `docker compose exec node vein net new NAME SUBNET closed` on the Docker host.
+This also enables member hiding for that new network. Changing rules on an existing network does not automatically enable hiding.
 
 ## Name machines in a rule
 
-| | stands for |
+| Selector | Matches |
 |---|---|
-| `@laptops` | the members in that group |
-| `@none` | all members that are in no group |
-| `10.77.0.5` | an IP address |
+| `@laptops` | Members of the laptops group |
+| `@none` | Members with no group assignment |
+| `10.77.0.5` | A specific IP address |
 
-A group is about the machine and not its address, so nobody gets more rights by taking the address of somebody else. What is behind a bridge
-counts as the bridge.
-
-`vein net group home MEMBER` without a group takes the machine out of all groups.
+Group matching uses the authenticated member. Machines behind a bridge share that member's groups.
+Use a group and an IP range together to distinguish machines behind a bridge. Open **Rule reference** in the editor for the full syntax.
 
 ## Hide machines from each other
 
-A network can **hide** its members. Then a machine sees only those that the rules let it talk to, or that may talk to it. Of all others it learns
-no name, no key and no IP address, and not even that they are there. A guest who may use one printer does not learn what else you have.
+Under **Settings → Visibility**, select **Hide unreachable members**. A member can then see peers that the rules permit it to
+send traffic to or receive traffic from. For example, a guest with access only to a printer receives no name, key or IP address
+for the other members.
 
-![A guest, a NAS, a printer and a home PC, each connected to each other one.](../../../../assets/docs/see-1.svg "At first, everybody on a network sees everybody.")
-![The guest is connected to the printer alone. The NAS and the home PC are faint, and have no names.](../../../../assets/docs/see-2.svg "The members are hidden, and one rule lets the guest reach the printer. This is all that the guest learns of.")
+![A guest, a NAS, a printer and a home PC, each connected to each other one.](../../../../assets/docs/see-1.svg "By default each member sees every other member.")
+![The guest is connected to the printer alone. The NAS and the home PC are faint, and have no names.](../../../../assets/docs/see-2.svg "With member hiding and a rule for the printer, the guest sees only the printer.")
 
-A network that was closed from the start does this by itself. For any other:
-
-```sh
-vein net hide home on
-```
-
-The rules decide who sees whom, so there is nothing else to set. Look at the result:
+To enable hiding and check the laptop's visible peers from the Docker host, run the following commands.
 
 ```sh
-vein net sees home anna-laptop
+docker compose exec node vein net hide work on
+docker compose exec node vein net sees work laptop
 ```
 
-This lists whom the laptop sees, and by which rule.
+The second command lists each visible member and the matching rule.
 
-:::caution[Warning]
-A rule that names nobody, such as `accept icmp`, connects all members. Then all of them also see each other.
+:::note
+A rule without source or destination restrictions, such as `accept icmp`, can make all members visible to each other.
+Members can read the rules themselves, including group names and IP addresses. Prefer groups for sensitive policies.
 :::
 
-What else is different on such a network:
+Hidden networks support up to 16,384 members when each sees at most 1,024 others on average.
+Members can share updated settings and revocations while the controller is offline. Only the controller can introduce a
+new member or distribute changed access rights to newly visible peers.
 
-- **Everybody can still read the rules,** with the names of groups and every IP address in them. So name groups in rules, not single machines.
-- **New machines need the controller.** While it is off, members still tell each other of new settings and rules, and of who was revoked. Only
-  the controller can introduce a new machine, or one that got other rights.
-- **Not every member can take the network over.** That takes the whole list of members. Give it to one before you need it, with
-  `vein net whole home MEMBER on`, or turn on [backups](/docs/network/lost-controller/#turn-on-backups).
-- **It can be larger:** 16,384 members and not 1024, as long as each sees 1024 others on average.
+## Next steps
+
+- [Prepare for controller recovery](/docs/network/lost-controller/#make-a-handover-key). A successor on a hidden network needs the
+  whole member list. On the Docker host, run `docker compose exec node vein net whole work ADDRESS on` with the successor's node address.
+- [Test a policy through the API](/docs/reference/api/#testing-rules).
