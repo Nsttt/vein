@@ -47,3 +47,8 @@ test("--validate-only is handed on, and the rest of what it is given too", async
   const { code, told: [a] } = await run(null, { args: ["--profile", "somebody", "--validate-only"], site: () => [404, "text/html", ""] });
   assert.equal(code, 0); assert.ok(a.includes("--validate-only") && a.join(" ").includes("--profile somebody"));
 });
+test("--look asks Cloudflare nothing, and still says what is wrong", async () => {
+  const [good, bad] = await Promise.all([run(null, { args: ["--look"] }), run(null, { args: ["--look"], site: () => [200, "text/html", "Accept"] })]);
+  assert.equal(good.code, 0, good.out); assert.equal(bad.code, 1); assert.match(bad.out, /gives text\/html to text\/markdown/);
+  for (const r of [good, bad]) assert.deepEqual(r.told, []);
+});

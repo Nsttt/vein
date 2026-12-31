@@ -12,7 +12,7 @@ change what is offered, and cannot sign it.
 | 2 | a person | merges it |
 | 3 | `release-please.yml`, `release.yml` | make the tag and a draft, build and test everything, and put the packages into the draft |
 | 4 | a person | signs the draft, tries it and publishes it |
-| 5 | `image.yml` | puts [the image of the container](#the-image-of-the-container) into the registry of GitHub |
+| 5 | `image.yml` | puts [the image of the container](#the-image-of-the-container) into the registry of GitHub, and then has Cloudflare put [the site](#the-site) online |
 
 ## Before the first one
 
@@ -118,8 +118,7 @@ change what is offered, and cannot sign it.
    it on GitHub. That starts the workflow *image*. After the first release, make the package `vein` public in its settings on GitHub: a new one is private.
 
 6. Make the [apt repository](#the-apt-repository) again from the release, and put it on its web server.
-7. Put the site online: `pnpm run deploy` in `web/site`, on the commit of `main` that has the release. It refuses until the release is published and signed, and anybody can fetch the image.
-   No merge does this by itself. [What `main` has](../web/site/README.md) is at an address of its own before that.
+7. See that the workflow *image* is green. Its last job waits until [the site](#the-site) offers the new version.
 
 **At least every two months,** also when there is nothing to release: `tools/release.sh renew v0.1.0 KEY`, with the newest tag. It signs the
 list again with the date of today, and changes nothing else. Then load the release and make the apt repository again. Without that nobody can tell a quiet time from somebody who keeps the news
@@ -133,6 +132,32 @@ newest packages of Debian: `gh workflow run image.yml -f tag=v0.1.0`.
 
 **Nobody signs the image itself.** GitHub makes it, so whoever breaks into the repository could put another one there. Whoever wants to rule that out loads the `.tar.gz` for
 the own processor, checks it as [below](#how-people-check-it), puts it into `out/linux`, and runs `packaging/container/build.sh`.
+
+## The site
+
+It goes online by itself, as the last step of the workflow *image*: the site offers a release only when people can get all of it. No merge changes it. [What `main` has](../web/site/README.md)
+is at an address of its own before that.
+
+```mermaid
+sequenceDiagram
+  participant P as A person
+  participant G as image.yml at GitHub
+  participant C as Cloudflare
+  P->>G: publishes the signed release
+  G->>G: pushes the image
+  G->>C: asks for a build of main (SITE_HOOK)
+  C->>C: is the release newer than the site, signed, and can people load it?
+  C->>C: builds what has the tag, and puts it online
+  G->>C: waits until install.sh names the version
+```
+
+`web/site/scripts/ask.mjs` is the part at GitHub, and `online.mjs` beside it the part at Cloudflare. GitHub has no login for Cloudflare, only the secret `SITE_HOOK`: an address that starts a build of `main`, and does nothing else.
+
+**To set it up,** at Cloudflare, under *Settings* and *Builds* of the Worker `vein-site`: the deploy command is `pnpm run online`, and a deploy hook for the branch `main` gives the address. Put that into
+the secrets of the repository as `SITE_HOOK`, with `gh secret set SITE_HOOK`, which asks for it. Without the secret, the workflow says that the site is still to be put online.
+
+**By hand:** `pnpm run deploy` in `web/site`, on the commit that has the tag. It refuses until the release is published and signed, and anybody can fetch the image. For a mistake on the site that cannot wait for the
+next release, this puts what is checked out online.
 
 ## The list
 
@@ -249,8 +274,9 @@ has nothing to do with GitHub, such as your own site, and name that place in the
 `web/site/scripts/sources.mjs` puts the lines of `docs/release-signers` into them when it builds the site.
 
 - **They ask GitHub for the newest release**, so a new one needs no change to them. It has to be signed, less than 90 days ago, and no older than the one in
-  `web/site/src/data/release.json`. So the site goes online after the release is published, and `pnpm run deploy` looks at that.
-- **The keys come from the site and the packages from GitHub.** So whoever takes over the repository alone cannot pass off a package as ours. Whoever takes over the site can.
+  `web/site/src/data/release.json`. So [the site](#the-site) goes online after the release is published.
+- **The keys come from the site and the packages from GitHub.** So whoever can only change a release cannot pass off a package as ours. Whoever can push to the repository can: Cloudflare builds the site from it, with
+  a login that may change the site. Machines that have Vein already are safe from that, since `vein check` and `vein newer` go by the keys in the program.
 - **They look at the first signature only,** as `ssh-keygen` does. A system has nothing that could check the quantum-safe one. `vein check` does, on a machine that has Vein.
 - **After a change of the keys** put the site online again, or the scripts refuse what the new key has signed.
 
