@@ -335,7 +335,7 @@ They may sit between you and the release, or have taken over the repository. The
 | cannot | shown by |
 |---|---|
 | Give you another file, if you [check it](RELEASING.md#how-people-check-it) with a `release-signers` that you did not get from them | `tools/release_test.sh` |
-| Give you another file through `install.sh` or `install.ps1` of our site, a list that is older than 90 days, or a release before the one that the site offers. Those know the keys, so this holds unless they have the site too | `packaging/get/test.sh`, `packaging/get/test.ps1` |
+| Give you another file through `install.sh` or `install.ps1` of our site, a list that is older than 90 days, or a release before the one that the site offers. Those know the keys, so this holds unless they have the site too. Whoever can push to the repository can get that, since [Cloudflare builds the site from it](RELEASING.md#the-site) | `packaging/get/test.sh`, `packaging/get/test.ps1` |
 | Pass off an old release as a new one: the list of files has the version, and is signed as one piece | `tools/release_test.sh` |
 | Have us sign a file that our own builds did not make | `tools/release_test.sh` |
 | Make a node call an old version the newest, once it has seen a newer list, or take a list that we have not signed | `node/system/newer_tests.blood`, `tools/newer_test.mjs` |

@@ -1,11 +1,12 @@
 // Has Cloudflare answer with the index.md of a page when an agent asks for it with "Accept: text/markdown", and looks whether it does. The files of the site alone cannot
 // tell who asks. `pnpm run deploy` runs this once the files are online: the rule leads to them, so without them agents would get nothing at all.
 //   node scripts/rule.mjs [--profile NAME] [--validate-only]      what follows goes to cf. The last one keeps nothing.
+//   node scripts/rule.mjs --look      asks Cloudflare nothing, and only looks whether the site answers as it should
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { promisify } from "node:util";
 
-const SITE = process.env.SITE ?? "https://vein.nstlopez.com", PHASE = "http_request_transform", more = process.argv.slice(2), dry = more.includes("--validate-only");
+const SITE = process.env.SITE ?? "https://vein.nstlopez.com", PHASE = "http_request_transform", more = process.argv.slice(2), dry = more.includes("--validate-only"), look = more.includes("--look");
 const [rule] = JSON.parse(readFileSync(new URL("../markdown-rule.json", import.meta.url), "utf8"));
 const run = promisify(execFile), to = [...more.filter(a => a !== "--validate-only"), "--zone", "nstlopez.com"];
 /** What cf says, as JSON. It may put a line for people before that. */
@@ -20,14 +21,14 @@ const wrong = async (path, accept, type) => {
 const all = async list => (await Promise.all(list.map(l => wrong(...l)))).filter(Boolean);
 const PAGES = ["/", "/get/", "/agents/", "/docs/", "/docs/start/install/"], MD = "text/markdown; charset=utf-8";
 
-const early = dry ? [] : (await all(["/index.md", "/agents/index.md", "/docs/index.md", "/docs/start/install/index.md"].map(p => [p, "*/*", MD])));
+const early = dry || look ? [] : (await all(["/index.md", "/agents/index.md", "/docs/index.md", "/docs/start/install/index.md"].map(p => [p, "*/*", MD])));
 if (early.length) { console.error(`rule: the Markdown is not online yet, so nothing was changed.\n  ${early.join("\n  ")}`); process.exit(1); }
 
-const now = await cf("rulesets", "entrypoint", "get", PHASE).catch(e => { if (/could not find entrypoint ruleset/.test(e.stdout + e.stderr)) return null; throw e; });
+const now = look ? null : await cf("rulesets", "entrypoint", "get", PHASE).catch(e => { if (/could not find entrypoint ruleset/.test(e.stdout + e.stderr)) return null; throw e; });
 const mine = now?.rules?.find(r => r.ref === rule.ref);
 const same = mine && mine.enabled !== false && mine.expression === rule.expression && mine.action === rule.action && mine.action_parameters?.uri?.path?.expression === rule.action_parameters.uri.path.expression;
 if (same) console.log("rule: it is there already");
-else {
+else if (!look) {
   if (!now) await change("rulesets", "create", "--name", "default", "--kind", "zone", "--phase", PHASE, "--rules", JSON.stringify([rule]));
   else if (mine) await change("rulesets", "rules", "update", mine.id, "--ruleset-id", now.id, "--body", JSON.stringify(rule));
   else await change("rulesets", "rules", "create", now.id, "--body", JSON.stringify(rule));

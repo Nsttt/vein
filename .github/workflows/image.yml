@@ -1,5 +1,5 @@
 # When a person has published a release: puts the image of the container into the registry of GitHub, as ghcr.io/nsttt/vein, for both
-# processors. The program in it is the one of the release. If the release is signed, it has to be on the signed list.
+# processors. The program in it is the one of the release. If the release is signed, it has to be on the signed list. Then the site goes online.
 # To make it again with the newest packages of Debian: gh workflow run image.yml -f tag=v0.1.0
 name: image
 on:
@@ -37,3 +37,18 @@ jobs:
           # Not when an older one is made again.
           [ "$(gh release view --json tagName --jq .tagName)" != "$TAG" ] || tags+=("$image:latest")
           PLATFORMS=linux/amd64,linux/arm64 PUSH=yes packaging/container/build.sh "${tags[@]}"
+  # The site offers a release only when people can get all of it, so this comes last. Cloudflare builds the site: GitHub has no login there, only an address that starts a build.
+  site:
+    needs: push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag || github.ref_name }}
+      HOOK: ${{ secrets.SITE_HOOK }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          [ "$(gh release view --json tagName --jq .tagName)" = "$TAG" ] || { echo "$TAG is not the newest release: the site stays as it is"; exit 0; }
+          node web/site/scripts/ask.mjs "${TAG#v}"

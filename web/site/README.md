@@ -10,7 +10,7 @@ pnpm dev                                  # while you work on it. The search nee
 pnpm build && pnpm preview                # what gets deployed, on a port that it prints
 pnpm test                                 # the links between the docs and the repository, the tree, and all links of the last build
 BASE=http://localhost:4321 pnpm drive     # uses the built site as a visitor does. Needs Chrome
-pnpm run deploy                           # builds, and puts it online, if the release is out
+pnpm run deploy                           # builds, and puts it online by hand, if the release is out
 ```
 
 **The docs** are in `src/content/docs/docs/`, a file for each page, and this is the only place where they are written. A folder is a part of the menu and of the address, and
@@ -36,7 +36,8 @@ say that the version is on its way. Cloudflare takes files of up to 25 MiB here.
 
 **`main`** has such a site too, always at the same address: https://main-vein-site.nstsh.workers.dev. Each merge that changes the site renews it. It can be ahead of the last release.
 
-**The site itself** goes with a release, so it tells of nothing that nobody can install yet. A merge does not change it: `pnpm run deploy` does that, as the last step in `docs/RELEASING.md`.
+**The site itself** goes with a release, so it tells of nothing that nobody can install yet. A merge does not change it: once a release and its image are out, `image.yml` has Cloudflare build `main`, and
+`scripts/online.mjs` puts what has the tag of the release online. [RELEASING.md](../../docs/RELEASING.md#the-site) says how that works and how it is set up.
 
 **For AI agents** each page of the docs, the home page, the downloads and the prompts are there as Markdown too, at their address with `index.md` behind it. `/llms.txt` lists them, and `/llms-full.txt` has all docs
 in one file. The build makes all of that from the pages, so there is nothing to write twice: `src/data/agents.mjs` turns a page into Markdown that anybody can read, and `src/data/llms.ts` makes the
@@ -46,7 +47,7 @@ each command in it has to be in the docs. `src/data/prompts.mjs` has the prompts
 
 Some agents ask for a page with `Accept: text/markdown` instead, and browsers get HTML at the same address. Files alone cannot tell the two apart, so a URL rewrite rule of Cloudflare gives agents the
 `index.md` of the page. It is in `markdown-rule.json`, and belongs to the domain. `pnpm run deploy` has `scripts/rule.mjs` make or change it once the files are online, and look whether both get what they asked
-for. The addresses on `workers.dev` are on another domain and do not have it.
+for. The builds at Cloudflare may not change it, and only look. So after a change to the rule, run it by hand once the site is online. The addresses on `workers.dev` are on another domain and do not have it.
 
 ```sh
 node scripts/rule.mjs --profile personal --validate-only      # has Cloudflare look at the rule, and changes nothing

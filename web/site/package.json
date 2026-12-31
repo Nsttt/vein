@@ -10,6 +10,7 @@
     "preview": "astro preview",
     "test": "node --test \"test/*.test.mjs\"",
     "deploy": "node scripts/released.mjs && pnpm build && cf deploy dist && node scripts/rule.mjs",
+    "online": "node scripts/online.mjs",
     "drive": "node scripts/drive.mjs"
   },
   "dependencies": {
