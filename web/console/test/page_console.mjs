@@ -2201,9 +2201,15 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await m.close();
   });
 
-  side("the page of one's own in the docs works when it is copied as it is", async () => {
-    const text = readFileSync(join(import.meta.dirname, "../../site/src/content/docs/docs/network/own-page.md"), "utf8"), part = text.slice(text.indexOf("## Your own page"));
-    const block = kind => new RegExp("```" + kind + "\n([^]*?)```").exec(part)[1], dir = mkdtempSync(join(tmpdir(), "vein-own-"));
+  side("the custom console UI works when copied from the docs", async () => {
+    const text = readFileSync(join(import.meta.dirname, "../../site/src/content/docs/docs/network/own-page.md"), "utf8");
+    const examples = [...text.matchAll(/^```(html|js)[ \t]*\r?\n(.*?)^```[ \t]*\r?$/gms)];
+    const block = kind => {
+      const matches = examples.filter(([, language]) => language === kind);
+      assert.equal(matches.length, 1, `own-page.md must contain exactly one ${kind} code block`);
+      return matches[0][2];
+    };
+    const dir = mkdtempSync(join(tmpdir(), "vein-own-"));
     try {
       writeFileSync(join(dir, "index.html"), block("html"));
       writeFileSync(join(dir, "app.js"), block("js"));
