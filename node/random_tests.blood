@@ -378,14 +378,13 @@ test "no request makes a node trap, and whatever it took, it starts again with t
         assert status(mut b, "POST /controller/network/$id", "{\"private\":false,\"groups\":[\"laptops\",\"servers\"]}") == 200
         // Without an artery there are no invites.
         assert b.n.add_vessel(signed_artery(b.n.identity.public, 7)?)
-        b.d.newer = Newer { keys: [signer(7)] }
         assert b.n.hosted[0].admit(identity(5).public, b.n.identity, NOW.wall) == .Ok && b.n.hosted[0].applicants.any({ a => a.stranger })
         assert status(mut b, "POST /controller/network/$id/member/${who[0]}", "{\"authorized\":true}") == 200 && status(mut b, "POST /network/$id", "") == 200
         let net = "/controller/network/$id"
         let member = "$net/member/${who[r.below(2)]}"
         let ticket = std.text.join(["0" for _k in 0..vein.TICKET_DIGITS], "")
         let heir = key_line([7; 32])
-        let list = list_of("9.0.0", "2027-01-10T08:00:00Z")
+        let list = list_of("9.0.0")
         let paths = [net.clone(), net.clone(), net.clone(), "$net/ticket", "$net/ticket", "$net/ticket/0123456789", "$net/test", "$net/handover", "/controller/handover", "/controller/handover/$id", "$net/rival", "$net/rival", "/controller/backup", "/controller/backup/now", "/controller/backup/piece/0", "/controller/restore/piece", "/controller/restore", "/newer", "/controller/network", member.clone(), member.clone(), "$member/sees", "$net/member", "$net/change", "$net/subnet", "/network/$id", "/network/$id", "/network", "/status", "/peer", "/artery/${who[2]}",
             "/artery", "/machine/pc", "/wake", "/blocked", "/blocked/192.0.2.0%2F24", "/blocked/192.0.2.7", "/controller", "/controller/change", "/network/$id", "/peer/${who[1]}"]
         let took: u64 = 0
@@ -443,7 +442,7 @@ test "no request makes a node trap, and whatever it took, it starts again with t
                 "{\"key\":${odd_text([age_secret_text([9; 32])], mut r)}}"
             } else if path == "/newer" {
                 let said = perhaps_bent(list, mut r)
-                "{\"on\":${odd_bool(mut r)},\"list\":${std.json.encode(said)},\"signature\":${std.json.encode(if r.below(4) == 0 { "x" } else { sign_as(7, said) })}}"
+                "{\"on\":${odd_bool(mut r)},\"list\":${std.json.encode(said)}}"
             } else if path.ends_with("/subnet") {
                 object_of([("subnet", odd_text(["10.79.0.0/24", "192.168.0.0/30", "10.0.0.0/8"], mut r))], mut r)
             } else if path == "/wake" {
@@ -613,7 +612,7 @@ test "whatever a router says of an opening, only what leads where ours did is ta
 
 // ---- Files and invites ----
 
-priv const SAVED: [(str, str); 17] = [
+priv const SAVED: [(str, str); 16] = [
     ("openings.json", "{\"openings\":[{\"router\":\"192.168.1.1\",\"device\":\"uuid:1\",\"outside\":30000,\"inside\":\"192.168.1.2\",\"port\":9797,\"name\":\"Vein 0a\"}]}"),
     ("changes.json", "{\"changes\":[{\"at\":1800000000000,\"from\":\"user\",\"by\":\"ann\",\"network\":\"a\",\"networkName\":\"lab\",\"member\":\"b\",\"what\":\"name\",\"was\":\"x\",\"now\":\"y\"}],\"gone\":[7]}"),
     ("users.json", "{\"users\":[{\"name\":\"ann\",\"role\":\"networks\",\"memory\":64,\"passes\":1,\"lanes\":1,\"salt\":\"30313233343536373839616263646566\",\"hash\":\"30313233343536373839616263646566\",\"networks\":[\"0123456789abcdefgh00\"],\"until\":1800000000000}]}"),
@@ -627,8 +626,7 @@ priv const SAVED: [(str, str); 17] = [
     ("invites.json", "{\"used\":[\"vein1/a\"]}"),
     ("hearts", "# ours\n0123456789abcdefghjkmnpqrstvwxyz@192.0.2.1:9797\n"),
     ("authtoken.secret", "0123456789abcdef0123456789abcdef0123456789abcdef"),
-    ("newer.json", "{\"on\":true,\"since\":1800000000,\"asked\":1800000000,\"list\":\"\",\"signature\":\"\"}"),
-    ("release-signers", "# ours\nreleases@vein namespaces=\"vein-release\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILBUB89G4FTOqEC4eKNO3aGilmd3fsMr2J73zYOiz1rU\n"),
+    ("newer.json", "{\"on\":true,\"since\":1800000000,\"asked\":1800000000,\"version\":\"0.2.0\",\"released\":\"2027-01-02\"}"),
     ("handover.json", "{\"handoverKey\":\"KEY\",\"handoverKeySecret\":\"KEY\",\"nextMustBeSignedBy\":\"KEY\"}"),
     ("501.json", "{\"user\":\"ann\",\"token\":\"0123456789abcdef0123456789abcdef\"}"),
 ]

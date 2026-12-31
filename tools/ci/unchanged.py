@@ -29,12 +29,12 @@ TOOLS = ["tools/", "!tools/ci/get-blood.sh", "!tools/ci/unchanged.py"]
 LABS = ["lab/", "!lab/checks/"]
 PAGE = ["web/console/", "web/example/"]
 UNREAD = {
-    # tools/release_test.sh reads what a release is made with, and tools/api_names.py the docs of the local API.
-    "unit": ["*.md", "docs/", "!docs/RELEASING.md", "!docs/release-signers", ".impeccable/", ".repos", "web/site/", "!web/site/src/content/docs/docs/reference/api.md", "web/example/", "app/", "!app/android/",
+    # tools/release_list_test.sh reads what a release is made with, and tools/api_names.py the docs of the local API.
+    "unit": ["*.md", "docs/", "!docs/RELEASING.md", ".impeccable/", ".repos", "web/site/", "!web/site/src/content/docs/docs/reference/api.md", "web/example/", "app/", "!app/android/",
              "packaging/", "!packaging/macos/", "lab/cases/", "lab/vectors/"],
     "labs": WORDS + TOOLS + PAGE + ["app/", "packaging/"],
-    "page": WORDS + LABS + ["!docs/release-signers", "!web/site/src/content/docs/docs/network/own-page.md", "app/", "packaging/"],
-    "macos-tests": WORDS + LABS + TOOLS + ["!docs/release-signers", "!tools/test.sh", "!tools/page.sh", "!tools/release_keys.sh", "web/example/", "app/", "packaging/"],
+    "page": WORDS + LABS + ["!web/site/src/content/docs/docs/network/own-page.md", "app/", "packaging/"],
+    "macos-tests": WORDS + LABS + TOOLS + ["!tools/test.sh", "!tools/page.sh", "web/example/", "app/", "packaging/"],
     "ios": WORDS + LABS + TOOLS + PAGE + ["app/", "!app/phone/", "!app/android/test/library.py", "packaging/", "!packaging/aorta"],
     "android": WORDS + LABS + TOOLS + PAGE + ["app/", "!app/phone/", "app/phone/ios/", "!app/android/", "packaging/", "!packaging/aorta"],
     "windows-app": WORDS + ["app/", "!app/windows/", "packaging/", "!packaging/windows/", "core/", "node/", "!node/package.blood", "web/", "!web/console/page/icon.svg", "lab/", "tools/", "!tools/ci/unchanged.py", "package.lock"],

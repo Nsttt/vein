@@ -1,13 +1,13 @@
 /// Which members of a network have an older Vein than the others, for whoever has to tell them.
 ///
 /// Members say their version themselves, and anybody can say anything. So one member alone cannot make all others look old: a version counts if
-/// at least two say that they have it or a newer one, if this node has it, or if it is on the signed list of the newest release (newer.blood).
+/// at least two say that they have it or a newer one, if this node has it, or if it is the newest release that this node has heard of (newer.blood).
 /// Strangers whom an open network let in by itself do not count at all. It is only for people, and nothing else follows from it.
 namespace veind
 
-/// The version that members of `h` should have. `signed` is the newest release that this node has heard of, or empty.
-priv fn newest_among(h: vein.Hosted, signed: str) -> str {
-    let known = if is_newer(signed, VERSION) { signed.clone() } else { VERSION }
+/// The version that members of `h` should have. `heard` is the newest release that this node has heard of, or empty.
+priv fn newest_among(h: vein.Hosted, heard: str) -> str {
+    let known = if is_newer(heard, VERSION) { heard.clone() } else { VERSION }
     // The newest that members say, and the one after it, which two of them surpass or have.
     let (first, second): (str, str) = (known.clone(), known)
     for a in h.applicants {
@@ -23,7 +23,7 @@ priv fn is_behind(version: str, newest: str) -> bool { version != newest && is_n
 
 /// `v`, which is about `h`, with how many of its members are behind.
 priv fn compared(move v: HostedView, h: vein.Hosted, d: Desk) -> HostedView {
-    let newest = newest_among(h, signed_version(d.newer))
+    let newest = newest_among(h, heard_version(d.newer))
     let count = h.applicants.filter({ a => a.authorized && is_behind(a.claim.version, newest) }).len()
     v.newest_version = move newest
     v.behind_members = count

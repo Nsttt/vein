@@ -1672,8 +1672,8 @@ not due does something.
 - `tickets.blood` makes invites with a ticket, lists them, and says what came of one.
 - `changes.blood` keeps the log of changes in `changes.json`, and the numbers of deleted networks, which are not given out again: what is different in a network after a request, and who asked, which the header `X-Vein-By`
   says. The console keeps one about its users in the same form.
-- `newer.blood` remembers the signed list of the newest release, and has `vein newer` and `vein check`. The node loads nothing: the command does, with the `curl` of the system
-  and without rights. [RELEASING.md](RELEASING.md#how-a-node-hears-of-it) says why, and has the list. `release_keys.blood` has the public keys, as `tools/release_keys.sh` put them there.
+- `newer.blood` remembers what the list of the newest release said, and has `vein newer`. The node loads nothing: the command does, with the `curl` of the system
+  and without rights. [RELEASING.md](RELEASING.md#how-a-node-hears-of-it) says why, and has the list.
 - `behind.blood` says which members of a hosted network have an older version than the others, from what they claim.
 - `log.blood` adds the time to each line on macOS and Windows, and starts a new `vein.log` at 4 MB.
 - `hearts.blood` looks up hearts, and seeds of arteries, by name, in a second copy of the program because the system resolver blocks. A name

@@ -270,9 +270,9 @@ test "PUT is POST, and the versions and rights are said" {
         assert h.mtu == 1400 && h.description == "mine" && h.creation_time == 1_800_000_000_000
         assert view<HostedView>(mut b, "PUT /controller/network/${h.id}", "{\"name\":\"office\"}")?.name == "office"
         let s = view<StatusView>(mut b, "GET /status", "")?
-        assert s.api_version == 2 && s.access == "full"
+        assert s.api_version == 3 && s.access == "full"
         let c = serve_request("GET", "/status", "", .Controller, mut b.d, mut b.n, NOW, mut b.out)
-        assert c.status == 200 && c.body.contains("\"apiVersion\":2") && c.body.contains("\"access\":\"controller\"")
+        assert c.status == 200 && c.body.contains("\"apiVersion\":3") && c.body.contains("\"access\":\"controller\"")
         // It cannot touch this machine, whatever the path is called later.
         for line in ["GET /network", "POST /network/${h.id}", "DELETE /network/${h.id}", "PUT /network/${h.id}", "GET /artery", "POST /artery/${b.n.address()}", "GET /", "GET /new", "GET /Controller", "GET /controller%2f..%2fnetwork"] {
             assert by(mut b, .Controller, line, "").status == 403
@@ -290,7 +290,7 @@ test "the controller says how a new machine finds it" {
         defer std.test.TempDir.close_quiet(move t)
         let b = bench(t.path())
         let me = b.n.address()
-        assert say(mut b, "GET /controller", "").body == "{\"controller\":true,\"apiVersion\":2,\"address\":\"$me\",\"clock\":1800000000000,\"arteries\":[],\"handedOver\":[]}"
+        assert say(mut b, "GET /controller", "").body == "{\"controller\":true,\"apiVersion\":3,\"address\":\"$me\",\"clock\":1800000000000,\"arteries\":[],\"handedOver\":[]}"
         // One that is still to come helps nobody.
         let other = identity(5).public
         assert status(mut b, "POST /artery/${other.addr()}", "{\"seed\":\"${other.addr()}\"}") == 200

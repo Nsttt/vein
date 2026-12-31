@@ -94,7 +94,6 @@ These are in the repository and nobody edits them. Change what they are made fro
 | file | made from | with | what notices an old one |
 |---|---|---|---|
 | `node/console/page_files.blood` | `web/console/` | `tools/page.sh` | `tools/test.sh`, and CI makes it again |
-| `node/system/release_keys.blood` | `docs/release-signers` | `tools/release_keys.sh` | `tools/test.sh` |
 | `web/demo/index.html` | `core/` and `web/demo/` | `web/demo/build.sh` | nothing. The demo and the site run the engine of the day when it was made |
 | `CHANGELOG.md`, and the version in `core/package.blood`, `node/package.blood` and `node/main.blood` | the commits on `main` | `.github/workflows/release-please.yml` | the next release writes them anew |
 | `core/sim/vectors_tests.blood`, `node/networks/age_vectors_tests.blood` | the formats as they are written down, without our code | `identity_wire.py` and `age.py` in `lab/vectors/` | the tests that compare our bytes with them |
@@ -314,6 +313,6 @@ Some things belong together and are far apart. The compiler or a test finds a fe
 `tools/test.sh` runs the tests of the engine and the program, and the labs in `lab/cases/` run the real program in small internets of Linux network namespaces.
 [TESTING.md](TESTING.md) has the rest. For each change to the code GitHub builds every package, installs most of them, and runs nearly all of these tests: `.github/workflows/build.yml`.
 
-The commits decide the next version. A pull request that grows with them puts it together, and its merge makes a tag and a draft with the packages. A person signs that with a key that
-GitHub never has, and publishes it. The first release, 0.1.0, went out without a signature. The packages for Linux and Windows come out the same, byte for byte, when somebody builds the
+The commits decide the next version. A pull request that grows with them puts it together, and its merge makes a tag. Then GitHub
+builds and tests everything, publishes the release, and keeps a proof of where each file comes from. The packages for Linux and Windows come out the same, byte for byte, when somebody builds the
 same commit again. [RELEASING.md](RELEASING.md) has every step.

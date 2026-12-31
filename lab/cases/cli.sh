@@ -265,7 +265,7 @@ check "a setting nobody knows" says 'allowAll' api ctl POST "/network/$NET" -d '
 check "a path nobody knows" says ' 404' api ctl GET /nothing
 check "no token" says ' 401' plain ctl /status
 check "the token of the controller" says '"access":"controller"' plain ctl /status -H "X-Vein-Auth: $(controller_token ctl)"
-check "also as Bearer" says '"apiVersion":2' plain ctl /controller -H "Authorization: Bearer $(controller_token ctl)"
+check "also as Bearer" says '"apiVersion":3' plain ctl /controller -H "Authorization: Bearer $(controller_token ctl)"
 check "it does not join networks" says ' 403' plain ctl "/network/$NET" -X POST -H "X-Vein-Auth: $(controller_token ctl)"
 check "nor sees arteries" says ' 403' plain ctl /artery -H "X-Vein-Auth: $(controller_token ctl)"
 check "two tokens that differ" says ' 400' api ctl GET /status -H "Authorization: Bearer $(controller_token ctl)"

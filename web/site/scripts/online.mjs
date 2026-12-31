@@ -8,7 +8,7 @@ import { after, offered } from "./offered.mjs";
 
 const REPO = process.env.REPO ?? "https://github.com/Nsttt/vein.git", RELEASES = process.env.RELEASES ?? "https://github.com/Nsttt/vein/releases", here = join(import.meta.dirname, "..");
 const run = (cwd, cmd, ...args) => { const r = spawnSync(cmd, args, { cwd, stdio: "inherit" }); if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")} ended with ${r.status ?? r.signal ?? r.error?.code}`); };
-/** The version that the newest published release says it is, or nothing. `main` can be further than that. released.mjs looks whether it is signed. */
+/** The version that the newest published release says it is, or nothing. `main` can be further than that. released.mjs looks whether people can get it. */
 async function newest() {
   const a = await fetch(`${RELEASES}/latest/download/vein-release.txt`, { signal: AbortSignal.timeout(20_000) });
   return a.ok ? /^version (\d+(?:\.\d+)*)$/m.exec(await a.text())?.[1] : undefined;

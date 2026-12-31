@@ -1,6 +1,5 @@
-# For a tag such as v0.1.0: builds and tests everything, and puts the packages into the draft of the release. A person signs and publishes
-# it, as docs/RELEASING.md says. release-please.yml makes the tag and the draft, and starts this: GitHub starts nothing by itself for a tag
-# that a workflow has made. If a run breaks off, run its failed jobs again.
+# For a tag such as v0.1.0: builds and tests everything, and publishes the release with its packages. release-please.yml makes the tag and a draft, and starts this:
+# GitHub starts nothing by itself for a tag that a workflow has made. If a run breaks off, run its failed jobs again. docs/RELEASING.md has the rest.
 name: release
 on:
   workflow_dispatch:
@@ -15,14 +14,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - run: |
+      - env:
+          KEY: ${{ secrets.SIGN_APK_KEY != '' }}
+        run: |
           [ "$GITHUB_REF_TYPE" = tag ] || { echo "::error::this is for a tag, and $GITHUB_REF_NAME is none"; exit 1; }
           version=$(sed -n 's/^ *version: "\(.*\)"$/\1/p' node/package.blood)
           [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::the tag is $GITHUB_REF_NAME, and node/package.blood says $version"; exit 1; }
           grep -qx "pub const VERSION: str = \"$version\"" node/main.blood || { echo "::error::node/main.blood has another version, so each new Vein would say that there is a newer one"; exit 1; }
           [ -s LICENSE ] || { echo "::error::there is no LICENSE, so nobody may use what this would release"; exit 1; }
-          [ "$(sort -u docs/release-signers | grep -c '^releases@vein ')" -ge 2 ] || { echo "::error::docs/release-signers needs two keys, or nobody could check the release"; exit 1; }
-          tools/release_keys.sh --check || { echo "::error::the programs would not know the keys of docs/release-signers"; exit 1; }
+          [ "$KEY" = true ] || { echo "::error::there is no secret SIGN_APK_KEY, and no phone takes an app that is not signed with it"; exit 1; }
 
   build:
     needs: ready
@@ -45,24 +45,52 @@ jobs:
       # Together they try as much as one machine does in an hour. Each draws its own numbers, so they try different input.
       - run: tools/fuzz.sh 12
 
-  draft:
+  publish:
     needs: [build, random]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
+      # To start image.yml.
+      actions: write
+      # For the proof of where each file comes from.
+      attestations: write
+      id-token: write
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # When only the last step has failed, everything before it is done, and what people have loaded does not change any more.
+      - id: look
+        run: echo "draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" >>"$GITHUB_OUTPUT"
+      - if: steps.look.outputs.draft == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { key: "linux-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "linux-${{ github.run_id }}-", path: out/linux, enableCrossOsArchive: true, fail-on-cache-miss: true }
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - if: steps.look.outputs.draft == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { key: "windows-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "windows-${{ github.run_id }}-", path: out/windows, enableCrossOsArchive: true, fail-on-cache-miss: true }
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - if: steps.look.outputs.draft == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { key: "macos-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "macos-${{ github.run_id }}-", path: out/macos, enableCrossOsArchive: true, fail-on-cache-miss: true }
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        # tools/release.sh compares these with the sums in the logs of the jobs that made them.
+      - if: steps.look.outputs.draft == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { key: "android-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "android-${{ github.run_id }}-", path: out/android, enableCrossOsArchive: true, fail-on-cache-miss: true }
+      # The only step that sees the key. The app was built and tried before, with a key of its own.
+      - if: steps.look.outputs.draft == 'true'
+        env:
+          SIGN_APK_KEY: ${{ secrets.SIGN_APK_KEY }}
+        run: app/android/sign.sh out/android/vein.apk "out/release/vein-${GITHUB_REF_NAME#v}.apk"
+      - if: steps.look.outputs.draft == 'true'
         run: |
-          [ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true ] || { echo "::error::$GITHUB_REF_NAME has no draft, or is published already"; exit 1; }
-          gh release upload "$GITHUB_REF_NAME" --clobber out/linux/* out/macos/* out/windows/*
+          mv out/linux/* out/macos/* out/windows/* out/release/
+          tools/release_list.sh "${GITHUB_REF_NAME#v}" out/release all
+      - if: steps.look.outputs.draft == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with: { subject-path: out/release/* }
+      - if: steps.look.outputs.draft == 'true'
+        run: |
+          gh release upload "$GITHUB_REF_NAME" --clobber out/release/*
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+      # GitHub starts nothing by itself for a release that a workflow has published.
+      - run: gh workflow run image.yml --ref "$GITHUB_REF_NAME" -f tag="$GITHUB_REF_NAME"

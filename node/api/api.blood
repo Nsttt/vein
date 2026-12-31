@@ -550,7 +550,7 @@ priv fn expected_view(h: vein.Hosted, e: vein.Expected) -> MemberView {
 
 priv fn member_views(h: vein.Hosted, d: Desk, n: vein.Node, now: vein.Now) -> Vec<MemberView> {
     let shared = h.shared_labels()
-    let (old, newest) = (h.too_old(), newest_among(h, signed_version(d.newer)))
+    let (old, newest) = (h.too_old(), newest_among(h, heard_version(d.newer)))
     let sees = h.seen_counts()
     let rows = [dated(aged(old, a.addr, named(h, shared, MemberView { sees: sees.lookup(a.addr), ..member_view(h, a, d, n, now) })), newest) for a in h.applicants]
     for e in h.expected { rows.push(named(h, shared, expected_view(h, e))) }
@@ -558,7 +558,7 @@ priv fn member_views(h: vein.Hosted, d: Desk, n: vein.Node, now: vein.Now) -> Ve
 }
 
 priv fn find_member(h: vein.Hosted, who: vein.Addr, d: Desk, n: vein.Node, now: vein.Now) -> Option<MemberView> {
-    for a in h.applicants { if a.addr == who { return .Some(dated(aged(h.too_old(), who, named(h, h.shared_labels(), MemberView { sees: h.seen_counts().lookup(who), ..member_view(h, a, d, n, now) })), newest_among(h, signed_version(d.newer)))) } }
+    for a in h.applicants { if a.addr == who { return .Some(dated(aged(h.too_old(), who, named(h, h.shared_labels(), MemberView { sees: h.seen_counts().lookup(who), ..member_view(h, a, d, n, now) })), newest_among(h, heard_version(d.newer)))) } }
     for e in h.expected { if e.addr == who { return .Some(named(h, h.shared_labels(), expected_view(h, e))) } }
     .None
 }

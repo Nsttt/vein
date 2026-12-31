@@ -24,7 +24,6 @@ class Needed(unittest.TestCase):
             (["web/console/DESIGN.md", "core/engine.blood"], {"build", "site"}),
             (["something/new"], {"build"}),
             (["packaging/get/install.sh"], {"build", "site"}),
-            (["docs/release-signers"], {"build", "site"}),
             ([".github/workflows/ci.yml"], {"build", "site"}),
             (["tools/ci/needed.py"], {"build", "site"}),
             ([".github/workflows/site.yml"], {"build", "site"}),

@@ -47,7 +47,7 @@ jobs:
       - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood" && echo "$RUNNER_TEMP/blood" >>"$GITHUB_PATH"
       - run: blood pkg fetch
       - run: tools/test.sh
-      - run: tools/release_test.sh
+      - run: tools/release_list_test.sh
       - run: python3 lab/speed/compare_test.py
       - run: python3 tools/ci/unchanged_test.py
 
@@ -192,7 +192,6 @@ jobs:
       - run: tools/test.sh ${{ matrix.part }}
 
   macos:
-    # tools/release.sh takes the sums of the package from the job with this name.
     name: macOS
     # The app wants Swift 6.2, which the runner for macOS 15 may not have.
     runs-on: macos-26
@@ -314,6 +313,10 @@ jobs:
       - run: ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865 app/android/build.sh out/android/vein.apk
         env: { COREPACK_ENABLE_DOWNLOAD_PROMPT: 0 }
       - run: app/android/test/sign.sh out/android/vein.apk
+      # release.yml signs it with the key that phones know. For a change nobody needs it.
+      - if: github.event_name == 'workflow_dispatch'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { key: "android-${{ github.run_id }}-${{ github.run_attempt }}", path: out/android, enableCrossOsArchive: true }
 
   ios:
     name: iOS app

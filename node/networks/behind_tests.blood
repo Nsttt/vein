@@ -49,8 +49,8 @@ test "members with an older version than two others have are behind, and one alo
         b.n.hosted[0].authorize(identity(25).public.addr(), 0, b.n.identity, NOW.wall)?
         for a in mut b.n.hosted[0].applicants { if a.key == identity(25).public { a.stranger = true } }
         assert behind_now(mut b)?.0 == VERSION
-        // The signed list of the newest release is as good as two.
-        b.d.newer.held = .Some(read_release_list(list_of("80.0.0", "2027-01-10T08:00:00Z"))?)
+        // The list of the newest release is as good as two.
+        assert status(mut b, "POST /newer", body_of(list_of("80.0.0"))) == 200
         assert behind_now(mut b)?.0 == "80.0.0" && behind_now(mut b)?.2.contains("m20")
     }
 }

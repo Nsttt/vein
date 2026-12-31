@@ -16,7 +16,7 @@ settings and a certificate for each member. It has at most 1024 members who all 
 
 **Until 1.0.0 no version has to get along with an older Vein.** Change formats outright, without fallbacks, raise both versions in `core/types.blood`, and say in the commit what people have to do again.
 From 1.0.0 on each version has to understand [the one before it](docs/adr/0004-one-version-back.md), and may leave older ones behind.
-Every key and signature has two halves, one of today's and one that a quantum computer is not known to break. Both have to hold, so nothing new may trust one alone. `docs/THREATS.md` has more.
+Every key and signature has two halves, one of today's and one that a quantum computer is not known to break. Both have to hold, so nothing new may trust one alone. Releases are the exception: [GitHub vouches for them](docs/adr/0009-github-vouches-for-releases.md). `docs/THREATS.md` has more.
 
 ## Words
 

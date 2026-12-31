@@ -1,16 +1,16 @@
 #!/bin/bash
 # apt.sh RELEASE OUT KEY: makes a signed apt repository for Debian and Ubuntu, to put on any web server as it is.
-#   RELEASE   a directory with the files of a release: the .deb files, vein-release.txt and vein-release.txt.sig
+#   RELEASE   a directory with the files of a release: the .deb files and vein-release.txt
 #   OUT       the new directory. It must not be there yet, so that nothing gets signed that was lying around
 #   KEY       the OpenPGP key to sign with, as gpg names it. Its public half is in docs/apt-keys.asc
-# Only what the signed list of the release has goes in. apt refuses the repository 90 days after this, so that nobody can keep an old one alive:
+# Only what the list of the release has goes in. apt refuses the repository 90 days after this, so that nobody can keep an old one alive:
 # make it again at least every two months, as docs/RELEASING.md says. It takes gpg, and on a Mac nothing else.
 set -euo pipefail
 [ $# = 3 ] || { echo "usage: apt.sh RELEASE OUT KEY" >&2; exit 2; }
 here=$(cd "$(dirname "$0")/.." && pwd)
 from=$(cd "$1" && pwd) out=$2 key=$3
-signers=${SIGNERS:-$here/docs/release-signers} keys=${APT_KEYS:-$here/docs/apt-keys.asc} list=vein-release.txt
-for f in "$signers" "$keys"; do [ -s "$f" ] || { echo "there is no $f: docs/RELEASING.md says how to make it" >&2; exit 1; }; done
+keys=${APT_KEYS:-$here/docs/apt-keys.asc} list=vein-release.txt
+[ -s "$keys" ] || { echo "there is no $keys: docs/RELEASING.md says how to make it" >&2; exit 1; }
 [ ! -e "$out" ] || { echo "$out is there already" >&2; exit 1; }
 sum() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 size() { wc -c <"$1" | tr -d ' '; }
@@ -19,9 +19,9 @@ stamp() { local at=(-d "@$1"); if [ "$(uname -s)" = Darwin ]; then at=(-r "$1");
 # A Mac has no dpkg, but its tar reads the archive that a .deb is.
 control() { if command -v dpkg-deb >/dev/null; then dpkg-deb -f "$1"; else tar -xOf "$1" control.tar.xz | tar -xOf - ./control; fi; }
 
-# As with release.sh: when one key is lost, everybody has to have the next one already.
+# When one key is lost, everybody has to have the next one already.
 [ "$(gpg --batch --with-colons --show-keys "$keys" 2>/dev/null | grep -c '^pub:')" -ge 2 ] || { echo "$keys needs two keys: docs/RELEASING.md says why" >&2; exit 1; }
-ssh-keygen -q -Y verify -f "$signers" -I releases@vein -n vein-release -s "$from/$list.sig" <"$from/$list" >/dev/null || { echo "nobody we know has signed $from/$list" >&2; exit 1; }
+[ "$(sed -n 1p "$from/$list")" = "vein-release 2" ] || { echo "$from/$list is no list that this knows" >&2; exit 1; }
 version=$(sed -n '2s/^version //p' "$from/$list")
 
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
@@ -32,7 +32,7 @@ rows=$(sed -n 's/^debian-[a-z0-9]* //p' "$from/$list")
 while read -r want name; do
   cp "$from/$name" "$root/$pool/$name"
   # The copy, so that nobody changes it in between.
-  [ "$(sum "$root/$pool/$name")" = "$want" ] || { echo "$name is not the file that was signed" >&2; exit 1; }
+  [ "$(sum "$root/$pool/$name")" = "$want" ] || { echo "$name is not the file of the release" >&2; exit 1; }
   control "$root/$pool/$name" >"$work/control"
   arch=$(sed -n 's/^Architecture: //p' "$work/control")
   [ "$(sed -n 's/^Version: //p' "$work/control")" = "$version" ] || { echo "$name has another version than the list" >&2; exit 1; }
