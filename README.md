@@ -1,117 +1,79 @@
 # Vein
 
-**One private network for all your machines, wherever they are.**
+Vein connects machines on different networks to one virtual Ethernet switch. A laptop at home and a server in a data center
+can exchange traffic over an encrypted connection, even behind routers and firewalls. You run the network and decide which machines
+can join.
 
-Vein joins computers, servers and whole home networks into one virtual Ethernet switch. Each machine gets an interface, and they see each other
-as if they were plugged into the same switch, also from behind home routers. Traffic is encrypted from end to end and takes the direct way
-where there is one. There is no account to sign up for, and you alone decide who is in your network. Machines find each other through a common server that
-cannot read what they send, or through [one of your own](https://vein.nstlopez.com/docs/hearts/run-a-heart/).
-
-It runs on Linux, macOS and Windows, and [as an app on Android](https://vein.nstlopez.com/docs/machine/android/).
-
-- **Direct connections.** Machines find each other through routers and firewalls. When no direct path opens, a server passes the
-  traffic on and cannot read it. That is the common one, or yours.
-- **A real Ethernet network.** Broadcasts and multicasts work, so games, printers and media servers find each other. One machine can bring in a
-  whole LAN.
-- **Encrypted with WireGuard's handshake.** Keys change every two minutes, and old ones are wiped.
-- **Made for the time of quantum computers.** What you say today is meant to stay closed to somebody who records it now and has a quantum
-  computer later, and nobody with one is meant to pose as your machines or your network. [Security](#security) says what that does not cover.
-- **An app and a web page.** People join from the menu bar or the tray. You manage networks from a page in a container of your own.
-- **Names without a name server.** The machine `nas` in the network `home` is `nas.home.internal`.
-- **Rules, routes and exits.** Decide what may pass, reach a LAN through one member, or send all traffic through it.
-- **Made to be scripted.** Commands that list something have `--json`, and a [local API](https://vein.nstlopez.com/docs/reference/api/) manages networks and members on a running node.
-
-[Get started](#get-started) · [Documentation](#documentation) · [Security](#security) · [Build](#build)
+**Coming from Tailscale?** [Compare Tailscale and Vein](web/site/src/content/docs/docs/reference/from-tailscale.md) to see how
+tailnets, MagicDNS, access policies and SSH map to a network you control. Vein grants access to machines. Your SSH server
+still authenticates each user.
 
 ## Get started
 
-**1. Start the container** on a machine that is always on and has Docker. It has the page where you create networks and approve machines:
+| If you use… | Start here |
+|---|---|
+| A published release | [Download Vein](https://vein.nstlopez.com/get/) and follow the [release documentation](https://vein.nstlopez.com/docs/). |
+| The source in this checkout | [Build Vein](#build) and use the [guides in this repository](web/site/src/content/docs/docs/index.md). The [main preview](https://main-vein-site.nstsh.workers.dev/docs/) shows the latest merged changes. |
 
-```sh
-mkdir vein && cd vein
-curl -O https://vein.nstlopez.com/compose.yaml
-docker compose up -d
-docker compose logs console      # the password of admin
-```
+The source can be ahead of the published release. Use matching versions for the controller and members.
+Before 1.0, releases can change commands and network formats. Installer scripts and Compose files on the public site target the published release.
 
-**2. Create a network.** Open `http://localhost:9798`, sign in, and give it a name. *Add machine* then shows the invite.
+### Connect two machines
 
-**3. Install Vein on each machine.** On Linux and macOS:
+On the current source version, use the [web console](web/site/src/content/docs/docs/start/first-network.md) or the CLI below.
+For the CLI, start the Vein service on both machines. Choose one as the controller and a private subnet that neither LAN uses.
+These commands assume Linux or macOS.
 
-```sh
-curl -fsSL https://vein.nstlopez.com/install.sh | sudo sh
-```
+1. On the controller, create a private network and copy the regular invite.
 
-On Windows, open the installer from [Get Vein](https://vein.nstlopez.com/get/). Or, in a PowerShell that you opened as administrator:
+   ```sh
+   sudo vein net new work 10.77.0.0/24
+   sudo vein net invite work
+   ```
 
-```powershell
-irm https://vein.nstlopez.com/install.ps1 | iex
-```
+2. On each machine, including the controller, replace `INVITE` with the line you copied. Record each machine's address.
 
-[Install Vein](https://vein.nstlopez.com/docs/start/install/) says what that does, how to add the app on a Linux desktop, and how to install the packages by hand.
+   ```sh
+   sudo vein join INVITE
+   sudo vein id
+   ```
 
-**4. Join.** Click the icon in the menu bar or the tray, then *Join a network…*, and paste the invite. On a server:
+3. On the controller, list pending requests. Compare each 16-character address with the output of `vein id` on that machine.
 
-```sh
-sudo vein join INVITE
-```
+   ```sh
+   sudo vein net members work
+   ```
 
-**5. Approve them.** Each machine that asks appears on the page as pending. Compare its address with the one that the machine shows, and click *Approve*. Now they can ping
-each other.
+4. Run this command once per matching address. Replace `ADDRESS` with the verified value.
 
-[Your first network](https://vein.nstlopez.com/docs/start/first-network/) has these steps with more words, and the way [without the container](https://vein.nstlopez.com/docs/start/first-network/#without-the-container).
+   ```sh
+   sudo vein net approve work ADDRESS
+   ```
+
+5. Run `sudo vein networks` on each machine. When both show `ok`, ping the other machine's assigned IPv4 address without the `/24` suffix.
 
 ## Documentation
 
-It is also on [the site](https://vein.nstlopez.com/docs/), with a search.
+- [Connect to a server over SSH](web/site/src/content/docs/docs/start/laptop-to-server.md) and [restrict traffic with groups and rules](web/site/src/content/docs/docs/network/rules.md).
+- [Use DNS names](web/site/src/content/docs/docs/reach/names.md) such as `web.work.internal`, [route to a LAN](web/site/src/content/docs/docs/reach/routes.md) or [bridge a LAN](web/site/src/content/docs/docs/reach/bridge.md) for Ethernet discovery.
+- [Manage members](web/site/src/content/docs/docs/network/members.md), [back up the controller](web/site/src/content/docs/docs/network/lost-controller.md) and [run a heart](web/site/src/content/docs/docs/hearts/run-a-heart.md).
+- [Troubleshoot connections](web/site/src/content/docs/docs/start/troubleshooting.md) or look up [CLI commands](web/site/src/content/docs/docs/reference/commands.md), [node settings](web/site/src/content/docs/docs/reference/settings.md) and the [local HTTP API](web/site/src/content/docs/docs/reference/api.md).
 
-**Start here**
-
-- [Install Vein](https://vein.nstlopez.com/docs/start/install/), with updates and how to remove it
-- [Your first network](https://vein.nstlopez.com/docs/start/first-network/)
-- [From your laptop to your server](https://vein.nstlopez.com/docs/start/laptop-to-server/): SSH by name, and port 22 closed to the internet
-- [When something does not work](https://vein.nstlopez.com/docs/start/troubleshooting/)
-
-**Do more with a network**
-
-| I want to | |
-|---|---|
-| reach machines that do not have Vein | [Reach a whole LAN](https://vein.nstlopez.com/docs/reach/routes/) |
-| have printers, media servers and games find my machines | [Bring a home LAN in](https://vein.nstlopez.com/docs/reach/bridge/) |
-| use the internet from another place | [Send all traffic through a member](https://vein.nstlopez.com/docs/reach/exit/) |
-| type names and not IP addresses | [Names and addresses](https://vein.nstlopez.com/docs/reach/names/) |
-| decide who may reach what, and who sees whom | [Rules and groups](https://vein.nstlopez.com/docs/network/rules/) |
-| invite guests, or replace a machine | [Manage members](https://vein.nstlopez.com/docs/network/members/) |
-| be ready for the loss of a controller | [If the controller is lost](https://vein.nstlopez.com/docs/network/lost-controller/) |
-| put a single service on a network | [A container with one setting](https://vein.nstlopez.com/docs/network/service/) |
-| put a NAS with TrueNAS on a network | [An app without a shell](https://vein.nstlopez.com/docs/machine/truenas/) |
-| turn on a machine that sleeps | [Wake a machine](https://vein.nstlopez.com/docs/reach/wake/) |
-| write a page or a program of my own | [A page of your own](https://vein.nstlopez.com/docs/network/own-page/) and [the local API](https://vein.nstlopez.com/docs/reference/api/) |
-
-[The guide](https://vein.nstlopez.com/docs/) lists every page.
-
-**Look something up.** [Commands](https://vein.nstlopez.com/docs/reference/commands/) · [Settings and files](https://vein.nstlopez.com/docs/reference/settings/) · [The container](https://vein.nstlopez.com/docs/network/console/) ·
-[The app in the tray](https://vein.nstlopez.com/docs/machine/app/) · [The app for Android](https://vein.nstlopez.com/docs/machine/android/) · [Limits](https://vein.nstlopez.com/docs/reference/limits/) · [Moving from ZeroTier](https://vein.nstlopez.com/docs/reference/from-zerotier/)
-
-**Understand it.** [How it works](https://vein.nstlopez.com/docs/inside/how-it-works/) · [Hearts and arteries](https://vein.nstlopez.com/docs/hearts/) · [What a heart learns](https://vein.nstlopez.com/docs/hearts/what-a-heart-learns/) ·
-[What Vein protects against](docs/THREATS.md) · [Speed](docs/SPEED.md) · [The words](GLOSSARY.md)
-
-**Work on it.** [How it is built](docs/ARCHITECTURE.md) · [Why it is so](docs/adr) · [The protocol](docs/SPEC.md) · [How it is tested](docs/TESTING.md) ·
-[Three machines inside one](https://vein.nstlopez.com/docs/inside/try/), to try it without installing anything
+The [documentation index](web/site/src/content/docs/docs/index.md) also covers the desktop and Android apps, Docker, UniFi, TrueNAS and platform limits.
+For contributors, start with the [architecture](docs/ARCHITECTURE.md), [protocol](docs/SPEC.md) and [design decisions](docs/adr).
 
 ## Security
 
-Only the machines at both ends can read what they send. A heart cannot, and it cannot let anybody into a network either: the controller signs
-who is a member, and each machine checks that signature itself. [docs/THREATS.md](docs/THREATS.md) lists what Vein is meant to withstand, with
-the test that shows it, and what it does not protect against.
+Vein uses WireGuard's handshake and packet format. A second key exchange with ML-KEM-768 protects member traffic.
+The controller signs network configurations with Ed25519 and SLH-DSA. Members verify both signatures.
 
-Two kinds of keys protect everything: those of today, X25519 and Ed25519, and two that a quantum computer is not known to break. ML-KEM-768 keeps what machines say closed to
-somebody who records it today, and shows in each session who is there. SLH-DSA signs what a controller says, the lists of hearts, and who takes a network over. Somebody has to break
-both kinds. What stays open to a quantum computer: who talks to whom, and where the machines are on the internet.
+Nodes connect directly when possible. Otherwise a heart relays encrypted traffic. A heart can observe connection metadata
+such as client addresses and timing. It cannot decrypt the member traffic it relays. Vein includes a common heart, and you
+can run your own.
 
-Vein is young, and nobody outside has audited it yet. The same is true of [Blood](https://github.com/anomalyco/blood), the young
-language that it is written in, and of its cryptography. The ML-KEM and the SLH-DSA are our own code. Weigh that before you trust Vein with something that matters.
-[SECURITY.md](SECURITY.md) says how to report a hole in private.
+Vein and the cryptography in [Blood](https://github.com/anomalyco/blood) have not received an independent security audit.
+Vein implements ML-KEM and SLH-DSA itself. Review [the threat model](docs/THREATS.md) before relying on Vein for sensitive traffic.
+[Report a vulnerability privately](SECURITY.md).
 
 ## Build
 

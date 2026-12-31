@@ -39,5 +39,5 @@ test("a warning in the docs looks like one", { skip: !existsSync(dist) && "there
 
 test("the home page needs no glossary", { skip: !existsSync(dist) && "there is no dist yet" }, () => {
   const page = readFileSync(new URL("index.html", dist), "utf8").replace(/<(script|style)[\s\S]*?<\/\1>/g, "").replace(/<[^>]+>/g, " ");
-  assert.deepEqual(page.match(/\b(arter\w*|aorta|graft|sever|controllers?|WireGuard|ZeroTier|NAT|UDP|Ethernet|hex\w*|handshake|protocol|packets?)\b/gi) ?? [], []);
+  assert.deepEqual(page.match(/\b(arter\w*|aorta|graft|sever|controllers?|WireGuard|Tailscale|ZeroTier|NAT|UDP|Ethernet|hex\w*|handshake|protocol|packets?)\b/gi) ?? [], []);
 });

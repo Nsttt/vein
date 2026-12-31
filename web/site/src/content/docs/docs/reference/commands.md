@@ -218,4 +218,4 @@ Run these in the console service, for example `docker compose exec console vein 
 | `--advertise IP:PORT` | an address that reaches this node from outside |
 | `--leave-behind` | with `vein net`: makes a change though some members have a Vein that is too old for it. Without this, Vein refuses and says who they are |
 
-For people who come from ZeroTier, `listpeers`, `listnetworks`, `listmoons`, `orbit` and `deorbit` work too.
+See [Vein for Tailscale users](/docs/reference/from-tailscale/#common-cli-tasks) for corresponding CLI operations. The [migration reference](/docs/reference/from-zerotier/#commands) lists the aliases `listpeers`, `listnetworks`, `listmoons`, `orbit` and `deorbit`.

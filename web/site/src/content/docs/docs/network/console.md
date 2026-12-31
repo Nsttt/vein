@@ -1,25 +1,36 @@
 ---
-title: The container and its page
-description: Set it up, reach it from other machines, and give others a login.
+title: Docker controller and console
+description: Run the controller and web console with Docker Compose, configure remote access and manage console users.
 ---
 
-One container has everything to manage networks from a browser: a node that controls them, and a page with a login. It runs wherever Docker does,
-also on a Mac or on Windows. [Your first network](/docs/start/first-network/) sets it up step by step. This page is for everything after that.
+The [first network tutorial](/docs/start/first-network/) connects two machines. This guide covers administration after setup.
+A single Docker image provides three Compose services.
 
-The container is optional. The [commands](/docs/reference/commands/#networks) do the same.
+| Service | Role |
+|---|---|
+| `node` | Runs Vein and controls the networks you create. Use this service for `vein net` commands. |
+| `console` | Serves the web interface, signs in users and forwards authorized requests to the node. |
+| `net` | Holds the network namespace and published ports so the console keeps its network when the node restarts. |
 
-## Start it
+You can also run the [controller directly on a machine](/docs/start/first-network/#without-the-container).
+
+<a id="start-it"></a>
+
+## Start the services
+
+In a new, empty directory, download the Compose file. If Vein already runs on the Docker host, first set `VEIN_PORT=9799`
+in `.env` to avoid a conflict with the host's port 9797.
 
 ```sh
-mkdir vein && cd vein
-curl -O https://vein.nstlopez.com/compose.yaml
+curl -fsSLO https://vein.nstlopez.com/compose.yaml
 docker compose up -d
 docker compose logs console
 ```
 
-The log has the password of the user `admin`. Open `http://localhost:9798`, and change the password under *Account*.
+The console log contains the initial password for `admin`. On the Docker host, open `http://localhost:9798` and change the
+password under **Account**. For a remote server, use [SSH port forwarding](/docs/network/console/#through-ssh).
 
-Run all commands on this page in that directory. Those for the node start with `docker compose exec node`:
+Run the Compose commands below from the same directory. Check the node's status with this command.
 
 ```sh
 docker compose exec node vein status
@@ -27,24 +38,31 @@ docker compose exec node vein status
 
 ## Only the controller, without the page
 
-The image has both: `node` is the controller, and `console` is its page. This starts the controller alone:
+To run the controller without the console, start `node` and its `net` dependency in a new deployment.
 
 ```sh
 docker compose up -d node
 ```
 
-Then [commands](/docs/reference/commands/#networks) manage the networks:
+Use the [controller commands](/docs/reference/commands/#networks) to create a network and print the invite.
 
 ```sh
 docker compose exec node vein net new home 10.77.0.0/24
 docker compose exec node vein net invite home
-docker compose exec node vein net members home
-docker compose exec node vein net approve home MEMBER
+```
+
+After a machine requests access, run `docker compose exec node vein net members home`. Compare the pending address with
+`vein id` on that machine. Replace `ADDRESS` below with the verified 16-character address.
+
+```sh
+docker compose exec node vein net approve home ADDRESS
 ```
 
 `docker compose up -d` adds the page later, with the same networks.
 
-## What is on the page
+<a id="what-is-on-the-page"></a>
+
+## Console navigation
 
 A network has two pages:
 
@@ -58,7 +76,7 @@ The page manages the networks of one controller. It cannot make another machine 
 
 Put these into a file `.env` beside `compose.yaml`, and run `docker compose up -d` again:
 
-| | |
+| Environment variable | Effect |
 |---|---|
 | `VEIN_PORT` | the port of the host for Vein, if 9797 is taken. That is so if Vein is installed there too: take 9799 |
 | `VEIN_CONSOLE_PORT` | the port of the host for the page, if not 9798 |
@@ -255,7 +273,7 @@ Keep `listen` and `plainHttp` as they are, or nobody gets in from outside of the
 
 If the page does not come back, `docker compose logs console` says what is wrong in the file.
 
-| key | default | |
+| Key | Default | Effect |
 |---|---|---|
 | `listen` | `["127.0.0.1:9798"]` | where to listen, up to 8. In the container `["0.0.0.0:9798"]` |
 | `hosts` | `[]` | names or addresses that people type to get here, up to 32. `localhost`, `127.0.0.1` and those in `listen` always work. With `"proxy"`, add the port if people type one that the web server does not pass on |

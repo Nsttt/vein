@@ -46,7 +46,7 @@ const checks = {
     await p.keyboard.press("ControlOrMeta+k"); await p.waitForSelector("#starlight__search input:focus"); assert.equal(held, 1); await p.keyboard.type("allowDefault"); await p.waitForSelector(".pagefind-ui__result-link");
   },
   "the docs have their pages, the place in the page, and the way on": async p => {
-    await p.goto(base + "/docs/network/console/"); assert.equal(await p.locator(".sidebar-content .top-level a").count(), PAGES.length); assert.equal((await p.textContent('.sidebar-content a[aria-current="page"]')).trim(), "The container and its page");
+    await p.goto(base + "/docs/network/console/"); assert.equal(await p.locator(".sidebar-content .top-level a").count(), PAGES.length); assert.equal((await p.textContent('.sidebar-content a[aria-current="page"]')).trim(), "Docker controller and console");
     assert.ok(await p.locator("starlight-toc a").count() > 5); assert.equal(await p.locator(".pagination-links a").count(), 2);
   },
   "the menu stays where it is, whatever page is open": async p => {
@@ -67,7 +67,7 @@ const checks = {
   },
   "a wrong address says so": async p => { const r = await p.goto(base + "/nowhere/"); assert.equal(r.status(), 404); assert.match(await p.textContent("h1"), /leads nowhere/); },
 };
-for (const path of ["/", "/get/", "/agents/", "/docs/", "/docs/inside/security/", "/docs/reference/api/", "/docs/reference/commands/", "/docs/reference/settings/", "/docs/start/troubleshooting/", "/docs/reference/from-zerotier/"]) checks[`${path} fits 320 pixels, and nobody has to guess a name`] = async p => {
+for (const path of ["/", "/get/", "/agents/", "/docs/", "/docs/inside/security/", "/docs/reference/api/", "/docs/reference/commands/", "/docs/reference/settings/", "/docs/start/troubleshooting/", "/docs/reference/from-tailscale/", "/docs/reference/from-zerotier/"]) checks[`${path} fits 320 pixels, and nobody has to guess a name`] = async p => {
   await p.setViewportSize({ width: 320, height: 640 }); await p.goto(base + path); await p.waitForTimeout(300);
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0);
   assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll("a, button, input")].filter(e => !(e.textContent.trim() || e.getAttribute("aria-label") || e.querySelector("svg[aria-label], [aria-label]") || e.title || e.labels?.length)).map(e => e.outerHTML)), []);

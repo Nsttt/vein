@@ -58,7 +58,7 @@ meaning, or a new thing gets a name, change it there in the same commit.
 - `README.md`: what Vein is, the shortest way to a network, and building.
 - **The public docs** are in `web/site/src/content/docs/docs/`, a page for each task, for people who use Vein. They are at https://vein.nstlopez.com/docs/. Each folder is a part of the
   menu: `start/`, `machine/` (apps, and what a network may do there), `reach/` (routes, bridges, names), `network/` (the container, members, rules), `hearts/`, `reference/` (commands,
-  settings, the local API, limits, ZeroTier) and `inside/` (how it works).
+  settings, the local API, limits and migration guides) and `inside/` (how it works).
 - **`docs/`** is for whoever works on Vein. `docs/TESTING.md`: how it is tested. `docs/SPEC.md`: the protocol, and house rules for the code in section 8. `docs/ANDROID.md`: how the app for
   Android is built. `docs/BLOOD.md`: new things in Blood.
 - `docs/THREATS.md`: what Vein withstands. Read it before touching anything that a stranger's packet can reach. `docs/STRANGERS.md`: the review for that.
@@ -132,10 +132,15 @@ Whatever else helps goes between them.
 - If `blood` is not found: `export PATH="$HOME/.blood/bin:$PATH"`. It fetches the version that `workspace.blood` pins.
 - The repo is public, and so are pull requests, issues and the logs of CI. Keep addresses, host names and other details of real machines and
   people out of all of them, and scripts that work only with one person's machines out of the repo.
-- `README.md` and the public docs present a product: say what Vein does, in its own terms. Comparisons with ZeroTier go into `reference/from-zerotier.md` there.
+- `README.md` and the public docs present a product: say what Vein does, in its own terms. Tailscale is the primary comparison for readers.
+  Put the comparison in `reference/from-tailscale.md`. Keep ZeroTier-specific commands and migration details in `reference/from-zerotier.md`.
   Only a design document may also say why it does something in another way. No claims that are not true: `README.md`, `SECURITY.md` and `docs/THREATS.md` say that nobody has audited Vein.
+- Name the actor and the object. An operator approves a machine in the console, the controller signs membership, and members enforce rules. Use standard
+  network terms and explain unfamiliar ones on first use. Match the UI labels, commands, fields and error messages in this version.
+- For each important action, say where to perform it, where to get any values to substitute, what output to expect and how to recover if it fails.
+  Put warnings before the action. Demonstrate both an allowed and a blocked connection for access rules. Give reference tables descriptive column headings.
 - A page of the public docs is about one task, or it is for looking things up, or it explains. Do not mix the three. A task starts with one or two sentences on what
-  one gets, then *Before you start*, numbered steps with a command each, *See whether it works*, and links to what is next. One idea in a sentence, and a paragraph of at most four
+  one gets, then *Before you start*, numbered steps with commands or UI actions, *See whether it works*, and links to what is next. One idea in a sentence, and a paragraph of at most four
   lines. Choices and values go into a table. `:::note`, `:::caution[Warning]` and `:::danger[Be careful]` are for what somebody must not miss, at most two or three on a page.
 - Where words have to describe who sends what to whom, draw it. In the public docs that is an SVG in `web/site/src/assets/docs/`, and `web/site/DESIGN.md` says how it looks. In `docs/` it is Mermaid, which
   GitHub draws.
