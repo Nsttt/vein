@@ -258,3 +258,26 @@ test "a controller that has stopped for another one with its key leaves tickets 
     pass(mut r, 5 * SECOND, [0, 1, 2])
     assert r.nodes[2].pass_says(net) is .None && r.nodes[2].ticket_of(net) == ticket_text(ticket)
 }
+
+test "a machine with a ticket that is good once is in and knows it, whichever packet of the controller gets lost" {
+    let bad: Vec<str> = []
+    for lose in 0..40u64 {
+        let r = rig(2)
+        let net = host_on(mut r, 1, false)
+        let ticket = makes(mut r, true, 24, "")?
+        pass(mut r, 3 * SECOND, [0, 1, 2])
+        comes(mut r, 2, net, ticket)
+        r.hold = .Some(1)
+        let seen: u64 = 0
+        for _t in 0..80u64 {
+            pass(mut r, 100 * MILLI, [0, 1, 2])
+            while !r.held.is_empty() {
+                if seen != lose { release(mut r, 0) }
+                let _ = try r.held.remove(0)
+                seen += 1
+            }
+        }
+        if !(is_in(r, 2) && r.nodes[2].pass_says(net) == .Some(.Taken)) { bad.push("$lose of $seen") }
+    }
+    assert std.text.join(bad, ", ") == ""
+}
