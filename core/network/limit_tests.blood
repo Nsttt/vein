@@ -94,13 +94,17 @@ test "a member that asks gets the date, also when it has the same revision, but 
 test "a member that sleeps is awake when its time ends" {
     let l = limited_lab(1007, 2)
     let end = counts_until(net_of(l, LAB_A), l.w.clock().wall)
+    // Its clock goes on evenly until then, so it does not take this for a sleep.
+    l.w.hosts[LAB_A.to_u64()].node.clock = Now { mono: l.w.now, wall: end - 3000 * SECOND }
     // First a moment in which it has nothing else to do soon.
     let tries: u64 = 0
     while l.w.hosts[LAB_A.to_u64()].node.next_due(Now { mono: l.w.now, wall: end - 3000 * SECOND }) < l.w.now + 10 * MILLI && tries < 1000 {
         l.w.run(20 * MILLI)
+        l.w.hosts[LAB_A.to_u64()].node.clock = Now { mono: l.w.now, wall: end - 3000 * SECOND }
         tries += 1
     }
     assert tries < 1000
+    l.w.hosts[LAB_A.to_u64()].node.clock = Now { mono: l.w.now, wall: end - SECOND }
     for left in [5 * MILLI, 3 * MILLI] {
         assert l.w.hosts[LAB_A.to_u64()].node.next_due(Now { mono: l.w.now, wall: end - left }) == l.w.now + left
     }

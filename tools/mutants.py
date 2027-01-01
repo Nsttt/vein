@@ -157,8 +157,8 @@ mutant('DU43', 'due', 'forget that frames had no answer yet',
 mutant('DU44', 'due', 'forget the second path',
        'if p.path.spare.probed == 0 { t } else { p.path.spare.probed + spare_wait(n, i.to_u64()) }', 'std.u64.MAX')
 mutant('DU45', 'due', 'forget a machine that is to be woken',
-       '    if !n.asks.is_empty() { return t }\n',
-       '')
+       '    if !n.asks.is_empty() || has_slept(n, now) { return t }\n',
+       '    if has_slept(n, now) { return t }\n')
 mutant('DU46', 'due', 'forget the other ways out',
        '    if !n.lanes.is_empty() { return t }\n',
        '')
@@ -1711,6 +1711,22 @@ mutant('PQ06', 'mlkem', 'use the matrix the wrong way round',
 
 mutant('OW01', 'types', 'take our own address for a part of where a peer is',
        'a.lane == b.lane && a.ip == b.ip }', 'a.lane == b.lane && a.ip == b.ip && a.own == b.own }')
+mutant('SL01', 'engine', 'go on after sleep as if nothing had happened',
+       '    if has_slept(n, now) { wake_up(mut n, now.mono) }\n', '')
+mutant('SL02', 'engine', 'open the sessions with others before a heart can help',
+       'n.woke + SECOND <= now || n.hearts.any', 'n.woke <= now || n.hearts.any')
+mutant('SL03', 'line', 'open sessions anew for ever after sleep',
+       'fn Line.ready(mut l: Line) {\n    l.stale = false\n', 'fn Line.ready(mut l: Line) {\n')
+mutant('SL05', 'engine', 'go through a heart from before sleep',
+       'if late != n.peers[b.to_u64()].line.stale { !late } else { goes_before(n, a, b) }', 'goes_before(n, a, b)')
+mutant('SL08', 'engine', 'go on waiting for a heart that is gone when another one has answered after sleep',
+       'if waits_in_vain(n, k) { n.peers[k].line.wake() }', 'let _ = k')
+mutant('SL07', 'engine', 'ask for a session through a heart from before sleep',
+       'if best != NONE && !is_awake(n, best, now) || via != NONE && !is_awake(n, via, now) {', 'if best != NONE && !is_awake(n, best, now) {')
+mutant('SL06', 'engine', 'wait out the pause of a handshake from before sleep',
+       'if n.peers[i].live { n.peers[i].line.wake() }', 'if n.peers[i].live && n.peers[i].line.current != NONE { n.peers[i].line.wake() }')
+mutant('SL04', 'engine', 'take a clock that somebody sets back for sleep',
+       'now.wall.saturating_sub(n.clock.wall) >', 'std.num.max(now.wall, n.clock.wall) - std.num.min(now.wall, n.clock.wall) >')
 mutant('ED01', 'node/console_desk', 'do not tell the node who is signed in',
        'node_request(h.method, path, f.conf.node.port, token, .User(who.user.clone()), body)',
        'node_request(h.method, path, f.conf.node.port, token, .Program, body)')
