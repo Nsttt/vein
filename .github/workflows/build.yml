@@ -102,7 +102,7 @@ jobs:
         # that want programs of their own, so that no other part builds those.
         include:
           - { part: 1, labs: crowd mlkem slhdsa quantum hostile homes fresh map revoke tickets groups subnet ends }
-          - { part: 2, labs: cli discover conf basic moved uplinks tolls long spare }
+          - { part: 2, labs: cli discover conf basic moved uplinks tolls long spare narrow }
           - { part: 3, labs: tcp twins dual quiet failover rules alone symmetric secrecy names hidden }
           - { part: 4, labs: exit loss lan6 wake recovery own range both bridge handover stays addresses }
     steps:
