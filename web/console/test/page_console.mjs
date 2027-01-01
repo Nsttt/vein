@@ -572,6 +572,16 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
   const all = [];
   const side = (what, f) => { all.push(test(what, f)); };
 
+  side("console: without an artery the steps for a heart fit a narrow screen", async () => {
+    const m = await startMock({ quick: true, access: "full" }), v = await visit(m, "/console/arteries");
+    m.state.arteries = [];
+    await signIn(v, "admin");
+    await v.sees("No arteries");
+    await v.click("Set up a heart");
+    await v.sees("VEIN_HEART=PUBLIC-ADDRESS:9797");
+    await look(v, "console-arteries-none");
+  });
+
   side("console: an address leads to its view after the login, and so does the Back button", async () => {
     const m = await startMock({ quick: true }), id = m.state.networks[0].id, v = await visit(m, `/console/hosted/${id}`);
     const at = path => until(`it is at ${path}`, async () => await v.path() === path);
