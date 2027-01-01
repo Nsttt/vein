@@ -11,6 +11,7 @@ import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { ended, freePort, sleep, until } from "../../../tools/waiting.mjs";
 import { consoleTests, crowdTest } from "./page_console.mjs";
+import { structure } from "./structure.mjs";
 
 const VEIN = resolve(process.argv[2] || join(import.meta.dirname, "../../../out/vein"));
 const SHOTS = process.env.SHOTS;
@@ -170,14 +171,7 @@ async function tab(b, url) {
 }
 
 const AUDIT = `(() => {
-  const bad = [], ids = new Set();
-  for (const e of document.querySelectorAll("[id]")) { if (ids.has(e.id)) bad.push("two elements are called " + e.id); ids.add(e.id); }
-  for (const e of document.querySelectorAll(":is(input, textarea, select):not([hidden])")) if (!e.labels.length) bad.push("no label: " + e.id);
-  for (const e of document.querySelectorAll("button, a")) if (!(e.getAttribute("aria-label") || e.innerText).trim()) bad.push("no name: " + e.outerHTML);
-  for (const e of document.querySelectorAll("[aria-describedby]")) for (const i of e.getAttribute("aria-describedby").split(" ")) if (i && !document.getElementById(i)) bad.push("described by nothing: " + i);
-  if (document.querySelectorAll("h1").length !== 1) bad.push("not one h1");
-  const wide = document.documentElement.scrollWidth - innerWidth;
-  if (wide > 0) bad.push("wider than the screen by " + wide);
+  const bad = (${structure})();
   const light = c => { const v = c.map(x => (x /= 255) <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
   const parts = c => { const m = /^rgba?\\(([^)]+)\\)/.exec(c); return m ? m[1].split(/[ ,/]+/).map(Number) : null; };
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
