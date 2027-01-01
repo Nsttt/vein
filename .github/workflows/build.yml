@@ -104,7 +104,7 @@ jobs:
           - { part: 1, labs: crowd mlkem slhdsa quantum hostile homes fresh map revoke tickets groups subnet ends }
           - { part: 2, labs: cli discover conf basic moved uplinks tolls long spare }
           - { part: 3, labs: tcp twins dual quiet failover rules alone symmetric secrecy names hidden }
-          - { part: 4, labs: exit loss lan6 wake recovery own range both bridge handover stays }
+          - { part: 4, labs: exit loss lan6 wake recovery own range both bridge handover stays addresses }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
