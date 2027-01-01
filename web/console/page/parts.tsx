@@ -51,7 +51,8 @@ export function Copy({ text, what, id = `copy-${what.replace(/\W/g, "-")}-${text
   };
   return <Button onPress={copy} id={id} className="small" about={what}>Copy</Button>;
 }
-export const Copied = ({ text, what }: { text: string; what: string }) => <span className="row"><Code>{text}</Code><Copy text={text} what={what} /></span>;
+/** It needs an `id` where the same text can be on the page twice. */
+export const Copied = ({ text, what, id }: { text: string; what: string; id?: string }) => <span className="row"><Code>{text}</Code><Copy text={text} what={what} id={id} /></span>;
 export const Command = ({ id, text, what = "command" }: { id: string; text: string; what?: string }) => <div className="command"><code>{text}</code><Copy text={text} what={what} id={id} /></div>;
 
 /** Over plain HTTP from another machine a browser has only the old way. */

@@ -175,7 +175,7 @@ function JoinedItem({ n }: { n: Joined }) {
           <Fact name={n.assignedAddresses.length === 1 ? "IP address" : "IP addresses"}>
             <div className="stack">
               {n.assignedAddresses.map(a => (
-                <Copied key={a} text={a.split("/")[0]!} what="IP address" />
+                <Copied key={a} text={a.split("/")[0]!} what="IP address" id={`copy-ip-${n.id}-${a}`} />
               ))}
             </div>
           </Fact>

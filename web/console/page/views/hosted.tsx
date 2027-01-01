@@ -168,7 +168,7 @@ export function HostedView() {
                   <Copied text={n.id} what="network ID" />
                 </Cell>
                 <Cell label="Controller">
-                  <Copied text={n.controller} what="controller address" />
+                  <Copied text={n.controller} what="controller address" id={`copy-controller-${n.id}`} />
                 </Cell>
               </tr>
             ))}
