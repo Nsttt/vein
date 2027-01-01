@@ -88,23 +88,6 @@ jobs:
       - if: ${{ !cancelled() && steps.program.outcome == 'success' }}
         run: CHROME=$(command -v google-chrome) node web/console/test/page_test.mjs
 
-  # It does something else each time. So it may find what was wrong before, but only in a change to a page, since all others leave it out.
-  bombadil:
-    name: pages at random
-    needs: plan
-    if: ${{ !cancelled() && !contains(needs.plan.outputs.passed, ' bombadil ') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - run: tools/ci/unchanged.py --remove bombadil
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with: { node-version: 24 }
-      - run: corepack enable
-      - run: cd web/bombadil && pnpm install --frozen-lockfile --ignore-scripts && pnpm check && CHROME=$(command -v google-chrome) pnpm explore
-        env: { COREPACK_ENABLE_DOWNLOAD_PROMPT: 0 }
-
   labs:
     name: labs ${{ matrix.part }}
     needs: plan

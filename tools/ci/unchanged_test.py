@@ -51,9 +51,9 @@ class Unchanged(unittest.TestCase):
     def test_only_what_reads_it_runs(self):
         self.assertEqual(set(u.UNREAD) - self.look({"app/phone/App.tsx": "2"}), {"ios", "android"})
         self.assertEqual(set(u.UNREAD) - self.look({"lab/lib.sh": "2"}), {"labs", "unit"})
-        self.assertEqual(self.look({"core/engine.blood": "2"}), {"windows-app", "bombadil"})
+        self.assertEqual(self.look({"core/engine.blood": "2"}), {"windows-app"})
         self.assertEqual(set(u.UNREAD) - self.look({"web/site/src/content/docs/docs/reference/api.md": "2"}), {"unit"})
-        self.assertEqual(set(u.UNREAD) - self.look({"web/bombadil/kit.ts": "2"}), {"bombadil"})
+        self.assertEqual(self.look({"web/bombadil/kit.ts": "2"}), set(u.UNREAD))
         # The app for Windows draws its icon from this one.
         self.assertNotIn("windows-app", self.look({"web/console/page/icon.svg": "2"}))
 
