@@ -4,7 +4,7 @@ priv const DEFAULT_PORT: u64 = 9797
 
 // x-release-please-start-version
 /// The version of this program.
-pub const VERSION: str = "0.2.1"
+pub const VERSION: str = "0.3.0"
 // x-release-please-end
 
 priv const HELP: str = """

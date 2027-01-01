@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.0](https://github.com/Nsttt/vein/compare/v0.2.1...v0.3.0) (2027-01-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* `vein check` is gone: `gh attestation verify FILE --repo Nsttt/vein` says where a package comes from. `vein newer` of 0.2.1 and before does not know releases from now on, so update such a machine once by hand or with the command of the site. `apiVersion` is 3: `GET /newer` has no `signed` and no state `old`, and `POST /newer` takes no `signature`. A file `release-signers` in the state directory does nothing any more.
+
+### Features
+
+* a release needs nobody to sign it, and GitHub keeps a proof of where each file comes from ([8a4dc4f](https://github.com/Nsttt/vein/commit/8a4dc4fbf5cbe2c4af036dc231b620340272ab0c))
+
 ## [0.2.1](https://github.com/Nsttt/vein/compare/v0.2.0...v0.2.1) (2026-12-31)
 
 
