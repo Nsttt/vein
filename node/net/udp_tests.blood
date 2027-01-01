@@ -153,6 +153,10 @@ test "where the system refuses a row its datagrams go one by one" {
         let end = std.perf.now_ns() + 1_000_000_000
         while seen.len() < 22 && std.perf.now_ns() < end { for k in 0..b.receive() { assert b.datagram(k).len == 300; seen.push(b.datagram(k)[0]) } }
         assert seen == [i for i in 0..22u8]
+        // That was one row. After a while they may go again, if anybody has said that they may.
+        a.try_rows()
+        b.try_rows()
+        assert a.rows.works == a.rows.able && !b.rows.works
     }
 }
 

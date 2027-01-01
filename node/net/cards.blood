@@ -53,6 +53,9 @@ pub linear struct Cards {
 
 pub fn Cards.new() -> Cards { Cards { list: Vec.new_linear<CardSocket>(), main: WayOut { name: "", index: 0, cost: 0 }, last: 0, next: 0, news: false, asker: Asker.new(), places: [], answers: [], halted: false, taken: false, between: .None } }
 
+/// See [[Udp.try_rows]].
+pub fn Cards.try_rows(mut c: Cards) { for i in 0..c.list.len_linear() { c.list[i].udp.try_rows() } }
+
 pub fn Cards.close(move c: Cards) needs { std.sys.Net, std.os.Libc } {
     let Cards { list, asker, .. } = move c
     Asker.close(move asker)

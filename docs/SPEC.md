@@ -1530,6 +1530,9 @@ What it costs, in nanoseconds for one packet through the switches of both ends, 
 The TAP MTU defaults to 1320. The largest relayed frame then fits a 1500-byte IPv6 path without fragmentation:
 40 + 8 (IPv6, UDP) + 32 (outer session) + 4 + 10 (RELAY) + 32 (inner session) + padded(4 + 4 + 18 + 1320).
 
+Where a part of the way takes less, a router cuts the datagram if it goes over IPv4. So the node has Linux leave "do not fragment" off, which the other systems do by themselves. Over IPv6 only the sender
+can cut. Its system does, once a router has said how much fits. If that message gets lost, full frames do not pass there, and the operator has to choose a smaller MTU for the network.
+
 ### Long frames
 
 A machine behind a bridge sends packets of up to 1500 bytes, as on any LAN. So every network carries those, whatever its MTU, and more if
