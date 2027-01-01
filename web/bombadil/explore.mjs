@@ -108,6 +108,7 @@ async function explore(name) {
   const line = `${name}: ${states.length} states, ${views.size} views, ${changes} changes`;
   if (code === 2) bad.push(`what always has to hold did not:\n${said.split("\n").filter(l => l.trim()).slice(-45).join("\n")}`);
   else if (code !== 0) bad.push(`Bombadil ended with ${code}:\n${said.slice(-3000)}`);
+  else if (!states.length) bad.push("its trace has no states, so nobody knows what it did");
   else if (SECONDS >= 40 && who.spec === "console.ts" && views.size < 2 && !changes) bad.push(`it never left ${[...views].join()}, and changed nothing there`);
   return { name, line, bad, trace, views, changes };
 }
