@@ -58,6 +58,7 @@ side by side.
 | A network with the range of a LAN, two homes with the same range, and a move to another range | `range.sh`, `homes.sh`, `subnet.sh` |
 | Names without a name server, and network cards of machines that are off | `names.sh`, `wake.sh` |
 | Two ways to the internet, one of which dies | `uplinks.sh` |
+| A way that takes only short packets and does not say so, behind two routers | `narrow.sh` |
 | A heart of one's own, only the common ones, none left, one that moves, and one with several addresses | `own.sh`, `fresh.sh`, `alone.sh`, `moved.sh`, `addresses.sh` |
 | 10,000 idle machines, and [what they cost their heart](https://vein.nstlopez.com/docs/hearts/run-a-heart/#what-idle-machines-cost) | `many.sh`, in `lab/speed/` |
 | A network of 10,000 machines that are hidden from each other, and [what a change costs there](SPEED.md#thousands-of-members) | `large.sh`, in `lab/speed/` |
