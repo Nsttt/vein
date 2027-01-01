@@ -75,7 +75,7 @@ checkouts take turns, since their labs would slow each other down until some of 
   everything: `pnpm install && pnpm explore` there takes a minute, and `SECONDS=600 pnpm explore` looks for longer. The console gets an admin, one on a phone, a network admin and a viewer, each with a mock console of their own that goes away,
   gets slow, ends sessions and has somebody else change things. `console.ts`, `example.ts`, `demo.ts` and `kit.ts` say what has to hold all the time: no errors, labels and
   names for screen readers, nothing wider than the screen, names of machines stay text, what somebody has just typed stays, and every form gets its answer. The mock says when the page asks for
-  something that it has to know better than to ask. Each run is new, so one that passes proves little, and one that fails has found something: it prints the last steps, and keeps the
+  something that it has to know better than to ask. `.github/workflows/bombadil.yml` runs it once a day, for five minutes each, and no pull request waits for it; what it finds stays there for two weeks, as an artifact of the run. Each run is new, so one that passes proves little, and one that fails has found something: it prints the last steps, and keeps the
   trace in `out/bombadil/` for `bombadil browser inspect`. What it finds becomes a test in `page_console.mjs`.
 - **The console.** `tools/console_test.mjs` treats it as browsers and attackers would: logins, other sites, slow and idle connections, paths that
   lead out of a directory. Build `out/vein` first. It needs Node.js 22 and takes half a minute.

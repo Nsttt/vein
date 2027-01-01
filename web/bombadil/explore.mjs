@@ -1,10 +1,10 @@
 // Has Bombadil use our pages at random, and looks whether what always has to hold does (https://antithesishq.github.io/bombadil/):
 //   pnpm install && pnpm explore [NAME...]      in web/bombadil/. NAME is one of WHO below, by default all of them
 // The console and the example have web/console/test/mock_console.mjs behind them, which goes away, gets slow, ends sessions and has somebody else change things.
-// SECONDS is how long each takes, 40 by default, and SEED repeats what the mock does. What Bombadil does is new each time: it keeps that in out/bombadil/NAME.trace,
-// and this prints how to look at it. CHROME names a browser, or Playwright's is used.
+// SECONDS is how long each takes, 40 by default, and SEED repeats what the mock does. What Bombadil does is new each time. When something is wrong, it
+// stays in out/bombadil/NAME.trace, and this prints how to look at it. CHROME names a browser, or Playwright's is used.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { availableParallelism, homedir } from "node:os";
 import { join } from "node:path";
@@ -61,8 +61,9 @@ async function trouble(mock, who, roll, over) {
   }
 }
 
-/** What the page asked for although it has to know better. All else that is refused is an answer to what somebody typed. */
-const offends = r => r.status === 500 || r.status === 405 || /no such path|unknown field|has the wrong type|the body is not|no such file/.test(r.why) || (r.role === "viewer" && r.why.startsWith("viewers cannot"));
+/** What the page asked for although it has to know better. All else that is refused is an answer to what somebody typed.
+ * A browser asks for the icon by itself, and the example has none. */
+const offends = r => r.what !== "GET /favicon.ico" && (r.status === 500 || r.status === 405 || /no such path|unknown field|has the wrong type|the body is not|no such file/.test(r.why) || (r.role === "viewer" && r.why.startsWith("viewers cannot")));
 
 async function serveDemo() {
   const page = readFileSync(join(ROOT, "web/demo/index.html"));
@@ -101,12 +102,14 @@ async function explore(name) {
   await troubles;
   if (mock.state) changes = mock.state.changes.filter(c => c.from === "user" && c.at > began).length;
   await mock.close();
-  const states = code === 1 ? [] : (await run(["trace", trace, "--json"])).said.split("\n").filter(l => l.startsWith("{")).map(l => JSON.parse(l).metadata?.state).filter(Boolean);
-  const views = new Set(states.map(s => new URL(s.url).pathname.replace(/[0-9a-z]{20}/, "ID")));
+  // A line for each state with the address of the page. As JSON it would have all of each state, which is too much after some minutes.
+  const states = code === 1 ? [] : [...(await run(["trace", trace])).said.matchAll(/^ +url: "(.*)"$/gm)].map(m => new URL(m[1]).pathname);
+  const views = new Set(states.map(path => path.replace(/[0-9a-z]{20}/, "ID")));
   const line = `${name}: ${states.length} states, ${views.size} views, ${changes} changes`;
   if (code === 2) bad.push(`what always has to hold did not:\n${said.split("\n").filter(l => l.trim()).slice(-45).join("\n")}`);
   else if (code !== 0) bad.push(`Bombadil ended with ${code}:\n${said.slice(-3000)}`);
   else if (SECONDS >= 40 && who.spec === "console.ts" && views.size < 2 && !changes) bad.push(`it never left ${[...views].join()}, and changed nothing there`);
+  if (!bad.length) rmSync(trace, { force: true });
   return { name, line, bad, views, changes };
 }
 

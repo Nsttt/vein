@@ -34,8 +34,6 @@ UNREAD = {
              "packaging/", "!packaging/macos/", "lab/cases/", "lab/vectors/"],
     "labs": WORDS + TOOLS + PAGE + ["app/", "packaging/"],
     "page": WORDS + LABS + ["!web/site/src/content/docs/docs/network/own-page.md", "web/bombadil/", "app/", "packaging/"],
-    # It plays the console itself, so of the program it only wants the page.
-    "bombadil": WORDS + ["lab/", "app/", "packaging/", "core/", "node/", "!node/console/page_files.blood", "tools/", "!tools/ci/unchanged.py", "package.lock"],
     "macos-tests": WORDS + LABS + TOOLS + ["!tools/test.sh", "!tools/page.sh", "web/example/", "web/bombadil/", "app/", "packaging/"],
     "ios": WORDS + LABS + TOOLS + PAGE + ["app/", "!app/phone/", "!app/android/test/library.py", "packaging/", "!packaging/aorta"],
     "android": WORDS + LABS + TOOLS + PAGE + ["app/", "!app/phone/", "app/phone/ios/", "!app/android/", "packaging/", "!packaging/aorta"],
