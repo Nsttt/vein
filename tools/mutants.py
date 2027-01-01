@@ -1709,6 +1709,8 @@ mutant('PQ06', 'mlkem', 'use the matrix the wrong way round',
        'draw_entry(rho, i.to_u8(), j.to_u8(), mut entry)\n            add_product(mut sum, entry, y[j])',
        'draw_entry(rho, j.to_u8(), i.to_u8(), mut entry)\n            add_product(mut sum, entry, y[j])')
 
+mutant('OW01', 'types', 'take our own address for a part of where a peer is',
+       'a.lane == b.lane && a.ip == b.ip }', 'a.lane == b.lane && a.ip == b.ip && a.own == b.own }')
 mutant('ED01', 'node/console_desk', 'do not tell the node who is signed in',
        'node_request(h.method, path, f.conf.node.port, token, .User(who.user.clone()), body)',
        'node_request(h.method, path, f.conf.node.port, token, .Program, body)')

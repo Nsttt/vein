@@ -24,13 +24,18 @@ pub struct Mac {
 }
 
 /// Where a peer can be reached, over UDP or TCP. IPv4 is held as an IPv4-mapped IPv6 address, so one shape covers both.
-@derive(Copy, Eq, Ord, Hash)
+@derive(Copy)
 pub struct Endpoint {
     pub ip: [u8; 16]
     pub port: u16
     /// The socket of this machine that a packet leaves from or came in at: see [[Lane]]. It never goes on the wire.
     pub lane: u8 = 0
+    /// The address of this machine that was asked and that the answer leaves from, or all zeros for the one that the system picks. The caller of a heart says it with each
+    /// datagram. It never goes on the wire, and the place is the same whatever it says.
+    pub own: [u8; 16] = [0; 16]
 }
+
+impl Eq for Endpoint { fn eq(a: Self, b: Self) -> bool { a.port == b.port && a.lane == b.lane && a.ip == b.ip } }
 
 /// The caller's clocks: `mono` never goes back, `wall` is Unix time. Both in nanoseconds.
 @derive(Copy)

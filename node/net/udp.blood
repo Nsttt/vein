@@ -133,6 +133,11 @@ priv struct Ring {
     names: Vec<u8>
     iov: Vec<IoVec>
     headers: Vec<BatchHeader>
+    /// A control message for each slot on Linux, with the address of this machine that a datagram came to or leaves from.
+    control: Vec<u64>
+    control_at: u64
+    /// That address, or [[ANY]]: see [[Udp.answer_where_asked]].
+    own: Vec<[u8; 16]>
 }
 
 priv fn new_ring() -> Ring needs { UdpSys } {
@@ -143,6 +148,8 @@ priv fn new_ring() -> Ring needs { UdpSys } {
     let data_at = UdpSys.address(mut data, 0, none).raw()
     let names_at = UdpSys.address(mut names, 0, none).raw()
     let iov_at = UdpSys.address_iov(mut iov, 0, none).raw()
+    let control = Vec.filled(if std.os.target() is .Linux { UDP_BATCH * PLACE_WORDS } else { 0 }, 0u64)
+    let control_at = UdpSys.address_words(mut control, 0, none).raw()
     let headers: Vec<BatchHeader> = Vec.with_capacity(UDP_BATCH)
     for i in 0..UDP_BATCH {
         iov[i].base = data_at + i * UDP_PACKET_MAX
@@ -152,7 +159,28 @@ priv fn new_ring() -> Ring needs { UdpSys } {
             control: 0, control_len: 0, flags: 0, pad1: 0, len: 0, pad2: 0,
         })
     }
-    Ring { data, names, iov, headers }
+    Ring { data, names, iov, headers, control, control_at, own: Vec.filled(UDP_BATCH, ANY) }
+}
+
+/// A `cmsghdr` with an `in6_pktinfo`, which Linux also uses for IPv4 on a socket for both: a length of 36, IPPROTO_IPV6 and IPV6_PKTINFO, the address, and
+/// the number of a network card, which stays 0.
+priv const PLACE_WORDS: u64 = 5
+priv const PLACE_HEAD: [u64; 2] = [36, 41 | 50 << 32]
+priv const IPV6_RECVPKTINFO: i32 = 49
+/// The system picks the address that a datagram leaves from.
+priv const ANY: [u8; 16] = [0; 16]
+
+/// Has `u` say in [[vein.Endpoint]] at which address of this machine each datagram came in, and send from there what goes back to that endpoint. A machine with several
+/// would otherwise answer from the one that the system likes best, and routers and firewalls let in answers only from where somebody has asked. Only Linux can, and only
+/// a heart needs it: a member with several ways out has a socket for each.
+pub fn Udp.answer_where_asked(mut u: Udp) needs { std.os.Libc } {
+    if u.says_where { return }
+    u.says_where = std.os.target() is .Linux && option_set(u.fd, std.os.IPPROTO_IPV6, IPV6_RECVPKTINFO, 1)
+}
+
+/// Whether an answer can come from `ip`. Not from a group, nor from an IPv6 address that means something else on each card.
+priv fn is_ones_own(ip: [u8; 16]) -> bool {
+    if (vein.Endpoint { ip, port: 0 }).is_v4() { ip[12] != 0 && ip[12] < 224 } else { ip[0] != 0xff && !(ip[0] == 0xfe && ip[1] & 0xc0 == 0x80) }
 }
 
 /// For Windows, which takes several datagrams in one call if they have one length and one destination: their
@@ -182,7 +210,7 @@ priv struct Rows {
     headers: Vec<BatchHeader>
     /// How many datagrams are in each.
     counts: Vec<u64>
-    /// A control message for each, of 3 words.
+    /// Two control messages for each: 3 words with the length of a datagram, and then the address that it leaves from, if that matters.
     control: Vec<u64>
     control_at: u64
     /// Linux before 4.18 cannot do this, and would send a row as one long datagram.
@@ -198,13 +226,14 @@ priv struct Rows {
 /// SOL_UDP and UDP_SEGMENT.
 priv const SOL_UDP: i32 = 17
 priv const UDP_SEGMENT: i32 = 103
+priv const ROW_WORDS: u64 = 3 + PLACE_WORDS
 
 priv fn new_rows(fd: std.os.Fd) -> Rows needs { std.os.Libc, UdpSys } {
     let able = std.os.target() is .Linux && (try std.os.get_option(fd, SOL_UDP, UDP_SEGMENT)) is .Ok(_)
     let size = if able { UDP_BATCH } else { 0 }
     // cmsghdr: a length of 18, SOL_UDP and UDP_SEGMENT, and then the length of one datagram.
-    let control: Vec<u64> = Vec.with_capacity(size * 3)
-    for _i in 0..size { for w in [18u64, SOL_UDP.to_u64() | UDP_SEGMENT.to_u64() << 32, 0] { control.push(w) } }
+    let control: Vec<u64> = Vec.with_capacity(size * ROW_WORDS)
+    for _i in 0..size { for w in [18u64, SOL_UDP.to_u64() | UDP_SEGMENT.to_u64() << 32, 0, 0, 0, 0, 0, 0] { control.push(w) } }
     let control_at = UdpSys.address_words(mut control, 0, std.ffi.CSize.from_u64(0)).raw()
     let blank = BatchHeader { name: 0, name_len: NAME_LEN, pad0: 0, iov: 0, iov_len: 1, control: 0, control_len: 0, flags: 0, pad1: 0, len: 0, pad2: 0 }
     Rows { headers: Vec.filled(size, blank), counts: Vec.filled(size, 0u64), control, control_at, able, works: false, gone: 0, quiet: QUIET }
@@ -244,6 +273,8 @@ pub linear struct Udp {
     priv train: Train
     priv rows: Rows
     priv links: UdpLinks
+    /// Whether the system says at which of our addresses a datagram came in.
+    priv says_where: bool
     priv queued: u64
     priv dropped: u64
     /// The errno behind the latest drop or failed receive, 0 if there was none.
@@ -344,7 +375,7 @@ pub fn Udp.open(port: u16) -> Udp needs { std.sys.Net, std.os.Libc, UdpSys } fai
     }
     let socket = if std.os.target() is .Windows { windows_socket(fd) } else { 0 }
     let rows = new_rows(fd)
-    Udp { fd, socket, port: bound, rx: new_ring(), tx: new_ring(), train: new_train(), rows: move rows, links: UdpLinks.new(), queued: 0, dropped: 0, last_errno: 0 }
+    Udp { fd, socket, port: bound, rx: new_ring(), tx: new_ring(), train: new_train(), rows: move rows, links: UdpLinks.new(), says_where: false, queued: 0, dropped: 0, last_errno: 0 }
 }
 
 pub fn Udp.local_port(u: Udp) -> u16 { u.port }
@@ -423,7 +454,9 @@ priv fn receive_batch(mut u: Udp, link: Option<u64>) -> u64 needs { std.os.Libc,
             if std.os.target() is .Linux {
                 // MSG_DONTWAIT. Senders are always 28-byte IPv6 names, so the lengths the
                 // kernel writes back leave the headers ready for the next call.
+                if u.says_where { for i in 0..UDP_BATCH { u.rx.headers[i].control = u.rx.control_at + i * PLACE_WORDS * 8; u.rx.headers[i].control_len = PLACE_WORDS * 8 } }
                 got = UdpSys.recvmmsg(Udp.fd(u), mut u.rx.headers, UDP_BATCH.to_u32(), 64, 0)?.to_u64()
+                if u.says_where { for i in 0..got { u.rx.own[i] = place_asked(u, i) } }
                 break
             }
             receive_one(mut u, got, link)?
@@ -439,6 +472,30 @@ priv fn receive_batch(mut u: Udp, link: Option<u64>) -> u64 needs { std.os.Libc,
     got
 }
 
+/// Our address that datagram `i` came to.
+priv fn place_asked(u: Udp, i: u64) -> [u8; 16] {
+    let at = i * PLACE_WORDS
+    if u.rx.headers[i].control_len < PLACE_HEAD[0] || u.rx.control[at] != PLACE_HEAD[0] || u.rx.control[at + 1] != PLACE_HEAD[1] { return ANY }
+    let ip: [u8; 16] = [0; 16]
+    std.bytes.store_u64_le_slice(mut ip, 0, u.rx.control[at + 2])
+    std.bytes.store_u64_le_slice(mut ip, 8, u.rx.control[at + 3])
+    if is_ones_own(ip) { ip } else { ANY }
+}
+
+/// Has slot `i` leave from our address `own`.
+priv fn leave_from(mut u: Udp, i: u64, own: [u8; 16]) {
+    let known = u.says_where && own != ANY
+    u.tx.own[i] = if known { own } else { ANY }
+    u.tx.headers[i].control = if known { u.tx.control_at + i * PLACE_WORDS * 8 } else { 0 }
+    u.tx.headers[i].control_len = if known { PLACE_WORDS * 8 } else { 0 }
+    if !known { return }
+    for (k, w) in [(0u64, PLACE_HEAD[0]), (1, PLACE_HEAD[1]), (2, std.bytes.load_u64_le(own, 0)), (3, std.bytes.load_u64_le(own, 8))] { u.tx.control[i * PLACE_WORDS + k] = w }
+}
+
+/// Whether the system may have refused slot `i` because this machine has lost the address that it leaves from. Kernels differ in what they say then: EINVAL for long,
+/// and ENETUNREACH in 7.0.
+priv fn may_lack_place(u: Udp, i: u64, code: i32) -> bool { u.tx.own[i] != ANY && (code == std.os.EINVAL || code == std.os.ENETUNREACH || code == std.os.EADDRNOTAVAIL) }
+
 /// Datagram `i` of the last `receive`. One that was too long for its slot reads as empty.
 pub fn Udp.datagram(u: Udp, i: u64) -> [u8] {
     let h = u.rx.headers[i]
@@ -448,7 +505,7 @@ pub fn Udp.datagram(u: Udp, i: u64) -> [u8] {
     u.rx.data.view_of()[at..at + len]
 }
 
-pub fn Udp.source(u: Udp, i: u64) -> vein.Endpoint { name_at(u.rx.names, i) }
+pub fn Udp.source(u: Udp, i: u64) -> vein.Endpoint { vein.Endpoint { own: u.rx.own[i], ..name_at(u.rx.names, i) } }
 
 /// Copies `packet` into the send batch, flushing first when the batch is full. A packet over
 /// `UDP_PACKET_MAX` bytes is dropped.
@@ -464,6 +521,7 @@ pub fn Udp.queue(mut u: Udp, to: vein.Endpoint, packet: [u8]) needs { std.os.Lib
     put_name(mut u.tx.names, i, to.ip, to.port)
     u.tx.data.copy_from_slice(i * UDP_PACKET_MAX, packet, 0, packet.len)
     u.tx.iov[i].len = packet.len
+    leave_from(mut u, i, to.own)
     u.queued = i + 1
 }
 
@@ -562,7 +620,7 @@ pub fn Udp.flush(mut u: Udp) needs { std.os.Libc, UdpSys } {
 /// up all others. This many save nearly as much as 64, and take a millisecond at 100 Mbit/s.
 priv const ROW_MOST: u64 = 8
 
-/// How many datagrams from slot `i` on go in one row on Linux: they have one destination and one length, and only the last one may
+/// How many datagrams from slot `i` on go in one row on Linux: they have one destination, leave from one address and have one length, and only the last one may
 /// be shorter.
 priv fn row_at(u: Udp, i: u64) -> u64 {
     let size = u.tx.iov[i].len
@@ -570,7 +628,7 @@ priv fn row_at(u: Udp, i: u64) -> u64 {
     let count: u64 = 1
     while size > 0 && count < ROW_MOST && i + count < u.queued && u.tx.iov[i + count - 1].len == size {
         let next = u.tx.iov[i + count].len
-        if next == 0 || next > size || name_at(u.tx.names, i + count) != to { break }
+        if next == 0 || next > size || name_at(u.tx.names, i + count) != to || u.tx.own[i + count] != u.tx.own[i] { break }
         count += 1
     }
     count
@@ -593,8 +651,10 @@ priv fn send_rows(mut u: Udp) -> u64 needs { std.os.Libc, UdpSys } {
     while at < u.queued {
         let count = row_at(u, at)
         let one = u.tx.headers[at]
-        u.rows.headers[rows] = if count == 1 { one } else { BatchHeader { iov_len: count, control: u.rows.control_at + rows * 24, control_len: 24, ..one } }
-        u.rows.control[rows * 3 + 2] = u.tx.iov[at].len
+        let words = rows * ROW_WORDS
+        u.rows.headers[rows] = if count == 1 { one } else { BatchHeader { iov_len: count, control: u.rows.control_at + words * 8, control_len: 24 + one.control_len, ..one } }
+        u.rows.control[words + 2] = u.tx.iov[at].len
+        if u.tx.own[at] != ANY { for k in 0..PLACE_WORDS { u.rows.control[words + 3 + k] = u.tx.control[at * PLACE_WORDS + k] } }
         u.rows.counts[rows] = count
         rows += 1
         at += count
@@ -618,8 +678,8 @@ priv fn send_rows(mut u: Udp) -> u64 needs { std.os.Libc, UdpSys } {
             drop_packets(mut u, lost, failed)
             return u.queued
         }
-        // An interface that cannot do it, or one with a small MTU. Datagrams alone still pass there.
-        if u.rows.counts[row] > 1 && (failed == std.os.EIO || failed == std.os.EINVAL || failed == std.os.EMSGSIZE || failed == std.os.ENOTSUP) {
+        // An interface that cannot do it, or one with a small MTU. Datagrams alone still pass there. If it may be for our address, each of them finds out by itself.
+        if u.rows.counts[row] > 1 && !may_lack_place(u, done, failed) && (failed == std.os.EIO || failed == std.os.EINVAL || failed == std.os.EMSGSIZE || failed == std.os.ENOTSUP) {
             u.rows.works = false
             return done
         }
@@ -647,6 +707,8 @@ priv fn send_each(mut u: Udp, start: u64, end: u64) needs { std.os.Libc, UdpSys 
             0
         } catch { std.os.Errno { code } => code }
         if failed == 0 || failed == std.os.EINTR { continue }
+        // Then the system picks one, for this datagram.
+        if may_lack_place(u, sent, failed) { leave_from(mut u, sent, ANY); continue }
         // A full socket buffer refuses the rest of the batch too.
         let lost: u64 = if failed == std.os.EAGAIN { end - sent } else { 1 }
         drop_packets(mut u, lost, failed)

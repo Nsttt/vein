@@ -234,3 +234,25 @@ test "members hand each other the aorta, only with the signature that has to be 
     tell(mut r, 2, 1, m)
     assert r.nodes[1].peers.len() == before && !r.nodes[1].by_addr.contains(r.nodes[2].address())
 }
+
+test "a heart keeps at which of its addresses a client has asked, and nobody else changes that" {
+    let r = rig(2)
+    pass(mut r, 2 * SECOND, [0, 1, 2])
+    let i = peer_no(r, 0, 1)
+    let asks = forge_to(mut r, 1, 0, "")
+    let _ = poke(mut r, 0, Endpoint { own: rig_endpoint(20).ip, ..rig_endpoint(1) }, asks)
+    assert known_endpoint(r.nodes[0], i) == .Some(rig_endpoint(1)) && (known_endpoint(r.nodes[0], i) ?? rig_endpoint(9)).own == rig_endpoint(20).ip
+    // The same packet again and a damaged one, as if from there.
+    let _ = poke(mut r, 0, Endpoint { own: rig_endpoint(30).ip, ..rig_endpoint(1) }, asks)
+    let bad = forge_to(mut r, 1, 0, "")
+    bad[bad.len() - 1] ^= 1
+    let _ = poke(mut r, 0, Endpoint { own: rig_endpoint(30).ip, ..rig_endpoint(1) }, bad)
+    assert (known_endpoint(r.nodes[0], i) ?? rig_endpoint(9)).own == rig_endpoint(20).ip
+    // What others send the client through the heart leaves from there too.
+    let out = Outbox.new()
+    let m = std.bytes.Bytes.new()
+    put_relay(mut m, r.nodes[1].address(), [0u8; 50])
+    let packet = forge_to(mut r, 2, 0, m)
+    r.nodes[0].on_datagram(rig_endpoint(2), packet, r.now, mut out)
+    assert out.datagrams.len() == 1 && out.datagrams[0].to == rig_endpoint(1) && out.datagrams[0].to.own == rig_endpoint(20).ip
+}
