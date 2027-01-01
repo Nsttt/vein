@@ -109,8 +109,7 @@ async function explore(name) {
   if (code === 2) bad.push(`what always has to hold did not:\n${said.split("\n").filter(l => l.trim()).slice(-45).join("\n")}`);
   else if (code !== 0) bad.push(`Bombadil ended with ${code}:\n${said.slice(-3000)}`);
   else if (SECONDS >= 40 && who.spec === "console.ts" && views.size < 2 && !changes) bad.push(`it never left ${[...views].join()}, and changed nothing there`);
-  if (!bad.length) rmSync(trace, { force: true });
-  return { name, line, bad, views, changes };
+  return { name, line, bad, trace, views, changes };
 }
 
 const began = Date.now();
@@ -130,5 +129,7 @@ if (!failed.length && !positionals.length && SECONDS >= 40 && (seen.size < 8 || 
   console.log(`FAIL  they got to see and to change too little: ${changed} changes in ${[...seen].join(" ")}`);
   process.exit(1);
 }
+// What went well is of no more use.
+for (const r of results) if (!r.bad.length) rmSync(r.trace, { force: true });
 if (failed.length) console.log(`\nTo see what happened: cd web/bombadil && pnpm bombadil browser inspect ../../out/bombadil/${failed[0].name}.trace`);
 process.exit(failed.length ? 1 : 0);
