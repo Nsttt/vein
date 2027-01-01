@@ -1894,8 +1894,12 @@ mutant('ED24', 'tickets', 'spend the ticket of a machine that finds no address',
        '        if named { h.applicants[i].name = "" }\n        return .Full',
        '        if named { h.applicants[i].name = "" }\n        let _ = h.tickets.try_remove(t)\n        return .Full')
 mutant('ED25', 'tickets', 'burn the ticket of a machine that is in already',
-       '        if a.authorized && !a.stranger { return .Taken }',
-       '        if a.authorized && !a.stranger { let _ = h.tickets.try_remove(t); return .Taken }')
+       '    if was_let_in(h, who) { return .Taken }\n',
+       '    if was_let_in(h, who) { let _ = h.tickets.try_remove(t); return .Taken }\n')
+mutant('ED51', 'tickets', 'say that the ticket is gone to the machine that has used it up',
+       'return if was_let_in(h, who) { .Taken } else { .Gone }', 'return .Gone')
+mutant('ED52', 'tickets', 'tell a stranger with a ticket that is gone that it may stay',
+       'h.applicants[i].authorized && !h.applicants[i].stranger)', 'h.applicants[i].authorized)')
 mutant('ED26', 'node/invite', 'write the secret of a used invite down',
        '    if i.ticket.is_empty() { return i.text() }\n    let secret',
        '    if true { return i.text() }\n    let secret')

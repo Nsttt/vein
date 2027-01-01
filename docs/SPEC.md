@@ -1131,8 +1131,9 @@ the ticket on its disk until it is in or hears that this is no use. Then the tic
 
 1. More than five tries at once from one peer, or one every ten seconds after that: the answer is 4, and nothing is looked up. Nobody guesses 128 bits. This keeps such tries cheap,
    and there is no limit for all together, since a stranger could use that one up for everybody.
-2. No ticket has this mark, or it is over: 1.
-3. The machine is in, and the operator or a ticket let it in, or it is expected: 0, and the ticket stays as it is. So a lost answer costs none, and nor does a machine that asks twice.
+2. The machine is in, and the operator or a ticket let it in, or it is expected: 0, and the ticket stays as it is. So a lost answer costs none, and nor does a machine that asks twice,
+   also with a ticket for one machine that it has used up itself.
+3. No ticket has this mark, or it is over: 1.
 4. The operator has revoked or denied it: 2. A ticket does not undo what somebody has decided.
 5. The network has no place or address, or the member could not be signed: 3. The machine waits like any other, tries again, and the ticket stays.
 6. The machine becomes a member with an address, and a revision with it is signed. A ticket for one machine is gone in the same step, and both are in one file, which is saved before

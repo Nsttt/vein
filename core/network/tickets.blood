@@ -78,12 +78,13 @@ pub fn Hosted.add_ticket(mut h: Hosted, secret: [u8], once: bool, hours: u64, by
 /// Lets `who` in if `secret` is a ticket of this network, and signs that.
 fn Hosted.redeem(mut h: Hosted, who: Public, secret: [u8], by: Identity, wall: u64) -> TicketSays {
     let mark = ticket_mark(h.id, secret)
-    let .Some(t) = h.tickets.find_index({ t => std.crypto.ct_eq(t.mark, mark) && !t.is_over(wall) }) else { return .Gone }
-    // Let in ahead of time, so it gets in without this.
-    if h.expected.any({ e => e.addr == who.addr() }) { return .Taken }
+    let .Some(t) = h.tickets.find_index({ t => std.crypto.ct_eq(t.mark, mark) && !t.is_over(wall) }) else {
+        // It may have used the last one up itself, and our answer got lost.
+        return if was_let_in(h, who) { .Taken } else { .Gone }
+    }
+    if was_let_in(h, who) { return .Taken }
     if seat_of(h, who) is .Some(i) {
         let a = h.applicants[i]
-        if a.authorized && !a.stranger { return .Taken }
         if a.denied || was_revoked(a) { return .NotYou }
     } else {
         // The same checks as for anybody who asks: see [[Hosted.ask]].
@@ -102,6 +103,11 @@ fn Hosted.redeem(mut h: Hosted, who: Public, secret: [u8], by: Identity, wall: u
     h.applicants[i].invited = h.tickets[t].by.clone()
     if h.tickets[t].once { let _ = h.tickets.try_remove(t) } else { h.tickets[t].used += 1 }
     .Taken
+}
+
+/// Whether `who` needs no ticket: the operator or a ticket has let it in, or it is expected.
+priv fn was_let_in(h: Hosted, who: Public) -> bool {
+    h.expected.any({ e => e.addr == who.addr() }) || (seat_of(h, who) is .Some(i) && h.applicants[i].authorized && !h.applicants[i].stranger)
 }
 
 /// Whether the operator has revoked `a`. It keeps its address then.
