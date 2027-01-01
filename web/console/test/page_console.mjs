@@ -582,6 +582,18 @@ function corners({ look, test, until, sleep, AUDIT, visit, signIn, isUser, field
     await look(v, "console-arteries-none");
   });
 
+  side("console: two networks with the same address, and two handed to the same controller", async () => {
+    const m = await startMock({ quick: true, access: "full" }), v = await visit(m, "/console/networks"), id = i => `0123456789abcdefgh0${i}`;
+    for (const i of [1, 2]) m.state.joined.push({ id: id(i), nwid: id(i), name: `home ${i}`, mac: "", status: "OK", mtu: 1320, bridge: false, broadcastEnabled: true, netconfRevision: 1, portDeviceName: `vein${i}`, portError: "", allowManaged: true, allowGlobal: false, allowDefault: false, allowDNS: false, assignedAddresses: ["10.5.0.2/24"], routes: [{ target: "10.5.0.0/24", via: null }], dns: { domain: "", servers: [] }, members: 3, dropped: 0 });
+    m.state.handed = [1, 2].map(i => ({ id: id(i), name: `old ${i}`, controller: "0123456789abcdef" }));
+    await signIn(v, "admin");
+    await v.sees("home 2");
+    await look(v, "console-joined-same-address");
+    await v.click("Networks");
+    await v.sees("old 2");
+    await look(v, "console-handed-same-controller");
+  });
+
   side("console: an address leads to its view after the login, and so does the Back button", async () => {
     const m = await startMock({ quick: true }), id = m.state.networks[0].id, v = await visit(m, `/console/hosted/${id}`);
     const at = path => until(`it is at ${path}`, async () => await v.path() === path);
