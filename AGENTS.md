@@ -48,7 +48,7 @@ meaning, or a new thing gets a name, change it there in the same commit.
   See *What is new in Blood*.
 - `web/`: everything that runs in a browser. `console/`: the page of the console, an app with TanStack Start and React, how it looks, and in `console/test/` its
   tests and a stand-in for the console. After a change to the page run `tools/page.sh` and commit what it writes. `site/`: the public site, Astro and Starlight. `demo/`: the engine as WebAssembly in one page, which the site uses too. `example/`: a page of
-  one's own, to copy.
+  one's own, to copy. `bombadil/`: has Bombadil use all of them but the site at random. What always has to hold for a page goes there.
 
 ## What to read
 
