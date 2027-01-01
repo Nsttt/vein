@@ -1,1 +1,1 @@
-Workspace { members: ["core", "node", "lab/checks/sysio", "lab/checks/wireguard", "lab/checks/crowd", "lab/checks/many", "lab/checks/mlkem", "lab/checks/slhdsa", "web/demo"], toolchain: "0.0.28" }
+Workspace { members: ["core", "node", "lab/checks/sysio", "lab/checks/wireguard", "lab/checks/crowd", "lab/checks/many", "lab/checks/mlkem", "lab/checks/slhdsa", "web/demo"], toolchain: "0.0.30" }

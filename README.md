@@ -83,7 +83,7 @@ Vein implements ML-KEM and SLH-DSA itself. Review [the threat model](docs/THREAT
 
 ## Build
 
-You need [Blood](https://github.com/anomalyco/blood/releases), 0.0.19 or later, and Clang 16 or later. Blood fetches the version that
+You need [Blood](https://github.com/anomalyco/blood/releases), 0.0.19 or later, and Clang 16 or later, on ARM processors 18, or 17 of Apple. Blood fetches the version that
 `workspace.blood` pins by itself. Each script says at its top what else it needs.
 
 ```sh

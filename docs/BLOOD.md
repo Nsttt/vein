@@ -28,7 +28,7 @@ A clone of Vein leaves it empty, and so does CI. To fill it, or to move it to th
 
 ```sh
 git submodule update --init --remote --filter=blob:none .repos/blood
-git -C .repos/blood log --oneline v0.0.28.. -- std pkg/tls     # what is new since our release, in the parts that we use
+git -C .repos/blood log --oneline v0.0.30.. -- std pkg/tls     # what is new since our release, in the parts that we use
 ```
 
 The second time and later, `git status` shows `.repos/blood` as changed: commit that. Without `--remote`, the first command gets the commit that
@@ -44,7 +44,7 @@ there, so look at `git status` first.
 
 ## Waiting for
 
-- **ML-KEM**, for [#7](https://github.com/Nsttt/vein/issues/7). 0.0.28 has none in `std.crypto`, so ours is in `core/session/mlkem.blood`. Blood has an open
+- **ML-KEM**, for [#7](https://github.com/Nsttt/vein/issues/7). 0.0.30 has none in `std.crypto`, so ours is in `core/session/mlkem.blood`. Blood has an open
   pull request, [#2605](https://github.com/anomalyco/blood/pull/2605), and ours uses its names. When a release has it: remove that file, write
   `std.crypto` for `vein.mlkem`, and let `core/session/mlkem_tests.blood` and `lab/cases/mlkem.sh` go on checking it.
 - **SLH-DSA.** Blood has none, and nobody has asked for one yet. Ours is in `core/session/slhdsa.blood`, and rests on `std.crypto.Sha256` alone. ML-DSA is in the pull request above. Its
@@ -53,7 +53,16 @@ there, so look at `git status` first.
   not `Copy`. Bind the index to a `let` first. Inside a test only `blood test` says so, and `blood check` does not. [#1342](https://github.com/anomalyco/blood/issues/1342) is close
   to it. 0.0.24 to 0.0.28 have it.
 
+- **A clock that counts sleep.** `Clock.now` stands still while the machine sleeps, on Linux and macOS. [#7675](https://github.com/anomalyco/blood/issues/7675) asked for one that does not, and was closed by
+  a program without an answer. We compare `Clock.now` with `Clock.wall` instead ([#297](https://github.com/Nsttt/vein/issues/297)), which takes a clock that somebody sets for sleep.
+
 ## What we took
+
+### 0.0.30, from 0.0.28
+
+- No code of ours had to change: what broke is in packages that we do not use. All tests pass, and `blood lint` warns of nothing new.
+- To build on a Mac or on Linux with an ARM processor now takes Clang 18, or the 17 of Apple. Elsewhere 16 is still enough.
+- For free: more fixes in the ownership checker.
 
 ### 0.0.28, from 0.0.26
 
