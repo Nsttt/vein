@@ -8,8 +8,12 @@ fn after_nap(seed: u64, kinds: [Nat], span: u64) -> u64 {
     l.w.run(20 * vein.SECOND)
     chatter(mut l, 0, 1, 100, 1)
     assert got(l, 0, 1) > 50 && path_is_direct(l, 0, 1)
+    l.w.nap(l.members[0], span)
+    until_answered(mut l)
+}
+
+fn until_answered(mut l: Lab) -> u64 {
     let me = l.members[0]
-    l.w.nap(me, span)
     let start = l.w.now
     let answered: u64 = 0
     while got(l, 0, 2) == 0 && l.w.now < start + 120 * vein.SECOND {
@@ -49,5 +53,89 @@ test "a clock that somebody sets costs a few handshakes and no frame" {
             chatter(mut l, 0, 1, 50, k)
             assert got(l, 0, k) - a == 50 && got(l, 1, k) - b == 50 && l.w.delivered - before < 400
         }
+    }
+}
+
+test "a laptop that wakes up goes through a heart that answers, and not through the one that it used before" {
+    for seed in 1..=8u64 {
+        let l = lab(seed, [.Symmetric, .Symmetric])
+        let other = l.w.add_host(.None, true, 60 * vein.MILLI)
+        l.w.use_heart(other)
+        l.w.run(30 * vein.SECOND)
+        chatter(mut l, 0, 1, 100, 1)
+        assert got(l, 0, 1) > 50 && !path_is_direct(l, 0, 1)
+        // The nearer one is gone when it wakes up. The others have noticed that long ago.
+        l.w.hosts[HEART.to_u64()].online = false
+        l.w.nap(l.members[0], 600 * vein.SECOND)
+        assert until_answered(mut l) <= 3000
+    }
+}
+
+test "a laptop that fell asleep while it looked for its heart asks again as soon as it wakes up" {
+    for seed in 1..=8u64 {
+        let l = lab(seed, [.PortRestricted])
+        let me = l.members[0]
+        l.w.run(20 * vein.SECOND)
+        l.w.hosts[HEART.to_u64()].online = false
+        // Long enough for its tries to be five seconds apart, and then until just after one of them.
+        l.w.run(300 * vein.SECOND)
+        let sent = l.w.hosts[me.to_u64()].sent
+        while l.w.hosts[me.to_u64()].sent == sent { l.w.run(20 * vein.MILLI) }
+        l.w.hosts[HEART.to_u64()].online = true
+        l.w.nap(me, 60 * vein.SECOND)
+        l.w.run(500 * vein.MILLI)
+        assert l.w.hosts[me.to_u64()].node.peer_infos(l.w.clock_of(me)).any({ p => p.answers })
+    }
+}
+
+test "a clock that somebody sets loses no frame of a pair that only one of two hearts can carry" {
+    for seed in 1..=8u64 {
+        let l = lab(seed, [.Symmetric, .Symmetric])
+        l.w.run(20 * vein.SECOND)
+        chatter(mut l, 0, 1, 50, 1)
+        // A nearer heart that only member 0 knows.
+        let other = l.w.add_host(.None, true, vein.MILLI)
+        l.w.introduce(l.members[0], other)
+        chatter(mut l, 0, 1, 100, 2)
+        assert !path_is_direct(l, 0, 1)
+        l.w.hosts[l.members[0].to_u64()].wall_error += (3600 * vein.SECOND).to_i64()
+        chatter(mut l, 0, 1, 50, 3)
+        l.w.run(vein.SECOND)
+        assert got(l, 0, 3) == 50 && got(l, 1, 3) == 50
+    }
+}
+
+test "a laptop that wakes up before any heart does goes through the first that answers" {
+    for seed in 1..=8u64 {
+        let l = lab(seed, [.Symmetric, .Symmetric])
+        for _k in 0..3u64 { let more = l.w.add_host(.None, true, 30 * vein.MILLI); l.w.use_heart(more) }
+        let last = l.w.add_host(.None, true, 80 * vein.MILLI)
+        l.w.use_heart(last)
+        l.w.run(30 * vein.SECOND)
+        chatter(mut l, 0, 1, 100, 1)
+        // All of them but the farthest are gone, and that one needs a few seconds more than the laptop.
+        for h in 0..l.w.hosts.len() { if l.w.hosts[h].node.is_heart() { l.w.hosts[h].online = h == last.to_u64() } }
+        l.w.nap(l.members[0], 600 * vein.SECOND)
+        l.w.cut(l.members[0], last, 1000)
+        let me = l.members[0]
+        for _t in 0..15u64 { let f = frame_to(l, 0, mac_of(l, 1), 9); l.w.send_frame(me, 0, f); l.w.run(200 * vein.MILLI) }
+        l.w.heal()
+        assert until_answered(mut l) <= 6000
+    }
+}
+
+test "a laptop that wakes up leaves a heart that is gone also when another one is hardly nearer" {
+    for seed in 1..=8u64 {
+        let l = lab(seed, [.Symmetric, .Symmetric])
+        l.w.run(20 * vein.SECOND)
+        chatter(mut l, 0, 1, 50, 1)
+        // The pair stays with the first heart, since this one is only a little nearer.
+        let other = l.w.add_host(.None, true, 9 * vein.MILLI)
+        l.w.use_heart(other)
+        l.w.run(30 * vein.SECOND)
+        chatter(mut l, 0, 1, 50, 2)
+        l.w.hosts[HEART.to_u64()].online = false
+        l.w.nap(l.members[0], 600 * vein.SECOND)
+        assert until_answered(mut l) <= 2500
     }
 }

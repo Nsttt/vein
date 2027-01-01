@@ -25,6 +25,8 @@ priv const ASK_TIMEOUT: u64 = 4 * SECOND
 /// The age at which either side renews a session in use. The initiator should have done it at 120 s.
 priv const RENEW_ANYWAY: u64 = 150 * SECOND
 priv const KEEPALIVE: u64 = 10 * SECOND
+/// How long a machine has to sleep before we open our sessions anew. A router keeps a port for half a minute at least.
+priv const NAP: u64 = 30 * SECOND
 priv const DIRECT_TTL: u64 = 15 * SECOND
 const DIRECT_PROBE: u64 = 5 * SECOND
 /// A pair that has been silent for this long stops keeping its direct path alive.
@@ -521,6 +523,10 @@ pub struct Node {
     priv inside: Option<Vec<Cidr>>
     /// Our local addresses changed since the last tick.
     priv moved: bool
+    /// The clocks at the last tick, to tell when this machine has slept.
+    priv clock: Now
+    /// When it last woke up, or 0.
+    priv woke: u64 = 0
     priv main: Lane
     priv lanes: Vec<Lane>
     /// Cards for emergencies may be used, and until when after another one works again.
@@ -579,7 +585,7 @@ pub fn Node.new(move identity: Identity, move drbg: Drbg, is_heart: bool, now: N
         identity: move identity, card, boot: std.bytes.load_u64_be(boot, 0), addr, always_heart: is_heart, is_heart, drbg: move drbg, gate: move gate,
         slots: [], free_slots: [], peers: [], free_peers: [],
         by_x: std.SecureMap.with_key(k1), by_addr: std.SecureMap.with_key(k2),
-        hearts: [], grafts: [], forgotten: [], networks: [], hosted: [], notices: [], probes: [], wanted: [], local: [], ignored: [], inside: .None, moved: false, outside: .Unknown,
+        hearts: [], grafts: [], forgotten: [], networks: [], hosted: [], notices: [], probes: [], wanted: [], local: [], ignored: [], inside: .None, moved: false, clock: now, outside: .Unknown,
         main: Lane { number: 0, card: 0 }, lanes: [], reserve_on: false, reserve_until: 0, answered_well: 0, talks: false,
         plain: std.bytes.Bytes.with_capacity(2048), plain_inner: std.bytes.Bytes.with_capacity(2048),
         message: std.bytes.Bytes.with_capacity(2048), wrapped: std.bytes.Bytes.with_capacity(2048),
@@ -780,6 +786,10 @@ priv fn is_on_its_own(n: Node, i: u32, now: u64) -> bool {
 
 priv fn heart_answers(n: Node, i: u32, now: u64) -> bool { heart_alive(n, i, now) && !is_silent(n, i, now) }
 
+/// Whether it has answered since we last slept. One with a session from before that may have let go of it. Frames go on through such a one all the same, since a clock that somebody
+/// has set looks like sleep, but a handshake takes another if there is one.
+priv fn is_awake(n: Node, i: u32, now: u64) -> bool { heart_answers(n, i, now) && !n.peers[i.to_u64()].line.stale }
+
 /// The round trip to a heart. One we have not measured yet is far away.
 priv fn distance(n: Node, i: u32) -> u64 {
     let rtt = n.peers[i.to_u64()].path.rtt
@@ -817,6 +827,11 @@ priv fn relay_heart(n: Node, prefer: u32, now: u64) -> u32 {
 priv fn opening_heart(n: Node, i: u32, now: u64) -> u32 {
     let via = n.peers[i.to_u64()].path.via
     let best = relay_heart(n, NONE, now)
+    if best != NONE && !is_awake(n, best, now) || via != NONE && !is_awake(n, via, now) {
+        let awake = NONE
+        for r in n.hearts { if is_awake(n, r, now) && (awake == NONE || goes_before(n, r, awake)) { awake = r } }
+        if awake != NONE { return awake }
+    }
     if best == NONE || !heart_answers(n, via, now) || is_own(n.peers[best.to_u64()]) != is_own(n.peers[via.to_u64()]) { return best }
     // Stay for a small difference, or two equal hearts would take turns.
     if distance(n, best) + distance(n, best) / 4 >= distance(n, via) { via } else { best }
@@ -856,13 +871,20 @@ priv fn route_through(n: Node, i: u32, prefer: u32, now: u64) -> Option<Route> {
     if p.path.last_direct is .Some(e) { .Some(Route.Direct(e)) } else { .None }
 }
 
+/// The order in which hearts are tried for a handshake: as [[goes_before]] says, but after sleep those come first that have answered since. The others follow, since one of them may
+/// be the only heart that the peer has, and still know us.
+priv fn comes_before(n: Node, a: u32, b: u32) -> bool {
+    let late = n.peers[a.to_u64()].line.stale
+    if late != n.peers[b.to_u64()].line.stale { !late } else { goes_before(n, a, b) }
+}
+
 priv fn next_heart(n: Node, last: u32, now: u64) -> u32 {
     let first = NONE
     let next = NONE
     for r in n.hearts {
         if !heart_alive(n, r, now) { continue }
-        if first == NONE || goes_before(n, r, first) { first = r }
-        if last != NONE && r != last && goes_before(n, last, r) && (next == NONE || goes_before(n, r, next)) { next = r }
+        if first == NONE || comes_before(n, r, first) { first = r }
+        if last != NONE && r != last && comes_before(n, last, r) && (next == NONE || comes_before(n, r, next)) { next = r }
     }
     if next == NONE { first } else { next }
 }
@@ -1205,7 +1227,7 @@ priv fn on_response(mut n: Node, route: Route, packet: [u8], now: Now, mut out: 
     if route is .Direct(from) { meet(mut n, i, from, now, mut out) }
 }
 
-priv fn is_away(n: Node, i: u32, now: u64) -> bool { !usable(n, n.peers[i.to_u64()].line.current, now) || is_silent(n, i, now) }
+priv fn is_away(n: Node, i: u32, now: u64) -> bool { !usable(n, n.peers[i.to_u64()].line.current, now) || is_silent(n, i, now) || n.peers[i.to_u64()].line.stale }
 
 priv fn session_ready(mut n: Node, i: u32, returned: bool, now: Now, mut out: Outbox) {
     let at = i.to_u64()
@@ -1217,10 +1239,18 @@ priv fn session_ready(mut n: Node, i: u32, returned: bool, now: Now, mut out: Ou
         // We may have been away ourselves, and missed announcements or failed to make them.
         if n.peers[at].post.heart { catch_up(mut n, now.mono) }
     }
+    // Those whom we looked for through a heart from before we slept are asked for through this one at once.
+    if n.peers[at].post.heart && carries(n, i, now.mono) { for k in 0..n.peers.len() { if waits_in_vain(n, k) { n.peers[k].line.wake() } } }
     flush_waiting(mut n, i, now, mut out)
     tell_groups_anew(mut n, i)
     n.peers[at].path.look_at(now.mono)
     if n.peers[at].net.shared && !(direct_alive(n, i, now.mono)) { offer_endpoints(mut n, i, now, mut out) }
+}
+
+/// Whether peer `k` has been asked for through a heart that has not answered since we slept. One that was asked for directly, or through another heart, may answer any moment.
+priv fn waits_in_vain(n: Node, k: u64) -> bool {
+    let p = n.peers[k]
+    p.live && !p.post.heart && p.line.pending != NONE && p.line.pending_via != NONE && !p.line.pending_straight && n.peers[p.line.pending_via.to_u64()].line.stale
 }
 
 priv fn is_frame(kind: u8) -> bool { kind == FRAME || kind == FRAME_PART }
@@ -2898,6 +2928,26 @@ pub fn Node.set_local(mut n: Node, move list: Vec<Endpoint>) {
 /// Says that the ways to others may be gone, though our addresses are the same: this machine has slept, or is on another network that looks alike.
 pub fn Node.look_again(mut n: Node) { n.moved = true }
 
+/// Whether this machine has slept since the last tick: only the clock on the wall went on. One that somebody sets looks the same, and then costs a handshake with
+/// each peer that we talk to. Windows counts sleep in both, and then the sessions are over by themselves.
+priv fn has_slept(n: Node, now: Now) -> bool { now.wall.saturating_sub(n.clock.wall) > now.mono.saturating_sub(n.clock.mono) + NAP }
+
+/// Others may have let go of our sessions while we slept, and routers of our ports. Nothing tells us: what we send is lost without a word. So all sessions are
+/// opened anew, with the hearts at once and with the others through them.
+priv fn wake_up(mut n: Node, now: u64) {
+    n.woke = now
+    n.moved = true
+    for i in 0..n.peers.len() { if n.peers[i].live { n.peers[i].line.wake() } }
+}
+
+/// Whether the session with peer `i` is from before we slept and it is time for another one. A heart comes first, since others are reached through it. Without one
+/// that answers they wait a second.
+priv fn wants_waking(n: Node, i: u32, now: u64) -> bool {
+    let p = n.peers[i.to_u64()]
+    if !p.line.stale { return false }
+    p.post.heart || p.post.seed || (is_busy(n, i, now) && (n.woke + SECOND <= now || n.hearts.any({ r => is_awake(n, r, now) })))
+}
+
 /// Sets the subnets of interfaces the user wants us to leave alone. Nothing goes to them, and nothing from them counts.
 pub fn Node.set_ignored(mut n: Node, move list: Vec<Cidr>) { n.ignored = move list }
 
@@ -2957,6 +3007,8 @@ pub fn Node.tick(mut n: Node, now: Now, mut out: Outbox) {
     for id in n.forgotten { out.events.push(Event.VesselChanged(.Artery, id)) }
     n.forgotten.clear()
     forget_places(mut n, now.mono)
+    if has_slept(n, now) { wake_up(mut n, now.mono) }
+    n.clock = now
     if n.moved {
         n.moved = false
         on_moved(mut n, now, mut out)
@@ -3027,7 +3079,7 @@ priv fn tick_peer(mut n: Node, i: u32, now: Now, mut out: Outbox) {
     // The peer never took up the session we opened: it restarted, or dropped it for another.
     let ignored = opened_by_us && !n.peers[at].line.helloed && age > 5 * SECOND
     let lost = n.peers[at].line.unanswered != 0 && n.peers[at].line.unanswered + DEAD_AFTER < t
-    if ignored || lost || is_silent(n, i, t) || (in_use && goes_home(n, i, t)) { start_handshake(mut n, i, now, mut out) } else if due { renew(mut n, i, now, mut out) }
+    if ignored || lost || wants_waking(n, i, t) || is_silent(n, i, t) || (in_use && goes_home(n, i, t)) { start_handshake(mut n, i, now, mut out) } else if due { renew(mut n, i, now, mut out) }
     tick_exchange(mut n, i, .None, now, mut out)
     if n.peers[at].line.owed != 0 && n.peers[at].line.owed + KEEPALIVE < t {
         if route_to(n, i, t) is .Some(route) { let _ = send_on(mut n, i, route, "", t, mut out) }

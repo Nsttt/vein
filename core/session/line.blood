@@ -59,6 +59,8 @@ struct Line {
     priv last_traffic: u64 = 0
     /// When we first sent something that has had no answer, or 0.
     priv unanswered: u64 = 0
+    /// We have slept since the session in use began, so the peer may have dropped it, and a router the way.
+    priv stale: bool = false
     /// When we first sent a request that has had no answer, or 0. For a heart, only probes count.
     priv asked: u64 = 0
     /// When we first received something we have not answered, or 0.
@@ -126,6 +128,7 @@ fn Line.go_back(mut l: Line) {
 
 /// A session with it is in use, whoever opened it.
 fn Line.ready(mut l: Line) {
+    l.stale = false
     l.tries = 0
     l.yield_until = 0
     l.asked = 0
@@ -183,6 +186,14 @@ fn Line.take_cookie(mut l: Line, packet: [u8], now: u64) -> bool {
     l.pending_sent = 0
     l.cookied = true
     true
+}
+
+/// We have slept, and the next handshake goes out at once. What we were waiting for before that will not come, and a session from then may be over.
+fn Line.wake(mut l: Line) {
+    l.stale = l.current != vein.NONE
+    l.tries = 0
+    l.backoff_until = 0
+    l.call_soon()
 }
 
 /// A heart does not know the peer, so nothing more goes out until then. True if the one under way may still be answered, because it went straight to the peer as

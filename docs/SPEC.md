@@ -354,6 +354,17 @@ network card or a router that is gone. So while no heart answers and there is no
 peer has named, over every lane, once a second. Without a session its handshakes go to all of them too. Both have the limit for
 endpoints that a peer only named.
 
+### After sleep
+
+While a machine sleeps, the others let go of its sessions after 180 s and its router closes its port, and nothing tells it. The monotonic clock stands still on Linux and macOS, so to the node its sessions
+look as young as before. It compares that clock with the one on the wall at each tick. If the latter went on by 30 s more, the machine has slept, or somebody has set its clock, which looks the same. Then the node
+
+- opens a new session with each heart at once, and looks at all its paths again as after a change of address;
+- opens a new one with each peer that it talks to, as soon as a heart has answered, or after a second without one. The old ones stay until then, and frames go on in them along
+  the same way, so a clock that is set costs a handshake for each peer and no frame. Only handshakes prefer a heart that has answered since.
+
+On Windows the monotonic clock counts sleep. After three minutes the sessions are over by themselves, and after a shorter sleep nothing of this happens.
+
 ### Without any heart
 
 A node remembers where it last reached each member of its networks directly, and tries that when no heart answers (`core/paths/alone.blood`). The daemon saves these places in
