@@ -83,6 +83,13 @@ function dnsLabel(name) {
   if (label === undefined) madeLabels.set(name, label = name.normalize("NFD").replace(/[\u0300-\u036f'’]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""));
   return label;
 }
+/** The 80 bits of a machine's address, below our prefix. So no two machines have the same. */
+const madeIpv6 = new Map();
+function ipv6Of(address) {
+  let ip = madeIpv6.get(address);
+  if (ip === undefined) madeIpv6.set(address, ip = `fd00:7665:696e:${[...address].reduce((n, x) => n * 32n + BigInt(LETTERS.indexOf(x)), 0n).toString(16).padStart(20, "0").match(/.{4}/g).join(":")}`);
+  return ip;
+}
 const sharesName = (n, m, name) => { const label = dnsLabel(name); return label !== "" && n.members.some(x => x !== m && x.authorized && dnsLabel(x.name) === label); };
 
 function addNetwork(state, name, subnet, more = {}) {
@@ -159,7 +166,7 @@ const labelsOf = n => n.members.reduce((all, m) => { const label = m.authorized 
 function memberView(state, n, m, labels = labelsOf(n)) {
   const v = {
     id: m.address, address: m.address, nwid: n.id, identity: m.identity, name: m.name, description: m.description, authorized: m.authorized, denied: m.denied, stranger: m.stranger, expected: m.expected, activeBridge: m.activeBridge,
-    ipAssignments: m.ip ? [ipText(m.ip)] : [], ipv6: `fd00:7665:696e::${m.address.slice(0, 4).replace(/[^0-9a-f]/g, "0")}`, creationTime: m.creationTime, lastSeen: m.on ? Date.now() - Date.now() % 60000 : m.lastSeen, online: m.on, physicalAddress: m.on ? m.physicalAddress : "",
+    ipAssignments: m.ip ? [ipText(m.ip)] : [], ipv6: ipv6Of(m.address), creationTime: m.creationTime, lastSeen: m.on ? Date.now() - Date.now() % 60000 : m.lastSeen, online: m.on, physicalAddress: m.on ? m.physicalAddress : "",
     claimedName: m.claimedName, claimedSystem: m.claimedSystem, claimedVersion: m.claimedVersion, behind: !!m.behind, invitedBy: m.invitedBy || "", owner: m.owner || "", until: m.until || 0, dnsName: "", dnsNameShared: false, usedTwice: m.usedTwice || [], notFollowed: Boolean(m.authorized && m.notFollowed), mayMiss: mayMiss(n, m),
     // One with `old` knows no rules.
     groups: m.groups || [], whole: Boolean(n.hides && m.whole), canTakeOver: Boolean(n.hides && m.whole && m.on), sees: n.hides && m.authorized && !m.expected ? seenBy(n, m).length : undefined,
@@ -564,23 +571,27 @@ async function readBody(q) {
 // How often a page asks. A test of what it does with the answer need not wait that long.
 const QUICK = { "page.js": [/(?<=[\w$]=)2e3(?=,[\w$]+=class extends Error)/, "250"], "app.js": [/(?<=show\(\); \}, )5000(?=\);)/, "250"] };
 
-function quicker(name, text) {
-  const [often, quick] = QUICK[name];
-  if (text.split(often).length !== 2) throw new Error(`${name} no longer says how often it asks as QUICK has it`);
+// How long a control has to be where it is before the page takes a click on it. With `hasty` that is a tenth, for a program that clicks all the time.
+const HASTY = { "page.js": [/(?<=[\w$]=)500(?=,[\w$]+=`button, a, summary,)/, "50"] };
+
+function quicker(name, text, [often, quick]) {
+  if (text.split(often).length !== 2) throw new Error(`${name} no longer has ${often}, which the mock changes`);
   return text.replace(often, quick);
 }
 
-function file(r, dir, path, csp, quick = false) {
+function file(r, dir, path, csp, how) {
   const at = resolve(dir, `.${path}`);
   if (!at.startsWith(resolve(dir)) || !existsSync(at) || !statSync(at).isFile()) refuse(404, "no such file");
-  send(r, basename(at), readFileSync(at), csp, quick);
+  send(r, basename(at), readFileSync(at), csp, how);
 }
-function send(r, name, data, csp, quick = false) {
+function send(r, name, data, csp, { quick, hasty } = {}) {
   r.writeHead(200, { "Content-Type": KINDS[extname(name)] || "application/octet-stream", "Content-Security-Policy": csp, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" });
-  r.end(quick && name in QUICK ? quicker(name, data.toString()) : data);
+  if (quick && name in QUICK) data = quicker(name, data.toString(), QUICK[name]);
+  if (hasty && name in HASTY) data = quicker(name, data.toString(), HASTY[name]);
+  r.end(data);
 }
 
-async function serve(state, { ui, quick }, q, r) {
+async function serve(state, { ui, ...how }, q, r) {
   const url = new URL(q.url, "http://x"), path = url.pathname, me = sessionOf(state, q);
   const say = (body, status = 200, headers = {}) => { r.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store", ...headers }); r.end(JSON.stringify(body)); };
   const away = to => { r.writeHead(302, { Location: to }); r.end(); };
@@ -588,7 +599,7 @@ async function serve(state, { ui, quick }, q, r) {
   if (path === "/console") return away("/console/");
   if (path === "/console/login" && q.method === "POST") { const a = login(state, await readBody(q)); return say(a.body, 200, a.headers); }
   if (q.method === "GET" && VIEW.test(path)) return send(r, "index.html", PAGE.get("HTML"), CSP + TRUSTED);
-  if (path.startsWith("/console/") && Object.hasOwn(PAGE_FILES, path.slice(9))) return send(r, path.slice(9), PAGE.get(PAGE_FILES[path.slice(9)]), CSP + TRUSTED, quick);
+  if (path.startsWith("/console/") && Object.hasOwn(PAGE_FILES, path.slice(9))) return send(r, path.slice(9), PAGE.get(PAGE_FILES[path.slice(9)]), CSP + TRUSTED, how);
   const outside = path.startsWith("/api/") || path.startsWith("/console/");
   if (!me) return outside ? refuse(401, "sign in first") : away(`/console/login?to=${encodeURIComponent(q.url)}`);
   if (path === "/console/session") return say({ user: me.name, role: me.role, node: !state.down, version: "0.1.0", ...limits(state.users.get(me.name)) });
@@ -609,13 +620,15 @@ async function serve(state, { ui, quick }, q, r) {
   if (outside) refuse(404, "no such path");
   if (!ui) return away("/console/");
   // A path without a dot is one of the app's own.
-  return file(r, ui, path.split("/").pop().includes(".") ? path : "/index.html", CSP, quick);
+  return file(r, ui, path.split("/").pop().includes(".") ? path : "/index.html", CSP, how);
 }
 
-/** Starts it on 127.0.0.1. What it has is in `state`, and may be changed while it runs. With `quick` its pages ask four times a second. */
-export async function startMock({ port = 0, ui = "", quick = false, ...how } = {}) {
+/** Starts it on 127.0.0.1. What it has is in `state`, and may be changed while it runs. With `quick` its pages ask four times a second. `refused` hears
+ * of every request that is refused, with its status and why, and of every error of the mock itself, which has the status 500. */
+export async function startMock({ port = 0, ui = "", quick = false, hasty = false, refused = () => {}, ...how } = {}) {
   const state = makeState(how);
-  const server = createServer((q, r) => serve(state, { ui, quick }, q, r).catch(e => {
+  const server = createServer((q, r) => serve(state, { ui, quick, hasty }, q, r).catch(e => {
+    refused({ what: `${q.method} ${q.url}`, role: sessionOf(state, q)?.role ?? "", status: e.status || 500, why: e.message });
     if (!(e instanceof Refusal)) console.error(e);
     r.writeHead(e.status || 500, { "Content-Type": "application/json", ...e.headers });
     r.end(JSON.stringify({ error: e.message, leftBehind: e.leftBehind }));
