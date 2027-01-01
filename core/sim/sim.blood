@@ -73,6 +73,8 @@ pub struct Host {
     pub delay: u64
     /// How far its wall clock is from the true time, in nanoseconds.
     pub wall_error: i64
+    /// How long it has slept. Its monotonic clock stood still meanwhile.
+    pub slept: u64 = 0
     /// Datagrams it has sent.
     pub sent: u64
     priv is_heart: bool
@@ -247,7 +249,7 @@ pub fn World.clock(w: World) -> vein.Now { vein.Now { mono: w.now, wall: EPOCH +
 
 /// The clocks as `host` reads them.
 pub fn World.clock_of(w: World, host: u32) -> vein.Now {
-    vein.Now { mono: w.now, wall: ((EPOCH + w.now).to_i64() + w.hosts[host.to_u64()].wall_error).to_u64() }
+    vein.Now { mono: w.now - w.hosts[host.to_u64()].slept, wall: ((EPOCH + w.now).to_i64() + w.hosts[host.to_u64()].wall_error).to_u64() }
 }
 
 /// Adds a gateway with a LAN of its own and returns its index, for [[World.add_host]].
@@ -493,6 +495,15 @@ pub fn World.lose_one(mut w: World, from: u32, to: u32, after: u64) {
 pub fn World.skip(mut w: World, span: u64) {
     w.now += span
     w.next_tick += span
+}
+
+/// Has `host` sleep for `span`. The others go on, and its monotonic clock does not.
+pub fn World.nap(mut w: World, host: u32, span: u64) {
+    w.hosts[host.to_u64()].online = false
+    w.run(span)
+    w.hosts[host.to_u64()].slept += span
+    w.hosts[host.to_u64()].online = true
+    wake(mut w, host)
 }
 
 pub fn World.heal(mut w: World) { w.cuts.clear() }

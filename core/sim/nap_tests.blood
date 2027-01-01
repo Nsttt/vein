@@ -1,0 +1,53 @@
+/// A laptop that sleeps: its monotonic clock stands still, others let go of their sessions, and routers close its ports.
+namespace vein.sim
+
+/// Member 0 sleeps for `span`. Then it sends member 1 a frame every 200 ms, and member 1 answers what it gets. How long, in milliseconds, until member 0 hears
+/// an answer. The node notices by its clocks alone that the machine has slept.
+fn after_nap(seed: u64, kinds: [Nat], span: u64) -> u64 {
+    let l = lab(seed, kinds)
+    l.w.run(20 * vein.SECOND)
+    chatter(mut l, 0, 1, 100, 1)
+    assert got(l, 0, 1) > 50 && path_is_direct(l, 0, 1)
+    let me = l.members[0]
+    l.w.nap(me, span)
+    let start = l.w.now
+    let answered: u64 = 0
+    while got(l, 0, 2) == 0 && l.w.now < start + 120 * vein.SECOND {
+        let there = frame_to(l, 0, mac_of(l, 1), 2)
+        l.w.send_frame(me, 0, there)
+        l.w.run(100 * vein.MILLI)
+        if got(l, 1, 2) > answered {
+            answered = got(l, 1, 2)
+            let back = frame_to(l, 1, mac_of(l, 0), 2)
+            l.w.send_frame(l.members[1], 0, back)
+        }
+        l.w.run(100 * vein.MILLI)
+    }
+    (l.w.now - start) / vein.MILLI
+}
+
+test "a laptop that wakes up reaches others within a few seconds, however long it has slept" {
+    for seed in 1..=8u64 {
+        for span in [20 * vein.SECOND, 60 * vein.SECOND, 180 * vein.SECOND, 600 * vein.SECOND, 3600 * vein.SECOND] {
+            assert after_nap(seed, [.PortRestricted, .PortRestricted], span) <= 3000
+            assert after_nap(seed, [.PortRestricted, .Open], span) <= 1000
+        }
+    }
+}
+
+test "a clock that somebody sets costs a few handshakes and no frame" {
+    let l = lab(3, [.PortRestricted, .PortRestricted])
+    l.w.run(20 * vein.SECOND)
+    chatter(mut l, 0, 1, 50, 1)
+    assert path_is_direct(l, 0, 1)
+    let day = (24 * 3600 * vein.SECOND).to_i64()
+    for (k, change) in [(2u8, day), (3, 0 - day)] {
+        for host in [HEART, l.members[0]] {
+            l.w.hosts[host.to_u64()].wall_error += change
+            let before = l.w.delivered
+            let (a, b) = (got(l, 0, k), got(l, 1, k))
+            chatter(mut l, 0, 1, 50, k)
+            assert got(l, 0, k) - a == 50 && got(l, 1, k) - b == 50 && l.w.delivered - before < 400
+        }
+    }
+}
