@@ -60,7 +60,7 @@ there, so look at `git status` first.
 
 ### 0.0.30, from 0.0.28
 
-- No code of ours had to change: what broke is in packages that we do not use. All tests pass, and `blood lint` warns of nothing new.
+- No code of ours had to change: what broke is in packages that we do not use. All tests pass, `blood lint` warns of nothing new, and sealing or opening a packet of 1408 bytes takes as long as before.
 - To build on a Mac or on Linux with an ARM processor now takes Clang 18, or the 17 of Apple. Elsewhere 16 is still enough.
 - For free: more fixes in the ownership checker.
 
