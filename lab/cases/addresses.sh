@@ -28,6 +28,7 @@ check "alice and bob are direct" wait_for 20 pings_to alice 10.77.0.2 direct bob
 # The one that bob asks goes away while everybody talks, and comes back. Nobody else notices.
 in_ns heart ip addr del 198.51.100.50/24 dev eth0
 check "the others go on" in_ns alice ping -q -c5 -i0.2 -W1 10.77.0.3
+check "bob notices that it is gone" wait_for 70 fails over_udp bob 198.51.100.50
 in_ns heart ip addr add 198.51.100.50/24 dev eth0
-check "bob is back over UDP" wait_for 60 over_udp bob 198.51.100.50
+check "and is back over UDP when it is back" wait_for 60 over_udp bob 198.51.100.50
 complete

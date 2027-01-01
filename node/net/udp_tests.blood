@@ -142,7 +142,7 @@ test "where the system refuses a row its datagrams go one by one" {
         defer Udp.close(move b)
         a.allow_rows(true)
         // The second row has a control message that no kernel knows.
-        if a.rows.works { a.rows.control[4] = 17 | 9999 << 32 }
+        if a.rows.works { a.rows.control[ROW_WORDS + 1] = 17 | 9999 << 32 }
         for i in 0..20u64 { a.queue(vein.Endpoint.v4(127, 0, 0, 1, b.local_port()), [i.to_u8(); 300]) }
         a.flush()
         assert !a.rows.works && a.dropped == 0
@@ -342,4 +342,49 @@ test "a port that the system refuses says so, in the words of the system" {
     for code in [std.os.EPERM, std.os.EACCES, std.os.EADDRINUSE, std.os.EINVAL, std.os.EAGAIN] {
         assert code_of(std.sys.io_of(code, "")) == code
     }
+}
+
+test "a heart answers from the address at which it was asked, and from another when that one is gone" {
+    // Only Linux has all of 127.0.0.0/8 on one card, and only there is this needed.
+    if !(std.os.target() is .Linux) { return }
+    provide { std.sys.Host, std.os.Libc, UdpSys } {
+        let a = Udp.open(0)?
+        defer Udp.close(move a)
+        let heart = Udp.open(0)?
+        defer Udp.close(move heart)
+        heart.answer_where_asked()
+        for rows in [false, true] {
+            heart.allow_rows(rows)
+            // One socket asks at three addresses, and the heart reads that in one go.
+            let asked = [vein.Endpoint.v4(127, 0, 0, last, heart.local_port()) for last in [2u8, 1, 3]]
+            for to in asked { a.queue(to, b"who is there") }
+            a.flush()
+            assert receive_some(mut heart, 3) == 3
+            let from = [heart.source(i) for i in 0..3u64]
+            assert from[0] == from[1] && from[0].own != from[1].own && from[1].own != from[2].own
+            // For each a row of them, and a single one of another length.
+            for f in from { for _k in 0..5u64 { heart.queue(f, [f.own[15]; 7]) }; heart.queue(f, [f.own[15]; 9]) }
+            heart.flush()
+            let got = [0u64, 0, 0]
+            let end = std.perf.now_ns() + vein.SECOND
+            while got != [6, 6, 6] && std.perf.now_ns() < end {
+                for i in 0..a.receive() {
+                    let .Some(k) = from.find_index({ f => f.own[15] == a.datagram(i)[0] }) else { assert false; return }
+                    assert a.source(i) == asked[k]
+                    got[k] += 1
+                }
+            }
+            assert got == [6, 6, 6]
+            // This machine has never had that address. Nothing is lost, and the others still get their rows.
+            let lost = vein.Endpoint { own: vein.Endpoint.v4(203, 0, 113, 9, 0).ip, ..from[0] }
+            for _k in 0..5u64 { heart.queue(lost, b"a heart") }
+            heart.flush()
+            assert receive_some(mut a, 5) == 5 && heart.dropped == 0 && heart.rows.works == (rows && heart.rows.able)
+        }
+    }
+}
+
+test "no answer comes from a group or from an address that each card has" {
+    for ip in [vein.Endpoint.v4(224, 0, 0, 251, 0).ip, vein.Endpoint.v4(255, 255, 255, 255, 0).ip, [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], [0xff, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]] { assert !is_ones_own(ip) }
+    for ip in [vein.Endpoint.v4(198, 51, 100, 50, 0).ip, [0x20, 1, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]] { assert is_ones_own(ip) }
 }

@@ -452,6 +452,15 @@ Each such socket has a port of its own that the system picks. With our port on b
 The daemon looks at the routes every second. Interfaces of ours, tunnels and those in `interfacePrefixBlacklist` get no lane. TCP to a heart
 goes where the system sends it.
 
+### More than one address
+
+A machine can have several addresses on one network card, as servers often do. The system would let an answer leave from the one that it likes best, and routers and firewalls let in only what comes from where
+somebody has asked. So a heart on Linux has the system name the address that each datagram came to (`IPV6_PKTINFO`, which a socket for both also has for IPv4). An [[Endpoint]] in the engine has that address
+beside its lane. It is never on the wire, and two endpoints that differ only in it are the same place. An answer goes back along the endpoint that the question came from, and a heart keeps the one of the last
+packet of each client that passed its check, so what it passes on leaves from there too. Nobody else can change it.
+
+If the machine has lost the address, the system refuses the datagram, and then it goes out once more from one that the system picks. Over TCP none of this is needed.
+
 ### Why a path is relayed
 
 `vein path` says why a pair has no direct path (`core/paths/outside.blood`), and says so when nobody can know. Two routers that give every

@@ -404,6 +404,8 @@ priv fn attend(
             d.heart_places = finder.places()
             d.needed = machine_needs(d.local, heart_addresses(d, n), d.outside)
             if now.mono >= d.next_mend { mend(mut d, mut n, mut ports, may_report(o.conf), now.mono); note_ranges(mut d, mut n, mut ports, mut out) }
+            // A vessel can make a heart of this node at any time.
+            if n.is_heart() { udp.answer_where_asked() }
             n.tick(now, mut out)
             if d.phone.is_on() { ports.names.forget(now.mono); ports.set_names(d.phone); for i in 0..ports.open.len_linear() { ports.open[i].tap.tick(now.mono) } }
             streams.tick(mut n, mut poll, now)
@@ -878,7 +880,7 @@ priv fn heart_addresses(d: Desk, n: vein.Node) -> Vec<vein.Endpoint> {
 priv fn outside(d: Desk, n: vein.Node) -> Vec<vein.Endpoint> needs { std.sys.Clock } {
     let list = heart_addresses(d, n)
     for p in n.peer_infos(read_clock()) { if p.path is .Some(.Direct(e)) && !e.is_stream() && e.lane == 0 { list.push(e) } }
-    list.sort()
+    list.sort_by { a, b => if a.ip != b.ip { a.ip.cmp(b.ip) } else { a.port.cmp(b.port) } }
     let i: u64 = 1
     while i < list.len() { if list[i - 1] == list[i] { let _ = try list.remove(i) } else { i += 1 } }
     list
