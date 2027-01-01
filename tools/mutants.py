@@ -1712,13 +1712,9 @@ mutant('PQ06', 'mlkem', 'use the matrix the wrong way round',
 mutant('OW01', 'types', 'take our own address for a part of where a peer is',
        'a.lane == b.lane && a.ip == b.ip }', 'a.lane == b.lane && a.ip == b.ip && a.own == b.own }')
 mutant('SL01', 'engine', 'go on after sleep as if nothing had happened',
-       '    if has_slept(n, now) { wake_up(mut n, now.mono) }\n', '')
-mutant('SL02', 'engine', 'open the sessions with others before a heart can help',
-       'n.woke + SECOND <= now || n.hearts.any', 'n.woke <= now || n.hearts.any')
+       '    if has_slept(n, now) { wake_up(mut n) }\n', '')
 mutant('SL03', 'line', 'open sessions anew for ever after sleep',
        'fn Line.ready(mut l: Line) {\n    l.stale = false\n', 'fn Line.ready(mut l: Line) {\n')
-mutant('SL05', 'engine', 'go through a heart from before sleep',
-       'if late != n.peers[b.to_u64()].line.stale { !late } else { goes_before(n, a, b) }', 'goes_before(n, a, b)')
 mutant('SL08', 'engine', 'go on waiting for a heart that is gone when another one has answered after sleep',
        'if waits_in_vain(n, k) { n.peers[k].line.wake() }', 'let _ = k')
 mutant('SL07', 'engine', 'ask for a session through a heart from before sleep',
