@@ -215,7 +215,9 @@ priv struct Rows {
     control_at: u64
     /// Linux before 4.18 cannot do this, and would send a row as one long datagram.
     able: bool
-    /// Whether rows are sent. Not before somebody has said so: see [[Udp.allow_rows]].
+    /// Whether somebody has said that rows may be sent: see [[Udp.allow_rows]].
+    wanted: bool
+    /// Whether they are sent now. Not for a while after the system has refused one: see [[Udp.try_rows]].
     works: bool
     /// How many have gone.
     gone: u64
@@ -236,11 +238,21 @@ priv fn new_rows(fd: std.os.Fd) -> Rows needs { std.os.Libc, UdpSys } {
     for _i in 0..size { for w in [18u64, SOL_UDP.to_u64() | UDP_SEGMENT.to_u64() << 32, 0, 0, 0, 0, 0, 0] { control.push(w) } }
     let control_at = UdpSys.address_words(mut control, 0, std.ffi.CSize.from_u64(0)).raw()
     let blank = BatchHeader { name: 0, name_len: NAME_LEN, pad0: 0, iov: 0, iov_len: 1, control: 0, control_len: 0, flags: 0, pad1: 0, len: 0, pad2: 0 }
-    Rows { headers: Vec.filled(size, blank), counts: Vec.filled(size, 0u64), control, control_at, able, works: false, gone: 0, quiet: QUIET }
+    Rows { headers: Vec.filled(size, blank), counts: Vec.filled(size, 0u64), control, control_at, able, wanted: false, works: false, gone: 0, quiet: QUIET }
 }
 
 /// Lets `u` send rows of datagrams as one message, if the system can. Without this each goes alone.
-pub fn Udp.allow_rows(mut u: Udp, yes: bool) { u.rows.works = yes && u.rows.able }
+pub fn Udp.allow_rows(mut u: Udp, yes: bool) {
+    u.rows.wanted = yes
+    u.rows.works = yes && u.rows.able
+}
+
+/// Sends rows again after the system has refused one. It may have done so for a single peer, whose way takes only shorter packets, and the others would go without for
+/// as long as the program runs. Nothing is lost when it refuses again, since the datagrams then go one by one.
+pub fn Udp.try_rows(mut u: Udp) {
+    u.rows.works = u.rows.wanted && u.rows.able
+    u.train.works = true
+}
 
 /// Whether a Linux whose `uname -r` is `release` sends rows as they are. Since 7.0 it wrote a wrong length into each datagram of a row for some
 /// network cards, if all of the row have one length, and nobody hears of it: the packets are only lost. The fixes are the commits
@@ -342,6 +354,14 @@ priv fn bind_both(fd: std.os.Fd, port: u16) needs { std.sys.Net } fails { std.sy
     std.sys.Net.bind(fd, std.sys.SocketAddr.unspecified_v6(port))?
 }
 
+/// Linux writes "do not fragment" on IPv4 datagrams unless told otherwise. Where a part of the way takes only shorter ones, a router then drops them, and if its message about
+/// that gets lost, nobody finds out: what is short passes, so the way counts as good, and full frames never come. Without it that router cuts them in two. The other systems
+/// leave it out by themselves, and so does the WireGuard of the kernel. An error costs nothing but this.
+///
+/// IP_MTU_DISCOVER in IPPROTO_IP. With IP_PMTUDISC_DONT Linux still cuts a datagram itself where it knows of a shorter way, from a router or from a route that somebody has set.
+/// IPv6 stays as it is: there only the sender can cut.
+priv fn let_routers_cut(fd: std.os.Fd) needs { std.os.Libc } { if std.os.target() is .Linux { let _ = option_set(fd, 0, 10, 0) } }
+
 priv const SO_RCVBUFFORCE: i32 = 33
 priv const SO_SNDBUFFORCE: i32 = 32
 
@@ -354,6 +374,7 @@ priv fn prepare(fd: std.os.Fd, port: u16) -> u16 needs { std.sys.Net, std.os.Lib
     try { std.sys.Net.set_nonblocking(fd, true)? } catch {
         e => fail UdpError { step: "make the socket non-blocking", port, code: code_of(e) },
     }
+    let_routers_cut(fd)
     if std.os.target() is .Windows && !ignore_icmp(windows_socket(fd)) {
         fail UdpError { step: "ignore ICMP errors", port, code: std.os.EIO }
     }

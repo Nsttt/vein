@@ -385,6 +385,8 @@ priv fn attend(
                 d.look = false
                 next_local = now.mono + 30 * vein.SECOND
                 if look_around(mut d, mut n, mut mapper, cards, o) { udp.renew_links() }
+                udp.try_rows()
+                cards.try_rows()
                 // Somebody may have renamed the machine, and at boot it may not have its name yet.
                 n.set_claim(own_claim(o.conf, std.sys.Env.hostname() ?? ""))
                 // On Windows only the service writes to the file.
