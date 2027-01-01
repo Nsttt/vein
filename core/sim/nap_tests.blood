@@ -33,7 +33,7 @@ fn until_answered(mut l: Lab) -> u64 {
 test "a laptop that wakes up reaches others within a few seconds, however long it has slept" {
     for seed in 1..=8u64 {
         for span in [20 * vein.SECOND, 60 * vein.SECOND, 180 * vein.SECOND, 600 * vein.SECOND, 3600 * vein.SECOND] {
-            assert after_nap(seed, [.PortRestricted, .PortRestricted], span) <= 3000
+            assert after_nap(seed, [.PortRestricted, .PortRestricted], span) <= 2500
             assert after_nap(seed, [.PortRestricted, .Open], span) <= 1000
         }
     }
@@ -67,7 +67,7 @@ test "a laptop that wakes up goes through a heart that answers, and not through 
         // The nearer one is gone when it wakes up. The others have noticed that long ago.
         l.w.hosts[HEART.to_u64()].online = false
         l.w.nap(l.members[0], 600 * vein.SECOND)
-        assert until_answered(mut l) <= 3000
+        assert until_answered(mut l) <= 2500
     }
 }
 
@@ -120,7 +120,7 @@ test "a laptop that wakes up before any heart does goes through the first that a
         let me = l.members[0]
         for _t in 0..15u64 { let f = frame_to(l, 0, mac_of(l, 1), 9); l.w.send_frame(me, 0, f); l.w.run(200 * vein.MILLI) }
         l.w.heal()
-        assert until_answered(mut l) <= 6000
+        assert until_answered(mut l) <= 5000
     }
 }
 
@@ -133,9 +133,9 @@ test "a laptop that wakes up leaves a heart that is gone also when another one i
         let other = l.w.add_host(.None, true, 9 * vein.MILLI)
         l.w.use_heart(other)
         l.w.run(30 * vein.SECOND)
-        chatter(mut l, 0, 1, 50, 2)
+        chatter(mut l, 0, 1, 50, 3)
         l.w.hosts[HEART.to_u64()].online = false
         l.w.nap(l.members[0], 600 * vein.SECOND)
-        assert until_answered(mut l) <= 2500
+        assert until_answered(mut l) <= 1500
     }
 }
