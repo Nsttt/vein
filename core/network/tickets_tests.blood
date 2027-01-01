@@ -281,3 +281,16 @@ test "a machine with a ticket that is good once is in and knows it, whichever pa
     }
     assert std.text.join(bad, ", ") == ""
 }
+
+test "a ticket that is gone is good news only for a machine that was let in" {
+    let by = vector_identity()
+    let h = open_host()?
+    let ticket: [u8; 16] = [7; 16]
+    h.add_ticket(ticket, true, 1, "ann", "", DAWN)?
+    // A stranger may lose its place again.
+    let _ = h.admit(key_no(1), by, DAWN)
+    assert h.is_member(key_no(1)) && h.redeem(key_no(2), ticket, by, DAWN) == .Taken && h.tickets.is_empty()
+    assert h.redeem(key_no(2), ticket, by, DAWN) == .Taken && h.redeem(key_no(1), ticket, by, DAWN) == .Gone && h.redeem(key_no(3), ticket, by, DAWN) == .Gone
+    h.deauthorize(key_no(2).addr(), by, DAWN)?
+    assert h.redeem(key_no(2), ticket, by, DAWN) == .Gone
+}
