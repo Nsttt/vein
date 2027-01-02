@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.1](https://github.com/Nsttt/vein/compare/v0.3.0...v0.3.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* a heart with several addresses answers from the one that was asked, so its members get direct paths ([04d18f4](https://github.com/Nsttt/vein/commit/04d18f49d63ed53da0327ea9e6feafae2b684954)), refs [#300](https://github.com/Nsttt/vein/issues/300)
+* a laptop that wakes up reaches others within two or three seconds, and not after sixteen ([e4cdfbc](https://github.com/Nsttt/vein/commit/e4cdfbc4d70a88c4b31b415a9d2713ec4b421747)), refs [#297](https://github.com/Nsttt/vein/issues/297)
+* an invite that is good once no longer says that it does not work, when it has just let the machine in ([7e77545](https://github.com/Nsttt/vein/commit/7e775453d2b956d627057b43a2cb6ef333c1b451))
+* **console:** copy buttons keep apart two networks with the same address ([1a7b31a](https://github.com/Nsttt/vein/commit/1a7b31ae29e44c7bda4b6b68e33f9741c5f2f851))
+* **console:** the steps to set up a heart fit a phone ([3ea8cee](https://github.com/Nsttt/vein/commit/3ea8ceeee680a2f7403b73adcd4e9bcc9962bbd1))
+* downloads no longer hang where a part of the way takes only short packets and does not say so ([f844a6c](https://github.com/Nsttt/vein/commit/f844a6c87c0fd0940013f4ea02b02cdf0cecc81d))
+
 ## [0.3.0](https://github.com/Nsttt/vein/compare/v0.2.1...v0.3.0) (2027-01-01)
 
 
