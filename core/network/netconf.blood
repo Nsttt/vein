@@ -307,7 +307,7 @@ priv fn charter_in(b: [u8]) -> Option<Cut> {
     .Some(Cut { from: LASTING_LEN + 4, to: LASTING_LEN + 4 + len })
 }
 
-/// Finds the pieces in `b`, without a look at what they say.
+/// Finds the pieces in `b`, and does not look at what they say.
 priv fn read_pieces(b: [u8]) -> Option<Pieces> {
     let p = Pieces { charter: charter_in(b)?, entries: [], proof: Cut { from: b.len(), to: b.len() } }
     let r = std.bytes.Reader.new(b)

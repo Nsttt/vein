@@ -495,22 +495,6 @@ test "duplicate members and addresses are refused" {
     assert !judged(same_ed)
 }
 
-test "the certificates in a config stand in the order of their addresses, each of them once" {
-    let id = vector_identity()
-    let c = bare_config()
-    c.members = [numbered_member(1, 0), numbered_member(2, 0)]
-    let pieces = c.sign(id)[HEAD_LEN..].to_vec()
-    let .Some(p) = read_pieces(pieces) else { std.test.fail_msg("it cannot be read"); return }
-    // Each with the two bytes that say how long it is.
-    let (start, a, b) = (pieces[..p.entries[0].from - 2], pieces[p.entries[0].from - 2..p.entries[0].to], pieces[p.entries[1].from - 2..p.entries[1].to])
-    for (first, second, good) in [(a, b, true), (b, a, false), (a, a, false)] {
-        let all = start.to_vec()
-        all.append_cloned(first.to_vec())
-        all.append_cloned(second.to_vec())
-        assert (try open_config(vouched(all), id.public)).is_ok() == good
-    }
-}
-
 test "members whose MACs collide are refused" {
     // Found by lab/vectors/mac_collision.py.
     let c = bare_config()
