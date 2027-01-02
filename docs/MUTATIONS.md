@@ -21,7 +21,7 @@ To add one:
 
 1. Write the test first, and see it fail on `main`.
 2. Add a `mutant(…)` beside those of the same kind, with the next free number. Take out the check that the fix has added, and nothing else. Its text has to occur exactly once in the file.
-3. Run it with `--only`. It has to be caught, and by your test.
+3. Run it with `--only`, which names the test that caught it. It has to be yours.
 
 If no test can see a mutant, because a second check does the same, leave it out. Look whether both checks are needed.
 
@@ -41,5 +41,8 @@ The first run, in December 2026, had 79 mutants, and 41 of them survived. The pa
 missed 32 of 35. That is why `core/engine_tests.blood` plays a hostile or unlucky peer. The new tests then found four faults in the engine, such as two peers that greeted each
 other without end, and a pair that never renewed its keys.
 
-There were 964 in the end, and moving them along with the code was more work than they were worth. In January 2027 those that guard no promise went, and so did the table with the result of each. Git has them:
+By January 2027 there were 964, and nobody had run them all since. Four of those that guard a promise survived then. Three no longer broke anything, since the code had got a second check. The
+fourth showed a real gap: the test for the order of the certificates in a config had gone with an older format. That is why CI runs them now.
+
+Moving them along with the code was more work than most were worth. So those that guard no promise went, and so did the table with the result of each. Git has them:
 `git log -- tools/mutants.py`.
