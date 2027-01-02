@@ -40,13 +40,15 @@ class Description(unittest.TestCase):
         self.assertEqual(self.lacks(GOOD.replace("The test", "Nothing to see:\nThe test"), ["web/console/page/a.tsx"]), 1)
         self.assertEqual(self.lacks(GOOD.replace("It broke", "![a](b)"), ["web/console/page/a.tsx"]), 1)
 
-    def test_a_mutant_for_a_fix_of_the_engine(self):
+    def test_a_mutant_for_a_fix_where_others_are(self):
         self.assertEqual(self.lacks(GOOD, ["core/engine.blood"]), 1)
         self.assertEqual(self.lacks(GOOD, ["core/engine.blood"], "fix(core)!: a thing"), 1)
         self.assertEqual(self.lacks(GOOD, ["core/engine.blood", "tools/mutants.py"]), 0)
         self.assertEqual(self.lacks(GOOD.replace("The test", "**No mutant:** the compiler refuses the old way\nThe test"), ["core/engine.blood"]), 0)
         self.assertEqual(self.lacks(GOOD, ["core/engine.blood"], "refactor: a thing"), 0)
         self.assertEqual(self.lacks(GOOD, ["core/engine_tests.blood"]), 0)
+        # Nobody gets in by a path that is slow.
+        self.assertEqual(self.lacks(GOOD, ["core/paths/lanes.blood"]), 0)
 
 
 unittest.main()

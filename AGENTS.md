@@ -92,7 +92,7 @@ The owner works alone, and their attention is what runs out first. So do the nex
 - **When the task is done, go on** with what it showed to be missing: the same fault in another place, the other systems, the docs, the
   next part of the issue. Stop when what is left has nothing to do with the task.
 - **First look whether somebody has it already,** in the open pull requests, worktrees and threads. Repair what is stuck before you add more.
-- **A fix starts with a test that fails on `main`,** in a commit of its own. A fix in `core/` also brings a mutant in `tools/mutants.py` that this test catches.
+- **A fix starts with a test that fails on `main`,** in a commit of its own. If it mends something in `core/` that `docs/THREATS.md` promises, it also brings a [mutant](docs/MUTATIONS.md) that this test catches.
 - **When something is unclear,** take the choice that is easy to undo, and say so in the pull request.
 
 Only the owner decides on merging, releases and their keys, settings of the repository, new dependencies, what costs money, the handshake, and
@@ -107,8 +107,8 @@ The title has a type, as a commit does. The owner decides by the description, of
 Whatever else helps goes between them.
 
 - `## Why`: what was wrong or missing, and where it showed on `main`: a test, a run, a lab, or what somebody saw.
-- `## Proof`: what fails without the change and passes with it. If somebody can see the change, a picture before and after, or one of what is new, or the line `Nothing to see: ` with the reason. For a fix in `core/`
-  the mutant, or `No mutant: ` with the reason. That CI is green need not be said.
+- `## Proof`: what fails without the change and passes with it. If somebody can see the change, a picture before and after, or one of what is new, or the line `Nothing to see: ` with the reason. For a fix in a file of
+  `core/` that has mutants the new one, or `No mutant: ` with the reason. That CI is green need not be said.
 - `## For you to decide`: what only the owner can, each with a recommendation, and what is hard to undo. Otherwise "Nothing".
 - `## Not tried`: what nobody has seen work.
 
