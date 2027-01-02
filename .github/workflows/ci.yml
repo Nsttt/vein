@@ -22,13 +22,17 @@ jobs:
     outputs:
       build: ${{ steps.look.outputs.build }}
       site: ${{ steps.look.outputs.site }}
+      mutants: ${{ steps.look.outputs.mutants }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, fetch-depth: 2 }
       # Here and not in `unit`, which does not run for every change.
-      - run: python3 tools/ci/needed_test.py && python3 tools/ci/description_test.py
+      - run: python3 tools/ci/needed_test.py && python3 tools/ci/description_test.py && python3 tools/mutate_test.py
       - id: look
-        run: tools/ci/needed.py | tee -a "$GITHUB_OUTPUT"
+        run: |
+          tools/ci/needed.py | tee -a "$GITHUB_OUTPUT"
+          near=$(tools/mutate.py --changed HEAD^1 --list)
+          echo "mutants=$([ -n "$near" ] && echo yes || echo no)" | tee -a "$GITHUB_OUTPUT"
 
   build:
     needs: look
@@ -40,10 +44,23 @@ jobs:
     if: ${{ needs.look.outputs.site == 'yes' }}
     uses: ./.github/workflows/site.yml
 
+  # Whether the tests still notice when what was changed here breaks: docs/MUTATIONS.md.
+  mutants:
+    name: mutants near the change
+    needs: look
+    if: ${{ needs.look.outputs.mutants == 'yes' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 2 }
+      - run: tools/ci/get-blood.sh "$RUNNER_TEMP/blood" && echo "$RUNNER_TEMP/blood" >>"$GITHUB_PATH"
+      - run: tools/mutate.py --changed HEAD^1 --most 8 --jobs 2
+
   green:
     # Only for main. Whoever moves a pull request to main from another branch keeps its checks, and they were for other changes. So there it lacks this one.
     name: ${{ github.base_ref == 'main' && 'all checks' || 'all checks, but not for main' }}
-    needs: [look, build, site]
+    needs: [look, build, site, mutants]
     # Always, since GitHub takes a job that was left out for one that has passed.
     if: ${{ always() }}
     runs-on: ubuntu-24.04
@@ -54,4 +71,4 @@ jobs:
         # What was needed has passed, and only what was not needed was left out. If nobody has said which, that is a failure.
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
-          jq -e '. as $n | $n.look.result == "success" and all("build", "site"; $n[.].result == {yes: "success", no: "skipped"}[$n.look.outputs[.] // ""])' <<<"$NEEDS"
+          jq -e '. as $n | $n.look.result == "success" and all("build", "site", "mutants"; $n[.].result == {yes: "success", no: "skipped"}[$n.look.outputs[.] // ""])' <<<"$NEEDS"

@@ -11,7 +11,7 @@ deletes those files first, so a wrong list fails and hides nothing. After a week
 `main` takes only pull requests with two green checks. The settings of the repository ask for them by name, so whoever renames one changes it there too.
 
 - **all checks** is the last job of `.github/workflows/ci.yml`. It passes when everything that the change needs has passed. `tools/ci/needed.py` says what that is: all
-  that is built and tested, the site, both, or neither. It reads the lists of files in `main.yml` and `site.yml`. Whoever changes a workflow or
+  that is built and tested, the site, both, or neither. It reads the lists of files in `main.yml` and `site.yml`. The [mutants](MUTATIONS.md) run when one is near to the change. Whoever changes a workflow or
   something in `tools/ci/` needs everything. But the checks come with the pull request, so one that changes them can also weaken them: read those.
   A pull request for another branch does not get this check. Once it is moved to `main`, close and reopen it, or push, and it runs.
 - **description** looks for the parts that `AGENTS.md` asks for, with `tools/ci/description.py`. It runs again when somebody changes the text, and nothing else does.
@@ -31,8 +31,8 @@ A pull request need not have the newest `main` in it. What was merged at the sam
 - **ML-KEM.** `lab/cases/mlkem.sh` compares ours with that of OpenSSL, and follows its secrets through the compiled program with valgrind.
 - **Random input.** `tools/fuzz.sh` throws it at everything that reads bytes from others, with new seeds each time. It runs for an hour in all before each
   release. [THREATS.md](THREATS.md#everything-that-reads-bytes-from-others) has the list.
-- **Broken on purpose.** `tools/mutate.py` changes the code in one small way at a time, and checks that a test notices.
-  [MUTATIONS.md](MUTATIONS.md) has the result.
+- **Broken on purpose.** `tools/mutate.py` breaks one promise of [THREATS.md](THREATS.md) at a time, and checks that a test notices. CI does that for what is near to a change:
+  [MUTATIONS.md](MUTATIONS.md).
 
 ## The program in small internets
 
