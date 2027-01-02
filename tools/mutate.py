@@ -3,21 +3,23 @@
 
     tools/mutate.py                          every mutant in tools/mutants.py
     tools/mutate.py --only E01,S03           some of them
+    tools/mutate.py --changed origin/main    those nearest to what this checkout changes, as CI does for a pull request
     tools/mutate.py --check                  only whether each still finds its place in the code
-    tools/mutate.py --out after.json         also save the results
-    tools/mutate.py --table first.json after.json    print the table of docs/MUTATIONS.md
 
 The nearest tests of the changed file run first, and all others only for a mutant that these miss. One that only ran out of time runs again, alone.
 
 Each worker has its own copy of the workspace in a temporary directory, so the checkout is only read. The first copy is checked,
 and the others are copies of that one, with what Blood knows about it. That is kept beside each copy and not in Blood's cache, which
 never drops the store of a directory that is gone.
-`blood` must be on PATH. The exit status is 0 when the only survivors are the ones marked equivalent.
+`blood` must be on PATH. The exit status is 0 when all are caught.
 """
 import argparse
+import ast
+import hashlib
 import json
 import os
 import queue
+import re
 import shutil
 import signal
 import subprocess
@@ -28,7 +30,7 @@ import time
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-from mutants import MUTANTS  # noqa: E402
+from mutants import MUTANTS, PLACES, read  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 CHECK_LIMIT = 180
@@ -36,6 +38,8 @@ TEST_LIMIT = 300
 # A mutant that loops forever fails every test it reaches, at this many seconds each.
 ONE_TEST_LIMIT = 90
 TIMED_OUT = "(the run timed out)"
+# How many lines a change may be away from a mutant and still be near to it.
+NEAR = 40
 
 
 def store(tree):
@@ -144,7 +148,7 @@ def try_mutant(tree, mutant, state):
 
 
 def problems(mutants):
-    """A mutant must change exactly one place, or the table would describe something else."""
+    """A mutant must change exactly one place, or it would not be what its text says."""
     seen = set()
     for m in mutants:
         if m["id"] in seen:
@@ -210,7 +214,7 @@ def worker(tree, first, jobs, results, lock, state):
                     state["again"].append(m)
                     print(f"{m['id']} ran out of time, and gets another run alone", flush=True)
                     continue
-                results[m["id"]] = {"verdict": verdict, "failed": failed, "note": note}
+                results[m["id"]] = verdict
                 say(m, verdict, failed, note, time.monotonic() - start)
     except queue.Empty:
         pass
@@ -221,48 +225,100 @@ def worker(tree, first, jobs, results, lock, state):
         state["ready"].set()
 
 
-def print_table(first, last):
-    """`first` is the run against the old tests, `last` the run against the new ones."""
-    print("| id | file | mutant | first run | now | caught by |")
-    print("|---|---|---|---|---|---|")
-    for m in MUTANTS:
-        old = first["results"].get(m["id"], {}).get("verdict", "-")
-        new = last["results"][m["id"]]
-        by = m.get("equivalent", "")
-        if new["failed"]:
-            names = [n.removeprefix("vein.").removeprefix("veind.") for n in new["failed"]]
-            by = names[0] + (f" (+{len(names) - 1})" if len(names) > 1 else "")
-        print(f"| {m['id']} | {Path(m['file']).name} | {m['what']} | {old} | {new['verdict']} | {by} |")
+def git(*args):
+    return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+
+
+def lines_of(diff):
+    """The lines that a diff without context changes, by file, also of one that is gone. What was only taken out counts as the line before it."""
+    out, file = {}, None
+    for line in diff.splitlines():
+        if line.startswith(("--- a/", "+++ b/")):
+            file = line[6:]
+        elif file and (m := re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", line)):
+            out.setdefault(file, []).extend(range(int(m[1]), int(m[1]) + max(int(m[2] or 1), 1)))
+    return out
+
+
+def written(source):
+    """Each mutant in the text of mutants.py, by its id."""
+    calls = (n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "mutant")
+    return {c.args[0].value: read(*(a.value for a in c.args)) for c in calls}
+
+
+def tested_by(file, files):
+    """The file that a file of tests is for: rules_groups_tests.blood is for rules.blood beside it, when there is no rules_groups.blood."""
+    words = file.removesuffix("_tests.blood").split("_")
+    names = ("_".join(words[:n]) + ".blood" for n in range(len(words), 0, -1))
+    return next((n for n in names if n in files), None) if file.endswith("_tests.blood") else None
+
+
+def nearest(mutants, lines, known, text_of, turn, files):
+    """The mutants that a change may matter to, those first that it matters to most: the ones that are new or changed themselves, then those with a change near to their
+    place in the code. Last come the others of a file whose tests have changed or are gone. Any of these may slip through now, so each `turn` has others first."""
+    tests = {tested_by(f, files) for f in lines}
+    ranked = []
+    for m in mutants:
+        away = NEAR + 1
+        if m["file"] in lines:
+            text = text_of(m["file"])
+            first = text[:text.index(m["old"])].count("\n") + 1
+            last = first + m["old"].rstrip("\n").count("\n")
+            away = min(max(first - n, n - last, 0) for n in lines[m["file"]])
+        if known.get(m["id"]) != m:
+            rank = (0, 0)
+        elif away <= NEAR:
+            rank = (1, away)
+        elif m["file"] in tests:
+            rank = (2, hashlib.sha256((turn + m["id"]).encode()).hexdigest())
+        else:
+            continue
+        ranked.append((rank, m))
+    return [m for _, m in sorted(ranked, key=lambda r: r[0])]
+
+
+def changed_since(commit):
+    """The mutants nearest to what this checkout changes since it left `commit`."""
+    base = git("merge-base", commit, "HEAD").strip()
+    lines = lines_of(git("diff", "-U0", "--no-renames", "--no-ext-diff", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", base, "--", "core", "node"))
+    # A diff says nothing of files that Git does not know yet.
+    new = filter(None, git("ls-files", "-o", "--exclude-standard", "-z", "--", "core/*.blood", "node/*.blood").split("\0"))
+    lines |= {f: range(1, (ROOT / f).read_text().count("\n") + 2) for f in new}
+    return nearest(MUTANTS, lines, written(git("show", f"{base}:tools/mutants.py")), lambda f: (ROOT / f).read_text(), base, set(PLACES.values()))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--jobs", type=int, default=4, choices=range(1, 5), help="scratch copies, at most 4")
     parser.add_argument("--only", help="ids, separated by commas")
-    parser.add_argument("--out", type=Path, help="save the results as JSON")
-    parser.add_argument("--table", nargs=2, type=Path, metavar=("FIRST", "LAST"))
-    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--changed", metavar="COMMIT", help="those nearest to what has changed since this commit")
+    parser.add_argument("--most", type=int, help="no more than this many")
+    parser.add_argument("--list", action="store_true", help="only say which")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    if args.table:
-        print_table(*(json.loads(p.read_text()) for p in args.table))
-        return 0
-    chosen = MUTANTS
-    if args.only:
-        ids = set(args.only.split(","))
-        unknown = ids - {m["id"] for m in MUTANTS}
-        if unknown:
-            sys.exit(f"no such mutant: {', '.join(sorted(unknown))}")
-        chosen = [m for m in MUTANTS if m["id"] in ids]
-    if args.list:
-        for m in chosen:
-            print(m["id"], m["file"], m["what"])
-        return 0
     bad = list(problems(MUTANTS))
     if bad:
         sys.exit("\n".join(bad))
     if args.check:
         return 0
+    chosen = changed_since(args.changed) if args.changed else MUTANTS
+    if args.only:
+        ids = set(args.only.split(","))
+        unknown = ids - {m["id"] for m in MUTANTS}
+        if unknown:
+            sys.exit(f"no such mutant: {', '.join(sorted(unknown))}")
+        chosen = [m for m in chosen if m["id"] in ids]
+    left_out = chosen[args.most:] if args.most else []
+    chosen = chosen[:args.most]
+    if args.list:
+        for m in chosen:
+            print(m["id"], m["file"], m["what"])
+        return 0
+    if not chosen:
+        print("no mutant is near")
+        return 0
+    if left_out:
+        print(f"{len(left_out)} more are near, and are not tried: {','.join(m['id'] for m in left_out)}", flush=True)
 
     jobs = queue.Queue()
     for m in chosen:
@@ -286,28 +342,20 @@ def main():
         for m in [] if state["fault"] else state["again"]:
             start = time.monotonic()
             verdict, failed, note, _ = try_mutant(trees[0], m, state)
-            results[m["id"]] = {"verdict": verdict, "failed": failed, "note": note}
+            results[m["id"]] = verdict
             say(m, verdict, failed, note, time.monotonic() - start)
     if state["fault"]:
         sys.exit(state["fault"])
     tests = sum(state["baseline"].values())
-    if args.out:
-        args.out.write_text(json.dumps({"tests": tests, "results": results}, indent=1, sort_keys=True))
-
     count = {}
     for r in results.values():
-        count[r["verdict"]] = count.get(r["verdict"], 0) + 1
+        count[r] = count.get(r, 0) + 1
     print(f"\n{len(results)} mutants against {tests} tests: "
           + ", ".join(f"{n} {v}" for v, n in sorted(count.items())))
-    equivalent = {m["id"] for m in MUTANTS if m.get("equivalent")}
-    left = [i for i, r in results.items() if r["verdict"] != "caught" and i not in equivalent]
-    # An equivalent mutant that is caught means its explanation is wrong.
-    wrong = [i for i, r in results.items() if r["verdict"] == "caught" and i in equivalent]
+    left = sorted(i for i, r in results.items() if r != "caught")
     if left:
-        print("not caught:", ", ".join(sorted(left)))
-    if wrong:
-        print("marked equivalent but caught:", ", ".join(sorted(wrong)))
-    return 1 if left or wrong else 0
+        print("not caught:", ", ".join(left))
+    return 1 if left else 0
 
 
 if __name__ == "__main__":
