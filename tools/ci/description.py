@@ -5,8 +5,12 @@ its text. The checked out commit is the pull request, merged, so what it changes
 import os
 import re
 import sys
+from pathlib import Path
 
 from needed import changed
+
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from mutants import MUTANTS  # noqa: E402
 
 PARTS = ["Why", "Proof", "For you to decide", "Not tried"]
 TYPED = re.compile(r"(feat|fix|refactor|build|ci|chore|docs|style|perf|test)(\([^)]+\))?!?: \S")
@@ -43,9 +47,10 @@ def missing(title, body, files):
     proof = parts.get("proof", "")
     if any(SEEN.match(f) and not UNSEEN.search(f) for f in files) and not PICTURE.search(proof) and not says(proof, "Nothing to see"):
         out.append('this changes files of the console, the site or an app: "## Proof" needs a picture before and after, or one of what is new, or a line "Nothing to see: " with the reason')
-    engine = any(f.startswith("core/") and f.endswith(".blood") and not f.endswith(("_tests.blood", "_bench.blood", "/package.blood")) for f in files)
-    if re.match(r"fix\b", title) and engine and "tools/mutants.py" not in files and not says(proof, "No mutant"):
-        out.append('this mends core/: it needs a mutant in tools/mutants.py that the new test catches, or a line "No mutant: " in "## Proof" with the reason')
+    # The files of core/ that already have one are those where something is promised to keep others out.
+    guarded = {m["file"] for m in MUTANTS if m["file"].startswith("core/")} & set(files)
+    if re.match(r"fix\b", title) and guarded and "tools/mutants.py" not in files and not says(proof, "No mutant"):
+        out.append(f'this mends {min(guarded)}, which has mutants. If it mends something that docs/THREATS.md promises, it needs one in tools/mutants.py that the new test catches. If not, say so in a line "No mutant: " in "## Proof"')
     return out
 
 
