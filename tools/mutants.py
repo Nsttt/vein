@@ -71,8 +71,8 @@ mutant('E01', 'engine', 'accept frames from non-members',
        'w.tag == tag && w.seats.contains(i) && !w.config.is_empty() && !is_stale(w) }) else { return .None }\n    let .Some(m) = n.networks[k].seats.get_cloned(i) else { return .None }\n',
        'w.tag == tag && !w.config.is_empty() }) else { return .None }\n    let m = n.networks[k].seats.get_cloned(i) ?? (n.networks[k].me ^ 1)\n')
 mutant('E02', 'engine', 'keep the seats of removed members',
-       '        n.networks[k].seats.clear()\n',
-       '')
+       '        let old_seats = std.mem.take(mut n.networks[k].seats)\n        n.networks[k].peers.clear()\n        n.networks[k].seats.clear()\n',
+       '        let old_seats = n.networks[k].seats.clone()\n        n.networks[k].peers.clear()\n')
 mutant('E03', 'line', 'skip the handshake timestamp check',
        '    if l.is_new(tai) { return l.last_initiation != 0', '    if tai == l.last_tai || l.is_new(tai) { return l.last_initiation != 0')
 mutant('E04', 'engine', 'answer handshakes from strangers',
@@ -128,11 +128,11 @@ mutant('E41', 'engine', 'take a new version of a vessel from a heart that is not
        'if !(n.grafts[k].vessel[0].hearts.any({ w => w.key.x == x }) || may_share(n, i, n.grafts[k])) || !follows(',
        'if !follows(')
 mutant('E42', 'engine', 'take the first copy of an artery from any of its hearts, not just the seed',
-       'w.key.x == x && w.key.addr() == seed })',
-       'w.key.x == x }) || seed == n.addr')
+       'if n.peers[i.to_u64()].addr != .Some(seed) || !r.vessel.hearts.any({ w => w.key.x == x && w.key.addr() == seed }) { return }',
+       'if !r.vessel.hearts.any({ w => w.key.x == x }) { return }')
 mutant('E43', 'engine', 'take the first copy of an artery from anyone, if the seed is in it',
-       'w.key.x == x && w.key.addr() == seed })',
-       'w.key.addr() == seed })')
+       'if n.peers[i.to_u64()].addr != .Some(seed) || !r.vessel.hearts.any({ w => w.key.x == x && w.key.addr() == seed }) { return }',
+       'if !r.vessel.hearts.any({ w => w.key.addr() == seed }) { return }')
 mutant('E44', 'engine', 'believe a vessel with a false signature',
        ' || !signature_holds(signed, r.signer) { return }',
        ' { return }')
